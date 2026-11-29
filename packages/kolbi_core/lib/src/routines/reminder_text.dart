@@ -24,9 +24,18 @@ class ReminderText {
 const reminderBody = '눌러서 바로 열고, 처리는 직접 해 주세요.';
 const _fallbackTitle = '반복 알림';
 
-final _amounts = [RegExp(r'\d[\d,.]*\s*(천|만|억)?\s*원'), RegExp(r'₩\s*\d[\d,]*')];
-final _digitChain = RegExp(r'\+?\d(?:[-. ]?\d)*');
-final _digit = RegExp(r'\d');
+// A digit is ASCII or full-width (０-９); a chain may be split by "-", ".", ",", a space or a full-width hyphen
+// (sync audit 1 S2).
+const _digits = r'0-9\uFF10-\uFF19';
+const _d = '[$_digits]';
+final _amounts = [
+  RegExp('$_d[$_digits,.]*\\s*(천|만|억)?\\s*원'),
+  RegExp('₩\\s*$_d[$_digits,]*'),
+  // "5만", "3천", "1억" without 원 are amounts too ("5만 3천원 결제").
+  RegExp('$_d[$_digits,.]*\\s*(천|만|억)'),
+];
+final _digitChain = RegExp('\\+?$_d(?:[-.,\\uFF0D ]?$_d)*');
+final _digit = RegExp(_d);
 final _spaces = RegExp(r'\s+');
 
 /// The routine title with amounts and digit chains of four or more digits removed (a leading "+" goes too).

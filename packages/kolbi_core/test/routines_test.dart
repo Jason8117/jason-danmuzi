@@ -119,6 +119,10 @@ final openUrlVectors = <(String, OpenUrlVerdict, String?)>[
   ('itms-services://?action=download-manifest', OpenUrlVerdict.rejected, null),
   ('shortcuts://run-shortcut?name=x', OpenUrlVerdict.rejected, null),
   ('kakaotalk:open', OpenUrlVerdict.rejected, null),
+  ('https://a.com:99999/', OpenUrlVerdict.rejected, null),
+  ('https://a%20b.com', OpenUrlVerdict.rejected, null),
+  ('https://a%00.com', OpenUrlVerdict.rejected, null),
+  ('https://ex%2Fample.com', OpenUrlVerdict.rejected, null),
   ('', OpenUrlVerdict.none, null),
   ('   ', OpenUrlVerdict.none, null),
 ];
@@ -383,6 +387,11 @@ void main() {
       ('02.555.0142', '반복 알림 시간이에요'),
       ('확인.원두', '확인.원두 시간이에요'),
       ('+82 10 1234 5678 출석', '출석 시간이에요'),
+      // Sync audit 1 S2: full-width digits, comma-grouped numbers and amounts in 천/만/억.
+      ('０１０-１２３４-５６７８ 출석', '출석 시간이에요'),
+      ('회비 1,234,567 납부', '회비 납부 시간이에요'),
+      ('쿠폰 30,000 사용', '쿠폰 사용 시간이에요'),
+      ('5만 3천원 결제', '결제 시간이에요'),
     ];
     for (final (input, title) in table) {
       final text = reminderTextFor(input);
@@ -471,8 +480,8 @@ void main() {
   test('open url vectors shared with the server', () {
     expect(
       openUrlVectors,
-      hasLength(30),
-    ); // 29 table rows; the last row has two inputs.
+      hasLength(34),
+    ); // 33 table rows; the last row has two inputs.
     for (final (input, verdict, stored) in openUrlVectors) {
       final check = openUrlCheck(input);
       expect(check.verdict, verdict, reason: input);
