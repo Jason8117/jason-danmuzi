@@ -227,15 +227,21 @@ PlaceSearchStart? placeSearchStartFor(String requestText, IntakeResult result) {
   final words = _words(requestText);
   final served = result.placeQuery?.trim();
   final name = result.draft.targetName?.trim();
-  final keyword = served != null && served.isNotEmpty
-      ? served
+  final from = served != null && served.isNotEmpty
+      ? PlaceKeywordFrom.served
       : name != null && name.isNotEmpty
-      ? _words(name).where((w) => !_isNear(w)).join(' ')
-      : _keywordFromSentence(requestText);
+      ? PlaceKeywordFrom.name
+      : PlaceKeywordFrom.sentence;
+  final keyword = switch (from) {
+    PlaceKeywordFrom.served => served!,
+    PlaceKeywordFrom.name => _words(name!).where((w) => !_isNear(w)).join(' '),
+    PlaceKeywordFrom.sentence => _keywordFromSentence(requestText),
+  };
   return PlaceSearchStart(
     draft: result.draft,
     requestText: requestText,
     keyword: _cap(keyword),
     nearby: _nearby(words),
+    keywordFrom: from,
   );
 }

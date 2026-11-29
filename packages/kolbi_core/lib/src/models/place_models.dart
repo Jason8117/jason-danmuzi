@@ -93,6 +93,10 @@ class PlaceSearchResult {
   final List<Place> places;
 }
 
+/// Where the first search term came from (SPEC-AUTOPILOT-001 plan.md §A.3): the server's `placeQuery`,
+/// the intake's target name, or the app's sentence rule.
+enum PlaceKeywordFrom { served, name, sentence }
+
 /// What the assistant hands to place selection: the intake draft, the sentence and the first search.
 @immutable
 class PlaceSearchStart {
@@ -101,6 +105,7 @@ class PlaceSearchStart {
     required this.requestText,
     required this.keyword,
     required this.nearby,
+    this.keywordFrom = PlaceKeywordFrom.sentence,
   });
 
   final PlanDraft draft;
@@ -111,4 +116,7 @@ class PlaceSearchStart {
 
   /// "근처" request: the device position is asked for (REQ-016).
   final bool nearby;
+
+  /// Defaults to the least trusted source, so a start built elsewhere is never auto-picked from.
+  final PlaceKeywordFrom keywordFrom;
 }

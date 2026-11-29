@@ -25,7 +25,27 @@
 
 ## §E.2 Run-phase Evidence
 
-_<pending run-phase>_
+증거 파일(gitignore, 감사용으로 보관): `.moai/state/verify/SPEC-AUTOPILOT-001/{preflight,red,final}/`.
+
+### 사전 점검 (run 시작 시점, 어떤 변경보다 먼저 기록, 2026-11-29)
+
+- 작업 위치: worktree `/Users/jason/Documents/Jason-Danmuzi/wt-autopilot-001`, 브랜치 `feat/SPEC-AUTOPILOT-001`
+- `git rev-parse HEAD` → `bf0f8f18d4b79a501a402baa71f75db4a250329b` (run_start_sha, 계획 커밋. 코드 기준선은 부모 `559af37`이며 `bf0f8f1`은 `.moai/specs/SPEC-AUTOPILOT-001/`만 더함)
+- `git status --short` → (빈 출력)
+- 서버 `npm --prefix server test` → `Test Files  23 passed (23)` / `Tests  469 passed (469)`
+- 앱 `flutter --suppress-analytics test` → `00:20 +179: All tests passed!`, `flutter --suppress-analytics analyze` → `1 issue found.` (기존 info `test/support/fakes.dart:54:5 • use_null_aware_elements`)
+- kolbi_core `dart test` → `00:00 +46: All tests passed!`, `dart analyze` → `No issues found!`
+- kolbi_ui `flutter --suppress-analytics test` → `00:01 +72: All tests passed!`
+- `flutter --version` → `Flutter 3.50.1 • channel stable`
+- D-11: 이 run은 `server/.env`를 읽지 않고 서버를 띄우거나 멈추지 않는다(`npm run dev`·`npm start` 쓰지 않음). 서버 시험은 서버를 띄우지 않는 vitest만 돌린다.
+- 원문: `.moai/state/verify/SPEC-AUTOPILOT-001/preflight/{server,app_test}.txt`
+
+### M1 — 판단 함수와 예시 표 (`kolbi_core`)
+
+- RED(시험 먼저): `packages/kolbi_core/test/autopilot_test.dart`(§A.2 표 15줄 + "모름" 두 모양(`null`, `provider` 없음), §A.3 표 28줄 + 16줄 두 모양, 지역 낱말 판정, `ServerInfo.fromJson`의 `provider`, `CallStartMode.parse`, `placeSearchStartFor`의 `keywordFrom` 세 갈래, `newCallRequestFor` 값, `AutoDialStart`)를 먼저 쓰고 `dart test test/autopilot_test.dart` → 컴파일 실패 `Error: Type 'PlaceKeywordFrom' not found.`, `Error: No named parameter with the name 'provider'.`, `Error: Method not found: 'autoDialReady'.` 등. 원문 `red/m1_core_red.txt`. 새 이름이라 RED는 단언 실패가 아니라 이름 없음으로 나타났다.
+- GREEN: `lib/src/autopilot/autopilot.dart`(`CallStartMode`(없음 → `auto`, 모르는 값 → `confirm`), `autoDialCountdown` 5초, `AutoDialOrigin`, `AutoDialStart`, `isPracticeServer`(`provider == 'simulated' && !realCalls`), `autoDialReady`(규칙 1~6), `isRegionWord`, `autoPickFor`(규칙 0~7), `newCallRequestFor`), `call_models.dart`의 `ServerInfo.provider`(선택 인자, 글자가 아니면 `null`), `place_models.dart`의 `PlaceKeywordFrom`·`PlaceSearchStart.keywordFrom`(기본 `sentence`), `place_intent.dart`가 세 갈래를 기록, `kolbi_core.dart` 내보내기.
+- 결과: `dart test` → `00:00 +54: All tests passed!`(기준 +46 + 새 8, 기존 `places_test.dart` 수정 없음), `dart analyze` → `No issues found!`.
+- 서식: 새 파일 둘(`autopilot.dart`, `test/autopilot_test.dart`)에만 `dart format`. 고친 기존 파일 셋은 주변 서식에 맞춰 손으로 고침(파일 전체 서식은 하지 않음).
 
 ## §E.3 Run-phase Audit-Ready Signal
 

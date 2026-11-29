@@ -349,13 +349,17 @@ class NewCallRequest {
 
 @immutable
 class ServerInfo {
-  const ServerInfo({required this.realCalls, required this.brain});
+  const ServerInfo({required this.realCalls, required this.brain, this.provider});
 
   factory ServerInfo.fromJson(Map<String, dynamic> json) => ServerInfo(
         realCalls: json['realCalls'] as bool? ?? false,
         brain: json['brain'] as String? ?? 'heuristic',
+        provider: json['provider'] is String ? json['provider'] as String : null,
       );
 
   final bool realCalls;
   final String brain;
+
+  /// `simulated` or `kat` from `/v1/config`; null from older servers (SPEC-AUTOPILOT-001 plan.md §A.2).
+  final String? provider;
 }

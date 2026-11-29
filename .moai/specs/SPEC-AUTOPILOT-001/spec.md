@@ -2,7 +2,7 @@
 id: SPEC-AUTOPILOT-001
 title: "부탁에서 통화까지 단계 줄이기 — 자동 진행(카운트다운·자동 고르기)과 직접 확인 두 방식"
 version: "0.1.3"
-status: draft
+status: in-progress
 created: 2026-11-29
 updated: 2026-11-29
 author: jason
