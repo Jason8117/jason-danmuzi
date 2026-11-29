@@ -230,7 +230,7 @@ owner_checks_pending: ["실기기 알림 1건(잠금 화면 글·https 열기·�
 ```yaml
 sync_complete_at: 2026-11-29
 sync_commit_sha: e8d8eeb   # sync 커밋(감사 1차 후속에서 채움)
-sync_status: implemented   # sync 감사 통과 뒤 오케스트레이터가 completed로 올림(소유자 규칙)
+sync_status: completed   # 2026-11-29 sync 감사 1차 PASS-with-debt 88.2와 S1~S4 후속 수정 뒤 오케스트레이터가 올림(소유자 규칙)
 run_start_sha: bb081a8   # bb081a876e38f4e4e3497e45c888b3a0e0e3a163, 계획 커밋. 코드 기준선은 부모 7ba82e1
 run_commit_sha: 36d8f33   # 마지막 구현 커밋(M7). 그 뒤 c63149f는 run 증거 기록 커밋이며 이 sync 커밋 직전 HEAD
 milestone_commits: [5477bc9 (M1), 35f4a2e (M2), d55c9f2 (M3), 18b6ccd (M4), 4c1abfa (M5), 04d909a (M6), 36d8f33 (M7), c63149f (run 증거)]

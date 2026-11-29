@@ -2,7 +2,7 @@
 id: SPEC-ROUTINE-001
 title: "반복 알림과 바로 열기 — 서버 반복 정의, 기기 로컬 알림, 누르면 앱·사이트 열기"
 version: "0.1.3"
-status: implemented
+status: completed
 created: 2026-11-29
 updated: 2026-11-29
 author: jason
