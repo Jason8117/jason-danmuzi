@@ -35,6 +35,9 @@
 | speech_to_text | ^7.5.0 | 기기 음성 인식 받아쓰기(SPEC-ASSIST-001, BSD 3-Clause). `features/assistant/speech/`에서만 씀 |
 | permission_handler | ^13.0.2 | 마이크·음성 인식 권한, 앱 설정 열기(SPEC-ASSIST-001, MIT). `features/assistant/speech/`에서만 씀 |
 | geolocator | ^14.1.2 | "근처" 부탁의 대략 위치 한 번 읽기와 위치 권한(SPEC-PLACE-001, MIT, Baseflow). `features/places/location/platform_location_reader.dart`에서만 씀. 전이 의존 13개(`geolocator_android`·`geolocator_apple` 등)가 `pubspec.lock`에 더해짐 |
+| flutter_local_notifications | 22.3.3(정확히 고정) | 반복 알림의 기기 로컬 예약·누름(SPEC-ROUTINE-001 OD-1, BSD 계열). `features/routines/alarms/platform_notification_scheduler.dart`에서만 씀. 최신 23.x는 `compileSdk` 37이 필요해 고르지 않음. 22.3.3 요구: Flutter 3.38.1 이상, `compileSdk` 36, iOS 13+, Android API 24+, SwiftPM 매니페스트 `.iOS("13.0")` |
+| timezone | 0.11.2(정확히 고정) | `Asia/Seoul` 위치의 `TZDateTime`으로 예약(SPEC-ROUTINE-001, BSD 계열). 같은 어댑터 파일에서만 씀. `kolbi_core`는 이 패키지 없이 서울 +09:00 벽시계를 직접 계산 |
+| url_launcher | 6.3.3(정확히 고정) | 알림을 누르면 `https://` 사이트나 앱 주소 열기(`launchUrl(..., mode: LaunchMode.externalApplication)`, `canLaunchUrl`은 안 씀; SPEC-ROUTINE-001, BSD 계열). `features/routines/alarms/platform_url_opener.dart`에서만 씀. 세 패키지로 전이 의존 7개가 `pubspec.lock`에 더해졌고 기존 의존의 판은 바뀌지 않음 |
 | intl | ^0.20.3 | 날짜·숫자 형식 |
 | material_ui | ^1.1.0 | UI 컴포넌트 (`material`이 아님) |
 | flutter_lints (dev) | ^6.0.0 | 린트 |
@@ -94,6 +97,7 @@
 | `MAX_CALL_DURATION_SEC` | 600 | 통화당 최대 길이 |
 | `SIMULATION_SPEED` | 1 | 시뮬레이션 진행 속도 배율 |
 | `KAKAO_REST_API_KEY` | 없음 | 카카오 로컬 REST API 키(SPEC-PLACE-001). 서버 환경 변수로만 받고 앱·로그에 넣지 않는다. 없으면 시뮬레이션 서버는 연습용 장소, 실제 통화 서버는 장소 검색 꺼짐(503). `server/.env.example`에 빈 값과 설명이 있다. 카카오 개발자 콘솔에서 그 앱의 카카오맵(로컬) API 사용 설정을 켜야 한다(꺼져 있으면 403 → 502) |
+| `ROUTINES_FILE` | `DATA_FILE`과 같은 폴더의 `routines.json` | 반복 정의 파일(SPEC-ROUTINE-001). `loadConfig`가 실제 경로를 한 번 계산하고(`config.routinesFile`), `DATA_FILE`과 같은 경로면 기동을 거절한다(메시지에 경로 없음). 그래서 임시 `DATA_FILE`로 띄운 서버는 반복 파일도 그 폴더에 쓴다. `server/.env.example`에 주석으로 있다 |
 | `KAKAO_LOCAL_BASE_URL` | `https://dapi.kakao.com` | 카카오 로컬 API 주소(시험·대체용). `https`만 받고 `http`는 `127.0.0.1`·`localhost`일 때만 받는다. 어기면 기동 때 실패하며 오류 문구에 값을 싣지 않는다 |
 
 앱 빌드 정의: `CALLMATE_SERVER_URL`, `CALLMATE_API_TOKEN` (`--dart-define`, `app/lib/core/config/app_settings.dart`). `app_settings.dart`는 `prefs.getString(...) ?? <기본값>` 형태로 읽으므로 설정 화면에 저장한 값이 우선한다. 저장값이 없으면 `apiToken`은 `String.fromEnvironment('CALLMATE_API_TOKEN')`을, `serverUrl`은 `AppSettings.defaultServerUrl`을 쓴다.
@@ -129,6 +133,15 @@ CI: `.github/workflows/label-sync.yml`만 있으며 빌드·테스트를 실행�
 - 장소 검색 결과(이름·주소·번호·장소 ID)는 서버 저장소·이벤트·로그 어디에도 남지 않으며, `server/src/http/places.test.ts`의 증명 시험이 저장소 바이트, 이벤트 수, Fastify 로그 스트림을 붙잡아 확인한다. 응답은 `Cache-Control: no-store`. 제공자 오류는 원인 없는 `PlaceSearchError`로 감싸 502로 바꾸고 종류·상태 코드만 경고로 남긴다. `/v1/intake` 응답의 `placeQuery`도 응답에만 실리고 로그·저장소에 남지 않는다(SPEC-PLACE-001 REQ-004·REQ-024)
 - 위치는 "근처" 부탁에서만 사전 안내(CMP-23) 뒤 묻고, 대략 위치(`LocationAccuracy.low`)를 10초 제한으로 한 번 읽어 그 검색 요청 하나에만 싣는다. 기기에 저장하지 않는다. 권한 선언은 iOS `NSLocationWhenInUseUsageDescription`("가까운 가게를 찾는 데만 써요. 콜비는 위치를 저장하지 않아요."), Android `ACCESS_COARSE_LOCATION`뿐이다(SPEC-PLACE-001 REQ-016~REQ-018)
 - iOS 배포 빌드: geolocator_apple 2.4.3은 `BYPASS_PERMISSION_LOCATION_ALWAYS` 환경 변수가 `1`이 아니면 바이너리에 `requestAlwaysAuthorization` 호출을 남겨 App Store 제출 때 ITMS-90683("항상" 위치 목적 문구) 경고가 날 수 있다. 이 값은 SwiftPM 패키지 매니페스트가 읽는 환경 변수로만 먹고 xcconfig·`project.pbxproj` 빌드 설정으로는 닿지 않으며, 증분 빌드에서는 다시 컴파일되지 않는다(SPEC-PLACE-001 `design.md` D11, 실행으로 확인). 그래서 배포 빌드는 깨끗한 상태에서 `cd app && flutter clean && BYPASS_PERMISSION_LOCATION_ALWAYS=1 flutter build ipa`로 만들고, 만든 바이너리에서 `strings -a <Runner 바이너리> | grep -c requestAlwaysAuthorization`가 0인지 확인한다(README 「iOS 배포 빌드」). 자동화는 배포 파이프라인 작업으로 남았고, 첫 배포 빌드의 확인은 소유자 확인으로 남았다
+- 반복 알림(SPEC-ROUTINE-001)은 푸시가 아니라 기기 로컬 알림이다. 서버는 정의만 두고(`/v1/routines`, `routines.json`, 10개 한도), 앱이 켤 때·목록이 바뀔 때·실시간 반복 이벤트·재연결 때 `kolbi_core` `alarmPlanFor`(반복 하나에 많아야 6개, 전체 60개 이하 — iOS 64개 한도 안)로 계획을 만들고 예약을 통째로 바꾼다. 바꾸기는 예약만 지우는 `cancelAllPendingNotifications()` 뒤 다시 걸기라 이미 떠 있는 알림은 건드리지 않는다(`cancelAll()`·`cancel(id)`는 떠 있는 알림까지 지움, 플러그인 소스 확인). 시간대는 서울 고정이고 매월 29~31일은 짧은 달에 말일(OD-6)
+- 알림 문구는 잠금 화면에 보여도 되는 것만: 제목 "{가린 제목} 시간이에요", 본문 "눌러서 바로 열고, 처리는 직접 해 주세요."(`reminderTextFor`, 금액 꼴과 숫자 4개 이상의 사슬을 지움, 비면 "반복 알림"). 주소·전화번호·금액은 넣지 않는다. Android 채널 `routine_deadline`("마감 알림", 기본 중요도)
+- 누르면 여는 주소는 `https://` 사이트와 거절 목록에 없는 `scheme://` 앱 주소만(OD-5, 서버 `routines/openUrl.ts`와 `kolbi_core` `openUrlCheck`가 같은 29줄 표). 앱은 알림 내용(payload)의 주소를 쓰지 않고 늘 반복 목록의 값을 다시 검사해 연다. 목록이 2초 안에 확인되지 않거나, 지워졌거나, 멈춘 반복이면 열지 않고 반복 상세(T07)를 연다
+- 서버 반복 모듈은 제목·주소를 로그에 쓰지 않는다. 로그 호출은 건너뛴 항목 수 `{skipped}`와 쓰기 실패 `{path, code}`뿐이고 기동 로그에는 개수 `routines`만 남는다(SPEC-ROUTINE-001 REQ-008)
+- 알림 권한은 첫 반복을 저장할 때 목적 안내(CMP-23) 뒤 한 번만 OS에 묻고, 물었다는 사실은 `SharedPreferences` `routines.notificationAsked`에 둔다(다시 묻지 않음, `permission_handler`는 쓰지 않음). OS에서는 켜짐 여부만 읽는다(Android `areNotificationsEnabled`, iOS `checkPermissions().isEnabled`). 22.3.3에는 앱 알림 설정을 여는 API가 없어 안내 문장만 보인다
+- Android: 부정확 알람(`AndroidScheduleMode.inexactAllowWhileIdle`)만 쓰고 정확한 알람 권한(`SCHEDULE_EXACT_ALARM`·`USE_EXACT_ALARM`)은 선언하지 않는다(OD-2). 정한 시각보다 늦게 올 수 있다(공식 문서상 대개 1시간 안). `AndroidManifest.xml`에 `RECEIVE_BOOT_COMPLETED`와 플러그인 수신기 둘(예약·재부팅), `build.gradle.kts`에 디슈가링(`desugar_jdk_libs` 2.1.4). `compileSdk`는 Flutter 기본 36 그대로
+- Android debug 빌드는 지금 실패한다: 이 SPEC 전부터 있던 `permission_handler_android`가 `compileSdk` 37을 요구하는데 설치된 SDK는 35·36이다(SPEC-ROUTINE-001 M6에서 확인, 새 패키지 셋은 원인 아님). SDK 37 설치와 `permission_handler` 판 조정 가운데 고르는 일은 소유자 결정으로 남았다
+- iOS: `AppDelegate.swift`의 `didFinishLaunchingWithOptions`에서 알림 센터 위임을 둔다(앱이 열려 있을 때의 표시·누름). UIScene 앱의 누름과 알림으로 켜짐, 기기 시간대가 서울이 아닐 때의 반복 시각은 소스로만 확인했다(실기기 확인 대기). `Info.plist`는 바꾸지 않았다
+- 웹과 iOS·Android 밖의 플랫폼에서는 로컬 알림을 걸 수 없다(`unsupported`). 반복은 만들고 고칠 수 있고 "이 기기에서는 알림을 받을 수 없어요" 줄이 보인다
 - iOS 플러그인은 SwiftPM으로 받는다(CocoaPods `Podfile` 없음). speech_to_text가 SwiftPM 원격 의존 `CwlCatchException` 2.2.1을 끌어와 `flutter build ios`가 `Runner.xcworkspace`·`project.xcworkspace`의 `xcshareddata/swiftpm/Package.resolved`를 만든다(아직 커밋하지 않음)
 
 ## 알려진 문서 불일치
@@ -154,4 +167,4 @@ CI: `.github/workflows/label-sync.yml`만 있으며 빌드·테스트를 실행�
 
 ---
 
-Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-FOLLOWUP-001 (share_plus; state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (Pretendard font asset; state at 5ee6eef). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (speech_to_text, permission_handler; state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (geolocator, KAKAO_REST_API_KEY, iOS release build procedure; state at 2d84a91).
+Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-FOLLOWUP-001 (share_plus; state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (Pretendard font asset; state at 5ee6eef). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (speech_to_text, permission_handler; state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (geolocator, KAKAO_REST_API_KEY, iOS release build procedure; state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (flutter_local_notifications, timezone, url_launcher, ROUTINES_FILE, Android desugaring and boot receivers; state at 36d8f33).

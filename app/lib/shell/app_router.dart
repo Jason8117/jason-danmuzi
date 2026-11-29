@@ -12,6 +12,7 @@ import '../features/history/history_screen.dart';
 import '../features/inbox/inbox_screen.dart';
 import '../features/me/me_screen.dart';
 import '../features/places/place_search_screen.dart';
+import '../features/routines/routine_detail_screen.dart';
 import '../features/settings/settings_screen.dart';
 import 'kind_registration.dart';
 import 'routes.dart';
@@ -74,6 +75,12 @@ final routerProvider = Provider<GoRouter>((ref) {
                 name: RouteNames.task,
                 builder: (context, state) =>
                     TaskDetailRoute(taskId: state.pathParameters['id']!),
+              ),
+              GoRoute(
+                path: '/routines/:id',
+                name: RouteNames.routine,
+                builder: (context, state) =>
+                    RoutineDetailScreen(routineId: state.pathParameters['id']!),
               ),
             ],
           ),

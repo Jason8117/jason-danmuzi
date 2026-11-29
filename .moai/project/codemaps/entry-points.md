@@ -4,13 +4,14 @@
 
 최상위 `await`로 차례대로 실행된다.
 
-1. `loadConfig()` — 환경 변수를 zod로 검증하고 `provider`(`simulated` | `kat`)와 `llm`(`openai` | `heuristic`)을 정한다. `CALL_PROVIDER=kat`인데 필수 변수가 빠졌거나, `kat`인데 `API_TOKEN`이 없으면 여기서 예외로 멈춘다.
+1. `loadConfig()` — 환경 변수를 zod로 검증하고 `provider`(`simulated` | `kat`)와 `llm`(`openai` | `heuristic`)을 정한다. `CALL_PROVIDER=kat`인데 필수 변수가 빠졌거나, `kat`인데 `API_TOKEN`이 없으면 여기서 예외로 멈춘다. SPEC-ROUTINE-001부터 실제 반복 파일 경로 `routinesFile`(`ROUTINES_FILE`, 없으면 `DATA_FILE` 옆 `routines.json`)도 여기서 계산하며, `DATA_FILE`과 같은 경로면 예외로 멈춘다(메시지에 경로 없음).
 2. `JsonFileTaskStore.open(config.DATA_FILE)` — 파일을 읽어 메모리에 올린다. 파일이 없으면(`ENOENT`) 빈 저장소로 시작하고, 그 밖의 읽기·파싱 오류는 그대로 던진다. `version`이 없는 옛 레코드는 0으로 채운다.
-3. `createContainer(config, store, logger)` — `EventBus`, 두뇌, 제공자, `CallService`를 만들고 `{ calls, bus, providerRoutes, realCalls, places }`를 돌려준다. `providerRoutes`는 제공자가 선언한 라우트(KAT 모드에서만), `places`는 SPEC-PLACE-001의 장소 검색이다(`KAKAO_REST_API_KEY`가 있으면 카카오, 없고 시뮬레이션이면 연습용, 없고 실제 통화면 `undefined`).
-4. `calls.recoverInterruptedTasks()` — 재시작 전에 끝나지 않은 작업을 정리한다(`data-flow.md` 「재시작 복구」).
-5. `buildApp({ config, calls, bus, providerRoutes, realCalls, places })` — Fastify 인스턴스를 만들고 라우트를 등록한다.
-6. `API_TOKEN`이 없으면 API가 열려 있다는 경고를 남긴다.
-7. `app.listen({ port, host })` 후 `"CallMate server ready"` 로그(제공자, 두뇌, 포트, `PUBLIC_BASE_URL`의 호스트만, SPEC-PLACE-001부터 `placeSearch: "kakao" | "simulated" | "off"` — 키 값은 없음).
+3. `JsonFileRoutineStore.open(config.routinesFile)` — 반복 파일을 읽는다(SPEC-ROUTINE-001). 없으면 빈 목록, JSON이 아니면 기동 실패, 모양이 틀린 항목은 개수만 경고하고 건너뛴다. 바뀔 때마다 바로 쓰므로 종료 때 flush가 없다.
+4. `createContainer(config, store, logger, routineStore)` — `EventBus`, 두뇌, 제공자, `CallService`, `RoutineService`를 만들고 `{ calls, bus, providerRoutes, realCalls, places, routines }`를 돌려준다. `providerRoutes`는 제공자가 선언한 라우트(KAT 모드에서만), `places`는 SPEC-PLACE-001의 장소 검색이다(`KAKAO_REST_API_KEY`가 있으면 카카오, 없고 시뮬레이션이면 연습용, 없고 실제 통화면 `undefined`).
+5. `calls.recoverInterruptedTasks()` — 재시작 전에 끝나지 않은 작업을 정리한다(`data-flow.md` 「재시작 복구」).
+6. `buildApp({ config, calls, bus, providerRoutes, realCalls, places, routines })` — Fastify 인스턴스를 만들고 라우트를 등록한다.
+7. `API_TOKEN`이 없으면 API가 열려 있다는 경고를 남긴다.
+8. `app.listen({ port, host })` 후 `"CallMate server ready"` 로그(제공자, 두뇌, 포트, `PUBLIC_BASE_URL`의 호스트만, SPEC-PLACE-001부터 `placeSearch: "kakao" | "simulated" | "off"` — 키 값은 없음, SPEC-ROUTINE-001부터 반복 개수 `routines` — 제목·주소는 없음).
 
 종료: `SIGINT`·`SIGTERM`을 한 번씩 받으면 `app.close()` → `store.flush()`(대기 중인 저장을 즉시 기록) → `process.exit(0)`. 진행 중인 통화를 끊거나 승인을 정리하는 단계는 없다.
 
@@ -19,9 +20,9 @@
 등록 순서:
 
 1. `@fastify/formbody`, `@fastify/websocket`(`maxPayload` 1MiB). 본문 한도는 64KiB.
-2. `CORS_ORIGINS`가 있으면 `@fastify/cors`(메서드 GET, POST, DELETE).
+2. `CORS_ORIGINS`가 있으면 `@fastify/cors`(메서드 GET, POST, DELETE). 그래서 반복 고치기·멈추기·다시 켜기도 `POST`다(SPEC-ROUTINE-001).
 3. `preParsing` 훅: 제공자가 `rawBody: true`로 선언한 HTTP 라우트(KAT는 `/kat/status`)의 원문 본문을 `rawBody`에 보관한다. 서명이 원문 바이트 기준이기 때문이다(`registerProviderRoutes`).
-4. 오류 처리기: `PlaceSearchError` → 502 `place_search_failed`(`request.log.error`보다 먼저 잡아 종류·상태 코드만 경고로 남기고 `Cache-Control: no-store`, SPEC-PLACE-001), `ZodError` → 400 `invalid_request`, `ServiceError` → 자체 코드, `InvalidTransitionError` → 409 `invalid_state`, 그 밖의 4xx → `bad_request`, 나머지 → 500 `internal`.
+4. 오류 처리기: `PlaceSearchError` → 502 `place_search_failed`(`request.log.error`보다 먼저 잡아 종류·상태 코드만 경고로 남기고 `Cache-Control: no-store`, SPEC-PLACE-001), `ZodError` → 400 `invalid_request`, `ServiceError` → 자체 코드, `RoutineError` → 자체 상태·코드(`request.log.error`보다 먼저, 고정 문구, SPEC-ROUTINE-001), `InvalidTransitionError` → 409 `invalid_state`, 그 밖의 4xx → `bad_request`, 나머지 → 500 `internal`.
 5. `onRequest` 훅: `/v1/`로 시작하고 `API_TOKEN`이 설정된 경우에만 토큰을 `timingSafeEqual`로 비교한다. `/v1/stream`만 `?token=`도 받는다. 요청 로그에서는 `token=` 값을 `***`로 가린다.
 
 ## 라우트
@@ -41,7 +42,12 @@
 | `POST /v1/tasks/:id/cancel` | `calls.cancel()` |
 | `POST /v1/tasks/:id/approvals/:approvalId` | `ApprovalDecisionBody`(`decision`, 선택적 `comment`) → `calls.respondToApproval()` |
 | `DELETE /v1/tasks/:id` | `calls.delete()` → 204 |
-| `WS /v1/stream` | 연결 즉시 `snapshot` 전송 → `bus.subscribe`로 이후 이벤트 전달 → 25초마다 ping → 닫히면 구독·타이머 해제 |
+| `GET /v1/routines` | `routines.list()` → `{ routines }`. `AppDeps.routines`가 없으면 `/v1/routines` 경로 여섯이 모두 등록되지 않아 404(옛 서버와 같음, 앱의 반복 묶음은 이때 지금 문장만 보임) (SPEC-ROUTINE-001) |
+| `POST /v1/routines` | `RoutineInputBody` 검증 → `routines.create()`(한도 409 `routine_limit`) → 201 |
+| `POST /v1/routines/:id` | `RoutineParams`·`RoutinePatchBody` 검증 → `routines.update()`(없으면 404 `routine_not_found`) |
+| `POST /v1/routines/:id/pause`·`/resume` | `routines.pause()`·`resume()`. 이미 그 상태면 판·이벤트 없이 그대로 돌려줌 |
+| `DELETE /v1/routines/:id` | `routines.delete()` → 204 |
+| `WS /v1/stream` | 연결 즉시 `snapshot` 전송(작업만, SPEC-ROUTINE-001에서도 불변) → `bus.subscribe`로 이후 이벤트 전달(`routine.updated`·`routine.deleted` 포함) → 25초마다 ping → 닫히면 구독·타이머 해제 |
 
 ### 제공자 선언 라우트 (`registerProviderRoutes`)
 
@@ -68,7 +74,8 @@
 1. `WidgetsFlutterBinding.ensureInitialized()`
 2. `registerKolbiFontLicenses()` — Pretendard OFL 문구를 앱 라이선스 목록에 등록(SPEC-SHELL-001)
 3. `SharedPreferences.getInstance()`와 `initializeDateFormatting('ko')`를 동시에 기다린다.
-4. `ProviderScope`에서 `sharedPreferencesProvider`를 로드된 인스턴스로 덮어쓴 뒤 `CallMateApp`을 실행한다.
+4. `sharedPreferencesProvider`를 로드된 인스턴스로 덮어쓴 `ProviderContainer`를 만들고 `UncontrolledProviderScope`로 `CallMateApp`을 실행한다(SPEC-ROUTINE-001에서 `ProviderScope`를 바꿈: 아래 시작 작업이 위젯 트리 밖에서 같은 컨테이너를 쓰기 위함).
+5. 첫 프레임 뒤 `startRoutines(container)`(`shell/routine_feed.dart`): OS 알림 상태와 반복 목록을 읽어 예약을 맞추고(`alarmPlanFor` → `replaceAll`), 알림 누름 구독과 알림으로 켜진 경우의 누름 처리(`handleReminderTap`)를 시작한다. 위젯 시험은 `CallMateApp`만 띄우므로 이 길을 지나지 않는다.
 
 ### `app/lib/app.dart`
 
@@ -84,6 +91,7 @@
 | `/calls/new` | 오늘(0) | 경로만 남음. SPEC-ASSIST-001부터 오늘에 [직접 입력하기]가 없고, 비서에서 여는 직접 입력은 `/assistant/new`다 |
 | `/plan` | 오늘(0) | 결과의 [다시 걸기](`PlanDraft.fromTask`). 비서의 보내기는 `/assistant/plan`으로 감 |
 | `/inbox` | 업무(1) | 업무 탭 누름, `openTab(tasks)`(브리핑 "업무 보기 →"), `openTask`의 첫 단계 |
+| `/routines/:id` | 업무(1) | 업무 탭 반복 카드, 알림 누름(지워졌거나 멈췄거나 주소가 없거나 열 수 없거나 목록이 2초 안에 확인되지 않을 때), 열기 실패("정한 곳을 열지 못했어요"). 모두 `openRoutine`(SPEC-ROUTINE-001) |
 | `/calls/:id` | 업무(1) | `openTask`(오늘·업무·기록의 작업 행, [이대로 시작] 뒤, 직접 입력 저장 뒤, 승인 스낵바 「답하기」) |
 | `/history` | 기록(2) | 기록 탭 누름, 업무의 "끝난 업무는 기록에서 볼 수 있어요"(`openTab(history)`) |
 | `/me` | 내 정보(3) | 내 정보 탭 누름 |
@@ -112,4 +120,4 @@
 
 ---
 
-Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91).
+Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (state at 36d8f33).

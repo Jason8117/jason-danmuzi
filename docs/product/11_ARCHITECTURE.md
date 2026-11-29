@@ -5,6 +5,7 @@
 - 근거: 현재 코드(인용한 `path:line`은 2026-11-26 작업 트리 기준), `docs/planning/03_SERVICE_FEATURE_PLAN.md`(이하 "03"), `docs/planning/04_DESIGN_PLAN.md`(이하 "04"), `docs/04_SDK_ADDON_PLATFORM_ARCHITECTURE.md`(이하 "SDK 제안"), `.moai/project/{product,structure,tech}.md`.
 - 표기: **가정**은 근거 없이 둔 설계 전제, **검증 필요**는 외부 계약(허브, A2A 세부 필드, 외부 API)과 맞춰 보아야 하는 항목이다. 코드 조각은 모양을 보이기 위한 설계용 의사 코드이며 최종 이름은 각 SPEC의 run 단계에서 정한다.
 - 개정 이력
+  - 2026-11-29: SPEC-ROUTINE-001 sync. §2.5 구현 표에 `/routines/:id`, SPEC-ROUTINE-001 구현 문단(반복 화면, 알림·주소 열기 포트와 어댑터, 맞추기, 누름, 권한, 플랫폼 설정)을 더함. §3.4 `kind` 행을 OD-9대로 고침(서버 필드는 회차 작업이 생기는 SPEC으로 미룸). §3.5 반복 행, §4.4를 실제 경로 모양·저장 파일·한도·`routine.deleted`로 고침. S-9를 더함.
   - 2026-11-28: SPEC-PLACE-001 sync. §2.5 구현 표에 `/assistant/places`, SPEC-PLACE-001 구현 문단(장소 선택·상세, 위치 포트, 패키지 경계, 권한 선언, 계획 카드, 대표번호 표시)을 더함. §4.3을 실제 포트 모양(번호 판정을 제공자가 아니라 `placeSearch.ts`에서), 확인된 카카오 필드, 키 없는 실제 통화 서버의 꺼짐(OD-2), 접수 응답의 `placeQuery`(0.2.0)로 고침. S-2에 증명 시험을 적음.
   - 2026-11-28: SPEC-ASSIST-001 sync. §2.5 구현 표에 비서 자식 경로 셋과 `/calls/:id/live`를 더하고 이동 규칙을 실제 함수로 고침(`submitFromAssistant` 삭제), SPEC-ASSIST-001 구현 문단(받아쓰기 포트·플랫폼 어댑터, 패키지 경계, 권한 선언, OD-2 Android 편차)을 더함. AD-10 보강을 자식 경로 방식으로 바꿈.
   - 2026-11-27: SPEC-SHELL-001 sync. §2.5에 구현된 셸 경로·이름·갈래와 탭 사이 이동 규칙(SHELL research R1)을 더하고, AD-10에 "셸 밖 경로 위에 탭 경로를 `push`하지 않는다"를 보강.
@@ -208,6 +209,7 @@ app/lib/
 | `/assistant` | `assistant` | 셸 밖(루트) | SCR-A01 AI 비서(SPEC-ASSIST-001이 SHELL의 임시 화면을 바꿈) |
 | `/assistant/plan`·`/assistant/settings`·`/assistant/new` | `assistant-plan`·`assistant-settings`·`assistant-new` | 셸 밖(비서 자식) | 계획 카드·설정·직접 입력(탭 경로와 같은 화면 위젯, SPEC-ASSIST-001) |
 | `/assistant/places` | `assistant-places` | 셸 밖(비서 자식) | SCR-H02 장소 선택(SPEC-PLACE-001) |
+| `/routines/:id` | `routine` | 업무 | SCR-T07 반복 상세(SPEC-ROUTINE-001) |
 | `/calls/:id/live` | `live-call` | 셸 밖(루트) | SCR-T08 통화 중(SPEC-ASSIST-001) |
 
 - 배치: `app/lib/shell/`에 `app_router.dart`(유일한 `GoRouter`), `routes.dart`(`RouteNames`, `AppTab`), `navigation.dart`, `tab_scaffold.dart`, `kind_registration.dart`, `task_feed.dart`, `request_intake.dart`(SPEC-ASSIST-001; SHELL의 `assistant_placeholder.dart`는 지움). 옛 `core/router/app_router.dart`는 `routerProvider`를 다시 내보내기만 한다. 위 계약의 "경로 정의를 돌려주는 함수"는 만들지 않았고, 셸 라우터가 기능 화면을 직접 등록한다.
@@ -237,6 +239,17 @@ app/lib/
 - 위치: "근처" 부탁에서만, 처음이면 사전 안내 → [계속] → OS 창. 대략 위치(`LocationAccuracy.low`)를 10초 제한으로 한 번 읽어 그 검색 요청 하나에만 싣고 저장하지 않는다. 거부·실패·시간 초과면 "동네 이름을 알려 주세요" 칸, 다시 묻지 않음이면 [설정 열기]. 권한 선언은 iOS `NSLocationWhenInUseUsageDescription`, Android `ACCESS_COARSE_LOCATION`뿐이다. iOS 배포 빌드는 `BYPASS_PERMISSION_LOCATION_ALWAYS=1`을 환경 변수로 주고 깨끗한 상태에서 만든다(SPEC-PLACE-001 `design.md` D11, `README.md` 「iOS 배포 빌드」).
 - 계획 카드·오늘: 번호 출처 "검색 결과"(`PhoneSource.search`, 앱 전용 값), 통화 언어·내 이름 두 행을 한 줄로 접되 두 글자를 각각 누를 수 있게 둠(OD-10). 오늘과 비서 글로 입력 모드의 묶음 제목 "최근 통화한 곳"은 "최근 장소"로 바꿈.
 - 번호 표시: 서버 `checkTargetNumber`는 `1588-0000`을 `+15880000`으로 판정한다(서버 동작은 그대로). `kolbi_core` `formatPhone`이 `+1` 뒤 7자리이고 첫 숫자가 5·6·8인 값을 `1588-0000`처럼 보이게 고쳤고, `formatPhone`을 쓰는 모든 화면에 적용된다.
+
+**SPEC-ROUTINE-001 구현(2026-11-29).**
+
+- 배치: `app/lib/features/routines/`에 반복 목록 상태(`routines_controller.dart`), 업무 탭 반복 묶음·카드(`routine_group.dart`, CMP-24), 설정 시트(`routine_sheet.dart`, SCR-H06·CMP-25), 반복 상세(`routine_detail_screen.dart`, SCR-T07), 알림 사전 안내(`notification_consent_sheet.dart`, CMP-23), 예약기 포트 `alarms/notification_scheduler.dart`와 어댑터 `alarms/platform_notification_scheduler.dart`, 주소 열기 포트 `alarms/url_opener.dart`와 어댑터 `alarms/platform_url_opener.dart`. 셸 다리는 `shell/routine_feed.dart`(공급자, 실시간 반복 이벤트, 누름 처리, 앱 시작). 모델·`RoutinesRepository`·순수 함수(`nextOccurrence`, `alarmPlanFor`, `reminderTextFor`, `scheduleLabel`, `openUrlCheck`, `reminderDraftFor`)는 `kolbi_core`.
+- 만드는 길(OD-3): 업무 탭 [반복 알림 만들기]와, 비서에 "매일 밤 9시에 ○○앱 출석 알려 줘"처럼 말하면 `reminderDraftFor`가 알아보고 채운 H06. 비서 분기는 보내기 맨 앞(프로필 확인·`/v1/intake`보다 먼저)이고 문장은 서버로 가지 않는다.
+- 맞추기(설계 D5·D8): 앱 시작, 목록 읽기, 앱의 변경, 실시간 `routine.updated`·`routine.deleted`, 재연결(목록을 새로 읽음), T07 열기마다 `alarmPlanFor` → `replaceAll`. 계획은 반복 하나에 많아야 6개, 전체 60개 이하(iOS 64개 한도 안, OD-11 10개). `replaceAll`은 예약만 지우는 `cancelAllPendingNotifications()` 뒤 다시 걸기다. 설계가 대안으로 적은 id별 `cancel`과 `cancelAll()`은 이미 떠 있는 알림까지 지우는 것을 플러그인 소스로 확인해 쓰지 않았다(설계와 다른 점, 뜻은 같음).
+- 누름(설계 D9.5): payload의 `routineId`만 쓰고, 주소는 늘 반복 목록의 값을 `openUrlCheck`로 다시 본다. 목록이 2초 안에 확인되지 않거나 지워졌거나 멈춘 반복이면 열지 않고 T07. 열기 실패면 T07과 "정한 곳을 열지 못했어요".
+- 권한(OD-7): 첫 반복 저장 뒤 목적 안내 → OS 요청 한 번. "물었음"은 `SharedPreferences` `routines.notificationAsked`이고 다시 묻지 않는다. `permission_handler`는 쓰지 않는다. 22.3.3에 알림 설정을 여는 API가 없어 [설정 열기] 없이 안내 문장만 둔다.
+- 패키지 경계: `flutter_local_notifications` 22.3.3·`timezone` 0.11.2·`url_launcher` 6.3.3(모두 BSD 계열, 판 고정)은 앱 의존이며 어댑터 두 파일만 가져온다(`architecture_test.dart`가 검사). `kolbi_core`·`kolbi_ui`는 이 패키지들을 모른다. 웹과 플러그인이 없는 환경은 `unsupported`로 끝나고 반복 관리만 된다.
+- 플랫폼 설정: Android `RECEIVE_BOOT_COMPLETED`와 플러그인 수신기 둘, 디슈가링(`desugar_jdk_libs` 2.1.4), 부정확 알람만(정확한 알람 권한 없음, OD-2). iOS는 `AppDelegate.swift`에 알림 센터 위임 한 줄, `Info.plist` 변경 없음. Android debug 빌드는 기존 `permission_handler_android`의 `compileSdk` 37 요구로 실패하며(SDK 미설치) 소유자 결정으로 남았다.
+- 앱 시작: `main.dart`는 `ProviderContainer` + `UncontrolledProviderScope`로 띄우고 첫 프레임 뒤 `startRoutines`를 부른다.
 
 ---
 
@@ -297,7 +310,7 @@ abstract interface class TaskKindPresenter {
 
 | 항목 | 서버 변경 | 호환 규칙 |
 |---|---|---|
-| `kind` 필드 | `CallTask`에 `kind?: "call"` 추가(SPEC-SHELL-001은 읽기 쪽 기본값만, 서버 필드는 SPEC-ROUTINE-001에서 `reminder`와 함께 추가) | 저장된 옛 작업과 응답에 `kind`가 없으면 `call`로 읽는다 |
+| `kind` 필드 | `CallTask`에 `kind?: "call"` 추가. SPEC-SHELL-001은 읽기 쪽 기본값만 두었다. **개정(2026-11-29, SPEC-ROUTINE-001 OD-9)**: 서버 필드는 회차마다 작업이 생기는 SPEC(03 F-ROUT-04 반복 전화)으로 미룬다. SPEC-ROUTINE-001은 앱 등록부에만 `reminder`(`ReminderTaskKind`, 종 아이콘 행)를 등록했고 `CallTask`와 `/v1` 응답은 한 글자도 바뀌지 않았다 | 저장된 옛 작업과 응답에 `kind`가 없으면 `call`로 읽는다 |
 | 상태 이름 | `/v1`의 9개 상태 문자열은 바꾸지 않는다 | 03 §7.5의 목표 상태(`awaiting_confirmation`, `running`+`phase`, `waiting_user`)는 **앱 쪽 해석 계층**에서 먼저 만든다. `in_progress` + `pending` 승인 = `waiting_user(decision)`처럼 읽는다 |
 | `/platform/v1` | 목표 상태 이름을 공개 DTO에서 처음부터 쓴다 | `/v1`은 내부 API로 남고, 공개 계약만 새 이름을 쓴다(SDK 제안 §6 "서버 구조체를 그대로 공개하지 않는다") |
 | 서버 전이 표 | 이번 계획에서 `stateMachine.ts`를 바꾸지 않는다 | 서버 상태 이름 전환은 Phase 0 SPEC(사용자별 저장소와 같이)에서 저장 형식 이관과 함께 한다 |
@@ -324,7 +337,7 @@ abstract interface class TaskKindPresenter {
 | 내 차례 | `in_progress`·`dialing`·`ringing`이면서 `pending` 승인이 있음, 또는 `awaiting_approval` | 만료가 가까운 순 |
 | 진행 중 | `planning`, `dialing`, `ringing`, `in_progress`(대기 승인 없음), `summarizing` | 최근 갱신 순 |
 | 끝남 | `completed`, `failed`, `canceled` | 최근 순, 새 결과 점 |
-| 반복 | `Routine` 목록(SPEC-ROUTINE-001 전까지 빈 묶음 안내 한 줄) | 다음 실행 시각 순 |
+| 반복 | `Routine` 목록(`GET /v1/routines`, SPEC-ROUTINE-001에서 구현. 목록이 오기 전·실패·옛 서버면 안내 한 줄) | 다음 알림 시각 순, 멈춘 것 뒤(`kolbi_core` `routineGroupOrder`) |
 
 작업함 배지 = 내 차례 개수(04 §6.1). 이 계산은 순수 함수로 `kolbi_core`에 두어 앱과 SDK가 같이 쓴다.
 
@@ -418,9 +431,15 @@ export interface PlaceCandidate {
 
 ### 4.4 반복 — `routines`
 
-- `Routine{id, kind: "reminder", title, schedule{freq: daily|weekly|monthly, time, weekdays?, dayOfMonth?, tz: "Asia/Seoul"}, openUrl?, enabled, createdAt, version}`.
-- 새 내부 경로 `/v1/routines`(목록·만들기·고치기·일시정지·지우기). 실시간 채널에는 `routine.updated` 이벤트를 더한다. 앱의 옛 버전은 모르는 이벤트를 무시한다(`calls_repository.dart:78-86`의 `_ => null`).
-- 이번 계획에서 알림은 기기 로컬 알림으로 예약한다(푸시 기반은 Phase 0). 서버 스케줄러가 회차 작업을 만드는 일(03 F-ROUT-04 반복 전화)은 후속이다.
+**구현(SPEC-ROUTINE-001, 2026-11-29).** 실제 모양은 `server/src/routines/types.ts`다.
+
+- `Routine{id, kind: "reminder", title(1~40자), schedule{freq: daily|weekly|monthly, time "HH:mm", weekdays?(1~7, 정렬·중복 제거), dayOfMonth?(1~31), tz: "Asia/Seoul"}, openUrl: string | null, enabled, createdAt, updatedAt, version}`. 계획 때 모양에 `updatedAt`이 더해졌고 `openUrl`은 빈 값이면 `null`이다.
+- 경로 여섯: `GET /v1/routines` → `{routines}`, `POST /v1/routines`(201), `POST /v1/routines/:id`(고치기), `POST /v1/routines/:id/pause`, `POST /v1/routines/:id/resume`, `DELETE /v1/routines/:id`(204). CORS 허용 메서드와 앱 `ApiClient`가 `GET`·`POST`·`DELETE`뿐이라 고치기·멈추기도 `POST`다. `AppDeps.routines`가 없으면 경로를 등록하지 않아 404이고, 앱은 그때 옛 서버로 보고 안내 한 줄만 보인다.
+- 한도: 10개(멈춘 것 포함, OD-11). 11번째는 409 `routine_limit`. 없는 id는 404 `routine_not_found`. 오류 문구는 고정이며 입력 값을 되풀이하지 않는다.
+- 저장: 작업 파일과 따로 `routines.json`(기본은 `DATA_FILE`과 같은 폴더, `ROUTINES_FILE`로 바꿈). `loadConfig`가 실제 경로를 한 번 계산하고 `DATA_FILE`과 같으면 기동을 거절한다. 바뀔 때마다 바로 쓰고(임시 파일 + `rename`), 변경 연산은 Promise 사슬 하나로 직렬화하며, 저장이 성공한 뒤에만 메모리를 바꾸고 이벤트를 발행한다. 실패하면 500 `routine_save_failed`. `store/taskStore.ts`와 종료 절차는 바뀌지 않았다.
+- 실시간: `routine.updated`(반복 전체 값)와 `routine.deleted`(`routineId`). 연결 때 스냅숏은 그대로 작업만 담고, 앱은 다시 이어질 때 목록을 새로 읽는다(OD-10). 옛 앱은 모르는 이벤트를 버린다(`CallsRepository.parseEvent`의 `_ => null`, 시험으로 고정). 기존 `/v1` 응답과 스냅숏이 바뀌지 않음은 `server/src/http/routines.test.ts`가 고정한다.
+- 서버는 알림 시각을 계산하지 않는다. 다음 알림 시각(서울 고정, 짧은 달은 말일)과 예약 계획은 앱 `kolbi_core`의 순수 함수이고, 알림은 기기 로컬 알림이다(푸시 기반은 Phase 0). 서버 스케줄러가 회차 작업을 만드는 일(03 F-ROUT-04 반복 전화)은 후속이다.
+- 구조 규칙(`architecture.test.ts`): `routines/`는 `providers`·`brain`·`services`·`places`를 가져오지 않고, `http`는 구체 반복 저장소를 모르며, 반복 데이터에 `any`를 쓰지 않는다. 위 §4.2 표의 "`store` 포트"는 작업 저장소가 아니라 반복 모듈 안의 `RoutineStore` 포트로 구현되었다.
 
 ### 4.5 실행 채널 — `TaskChannel`
 
@@ -725,6 +744,7 @@ KolbiApprovalCard(approval: a, now: clock, onDecide: (approve, comment) async =>
 | S-6 | 로그에 토큰, 대화 내용, 전화번호 원문을 남기지 않는다(마스킹 함수 재사용) | EPIC D6 |
 | S-7 | 공개 API는 매 요청 principal과 자원 소유를 검사한다. 다른 tenant의 자원은 404 | SDK 제안 §5 |
 | S-8 | 일회용 티켓·위임 토큰은 짧은 만료, `jti` 재사용 방지 | §5.5, §6.1 |
+| S-9 | 반복 알림의 제목·주소를 서버 로그에 남기지 않고, 잠금 화면 알림에는 가린 제목과 고정 본문만 싣는다(금액·전화번호·주소 없음). 누르면 여는 주소는 `https://` 사이트와 거절 목록 밖의 앱 주소만이며, 서버가 저장 전에, 앱이 열기 직전에 같은 표로 다시 본다(SPEC-ROUTINE-001 REQ-006·REQ-008·REQ-012, OD-5·OD-8) | 04 §13.3, 03 F-ROUT-01 |
 
 ---
 

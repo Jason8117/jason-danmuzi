@@ -59,18 +59,18 @@
 
 ### `events/eventBus.ts`
 
-공개 인터페이스: `ServerEvent`(`task.updated` | `task.deleted`), `class EventBus { publish; subscribe → unsubscribe }`.
+공개 인터페이스: `ServerEvent`(`task.updated` | `task.deleted` | SPEC-ROUTINE-001의 `routine.updated` | `routine.deleted`), `class EventBus { publish; subscribe → unsubscribe }`.
 
-사용처: `container.ts`(생성), `callService.ts`(발행), `http/app.ts`(`/v1/stream` 구독).
+사용처: `container.ts`(생성), `callService.ts`·`routines/routineService.ts`(발행), `http/app.ts`(`/v1/stream` 구독, 반복 이벤트도 그대로 전달).
 
 ### `http/`
 
 | 파일 | 공개 인터페이스 | 사용처 |
 |---|---|---|
 | `app.ts` | `AppDeps`, `buildApp(deps)` | `index.ts`, `app.test.ts` |
-| `schemas.ts` | `CreateTaskBody`, `ApprovePlanBody`, `ApprovalDecisionBody`, `TaskParams`, `ApprovalParams`, `PlaceSearchBody` (zod) | `app.ts` |
+| `schemas.ts` | `CreateTaskBody`, `ApprovePlanBody`, `ApprovalDecisionBody`, `TaskParams`, `ApprovalParams`, `PlaceSearchBody`, `RoutineInputBody`·`RoutinePatchBody`·`RoutineParams`(SPEC-ROUTINE-001, `routines/openUrl.ts`의 `checkOpenUrl`을 씀) (zod) | `app.ts` |
 
-`AppDeps`에 SPEC-PLACE-001이 `places?: PlaceSearch | null`(없으면 `/v1/places/search`가 503)과 시험용 로그 스트림 옵션을 더했다. 스트림은 운영 serializer와 `info` 수준 위에 더하기만 한다.
+`AppDeps`에 SPEC-PLACE-001이 `places?: PlaceSearch | null`(없으면 `/v1/places/search`가 503)과 시험용 로그 스트림 옵션을 더했다. 스트림은 운영 serializer와 `info` 수준 위에 더하기만 한다. SPEC-ROUTINE-001이 `routines?: RoutineService`를 더했고, 없으면 `/v1/routines` 경로를 등록하지 않는다(404, 옛 서버와 같음). `app.ts`는 `RoutineService`(타입)와 `RoutineError`만 알고 구체 저장소는 모른다.
 
 ### `places/` (SPEC-PLACE-001)
 
@@ -83,12 +83,23 @@
 | `kakaoLocalPlaceSearch.ts` | `KakaoLocalOptions`(`apiKey`, `baseUrl?`, 주입 `fetch?`, `logger`), `KakaoLocalPlaceSearch` — 키워드 검색 요청, zod 응답 스키마, 상태 코드·형식 오류를 `PlaceSearchError` 종류로(401·403은 로그의 `status`로 구분) | `container.ts` |
 | `simulatedPlaceSearch.ts` | `SimulatedPlaceSearch` — 연습용 후보 5곳, 결정적, 네트워크 없음 | `container.ts` |
 
+### `routines/` (SPEC-ROUTINE-001)
+
+책임: 반복 알림 정의의 검증·저장·변경과 이벤트 발행. 알림 자체는 앱이 기기에 예약하며 서버는 시각을 계산하지 않는다. 가져오는 것은 `events/eventBus.ts`(타입), `logger.ts`, `zod`, Node 내장뿐이고 `providers`·`brain`·`services`·`places`는 가져오지 않는다(`architecture.test.ts` "routines module stays out of providers, brain, services and places"). 제목·주소는 로그에 쓰지 않는다.
+
+| 파일 | 공개 인터페이스 | 사용처 |
+|---|---|---|
+| `types.ts` | `RoutineFreq`, `RoutineSchedule`, `Routine`, `RoutineInput`, `RoutinePatch`, `MAX_ROUTINES`(10), `RoutineError(statusCode, code, message)` | 모듈 안, `events/eventBus.ts`(타입), `http/app.ts`(`RoutineError` → 상태) |
+| `openUrl.ts` | `checkOpenUrl(value)` — `https://` 사이트와 거절 목록 밖의 `scheme://` 앱 주소만, 빈 값은 `null`, 예외 없음(공유 29줄 표) | `http/schemas.ts` |
+| `routineStore.ts` | `RoutineStoreFs`(주입 가능한 파일 함수), `RoutineStore{initial, save}`, `InMemoryRoutineStore`, `JsonFileRoutineStore.open(path, {fs?, logger?})` — 바로 쓰기(임시 파일 + `rename`), 깨진 JSON은 기동 실패, 모양 틀린 항목은 `{skipped}`만 경고, 쓰기 실패는 `{path, code}`만 | `container.ts`(`InMemoryRoutineStore` 기본값), `index.ts`(`JsonFileRoutineStore`) |
+| `routineService.ts` | `RoutineService(store, bus, {now?})`: `list`, `create`, `update`, `pause`, `resume`, `delete` — Promise 사슬 하나로 직렬화, 저장 성공 뒤에만 메모리 교체·발행, 바뀐 것이 없으면 판·이벤트 없음, 409 `routine_limit`·404 `routine_not_found`·500 `routine_save_failed` | `container.ts`, `http/app.ts`(타입) |
+
 ### 최상위 파일
 
 | 파일 | 공개 인터페이스 | 사용처 |
 |---|---|---|
-| `config.ts` | `AppConfig`(env 필드 + `provider`, `llm`; SPEC-PLACE-001에서 `KAKAO_REST_API_KEY`·`KAKAO_LOCAL_BASE_URL`), `loadConfig(env)` | `index.ts`, `container.ts`, `http/app.ts`(타입) |
-| `container.ts` | `Container { calls; bus; providerRoutes?; realCalls; places? }`, `createContainer(config, store, log)` — 장소 제공자 선택(키 → 카카오, 키 없음 + 시뮬레이션 → 연습용, 키 없음 + 실제 통화 → 없음) | `index.ts` |
+| `config.ts` | `AppConfig`(env 필드 + `provider`, `llm`; SPEC-PLACE-001에서 `KAKAO_REST_API_KEY`·`KAKAO_LOCAL_BASE_URL`; SPEC-ROUTINE-001에서 `ROUTINES_FILE`과 계산된 `routinesFile`, `DATA_FILE`과 같으면 예외), `loadConfig(env)` | `index.ts`, `container.ts`, `http/app.ts`(타입) |
+| `container.ts` | `Container { calls; bus; providerRoutes?; realCalls; places?; routines }`, `createContainer(config, store, log, routineStore = new InMemoryRoutineStore())` — 장소 제공자 선택(키 → 카카오, 키 없음 + 시뮬레이션 → 연습용, 키 없음 + 실제 통화 → 없음), 같은 `EventBus`로 `RoutineService` 조립(SPEC-ROUTINE-001) | `index.ts` |
 | `logger.ts` | `Logger` 인터페이스, `logger` | `index.ts`, `container.ts` |
 | `index.ts` | 없음(진입점) | — |
 
@@ -153,13 +164,31 @@ AI 비서 화면(SCR-A01)과 받아쓰기. `features/calls`를 가져오지 않�
 | `location/location_reader.dart` | 포트 `LocationReader`(`access`, `request`, `readOnce(timeLimit:)`, `openSettings`), `LocationAccess`(`notDetermined`·`granted`·`denied`·`deniedForever`·`unavailable`) | 컨트롤러, `shell/place_search.dart` |
 | `location/platform_location_reader.dart` | `PlatformLocationReader`(geolocator 14.1.2 어댑터, `LocationAccuracy.low`, iOS·Android 밖이나 플러그인이 없으면 `unavailable`, `checkPermission`의 `denied`는 "아직 안 물음"으로 읽음) | `shell/place_search.dart` |
 
+### `features/routines/` (SPEC-ROUTINE-001)
+
+반복 알림 화면과 로컬 알림. `features/calls`·`features/assistant`를 가져오지 않고 저장소·예약기·주소 열기 공급자는 `shell/routine_feed.dart`, 이동은 `shell/navigation.dart`로 한다. `flutter_local_notifications`·`timezone`은 `alarms/platform_notification_scheduler.dart`, `url_launcher`는 `alarms/platform_url_opener.dart` 한 파일씩만 가져온다(`architecture_test.dart` "notification packages stay behind the routines ports"). 위젯 시험은 포트를 가짜로 바꾼다.
+
+| 파일 | 공개 인터페이스 | 사용처 |
+|---|---|---|
+| `routines_controller.dart` | `RoutinesController`(`AsyncNotifier<Map<String, Routine>?>`, 재시도 끔; `refresh`, `apply(RoutinesEvent)`(판 병합), `create`·`edit`·`pause`·`resume`·`delete`, `reconcile`: `alarmPlanFor` → `replaceAll`), `routinesControllerProvider`, `NotificationStatusController`·`notificationStatusProvider`(OS 켜짐 여부), `NotificationAskedController`·`notificationAskedProvider`(`SharedPreferences` `routines.notificationAsked`), `notificationAskedKey` | 반복 화면, `shell/routine_feed.dart` |
+| `routine_group.dart` | `RoutineGroup`(업무 탭 반복 묶음: 목록이 오기 전·실패·옛 서버 404면 지금 문장만, 빈 목록이면 "반복할 일을 만들면 여기에 모여요" + [반복 알림 만들기]), `RoutineCard`(CMP-24, 읽기 라벨 "{제목} 알림, {일정}, 켜짐/일시정지", 누르면 `openRoutine`) | `shell/routine_feed.dart`(다시 내보내기) → `features/inbox` |
+| `routine_sheet.dart` | `RoutineSheet`(SCR-H06·CMP-25: 제목 40자, 매일·매주·매월 칩(단일 선택 의미 노드), 요일 칩, 날짜, 시각, 여는 곳, 짧은 달 안내, 저장 뒤 `afterRoutineCreated`), `showRoutineSheet`, `RoutineTimePicker`·`routineTimePickerProvider`(기본 OS `showTimePicker`, 시험은 대역) | `routine_group.dart`, `routine_detail_screen.dart`, `shell/routine_feed.dart`(다시 내보내기) → 비서 |
+| `routine_detail_screen.dart` | `RoutineDetailScreen(routineId)`(SCR-T07: 켜짐 스위치, 다음 알림 "오늘/내일/M월 d일(E) 시각", 여는 곳, [시각 바꾸기]·[반복 바꾸기]·[여는 곳 바꾸기]·[반복 작업 지우기], 없어진 반복은 "이 반복 알림은 지워졌어요"; 열릴 때 OS 상태·목록을 다시 읽고 맞춤), `nextAlarmLabel`, `openPlaceLabel` | `shell/app_router.dart` |
+| `notification_consent_sheet.dart` | `NotificationConsentSheet`(CMP-23 알림 목적 안내 + [계속]), `afterRoutineCreated`(처음이면 안내 → OS 요청 → "물었음" 저장, 다시 묻지 않음), `NotificationStateLine`(꺼짐·이 기기에서 못 받음 안내 줄), 문구 상수 `notificationPurpose`·`notificationsOffText`·`notificationsUnsupportedText` | 시트·묶음·상세 |
+| `alarms/notification_scheduler.dart` | 포트 `NotificationScheduler`(`permission`, `request`, `replaceAll(List<AlarmRequest>)`, `taps`, `launchPayload`), `NotificationPermission`(`enabled`·`disabled`·`unsupported`) | 컨트롤러, `shell/routine_feed.dart` |
+| `alarms/platform_notification_scheduler.dart` | `PlatformNotificationScheduler`(22.3.3 어댑터: 웹·지원 안 하는 플랫폼·`MissingPluginException`은 `unsupported`, `tz.getLocation('Asia/Seoul')`, 매일 `time`·매주 `dayOfWeekAndTime`·매월 `dayOfMonthAndTime`·한 번은 반복 없음, `inexactAllowWhileIdle`, 채널 `routine_deadline`, `replaceAll`은 `cancelAllPendingNotifications()` 뒤 전부 걸기, iOS 권한은 초기화 때 묻지 않음) | `shell/routine_feed.dart` |
+| `alarms/url_opener.dart` | 포트 `UrlOpener.open(url) → bool`(예외 없음) | `shell/routine_feed.dart` |
+| `alarms/platform_url_opener.dart` | `PlatformUrlOpener`(`launchUrl(..., mode: LaunchMode.externalApplication)`, 예외는 `false`) | `shell/routine_feed.dart` |
+
+비서의 알림 부탁(SPEC-ROUTINE-001 OD-3): `assistant_screen.dart`의 보내기 맨 앞에서 `reminderDraftFor(text)`가 값을 주면 프로필 확인·`/v1/intake` 없이 그 값으로 채운 H06(`showRoutineSheet`)을 연다. 문장은 서버로 가지 않는다. 기존 시험의 "알려·알림" 문장은 이 분기를 타지 않는다.
+
 ### `features/inbox`, `features/history`, `features/me` (SPEC-SHELL-001)
 
 세 기능은 `features/calls`를 가져오지 않는다. 작업 목록·묶음은 `shell/task_feed.dart`, 행·상세는 `shell/kind_registration.dart`, 이동은 `shell/navigation.dart`·`shell/routes.dart`로 한다.
 
 | 파일 | 공개 인터페이스 | 사용처 |
 |---|---|---|
-| `inbox/inbox_screen.dart` | `InboxScreen`(키 `tasks-screen`; 개수 세 칸 진행 중·승인 대기·오늘 완료, 승인 요청·진행 중·반복 묶음, "끝난 업무는 기록에서 볼 수 있어요" 링크, 빈 상태 [비서에게 맡기기], 오류 [다시 시도]) | `shell/app_router.dart` |
+| `inbox/inbox_screen.dart` | `InboxScreen`(키 `tasks-screen`; 개수 세 칸 진행 중·승인 대기·오늘 완료, 승인 요청·진행 중·반복 묶음(SPEC-ROUTINE-001부터 `RoutineGroup`, 빈 상태는 작업도 반복도 없을 때만 — `hasRoutinesProvider`), "끝난 업무는 기록에서 볼 수 있어요" 링크, 빈 상태 [비서에게 맡기기], 오류 [다시 시도]) | `shell/app_router.dart` |
 | `history/history_screen.dart` | `HistoryScreen`(서울 날짜 묶음 + 결과 칩), `historyLineOf(task)`(결과 한 줄) | `shell/app_router.dart` |
 | `me/me_screen.dart` | `MeScreen`(프로필 카드, 비서·권한과 안전·앱 묶음, 비활성 항목은 "곧 쓸 수 있어요"), `maskCallbackNumber(number)` | `shell/app_router.dart` |
 
@@ -169,20 +198,21 @@ AI 비서 화면(SCR-A01)과 받아쓰기. `features/calls`를 가져오지 않�
 
 | 파일 | 공개 인터페이스 | 사용처 |
 |---|---|---|
-| `app_router.dart` | `routerProvider`(유일한 `GoRouter`: `StatefulShellRoute` 4갈래 + 셸 밖 `/assistant`(자식 `plan`·`settings`·`new`·`places`)·`/calls/:id/live`) | `core/router/app_router.dart`(다시 내보내기) |
-| `routes.dart` | `RouteNames`(today, new-call, plan, inbox, task, history, me, settings, assistant, assistant-plan, assistant-settings, assistant-new, assistant-places, live-call), `AppTab`(today `/`, tasks `/inbox`, history `/history`, me `/me`) | 셸, 기능 화면 |
-| `navigation.dart` | `registerTabShell`, `openTask(router, id)`(쌓인 화면을 최대 32번 닫고 `goNamed(inbox)` + `pushNamed(task)`), `openTab(router, tab)`(등록된 셸의 `goBranch`, 없으면 `go`), `openAssistant(router, text:, fill:)`, `closeAssistant`(첫 화면이면 오늘로), `openAssistantPlan`·`openAssistantSettings`·`openAssistantManual`·`openAssistantPlaces(router, start)`(비서의 자식 경로, 장소 선택은 SPEC-PLACE-001), `openSettings`(비서 아래면 `/assistant/settings`, 아니면 `/settings`), `openLiveCall`·`closeLiveCall`(첫 화면이면 `openTask`), `taskLocation`, `liveCallLocation`. SHELL의 `submitFromAssistant`는 SPEC-ASSIST-001에서 지움 | 오늘·업무·기록, 계획 카드, 직접 입력, 승인 스낵바, 비서, 통화 상세·통화 중 화면 |
+| `app_router.dart` | `routerProvider`(유일한 `GoRouter`: `StatefulShellRoute` 4갈래(업무 갈래에 SPEC-ROUTINE-001의 `/routines/:id`) + 셸 밖 `/assistant`(자식 `plan`·`settings`·`new`·`places`)·`/calls/:id/live`) | `core/router/app_router.dart`(다시 내보내기) |
+| `routes.dart` | `RouteNames`(today, new-call, plan, inbox, task, history, me, settings, assistant, assistant-plan, assistant-settings, assistant-new, assistant-places, live-call, routine), `AppTab`(today `/`, tasks `/inbox`, history `/history`, me `/me`) | 셸, 기능 화면 |
+| `navigation.dart` | `registerTabShell`, `openTask(router, id)`(쌓인 화면을 최대 32번 닫고 `goNamed(inbox)` + `pushNamed(task)`), `openTab(router, tab)`(등록된 셸의 `goBranch`, 없으면 `go`), `openAssistant(router, text:, fill:)`, `closeAssistant`(첫 화면이면 오늘로), `openAssistantPlan`·`openAssistantSettings`·`openAssistantManual`·`openAssistantPlaces(router, start)`(비서의 자식 경로, 장소 선택은 SPEC-PLACE-001), `openSettings`(비서 아래면 `/assistant/settings`, 아니면 `/settings`), `openLiveCall`·`closeLiveCall`(첫 화면이면 `openTask`), `taskLocation`, `liveCallLocation`, `openRoutine(router, id)`(`openTask`처럼 쌓인 화면을 닫고 업무 탭 위에 `/routines/:id`, SPEC-ROUTINE-001). SHELL의 `submitFromAssistant`는 SPEC-ASSIST-001에서 지움 | 오늘·업무·기록, 계획 카드, 직접 입력, 승인 스낵바, 비서, 통화 상세·통화 중 화면 |
 | `tab_scaffold.dart` | `TabScaffold`(`Scaffold`가 아닌 `Material` + `Column`, 탭 화면에는 탭 바 위 높이의 `MediaQuery`), `BranchStack`(`IndexedStack` + 숨은 갈래 `HeroMode` 끔), `TabScrollScope`(탭 첫 화면 스크롤, 다시 누르면 맨 위로) | `app_router.dart`, 탭 첫 화면 |
-| `kind_registration.dart` | `taskKindCatalogProvider`(`call` 등록), `taskKindPresentersProvider`, `presenterForTask(ref, task)`, `CallKindPresenter`, `TaskDetailRoute` | 업무·기록·오늘, `app_router.dart` |
+| `kind_registration.dart` | `taskKindCatalogProvider`(`call`, SPEC-ROUTINE-001부터 `reminder`도 등록), `taskKindPresentersProvider`, `presenterForTask(ref, task)`, `CallKindPresenter`, `ReminderKindPresenter`(종 아이콘 행 `Key('kind-reminder-row')`), `TaskDetailRoute` | 업무·기록·오늘, `app_router.dart` |
 | `task_feed.dart` | `taskListProvider`, `taskGroupsProvider`, `historyDaysProvider`, `reloadTasks`, `refreshTasks` | 오늘·업무·기록, 탭 바 배지 |
 | `request_intake.dart` | `requestTemplatesProvider`(예시 템플릿), `recentPlacesProvider`(최근 장소, 불러오는 중·실패면 `null`), `requestIntake(ref, messenger, text)` → `IntakeResult?`(`/v1/intake`, 404면 빈 `missing`의 결과라 계획 카드로, 그 밖의 실패는 스낵바 뒤 `null`; SPEC-PLACE-001에서 `requestPlanDraft`를 바꿈). 비서가 `features/calls`를 가져오지 않게 하려고 둔 파일(SPEC-ASSIST-001, plan §B 밖) | `features/assistant` |
 | `place_search.dart` | `placesRepositoryProvider`(`kolbi_core` `PlacesRepository`), `locationReaderProvider`(기본 `PlatformLocationReader`, 시험은 가짜) (SPEC-PLACE-001) | `features/places` |
+| `routine_feed.dart` | `routinesRepositoryProvider`, `notificationSchedulerProvider`(기본 `PlatformNotificationScheduler`), `urlOpenerProvider`(기본 `PlatformUrlOpener`), `hasRoutinesProvider`, `routineLiveEventsProvider`(`calls_controller.dart`의 `liveMessagesProvider`에서 반복 이벤트만), `routineLiveStatusProvider`, `reminderListWait`(2초), `handleReminderTap(container, payload)`(목록의 값만 쓰고 `openUrlCheck`로 다시 봄; 목록 확인 실패·시간 초과·지워짐·멈춤이면 열지 않고 `openRoutine`, 열기 실패면 T07 + "정한 곳을 열지 못했어요"), `startReminderTaps`, `startRoutines`(앱 시작: OS 상태·목록 읽기 → 맞추기, 누름 등록), `RoutineGroup`·`showRoutineSheet` 다시 내보내기 (SPEC-ROUTINE-001) | `main.dart`, `features/routines`, `features/inbox`, `features/assistant` |
 
 ## 공용 패키지 (`packages/`, SPEC-MODULE-001)
 
 | 패키지 | 파일(`lib/src/`) | 배럴 |
 |---|---|---|
-| `kolbi_core`(순수 Dart) | `models/call_models.dart`, `models/intake_models.dart`, `models/counterparties.dart`, `follow_up.dart`, `approval_comment.dart`(상수·`codePointLength`·`truncateToCodePoints`·`withQuickReply`·`hasSensitiveDigits`), `network/api_client.dart`, `network/live_channel.dart`, `format/formatters.dart`, `format/korean_particle.dart`, `data/calls_repository.dart`(이벤트·`CallsRepository`), `models/place_models.dart`·`data/places_repository.dart`·`places/place_intent.dart`(SPEC-PLACE-001), `kinds/task_kind.dart`, `kinds/call_kind.dart`, `tasks/task_groups.dart`, `tasks/task_steps.dart` | `lib/kolbi_core.dart` |
+| `kolbi_core`(순수 Dart) | `models/call_models.dart`, `models/intake_models.dart`, `models/counterparties.dart`, `follow_up.dart`, `approval_comment.dart`(상수·`codePointLength`·`truncateToCodePoints`·`withQuickReply`·`hasSensitiveDigits`), `network/api_client.dart`, `network/live_channel.dart`, `format/formatters.dart`, `format/korean_particle.dart`, `data/calls_repository.dart`(이벤트·`CallsRepository`), `models/place_models.dart`·`data/places_repository.dart`·`places/place_intent.dart`(SPEC-PLACE-001), `models/routine_models.dart`·`data/routines_repository.dart`·`routines/{next_occurrence,alarm_plan,reminder_text,open_url,reminder_intent}.dart`·`kinds/reminder_kind.dart`(SPEC-ROUTINE-001), `kinds/task_kind.dart`, `kinds/call_kind.dart`, `tasks/task_groups.dart`, `tasks/task_steps.dart` | `lib/kolbi_core.dart` |
 | `kolbi_ui`(Flutter) | `theme/tokens.dart`, `theme/app_theme.dart`, `theme/fonts.dart`(`registerKolbiFontLicenses`), `theme/immersive_theme.dart`(`KolbiTheme`), `widgets/orb.dart`(`KolbiOrb`, `KolbiOrbState`), `widgets/common.dart`, `widgets/status_chip.dart`(`StatusChip`, `StatusCategory`), `widgets/outcome_card.dart`, `widgets/transcript_view.dart`, `widgets/step_timeline.dart`, `widgets/briefing_card.dart`, `widgets/tab_badge.dart`, `kinds/task_kind_presenter.dart`, `input/code_point_formatter.dart`(`CodePointLengthLimitingFormatter`) | `lib/kolbi_ui.dart` |
 
 `kolbi_ui`의 SPEC-DESIGN-001 추가분:
@@ -234,8 +264,23 @@ SPEC-PLACE-001 추가분(`kolbi_core`):
 
 테스트(SPEC-PLACE-001): 서버 `places/placeSearch.test.ts`, `places/kakaoLocalPlaceSearch.test.ts`, `http/places.test.ts`(경로 계약, 401·400·502·503, 저장·캐시·로그 금지 증명, 접수 `placeQuery`), `domain/placeQuery.test.ts`(공유 예시 표 24줄), `brain/openaiBrain.test.ts` 끝의 `placeQuery` 시험, `architecture.test.ts` 끝의 규칙 셋; `kolbi_core` `test/places_test.dart`(같은 예시 표, JSON 해석, 저장소 요청, `formatPhone` 대표번호 표); 앱 `places_test.dart`, `test/support/fake_places_repository.dart`, `test/support/fake_location_reader.dart`, `architecture_test.dart`의 "the location package stays inside the places feature"·"platform files declare coarse location only".
 
+SPEC-ROUTINE-001 추가분(`kolbi_core`, Flutter·`timezone` 의존 없음):
+
+| 이름 | 위치 | 내용 |
+|---|---|---|
+| `RoutineFreq`, `RoutineSchedule`, `Routine`, `RoutineDraft`, `RoutinePatch` | `models/routine_models.dart` | `/v1/routines` 해석. `tryFromJson`·`listFromJson`은 예외 없이 모양 틀린 항목을 건너뜀, 요일은 정렬·중복 제거, `RoutinePatch(clearOpenUrl: true)`는 `openUrl: null` |
+| `RoutinesRepository`, `RoutinesEvent`(`RoutineUpdated`, `RoutineDeleted`) | `data/routines_repository.dart` | 경로 여섯(`list`, `create`, `update`, `pause`, `resume`, `delete`), `parseEvent`는 반복 이벤트 둘만 읽고 나머지는 `null`. 옛 `CallsRepository.parseEvent`는 반복 이벤트를 `null`로 버림(시험으로 고정) |
+| `nextOccurrence(schedule, after:)`, `nextOccurrences(schedule, after:, count:)` | `routines/next_occurrence.dart` | 서울(+09:00 고정) 벽시계로 `after`보다 엄격히 뒤의 회차(UTC). 매월 29~31일은 짧은 달에 말일(OD-6). 예시 16줄 |
+| `AlarmRepeatKind`, `AlarmRepeat`, `AlarmRequest`, `maxAlarmRequests`(60), `alarmPlanFor(routines, now:)`, `routineGroupOrder(routines, now:)` | `routines/alarm_plan.dart` | 멈춘 반복 제외, 매일 1개·매주 요일마다 1개(7요일이면 매일)·매월 1~28일 1개·29~31일은 한 번짜리 2개. 반복 하나에 많아야 6개, 전체 60개를 넘으면 첫 울림 시각 → `createdAt` → `id` → 반복 안 순서로 잘라 결과가 하나로 정해짐. `payload`는 `{routineId, openUrl}`. 묶음 순서는 다음 알림 시각 순, 멈춘 것 뒤 |
+| `ReminderText`, `reminderTextFor(title)`, `reminderBody`, `scheduleLabel(schedule)`, `clockLabel(h, m)` | `routines/reminder_text.dart` | 잠금 화면 문구 "{가린 제목} 시간이에요" + 고정 본문, 금액 꼴과 숫자 4개 이상 사슬을 지움(예시 9줄 + 고정 입력 20줄). 일정 글자 "매주 월·수·금 오전 7:30"(예시 9줄) |
+| `OpenUrlVerdict`, `OpenUrlCheck`, `deniedOpenUrlSchemes`, `openUrlCheck(value)` | `routines/open_url.dart` | 서버 `checkOpenUrl`과 같은 규칙과 같은 29줄 표 |
+| `reminderDraftFor(text)` | `routines/reminder_intent.dart` | 비서 문장에서 알림 부탁을 알아보고 `RoutineDraft`(제목 40자, 일정)를 만듦. "알려 줘"류 부탁 말과 반복 말(매일·매주·요일·평일·주말·매달 등)이 있고 전화 말(전화·통화·예약·문의 등)이 없을 때만, 요일 묶음·조사·12시·독립 낱말 `반` 처리(예시 16줄) |
+| `ReminderTaskKind`, `kReminderKindId` | `kinds/reminder_kind.dart` | 작업 종류 `reminder`(OD-9). 앱 등록부에만 등록하며 서버 `CallTask`에는 `kind`가 더해지지 않아 지금은 이 종류의 작업이 생기지 않음(회차 작업이 생기는 F-ROUT-04 SPEC에서 씀) |
+
+테스트(SPEC-ROUTINE-001): 서버 `routines/openUrl.test.ts`(공유 표), `routines/routineStore.test.ts`, `routines/routineService.test.ts`(검증·판·한도·동시 만들기·직렬화), `http/routines.test.ts`(경로 계약, 스트림 이벤트와 스냅숏 불변, 거절 주소 되풀이 없음, 로그에 제목·주소 없음, `/v1` 불변), `architecture.test.ts` 끝의 규칙 셋; `kolbi_core` `test/routines_test.dart`, `test/reminder_intent_test.dart`; 앱 `routines_test.dart`(업무 탭 묶음, H06, 비서 분기, T07, 맞추기, 권한, 누름, 알림 없는 기기, 접근성), `test/support/fake_routines_repository.dart`·`fake_notification_scheduler.dart`·`fake_url_opener.dart`, `architecture_test.dart`의 "notification packages stay behind the routines ports"·"scheduling stays inexact"·"platform files declare boot rescheduling without exact alarms".
+
 테스트(SPEC-DESIGN-001): `packages/kolbi_ui/test/`에 `theme_values_test.dart`(역할·분위기 짝·카드 선·글꼴 값), `tokens_contrast_test.dart`(대비 48쌍 + `#635BFF` 글자 금지), `status_chip_test.dart`(18칸 × 밝은·어두운)가 더해졌고, 앱에는 `app/test/design_contrast_test.dart`(디자인 화면 대비·기기 다크 모드), `app/test/font_overflow_test.dart`(실제 Pretendard로 360x640·글자 2배 넘침 검사)가 더해졌다.
 
 ---
 
-Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-UX-001 (state at c2e732d). Updated by /moai sync on 2026-11-27 for SPEC-MODULE-001 (state at 6cdf8af). Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (state at 5ee6eef). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91).
+Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-UX-001 (state at c2e732d). Updated by /moai sync on 2026-11-27 for SPEC-MODULE-001 (state at 6cdf8af). Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (state at 5ee6eef). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (state at 36d8f33).

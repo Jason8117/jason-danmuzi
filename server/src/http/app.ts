@@ -11,6 +11,8 @@ import type { EventBus } from "../events/eventBus.js";
 import type { PlaceSearch } from "../places/placeSearch.js";
 import { PlaceSearchError } from "../places/types.js";
 import type { ProviderRoutes } from "../providers/types.js";
+import type { RoutineService } from "../routines/routineService.js";
+import { RoutineError } from "../routines/types.js";
 import { type CallService, ServiceError } from "../services/callService.js";
 import {
   ApprovalDecisionBody,
@@ -19,6 +21,9 @@ import {
   CreateTaskBody,
   IntakeBody,
   PlaceSearchBody,
+  RoutineInputBody,
+  RoutineParams,
+  RoutinePatchBody,
   TaskParams,
 } from "./schemas.js";
 
@@ -32,6 +37,8 @@ export interface AppDeps {
   realCalls?: boolean;
   /** Place search wired by container.ts (SPEC-PLACE-001); absent means the route answers 503. */
   places?: PlaceSearch | null;
+  /** Reminder routines (SPEC-ROUTINE-001); absent means the /v1/routines routes are not registered (404, like an older server). */
+  routines?: RoutineService;
   /** `{ stream }` keeps the production log settings and only redirects the output (tests capture it). */
   logger?: boolean | { stream: NodeJS.WritableStream };
 }
@@ -148,6 +155,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (error instanceof ServiceError) {
       return reply.status(error.statusCode).send({ error: error.code, message: error.message });
     }
+    // Before request.log.error: routine failures carry fixed messages and are never logged with their input.
+    if (error instanceof RoutineError) {
+      return reply.status(error.statusCode).send({ error: error.code, message: error.message });
+    }
     if (error instanceof InvalidTransitionError) {
       return reply.status(409).send({ error: "invalid_state", message: error.message });
     }
@@ -200,6 +211,31 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
     return deps.places.search(PlaceSearchBody.parse(request.body));
   });
+
+  // SPEC-ROUTINE-001 design.md D1: validate and delegate; GET, POST and DELETE only (the CORS list and ApiClient).
+  const routines = deps.routines;
+  if (routines) {
+    app.get("/v1/routines", async () => ({ routines: routines.list() }));
+
+    app.post("/v1/routines", async (request, reply) => {
+      const routine = await routines.create(RoutineInputBody.parse(request.body));
+      return reply.status(201).send(routine);
+    });
+
+    app.post("/v1/routines/:id", async (request) => {
+      const { id } = RoutineParams.parse(request.params);
+      return routines.update(id, RoutinePatchBody.parse(request.body ?? {}));
+    });
+
+    app.post("/v1/routines/:id/pause", async (request) => routines.pause(RoutineParams.parse(request.params).id));
+
+    app.post("/v1/routines/:id/resume", async (request) => routines.resume(RoutineParams.parse(request.params).id));
+
+    app.delete("/v1/routines/:id", async (request, reply) => {
+      await routines.delete(RoutineParams.parse(request.params).id);
+      return reply.status(204).send();
+    });
+  }
 
   app.post("/v1/tasks/:id/approve-plan", async (request) => {
     const { id } = TaskParams.parse(request.params);

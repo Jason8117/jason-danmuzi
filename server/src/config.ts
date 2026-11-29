@@ -1,3 +1,4 @@
+import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 
 const optional = z
@@ -23,6 +24,8 @@ const EnvSchema = z.object({
   /** Comma-separated origins allowed to call the API from a browser (Flutter web). Mobile apps need none. */
   CORS_ORIGINS: optional,
   DATA_FILE: z.string().default("data/tasks.json"),
+  /** SPEC-ROUTINE-001: the routines file; without it, routines.json beside DATA_FILE. */
+  ROUTINES_FILE: optional,
   CALL_PROVIDER: z.enum(["auto", "simulated", "kat"]).default("auto"),
   PUBLIC_BASE_URL: optional,
   OPENAI_API_KEY: optional,
@@ -53,6 +56,8 @@ const EnvSchema = z.object({
 export type AppConfig = z.infer<typeof EnvSchema> & {
   provider: "simulated" | "kat";
   llm: "openai" | "heuristic";
+  /** The routines file actually used; computed once here, never again elsewhere (SPEC-ROUTINE-001 design.md D2). */
+  routinesFile: string;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -80,8 +85,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error("API_TOKEN is required when real phone calls are enabled");
   }
 
+  // Two stores writing one file (and one .tmp) would lose task history; the message carries no path.
+  const routinesFile = parsed.ROUTINES_FILE ?? join(dirname(parsed.DATA_FILE), "routines.json");
+  if (resolve(routinesFile) === resolve(parsed.DATA_FILE)) {
+    throw new Error("the routines file must differ from DATA_FILE");
+  }
+
   return {
     ...parsed,
+    routinesFile,
     provider,
     llm: parsed.OPENAI_API_KEY ? "openai" : "heuristic",
   };

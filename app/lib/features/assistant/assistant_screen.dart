@@ -3,13 +3,15 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:kolbi_core/kolbi_core.dart' show placeSearchStartFor;
+import 'package:kolbi_core/kolbi_core.dart'
+    show placeSearchStartFor, reminderDraftFor;
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/config/app_settings.dart';
 import '../../shell/navigation.dart';
 import '../../shell/request_intake.dart';
+import '../../shell/routine_feed.dart';
 import 'assistant_controller.dart';
 import 'mic_consent_sheet.dart';
 import 'request_box.dart';
@@ -124,6 +126,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   Future<void> _submit(String text) async {
     final router = GoRouter.of(context);
     final spoken = !_controller.value.isText;
+    // SPEC-ROUTINE-001 REQ-017 (OD-3): a reminder request opens the routine sheet; nothing goes to the server.
+    if (reminderDraftFor(text) case final draft?) {
+      if (spoken) _controller.keepAsText(text);
+      await showRoutineSheet(context, draft: draft);
+      return;
+    }
     if (!ref.read(settingsProvider).hasProfile) {
       // The plan card needs the requester's name; the sentence waits in the input meanwhile.
       if (spoken) _controller.keepAsText(text);

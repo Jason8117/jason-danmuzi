@@ -14,6 +14,14 @@ class LiveStatusController extends Notifier<LiveStatus> {
 
 final liveStatusProvider = NotifierProvider<LiveStatusController, LiveStatus>(LiveStatusController.new);
 
+/// Every raw live-channel message, re-broadcast so the shell can hand routine events to the routines feature
+/// over the same WebSocket (SPEC-ROUTINE-001 design.md D8.2). The task handling below is unchanged.
+final liveMessagesProvider = Provider<StreamController<Map<String, dynamic>>>((ref) {
+  final controller = StreamController<Map<String, dynamic>>.broadcast();
+  ref.onDispose(controller.close);
+  return controller;
+});
+
 /// Source of truth for every call task on screen.
 ///
 /// Loads once over REST, then keeps itself current from the server's live
@@ -27,7 +35,11 @@ class CallsController extends AsyncNotifier<Map<String, CallTask>> {
   Future<Map<String, CallTask>> build() async {
     final repo = ref.watch(callsRepositoryProvider);
     final channel = repo.openLiveChannel();
+    final liveMessages = ref.read(liveMessagesProvider);
     final subscriptions = <StreamSubscription<dynamic>>[
+      channel.messages.listen((json) {
+        if (!liveMessages.isClosed) liveMessages.add(json);
+      }),
       channel.status.listen((status) => ref.read(liveStatusProvider.notifier).set(status)),
       channel.messages.listen((json) {
         final event = CallsRepository.parseEvent(json);
