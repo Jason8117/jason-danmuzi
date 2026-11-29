@@ -6,6 +6,7 @@
 - UI 목업: `docs/mockups/`의 HTML 목업(별도 작성). 이 문서는 목업의 화면 ID(SCR-…)를 04와 같이 쓴다.
 - 표기: **가정**은 근거 자료 없이 기획 판단으로 둔 값이다. 기능 ID(`F-…`)는 03의 번호를 그대로 쓴다.
 - 개정 이력
+  - 2026-11-29: SPEC-AUTOPILOT-001 sync. F-CALL-01·F-APPR-01 행 비고에 자동 진행(5초 카운트다운)을 적었다.
   - 2026-11-29: SPEC-ROUTINE-001 sync. 가정 A-4에 패키지 문서·소스 확인 결과를 적었다.
   - 2026-11-26: 디자인 검토 반영. 근거는 `docs/planning/06_DESIGN_DECISIONS.md`(이하 "06"), 승인된 목업은 https://claude.ai/artifact/Cp7JpXX81GSaEKh5SVUQ7U(화면 ID는 06 §4). 앱 이름 콜비 확정(OD-12), 5칸 탭(SHELL-001 범위 변경), 새 기능 9개(§3.5), 음성 비서 SPEC 추가(SPEC-ASSIST-001, §4.2).
 
@@ -88,7 +89,7 @@
 | F-PLACE-05 | 내 장소 | P1 | Ph2 | places | places | 신규 |
 | F-PLACE-06 | 온라인 예약 경로 안내 | P1 | Ph2 | places | places | 신규 |
 | F-PLACE-07 | Google Places 보조 검색 | P2 | Ph3 | places | places | 신규 |
-| F-CALL-01 | 계획 카드 | P0 | 보유(Ph1 개선) | task_detail · kind:call | calls · channels | 부분 |
+| F-CALL-01 | 계획 카드 | P0 | 보유(Ph1 개선) | task_detail · kind:call | calls · channels | 부분(2026-11-29 SPEC-AUTOPILOT-001: "자동 진행" 방식에서는 대상·번호가 정해진 부탁이 계획 카드 대신 5초 카운트다운 SCR-A02로 감, "직접 확인"은 그대로) |
 | F-CALL-02 | 실제 발신과 AI 고지 첫인사 | P0 | 보유 | task_detail · kind:call | calls · channels | 구현됨 |
 | F-CALL-03 | 진행 단계와 실시간 대화 기록 | P0 | 보유(Ph1 타임라인) | task_detail · kind:call | calls · channels | 부분 |
 | F-CALL-04 | 통화 끊기 | P0 | 보유 | task_detail · kind:call | calls · channels | 구현됨 |
@@ -129,7 +130,7 @@
 | F-NOTI-04 | 완료·실패·마감 알림 | P0 | Ph1 | shell(notifications) | notifications(후속) | 신규 |
 | F-NOTI-05 | 예상 소요 시간 안내 | P0 | Ph1 | shell(notifications) | notifications(후속) | 신규 |
 | F-NOTI-06 | 결과 이메일 받기 | P2 | Ph3 | shell(notifications) | notifications(후속) | 신규 |
-| F-APPR-01 | 계획 확인 후 한 번에 시작 | P0 | 보유(Ph1 개선) | kolbi_ui(approval) · task_detail | calls(approvals) | 부분 |
+| F-APPR-01 | 계획 확인 후 한 번에 시작 | P0 | 보유(Ph1 개선) | kolbi_ui(approval) · task_detail | calls(approvals) | 부분(2026-11-29 SPEC-AUTOPILOT-001: 설정 "전화 거는 방식" 자동 진행(기본)/직접 확인, 자동 진행은 누르지 않아도 5초 뒤 시작) |
 | F-APPR-02 | 고정 승인 카드 | P0 | 보유 | kolbi_ui(approval) · task_detail | calls(approvals) | 구현됨 |
 | F-APPR-03 | 빠른 답과 조건 코멘트 | P0 | 보유 | kolbi_ui(approval) · task_detail | calls(approvals) | 구현됨 |
 | F-APPR-04 | 금액 상한 승인 | P0 | Ph1 | kolbi_ui(approval) · task_detail | calls(approvals) | 신규 |

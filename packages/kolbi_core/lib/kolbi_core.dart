@@ -10,6 +10,17 @@ export 'src/approval_comment.dart'
         truncateToCodePoints,
         withQuickReply,
         hasSensitiveDigits;
+export 'src/autopilot/autopilot.dart'
+    show
+        CallStartMode,
+        autoDialCountdown,
+        AutoDialOrigin,
+        AutoDialStart,
+        isPracticeServer,
+        autoDialReady,
+        isRegionWord,
+        autoPickFor,
+        newCallRequestFor;
 export 'src/data/calls_repository.dart'
     show CallsEvent, TasksSnapshot, TaskUpdated, TaskDeleted, CallsRepository;
 export 'src/data/places_repository.dart' show PlacesRepository;
@@ -61,7 +72,8 @@ export 'src/models/place_models.dart'
         PlaceSearchSource,
         Place,
         PlaceSearchResult,
-        PlaceSearchStart;
+        PlaceSearchStart,
+        PlaceKeywordFrom;
 export 'src/models/routine_models.dart'
     show RoutineFreq, RoutineSchedule, Routine, RoutineDraft, RoutinePatch;
 export 'src/network/api_client.dart' show ApiException, ApiClient;

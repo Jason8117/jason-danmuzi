@@ -41,6 +41,7 @@ const profile = {
   'requesterName': '김민수',
   'trustNoticeAcknowledged': true,
   'androidSpeechServiceNoticeAcknowledged': true,
+  'callStartMode': 'confirm',
 };
 const profileBeforeNotice = {
   'requesterName': '김민수',

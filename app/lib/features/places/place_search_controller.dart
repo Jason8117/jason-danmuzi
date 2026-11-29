@@ -20,10 +20,23 @@ class PlaceLoading extends PlaceSearchState {
 
 /// Candidates arrived (possibly none).
 class PlaceResults extends PlaceSearchState {
-  const PlaceResults(this.keyword, this.source, this.places);
+  const PlaceResults(
+    this.keyword,
+    this.source,
+    this.places, {
+    this.automatic = false,
+    this.usedPosition = false,
+  });
   final String keyword;
   final PlaceSearchSource source;
   final List<Place> places;
+
+  /// The screen's first search (on opening, or right after the location notice's [계속]); only its results
+  /// may be auto-picked (SPEC-AUTOPILOT-001 REQ-006).
+  final bool automatic;
+
+  /// The search was near the device position (REQ-007 rule 4 (a)); the position itself is never kept.
+  final bool usedPosition;
 
   bool get anyCallable => places.any((place) => place.callable);
 }
@@ -73,7 +86,7 @@ class PlaceSearchController extends ValueNotifier<PlaceSearchState> {
   Future<void> begin() async {
     if (start.keyword.trim().isEmpty) return;
     if (!start.nearby) {
-      await search(start.keyword);
+      await search(start.keyword, automatic: true);
       return;
     }
     final generation = _generation;
@@ -98,7 +111,7 @@ class PlaceSearchController extends ValueNotifier<PlaceSearchState> {
       case LocationAccess.notDetermined when !asked:
         value = const PlaceNeedLocation();
       case LocationAccess.granted:
-        await _searchNearby(start.keyword);
+        await _searchNearby(start.keyword, automatic: true);
       case LocationAccess.deniedForever:
         value = const PlaceAskArea(foreverDenied: true);
       case _:
@@ -107,7 +120,7 @@ class PlaceSearchController extends ValueNotifier<PlaceSearchState> {
   }
 
   /// One rough position for one search; a failure or more than 10 s reads as "no position".
-  Future<void> _searchNearby(String keyword) async {
+  Future<void> _searchNearby(String keyword, {bool automatic = false}) async {
     final generation = ++_generation;
     value = PlaceLoading(keyword.trim());
     ({double lat, double lng})? position;
@@ -123,7 +136,7 @@ class PlaceSearchController extends ValueNotifier<PlaceSearchState> {
       value = const PlaceAskArea();
       return;
     }
-    await search(keyword, near: position);
+    await search(keyword, near: position, automatic: automatic);
   }
 
   /// [찾기] on the neighbourhood field: "{동네} {검색어}", without a position.
@@ -136,9 +149,11 @@ class PlaceSearchController extends ValueNotifier<PlaceSearchState> {
   void retry() =>
       _lastUsedPosition ? _searchNearby(_lastKeyword) : search(_lastKeyword);
 
+  /// [automatic] marks the first search only; [searchArea], [retry] and [다시 찾기] never pass it.
   Future<void> search(
     String keyword, {
     ({double lat, double lng})? near,
+    bool automatic = false,
   }) async {
     final query = keyword.trim();
     if (query.isEmpty) return;
@@ -149,7 +164,13 @@ class PlaceSearchController extends ValueNotifier<PlaceSearchState> {
     PlaceSearchState next;
     try {
       final result = await repository.search(query, near: near);
-      next = PlaceResults(query, result.source, result.places);
+      next = PlaceResults(
+        query,
+        result.source,
+        result.places,
+        automatic: automatic,
+        usedPosition: near != null,
+      );
     } on ApiException catch (error) {
       next = PlaceFailed(query, unavailable: error.statusCode == 503);
     } catch (_) {

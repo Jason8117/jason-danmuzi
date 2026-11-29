@@ -7,6 +7,22 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/config/app_settings.dart';
 import '../../core/widgets/trust_notice.dart';
 
+/// SPEC-AUTOPILOT-001 plan.md §A.6: the two call start modes, in display order.
+const _modes = [
+  (
+    CallStartMode.auto,
+    Key('call-start-mode-auto'),
+    '자동 진행',
+    '대상과 번호가 정해지면 5초 뒤 바로 걸어요. 그 사이 취소하거나 고칠 수 있어요.',
+  ),
+  (
+    CallStartMode.confirm,
+    Key('call-start-mode-confirm'),
+    '직접 확인',
+    '장소를 직접 고르고, 걸기 전에 계획을 확인한 뒤 [이대로 시작]을 눌러요.',
+  ),
+];
+
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
@@ -74,6 +90,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final mode = ref.watch(settingsProvider.select((s) => s.callStartMode));
 
     return Scaffold(
       appBar: AppBar(title: const Text('설정')),
@@ -148,6 +165,39 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                     ],
                   ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              // SPEC-AUTOPILOT-001 REQ-002: one choice for both steps, stored at once (not by [저장]).
+              SectionCard(
+                title: '전화 거는 방식',
+                icon: Icons.call_outlined,
+                child: RadioGroup<CallStartMode>(
+                  groupValue: mode,
+                  onChanged: (value) {
+                    if (value != null) {
+                      ref.read(settingsProvider.notifier).setCallStartMode(value);
+                    }
+                  },
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (value, key, title, subtitle) in _modes)
+                        RadioListTile<CallStartMode>(
+                          key: key,
+                          value: value,
+                          selected: value == mode,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(title),
+                          subtitle: Text(subtitle),
+                        ),
+                      const SizedBox(height: AppSpace.xs),
+                      Text(
+                        '어느 방식이든 돈이 들거나 약속을 정하는 일은 통화 중에 먼저 물어봐요.',
+                        style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 16),

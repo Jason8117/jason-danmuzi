@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kolbi_core/kolbi_core.dart' show CallStartMode;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Overridden in `main()` once SharedPreferences has loaded.
@@ -15,6 +16,7 @@ class AppSettings {
     this.requesterName = '',
     this.callbackNumber = '',
     this.trustNoticeAcknowledged = false,
+    this.callStartMode = CallStartMode.auto,
   });
 
   final String serverUrl;
@@ -25,6 +27,9 @@ class AppSettings {
   /// The user confirmed the trust notice once on this device (SPEC-FOLLOWUP-001 REQ-014).
   final bool trustNoticeAcknowledged;
 
+  /// SPEC-AUTOPILOT-001 REQ-001: device only, never sent to the server; [CallStartMode.auto] until chosen.
+  final CallStartMode callStartMode;
+
   bool get hasProfile => requesterName.trim().isNotEmpty;
 
   AppSettings copyWith({
@@ -33,6 +38,7 @@ class AppSettings {
     String? requesterName,
     String? callbackNumber,
     bool? trustNoticeAcknowledged,
+    CallStartMode? callStartMode,
   }) {
     return AppSettings(
       serverUrl: serverUrl ?? this.serverUrl,
@@ -40,6 +46,7 @@ class AppSettings {
       requesterName: requesterName ?? this.requesterName,
       callbackNumber: callbackNumber ?? this.callbackNumber,
       trustNoticeAcknowledged: trustNoticeAcknowledged ?? this.trustNoticeAcknowledged,
+      callStartMode: callStartMode ?? this.callStartMode,
     );
   }
 
@@ -60,6 +67,7 @@ class SettingsController extends Notifier<AppSettings> {
   static const _requesterName = 'requesterName';
   static const _callbackNumber = 'callbackNumber';
   static const _trustNoticeAcknowledged = 'trustNoticeAcknowledged';
+  static const _callStartMode = 'callStartMode';
 
   SharedPreferences get _prefs => ref.read(sharedPreferencesProvider);
 
@@ -72,7 +80,15 @@ class SettingsController extends Notifier<AppSettings> {
       requesterName: prefs.getString(_requesterName) ?? '',
       callbackNumber: prefs.getString(_callbackNumber) ?? '',
       trustNoticeAcknowledged: prefs.getBool(_trustNoticeAcknowledged) ?? false,
+      // The default is not stored; only a choice the user makes is (REQ-001, OD-8).
+      callStartMode: CallStartMode.parse(prefs.getString(_callStartMode)),
     );
+  }
+
+  /// REQ-002: the settings choice is stored at once, apart from the form's [저장].
+  Future<void> setCallStartMode(CallStartMode mode) async {
+    await _prefs.setString(_callStartMode, mode.name);
+    state = state.copyWith(callStartMode: mode);
   }
 
   /// Stored on the device; the notice is not shown again once this succeeds.
@@ -89,6 +105,7 @@ class SettingsController extends Notifier<AppSettings> {
       callbackNumber: settings.callbackNumber.trim(),
       // Not a form field: the settings form builds a fresh AppSettings, which must not forget the acknowledgement.
       trustNoticeAcknowledged: state.trustNoticeAcknowledged,
+      callStartMode: state.callStartMode,
     );
     await Future.wait([
       _prefs.setString(_serverUrl, normalized.serverUrl),
