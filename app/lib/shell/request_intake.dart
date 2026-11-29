@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
-import 'package:material_ui/material_ui.dart';
 
 import '../features/calls/data/calls_repository.dart';
 import '../features/calls/presentation/call_templates.dart';
@@ -45,17 +44,4 @@ Future<IntakeOutcome> requestIntakeResult(WidgetRef ref, String text) async {
   } catch (error) {
     return (result: null, error: describeError(error));
   }
-}
-
-/// [requestIntakeResult] with the error in a snack bar; null after an error.
-Future<IntakeResult?> requestIntake(
-  WidgetRef ref,
-  ScaffoldMessengerState messenger,
-  String text,
-) async {
-  final outcome = await requestIntakeResult(ref, text);
-  if (outcome.error case final error?) {
-    messenger.showSnackBar(SnackBar(content: Text(error)));
-  }
-  return outcome.result;
 }

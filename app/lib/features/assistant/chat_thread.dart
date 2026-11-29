@@ -243,7 +243,8 @@ class ChatInputArea extends StatelessWidget {
                   IconButton(
                     key: const Key('chat-mic'),
                     tooltip: listening ? '말하기 끝내고 보내기' : '말로 부탁하기',
-                    onPressed: onMic,
+                    // Off while a request is interpreted; a running dictation can still be ended.
+                    onPressed: sending && !listening ? null : onMic,
                     icon: Icon(
                       listening ? Icons.stop_rounded : Icons.mic_none_rounded,
                     ),

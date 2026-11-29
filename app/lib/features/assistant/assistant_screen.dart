@@ -56,6 +56,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
 
   bool get _canSend => !_sending && _input.text.trim().length >= 2;
 
+  static const _interpretingText = '부탁을 살펴보고 있어요. 끝나면 다시 말씀해 주세요';
+
   ConversationController get _chat => ref.read(conversationProvider.notifier);
 
   /// REQ-011: typing or listening keeps a countdown from starting.
@@ -203,6 +205,13 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     final seen = _seenGeneration;
     chat.said(text, spoken: spoken);
     _clearInput();
+    // REQ-004 / REQ-010: while a request is interpreted, a second sentence (a dictation that ends now)
+    // changes nothing; it goes back into the input, as while a call is being placed.
+    if (_sending) {
+      chat.say(_interpretingText);
+      _finish(spoken: spoken, restore: text);
+      return;
+    }
     final pending = state.pending;
     final handle = _handle;
     // REQ-019: anything sent keeps a place card from picking by itself.

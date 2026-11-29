@@ -44,6 +44,9 @@ class _ChatCountdownCardState extends ConsumerState<ChatCountdownCard>
   /// [취소]/[수정] or gone: never counts again.
   bool _closed = false;
 
+  /// The trust notice opened by [_tryCount] is up (the notice phase or a "걸어" command).
+  bool _noticeUp = false;
+
   /// The app left `resumed` while the trust notice was up.
   bool _leftApp = false;
 
@@ -93,7 +96,10 @@ class _ChatCountdownCardState extends ConsumerState<ChatCountdownCard>
   Future<void> _tryCount({required bool fromCommand}) async {
     if (!ref.read(settingsProvider).trustNoticeAcknowledged) {
       if (!fromCommand) _enter(_Phase.notice);
+      _leftApp = false;
+      _noticeUp = true;
       final acknowledged = await ensureTrustAcknowledged(context, ref);
+      _noticeUp = false;
       if (!mounted || _closed || widget.sending) return;
       if (!acknowledged || _leftApp) return _enter(_Phase.paused);
     }
@@ -151,7 +157,7 @@ class _ChatCountdownCardState extends ConsumerState<ChatCountdownCard>
     if (state == AppLifecycleState.resumed) return;
     if (_phase == _Phase.counting) {
       _enter(_Phase.paused);
-    } else if (_phase == _Phase.notice) {
+    } else if (_noticeUp) {
       _leftApp = true;
     }
   }

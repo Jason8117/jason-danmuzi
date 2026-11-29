@@ -102,8 +102,13 @@ class ConversationController extends Notifier<ConversationState> {
 
   void doneWorking() => _emit(keepWorking: false);
 
-  /// Puts a new pending card in the slot (the slot is empty or holds a card that is not sending).
-  String show(PendingBuilder next) {
+  /// Puts a new pending card in the slot and returns its ID. Refused (null) while a card is sending
+  /// (REQ-010); a waiting card it replaces is closed with the same summary as [moveOn].
+  String? show(PendingBuilder next) {
+    if (state.sending) return null;
+    if (state.pending != null) {
+      _add(Summary(id: _newId(), createdAt: _now, kind: SummaryKind.movedOn));
+    }
     final id = _newId();
     _emit(
       pending: next(id, _now),

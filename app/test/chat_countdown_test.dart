@@ -1993,4 +1993,181 @@ void main() {
       },
     );
   });
+
+  // Sync audit 1 (SPEC-CHAT-001-audit-1.md M1, F1, F2). Only fakes.
+  group('sync audit 1 follow-ups', () {
+    testWidgets(
+      'a spoken sentence while a request is interpreted sends nothing; one create only (M1)',
+      (tester) async {
+        final speech = FakeSpeechRecognizer(
+          sessions: [
+            [const SpeechFinal('다른 곳 예약해 줘')],
+          ],
+        );
+        final hold1 = Completer<void>();
+        final hold2 = Completer<void>();
+        final createHold = Completer<void>();
+        final app = await pumpFlow(
+          tester,
+          intake: ready,
+          speech: speech,
+          setup: (repo) => repo.intakeHold = hold1,
+        );
+        await sendText(tester, request);
+        // Intake 1 is waiting; a second intake would wait on hold2.
+        app.calls.intakeHold = hold2;
+        final micButton = tester.widget<IconButton>(find.byKey(mic));
+        expect(micButton.onPressed, isNull, reason: 'mic off while waiting');
+        await tester.tap(find.byKey(mic), warnIfMissed: false);
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(app.calls.intakeCalls, [request]);
+        hold1.complete();
+        for (var i = 0; i < 6; i++) {
+          await tester.pump();
+        }
+        expect(countdown, findsOneWidget);
+        app.calls.hold = createHold;
+        await wait(tester, 5.2);
+        expect(app.calls.createRequests, hasLength(1));
+        expect(chatState(tester).sending, isTrue);
+        hold2.complete();
+        for (var i = 0; i < 6; i++) {
+          await tester.pump();
+        }
+        expect(chatState(tester).sending, isTrue);
+        createHold.complete();
+        await wait(tester, 6);
+        expect(app.calls.createRequests, hasLength(1));
+        expect(app.calls.intakeCalls, [request]);
+      },
+    );
+
+    testWidgets(
+      'a sentence that finishes while a request is interpreted is refused and put back (M1)',
+      (tester) async {
+        // Dictation already running when a typed request goes out; its last words land mid-intake.
+        final speech = FakeSpeechRecognizer(
+          sessions: [
+            [const SpeechFinal('다른 곳 예약해 줘')],
+          ],
+          gap: const Duration(seconds: 1),
+        );
+        final hold = Completer<void>();
+        final app = await pumpFlow(
+          tester,
+          intake: ready,
+          speech: speech,
+          setup: (repo) => repo.intakeHold = hold,
+        );
+        // An earlier line, so the screen is the conversation with its input row.
+        ProviderScope.containerOf(tester.element(find.byType(CallMateApp)))
+            .read(conversationProvider.notifier)
+            .say('무엇을 도와 드릴까요');
+        await tester.pump();
+        await tester.tap(find.byKey(mic));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(speech.isListening, isTrue);
+        await tester.enterText(find.byKey(field), request);
+        await tester.pump();
+        await tester.tap(find.byKey(send));
+        for (var i = 0; i < 6; i++) {
+          await tester.pump();
+        }
+        expect(app.calls.intakeCalls, [request]);
+        await tester.pump(const Duration(seconds: 1));
+        for (var i = 0; i < 6; i++) {
+          await tester.pump();
+        }
+        expect(app.calls.intakeCalls, [request], reason: 'no second intake');
+        expect(find.text('부탁을 살펴보고 있어요. 끝나면 다시 말씀해 주세요'), findsOneWidget);
+        hold.complete();
+        for (var i = 0; i < 6; i++) {
+          await tester.pump();
+        }
+        expect(input(tester).text, '다른 곳 예약해 줘');
+        expect(countdown, findsOneWidget);
+        await wait(tester, 10);
+        expect(app.calls.createRequests, isEmpty, reason: 'input is busy');
+      },
+    );
+
+    testWidgets('show() refuses while a card is sending (M1)', (tester) async {
+      final host = await pumpCard(tester);
+      final createHold = Completer<void>();
+      host.calls.hold = createHold;
+      await tapNow(tester, dialNow);
+      expect(host.state.sending, isTrue);
+      final before = host.state.pending!.id;
+      final id = host.conversation.show(
+        (id, at) => ConfirmPrompt(id: id, createdAt: at, draft: readyDraft),
+      );
+      expect(id, isNull);
+      expect(host.state.pending!.id, before);
+      expect(host.state.sending, isTrue);
+      createHold.complete();
+      await wait(tester, 6);
+      expect(host.calls.createRequests, hasLength(1));
+    });
+
+    testWidgets('show() over a waiting card records that it moved on (F2)', (
+      tester,
+    ) async {
+      final host = await pumpCard(tester);
+      await wait(tester, 1);
+      final id = host.conversation.show(
+        (id, at) => ConfirmPrompt(id: id, createdAt: at, draft: readyDraft),
+      );
+      await tester.pump();
+      expect(id, isNotNull);
+      expect(host.state.pending, isA<ConfirmPrompt>());
+      expect(host.state.entries.whereType<Summary>().map((s) => s.template), [
+        SummaryKind.movedOn,
+      ]);
+      await wait(tester, 10);
+      expect(host.calls.createRequests, isEmpty);
+    });
+
+    testWidgets(
+      'leaving the app while a "걸어" notice is up starts the card paused (F1)',
+      (tester) async {
+        final app = await pumpFlow(
+          tester,
+          prefs: const {
+            'requesterName': '김민수',
+            'androidSpeechServiceNoticeAcknowledged': true,
+            'callStartMode': 'auto',
+          },
+          intake: ready,
+        );
+        await sendText(tester, request);
+        await settle(tester);
+        expect(find.text('전화하기 전에 알려 드려요'), findsOneWidget);
+        await tester.binding.handlePopRoute(); // closes the notice: paused
+        await settle(tester);
+        expect(statusText(tester), paused);
+        await sendText(tester, '걸어');
+        await settle(tester);
+        expect(find.text('전화하기 전에 알려 드려요'), findsOneWidget);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await tester.pump();
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        await tester.tap(find.text('확인했어요').last);
+        for (var i = 0; i < 4; i++) {
+          await tester.pump();
+        }
+        await wait(tester, 10);
+        expect(app.calls.createRequests, isEmpty);
+        expect(statusText(tester), paused);
+        expect(settingsValue(tester).trustNoticeAcknowledged, isTrue);
+        await tapNow(tester, dialNow);
+        expect(app.calls.createRequests, hasLength(1));
+      },
+    );
+  });
 }
