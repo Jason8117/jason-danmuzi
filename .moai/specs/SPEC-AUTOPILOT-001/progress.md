@@ -162,7 +162,7 @@
 ```yaml
 sync_complete_at: 2026-11-29
 sync_commit_sha: f46eef1   # 감사 1차 후속 문서 커밋에서 채움
-sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
+sync_status: completed   # 2026-11-29 sync 감사 2차 PASS-with-debt 89.0와 R1·R2 후속 수정 뒤 오케스트레이터가 올림(소유자 규칙)
 sync_audit: "1차 FAIL 83.6 → 2차 PASS-with-debt 89.0, R1·R2 후속 수정"   # .moai/reports/sync-audit/SPEC-AUTOPILOT-001-audit-{1,2}.md. 1차 후속 32c226c(코드)·d267c63(문서), 2차 후속 ea8a843(R1·R2 코드·시험, spec·plan·acceptance 주석) + 이 문서 커밋
 spec_version: 0.1.5   # 감사 1차 후속(REQ-013 한 문장 추가, 오케스트레이터 승인)
 run_start_sha: bf0f8f1   # bf0f8f18d4b79a501a402baa71f75db4a250329b, 계획 커밋. 코드 기준선은 부모 559af37
