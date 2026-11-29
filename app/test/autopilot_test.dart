@@ -10,6 +10,7 @@ import 'package:callmate/features/assistant/speech/speech_recognizer.dart';
 import 'package:callmate/features/calls/data/calls_repository.dart';
 import 'package:callmate/features/calls/presentation/auto_dial_screen.dart';
 import 'package:callmate/features/calls/presentation/plan_card_screen.dart';
+import 'package:callmate/features/places/location/location_reader.dart';
 import 'package:callmate/features/places/place_search_screen.dart';
 import 'package:callmate/shell/navigation.dart';
 import 'package:callmate/shell/place_search.dart';
@@ -220,10 +221,45 @@ Future<void> tapNow(WidgetTester tester, Key key) async {
 
 Finder get dialScreen => find.byType(AutoDialScreen);
 Finder get planCard => find.byType(PlanCardScreen);
-Finder get placeList => find.byType(PlaceSearchScreen);
+Finder get placeList => find.byType(PlaceSearchScreen, skipOffstage: false);
 
 TextEditingController input(WidgetTester tester) =>
     tester.widget<TextField>(find.byKey(field)).controller!;
+
+const placeRequest = '강남역 근처 파스타집, 금요일 7시 2명 예약해 줘';
+const nearRequest = '근처 치과 내일 오전 예약해 줘';
+
+IntakeResult needs({
+  String? placeQuery,
+  String? targetName,
+  IntakeSource source = IntakeSource.llm,
+}) => IntakeResult(
+  draft: PlanDraft(
+    goal: '금요일 7시 2명 예약',
+    targetName: targetName,
+    source: source,
+  ),
+  missing: const ['phoneNumber'],
+  placeQuery: placeQuery,
+);
+
+PlaceSearchResult kakao(List<Place> places) =>
+    PlaceSearchResult(source: PlaceSearchSource.kakao, places: places);
+
+Place place(String id, String name, String category, String number) => Place(
+  id: id,
+  name: name,
+  category: category,
+  address: '서울 마포구 망원로 $id',
+  phone: number,
+  phoneNumber: '+82${number.replaceAll('-', '').substring(1)}',
+  phoneCheck: PlacePhoneCheck.ok,
+);
+
+final misoDental = kakao([place('m1', '미소치과', '치과', '02-333-0000')]);
+
+/// The keys stored before and after a place flow differ only by what the test chose (D-8).
+Set<String> storedKeys(SharedPreferences prefs) => prefs.getKeys().toSet();
 
 void main() {
   group('two modes (M2)', () {
@@ -576,7 +612,6 @@ void main() {
               (r) => r.server = practiceServer,
               '/assistant/plan',
             ),
-            ('needs a place', needsPlace, (r) {}, '/assistant/places'),
           ];
       for (final (name, result, setup, path) in cases) {
         final app = await pumpAutopilotApp(
@@ -592,6 +627,20 @@ void main() {
         expect(app.calls.createRequests, isEmpty, reason: name);
         expect(dialScreen, findsNothing, reason: name);
       }
+
+      // (9) No number: intake opens the place list, never the countdown itself (the search is held, so
+      // the list's own auto-pick, tested in M4, does not run here).
+      final app = await pumpAutopilotApp(
+        tester,
+        intake: needsPlace,
+        places: FakePlacesRepository()..hold = Completer<void>(),
+      );
+      await sendText(tester, request);
+      await settle(tester);
+      await wait(tester, 10);
+      expect(currentPath(tester), '/assistant/places');
+      expect(dialScreen, findsNothing);
+      expect(app.calls.createRequests, isEmpty);
     });
 
     testWidgets('the countdown starts the same call as the plan card', (
@@ -973,6 +1022,236 @@ void main() {
         expect(dialScreen, findsNothing);
       },
     );
+  });
+
+  group('place path (M4)', () {
+    testWidgets(
+      'the first search result is picked once, only from the automatic search',
+      (tester) async {
+        // (1) The first callable place of the first search, over the place list.
+        var app = await pumpAutopilotApp(tester, intake: needsPlace);
+        final before = storedKeys(app.preferences);
+        await sendText(tester, placeRequest);
+        await settle(tester);
+        expect(currentPath(tester), '/assistant/dial');
+        expect(placeList, findsOneWidget, reason: 'the list stays underneath');
+        expect(find.text('라 파스타'), findsOneWidget);
+        expect(find.text('02-111-0000'), findsOneWidget);
+        expect(find.text(PhoneSource.search.label), findsOneWidget);
+        expect(find.text('서울 강남구 테헤란로 12'), findsOneWidget);
+        expect(app.places.queries, ['강남역 파스타집']);
+        expect(app.calls.createRequests, isEmpty);
+
+        // (2) [수정]: the same four places, no second auto-pick.
+        await tapNow(tester, dialEdit);
+        await settle(tester);
+        await wait(tester, 10);
+        expect(currentPath(tester), '/assistant/places');
+        for (final name in ['라 파스타', '파스타 하우스', '봉골레 키친', '응급 파스타']) {
+          expect(find.text(name), findsOneWidget, reason: name);
+        }
+        expect(dialScreen, findsNothing);
+        expect(app.calls.createRequests, isEmpty);
+        expect(storedKeys(app.preferences), before, reason: 'no place stored');
+
+        // (3) The search term edited before the first result: the edited search never auto-picks.
+        final hold = Completer<void>();
+        app = await pumpAutopilotApp(
+          tester,
+          intake: needsPlace,
+          places: FakePlacesRepository()..hold = hold,
+        );
+        await sendText(tester, placeRequest);
+        await settle(tester);
+        await tester.enterText(
+          find.byKey(const Key('place-search-field')),
+          '망원동 파스타',
+        );
+        await tester.tap(find.byKey(const Key('place-search-again')));
+        await tester.pump();
+        hold.complete();
+        await settle(tester);
+        await wait(tester, 10);
+        expect(app.places.queries, ['강남역 파스타집', '망원동 파스타']);
+        expect(currentPath(tester), '/assistant/places');
+        expect(dialScreen, findsNothing);
+
+        // (4) A "근처" request: the first search after [계속] and the OS dialog.
+        app = await pumpAutopilotApp(
+          tester,
+          intake: needs(placeQuery: '치과'),
+          places: FakePlacesRepository(result: misoDental),
+        );
+        await sendText(tester, nearRequest);
+        await settle(tester);
+        expect(
+          find.byKey(const Key('location-consent-continue')),
+          findsOneWidget,
+        );
+        await tapAndSettle(
+          tester,
+          find.byKey(const Key('location-consent-continue')),
+        );
+        expect(currentPath(tester), '/assistant/dial');
+        expect(find.text('미소치과'), findsOneWidget);
+        expect(app.places.searchCalls.single.near, isNotNull);
+
+        // (5) Denied: the neighbourhood search never auto-picks.
+        app = await pumpAutopilotApp(
+          tester,
+          intake: needs(placeQuery: '치과'),
+          places: FakePlacesRepository(result: misoDental),
+          location: FakeLocationReader(answer: LocationAccess.denied),
+        );
+        await sendText(tester, nearRequest);
+        await settle(tester);
+        await tapAndSettle(
+          tester,
+          find.byKey(const Key('location-consent-continue')),
+        );
+        await tester.enterText(
+          find.byKey(const Key('place-area-field')),
+          '망원동',
+        );
+        await tapAndSettle(tester, find.byKey(const Key('place-area-search')));
+        await wait(tester, 10);
+        expect(app.places.queries, ['망원동 치과']);
+        expect(currentPath(tester), '/assistant/places');
+        expect(dialScreen, findsNothing);
+
+        // (6) Practice or unknown server: the list only (OD-4).
+        for (final server in [practiceServer, unknownServer]) {
+          app = await pumpAutopilotApp(
+            tester,
+            intake: needsPlace,
+            setup: (r) => r.server = server,
+          );
+          await sendText(tester, placeRequest);
+          await settle(tester);
+          await wait(tester, 10);
+          expect(
+            currentPath(tester),
+            '/assistant/places',
+            reason: '${server.provider}',
+          );
+          expect(dialScreen, findsNothing);
+          expect(app.calls.createRequests, isEmpty);
+        }
+
+        // (7) No region word; (8) a target name outside a "근처" search.
+        for (final (name, result) in [
+          ('파스타집', needs(placeQuery: '파스타집')),
+          ('name', needs(targetName: '라 파스타')),
+        ]) {
+          app = await pumpAutopilotApp(tester, intake: result);
+          await sendText(tester, '라 파스타 금요일 7시 2명 예약해 줘');
+          await settle(tester);
+          await wait(tester, 10);
+          expect(currentPath(tester), '/assistant/places', reason: name);
+          expect(dialScreen, findsNothing, reason: name);
+          expect(storedKeys(app.preferences), before, reason: name);
+        }
+      },
+    );
+
+    testWidgets('guarded results keep the place list', (tester) async {
+      final cases =
+          <(String, IntakeResult, PlaceSearchResult, String, LocationAccess)>[
+            (
+              'nearby, unrelated first place',
+              needs(placeQuery: '치과'),
+              kakao([
+                place('b1', '바른의원', '의원', '02-444-0000'),
+                place('m1', '미소치과', '치과', '02-333-0000'),
+              ]),
+              nearRequest,
+              LocationAccess.granted,
+            ),
+            (
+              'region word does not count',
+              needs(placeQuery: '강남역 치과'),
+              kakao([place('p1', 'OO약국 강남역점', '약국', '02-555-0000')]),
+              '강남역 치과 예약해 줘',
+              LocationAccess.notDetermined,
+            ),
+            (
+              'heuristic',
+              needs(placeQuery: '강남역 파스타집', source: IntakeSource.heuristic),
+              kakaoFour,
+              placeRequest,
+              LocationAccess.notDetermined,
+            ),
+            (
+              'sentence rule',
+              needs(),
+              kakaoFour,
+              placeRequest,
+              LocationAccess.notDetermined,
+            ),
+          ];
+      for (final (name, result, places, text, access) in cases) {
+        final app = await pumpAutopilotApp(
+          tester,
+          intake: result,
+          places: FakePlacesRepository(result: places),
+          location: FakeLocationReader(state: access),
+        );
+        await sendText(tester, text);
+        await settle(tester);
+        await wait(tester, 10);
+        expect(app.places.queries, hasLength(1), reason: name);
+        expect(currentPath(tester), '/assistant/places', reason: name);
+        expect(dialScreen, findsNothing, reason: name);
+        expect(app.calls.createRequests, isEmpty, reason: name);
+      }
+    });
+
+    testWidgets('cancel and back from an auto-picked place', (tester) async {
+      // AC-009 (4): [취소] passes the list and lands on the assistant with the sentence.
+      var app = await pumpAutopilotApp(tester, intake: needsPlace);
+      await sendText(tester, placeRequest);
+      await settle(tester);
+      expect(currentPath(tester), '/assistant/dial');
+      await tapNow(tester, dialCancel);
+      await settle(tester);
+      await wait(tester, 10);
+      expect(currentPath(tester), '/assistant');
+      expect(input(tester).text, placeRequest);
+      expect(app.calls.createRequests, isEmpty);
+
+      // AC-009 (5): system back returns to the same list, with no second auto-pick.
+      app = await pumpAutopilotApp(tester, intake: needsPlace);
+      await sendText(tester, placeRequest);
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      await wait(tester, 10);
+      expect(currentPath(tester), '/assistant/places');
+      expect(find.text('파스타 하우스'), findsOneWidget);
+      expect(dialScreen, findsNothing);
+      expect(app.calls.createRequests, isEmpty);
+      expect(app.places.queries, ['강남역 파스타집']);
+    });
+
+    testWidgets('edit from an auto-picked place keeps the confirm flow', (
+      tester,
+    ) async {
+      // AC-010 (2)
+      final app = await pumpAutopilotApp(tester, intake: needsPlace);
+      await sendText(tester, placeRequest);
+      await settle(tester);
+      await tapNow(tester, dialEdit);
+      await settle(tester);
+      await wait(tester, 10);
+      expect(currentPath(tester), '/assistant/places');
+      expect(dialScreen, findsNothing);
+      expect(app.calls.createRequests, isEmpty);
+      await tapAndSettle(tester, find.text('여기로 전화').first);
+      expect(currentPath(tester), '/assistant/plan');
+      expect(planCard, findsOneWidget);
+      expect(dialScreen, findsNothing);
+    });
   });
 }
 

@@ -73,6 +73,14 @@
 - 계획과 다른 점: (1) `navigation.dart`에 계획의 함수 셋 말고 `replaceAutoDialWithPlan` 하나를 더함. [수정](부탁 해석 출처)과 만들기 실패(REQ-014, 출처와 관계없이 계획 카드)가 같은 "SCR-A02 자리에 계획 카드" 이동을 쓰기 때문이다. (2) 휴리스틱 해석에서 서버 정보를 기다리는 2초 동안 입력의 보내기 상태(`_sending`)를 유지함(두 번 보내기 방지, 화면 변화 없음).
 - 서식: 새 파일 셋과, 기준 커밋에서 이미 `dart format` 상태였던 고친 파일 넷(`assistant_screen.dart`, `navigation.dart`, `routes.dart`, `app_router.dart`)에만 적용(기준 파일을 따로 서식 검사해 바뀌는 곳이 없음을 확인). `flutter analyze` → 기준과 같은 info 1건.
 
+### M4 — 장소 자동 고르기
+
+- RED(시험 먼저): "place path (M4)" 블록 네 시험(AC-006 (1)~(8), AC-007 앱 부분 (a)(b)(c)(d), AC-009 (4)·(5)의 장소 출처, AC-010 (2))을 먼저 쓰고 실행 → `+16 -3`: "the first search result is picked once, only from the automatic search", "cancel and back from an auto-picked place", "edit from an auto-picked place keeps the confirm flow"가 실패(자동 고르기가 없어 SCR-A02가 열리지 않음). 원문 `red/m4_app_red.txt`. 정직하게 밝힘: "guarded results keep the place list"는 "목록이 그대로 있다"만 단언하므로 기능이 없는 RED에서도 통과했다(GREEN 뒤에 회귀를 막는 시험).
+- GREEN: `place_search_controller.dart`(`PlaceResults.automatic`·`usedPosition`. `begin()`의 첫 `search`와 `acceptLocation()`/허용된 근처 시작의 첫 `_searchNearby`만 `automatic: true`, `searchArea`·`retry`·[다시 찾기]는 붙이지 않음), `place_search_screen.dart`(화면이 열릴 때 `currentServerInfo(ref)`로 서버 정보 읽기를 시작, `PlaceResults`가 오면 `_maybeAutoPick`: 방식 `auto`·`automatic`·아직 안 고름일 때 `autoPickFor`(서버 정보는 이미 읽은 값, 없으면 모름), 후보가 있으면 `draftFor` 초안과 주소로 `openAssistantDial`(출처 `place`). 한 화면에서 한 번만).
+- M3 시험 하나를 고침(시험 쪽): AC-005 (9)는 "장소 목록이 열린다"만 요구하는데, 실제 서버·AI 해석의 `needsPlace`는 AC-006대로 목록 위에서 자동 고르기가 되므로 (9)는 장소 검색을 붙잡아 둔 채 "접수 뒤 SCR-A02가 아니라 장소 목록이 열린다"를 보도록 바꿈. 목록 아래 화면은 `skipOffstage: false`로 찾음.
+- 결과: `flutter --suppress-analytics test test/autopilot_test.dart` → `00:13 +19: All tests passed!`, 앱 전체 `00:25 +198: All tests passed!`(원문 `preflight/m4_full.txt`), `flutter analyze` → 기준과 같은 info 1건.
+- 서식: 고친 두 파일은 기준 커밋에서 서식 상태였으므로 `dart format` 적용, 시험 파일도.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 _<pending run-phase>_

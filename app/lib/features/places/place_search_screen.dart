@@ -5,8 +5,10 @@ import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/config/app_settings.dart';
 import '../../shell/navigation.dart';
 import '../../shell/place_search.dart';
+import '../../shell/server_info.dart';
 import 'location_consent_sheet.dart';
 import 'place_card.dart';
 import 'place_detail_sheet.dart';
@@ -39,6 +41,9 @@ class _PlaceSearchScreenState extends ConsumerState<PlaceSearchScreen> {
   late final PlaceSearchController _controller;
   PlaceSearchState? _announced;
 
+  /// SPEC-AUTOPILOT-001 REQ-006: at most one auto-pick per screen, so [수정] and back show the list.
+  bool _autoPicked = false;
+
   @override
   void initState() {
     super.initState();
@@ -47,6 +52,8 @@ class _PlaceSearchScreenState extends ConsumerState<PlaceSearchScreen> {
       location: ref.read(locationReaderProvider),
       start: widget.start,
     )..addListener(_onState);
+    // Starts reading `/v1/config` if nothing has yet, so it is known when the first result arrives.
+    currentServerInfo(ref);
     _controller.begin();
     if (widget.start.keyword.trim().isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -80,7 +87,31 @@ class _PlaceSearchScreenState extends ConsumerState<PlaceSearchScreen> {
         TextDirection.ltr,
         assertiveness: Assertiveness.polite,
       );
+      _maybeAutoPick(state);
     }
+  }
+
+  /// REQ-006 / REQ-007: the first automatic search's result opens the countdown when every rule holds.
+  void _maybeAutoPick(PlaceResults state) {
+    if (_autoPicked || !state.automatic) return;
+    if (ref.read(settingsProvider).callStartMode != CallStartMode.auto) return;
+    _autoPicked = true;
+    final picked = autoPickFor(
+      widget.start,
+      PlaceSearchResult(source: state.source, places: state.places),
+      currentServerInfo(ref),
+      usedPosition: state.usedPosition,
+    );
+    final draft = picked == null ? null : _controller.draftFor(picked);
+    if (draft == null) return;
+    openAssistantDial(
+      GoRouter.of(context),
+      AutoDialStart(
+        draft: draft,
+        origin: AutoDialOrigin.place,
+        placeAddress: picked!.address,
+      ),
+    );
   }
 
   String _resultSentence(PlaceResults state) =>
