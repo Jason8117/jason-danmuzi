@@ -1,0 +1,36 @@
+# SPEC-AUTOPILOT-001 진행 기록
+
+## §E.1 Plan-phase Audit-Ready Signal
+
+- plan_status: audit-ready
+- plan_complete_at: 2026-11-29
+- spec_version: 0.1.3 (draft, 2026-11-29 소유자 OD 결정과 plan-audit 1차·2차 반영)
+- base_sha: 559af37 (SPEC-ROUTINE-001 병합 직후 `main`. 계획 문서는 아직 커밋 전. run_start_sha는 run에서 기록)
+- tier: M (서버 변경 없음. `kolbi_core` 순수 함수 셋·값 타입·`ServerInfo.provider` + 앱 새 화면 하나·경로 하나·설정 칸 하나·서버 정보 shell 다리와 비서·장소 선택 분기, 18개 파일, 600~900줄 예상. 파일 수가 M 안내(5~15개)를 셋 넘지만 그 셋은 한 줄 더하기 둘(`ServerInfo.provider`, `assistant_test.dart` 사전 값)과 얇은 shell 다리 하나(`server_info.dart`)이고 줄 수·REQ·AC가 M 범위라 M 유지, plan-audit 1차도 M 유지를 인정함, `plan.md` §E. 에픽 개요 §4.5는 Tier를 정하지 않았음), harness: standard (권장, 발신 시점이 바뀌는 안전 경계라 thorough도 고려), methodology: tdd, mode: serial
+- artifacts: spec.md, plan.md, acceptance.md, progress.md (Tier M이라 design.md·research.md 없음. 판단 규칙과 예시 표는 `plan.md` §A.2·§A.3, 화면 상태는 §A.4)
+- counts: 16 REQ / 16 AC (Tier M 상한 16 / 16, 0.1.1~0.1.3에서 바뀌지 않음. 감사 지적은 기존 REQ·AC에 넣음). 고정 예시 표: `autoDialReady` 15줄, `autoPickFor` 28줄
+- depends_on: SPEC-PLACE-001 (`completed`), SPEC-ASSIST-001 (`completed`) — 두 spec frontmatter 기준. 순서상 SPEC-HUB-001보다 앞(에픽 §2 표의 AUTOPILOT 행은 sync에서 갱신)
+- owner decisions folded in (2026-11-29, 다시 묻지 않음): 계획 카드 확인 → 카운트다운, 장소 선택 → 걸 수 있는 첫 후보 자동 고르기, 안전망은 [취소]/[수정]과 손대지 않으면 진행, 통화 중 돈·약정 승인(D-7) 유지, 이름 단계 유지, 연습 모드 문구 유지, 옛 흐름은 되돌리는 설정이 아니라 사용자가 고르는 두 방식("자동 진행"/"직접 확인")이며 둘 다 시험으로 지킴
+- open_decisions: OD-1~OD-13 모두 **결정(2026-11-29 소유자)** — `spec.md` §5. OD-4(연습 서버에서는 대상·번호가 정해진 부탁만 자동 진행, 장소 자동 고르기는 끔)와 OD-8(모든 사용자 기본값 "자동 진행")은 권장안과 다르게 정함, 나머지는 권장값 그대로(OD-1 5초 포함)
+- auto-pick guard chosen: 실제 전화 서버로 확인됐을 때만(`realCalls == true`, 연습 서버·모름이면 끔), AI 해석일 때만, 검색어 출처가 서버 검색어·대상 이름일 때만(문장 규칙이면 안 함), 검색어 4낱말 이하·30자 미만, 어디서 찾았는지 분명할 때만(근처 검색이면 위치를 썼을 때, 근처가 아니면 서버 검색어에 지역 낱말과 업종 낱말이 함께 있을 때. 이름 출처는 근처 검색만), 결과 출처가 카카오, 서버 순서의 첫 걸 수 있는 후보, 관련성(근처 검색은 서버 검색어면 분류로만, 대상 이름이면 이름 전체로; 근처가 아니면 이름·분류에 업종 낱말. 지역 낱말은 관련성에 안 씀). 지역 낱말 = `역`·`동`·`구`·`로`·`길` 끝말(업종 예외 목록 제외) 또는 지역 이름 목록(`시`·`군`·`읍`·`면`·`리`는 목록으로만). SCR-A02는 고른 곳의 주소를 보임. 하나라도 어기면 장소 목록(`plan.md` §A.3). 서버에 검색어 출처 칸을 더하는 안은 기존 시험 `server/src/http/app.test.ts:698-699` 수정이 필요해 고르지 않음
+- practice-server rule (OD-4): 연습 서버 = `/v1/config`의 `provider == "simulated"`이고 `realCalls == false`(앱 `ServerInfo`에 `provider` 칸을 더해 읽음. `realCalls`만으로는 칸 없는 옛 서버도 거짓으로 읽혀 위험, `call_models.dart:355`). 연습 서버에서 휴리스틱 해석이 "정해졌다"는 조건: `missing` 빔, 이름 있음, 번호 E.164 꼴·막힌 번호 아님·출처가 부탁 문장 또는 지난 통화, 부탁 5~1,000자. 서버 정보는 해석이 휴리스틱일 때만 접수 뒤 최대 2초 기다리고(shell 다리 `app/lib/shell/server_info.dart`, AI 해석은 기다리지 않음) 실패·시간 초과·`provider` 없음은 연습 서버 아님
+- intended test changes: `app/test/assistant_test.dart`의 공통 사전 값 `profile`(`:40-44`)에 `'callStartMode': 'confirm'` 한 줄(`acceptance.md` AC-016 표). 이유: OD-8로 기본값이 모두 "자동 진행"이 되어 AI 해석 `draftFor`(`:103-114`)를 넣는 세 시험(`:205-247`, `:631-677`, `:993-1015`)이 SCR-A02로 감. 그 밖의 기존 시험은 시험 파일을 읽어 확인한 결과 닿지 않음: 접수 대역 기본값이 빈 초안(`support/fakes.dart:118`), `places_test.dart`의 초안은 휴리스틱이고 대역 서버 정보(`support/fakes.dart:146`)에 `provider`가 없어 연습 서버 아님, 그 밖은 `/plan` 직접 열기. 기본값을 저장하지 않으므로 `places_test.dart:530-533`·`:701-704`의 저장 키 검사도 그대로. 이 판단은 코드 변경 전이라 실행으로 확인하지 못했고 M2 첫 작업에서 전체 시험으로 확인한다
+- plan-audit: review-1(`.moai/reports/plan-audit/SPEC-AUTOPILOT-001-review-1.md`) PASS-with-debt 0.86(Tier M 기준 0.80). 0.1.2에서 must-fix M1~M4와 should-fix S1~S7을 모두 반영함: M1 서버 정보 shell 다리 `server_info.dart`(plan §A.2·§B.2, 파일 18개), M2 지역·위치 검사와 관련성에서 지역 낱말 빼기·이름 출처는 근처 검색만(spec REQ-007, plan §A.3 규칙 4·7과 표 17~21줄, AC-006 (7)(8), AC-007), M3 화면이 어떤 이유로든 사라지면 세기를 멈춤(spec REQ-009, plan §A.4 상태 표, AC-009 (5)(6)), M4 L2·OD-7·F-SET-01·SCR-M06·P17과의 관계와 "L1의 변형" 분류(spec §6, plan §G), S1 법적 성격(spec §4), S2 분류는 마지막 마디(plan §A.3 규칙 7·표), S3 AC-014 (2)(3)과 `autoStartBlocked` 엣지 케이스, S4 서버 정보 기다림은 휴리스틱만(REQ-004, AC-004 (4)(5)), S5 설정 화면 시험 목록(AC-016), S6 인용 `app.test.ts:698-699`와 `/v1/config` 고정 시험(`app.test.ts:463`·`:471`·`:486`, `places.test.ts:285`, plan §A.2), S7 지난 통화 번호 잔여 위험. 감사 권고대로 규칙이 바뀐 M2 때문에 2차 감사 대상
+- plan-audit: review-2(`.moai/reports/plan-audit/SPEC-AUTOPILOT-001-review-2.md`) PASS-with-debt 0.91. 0.1.3에서 must-fix N1과 should-fix N2·N3을 모두 반영함: N1 지역 낱말 판정을 끝말 `역`·`동`·`구`·`로`·`길` + 업종 예외 목록, `시`·`군`·`읍`·`면`·`리`는 이름 목록으로만 바꾸고 남는 오판의 범위를 적음, SCR-A02에 고른 곳의 주소(REQ-007·REQ-008, plan §A.3·§A.4·§D, 표 22~26줄, AC-006 (1), AC-007, acceptance 잔여 위험), N2 근처 검색의 관련성은 분류로만·이름 출처는 이름 전체(규칙 7, 표 27·28줄, AC-006 (4)를 분류가 맞는 "치과" 결과로 바꿈), N3 03 `:60` 옆 P17 단계 수 재결정 sync 항목(plan §G). 감사 의견대로 변경이 규칙 문단과 표에 국한되어 3차 감사 대신 오케스트레이터 diff 확인 대상
+- verified at plan time (코드, `559af37`): 계획 카드가 `autoStart: true`로 만들기(`app/lib/features/calls/presentation/plan_card_screen.dart:94-103`), 시작 조건(`:55-60`), 첫 통화 안내(`:83`), 휴리스틱 안내 문장(`:286-292`); 서버 자동 시작은 계획 뒤 `approvePlan` + 고정 첫인사(`server/src/services/callService.ts:391-433`, `:421`), 만들기 전 번호 검사(`:239-263`, `:444-449`), 접수의 `missing`·`placeQuery`(`:297-303`); 비서 보내기 순서 알림 부탁 → 이름 → 접수 → 장소/계획(`app/lib/features/assistant/assistant_screen.dart:126-156`); 장소 선택은 고른 뒤 계획 카드(`place_search_screen.dart:94-97`), 첫 검색(`place_search_controller.dart:73-91`), 초안 바꾸기(`:164-177`); 검색어 세 갈래(`packages/kolbi_core/lib/src/places/place_intent.dart:230-234`)와 30자 자르기(`:88`, `:212-217`); 걸 수 있는 후보 정의(`place_models.dart:68`); 해석 출처 기본값 heuristic(`intake_models.dart:39`); 연습용 장소 검색은 연습 통화 서버에만 조립(`server/src/container.ts:79-88`), 이름은 "연습용 {검색어} {가~마}"(`server/src/places/simulatedPlaceSearch.ts:29`); 근처 검색은 거리순(`kakaoLocalPlaceSearch.ts:53-58`); 비서 자식 경로(`app/lib/shell/app_router.dart:121-157`); 기능 간 import 허용 목록 빔(`app/test/architecture_test.dart:8`); 접수 대역 기본 빈 초안(`app/test/support/fakes.dart:118`); 시험 사전 값(`assistant_test.dart:40-48`, `places_test.dart:35-39`, `today_test.dart:26`); `/v1/intake` 키 고정 시험(`server/src/http/app.test.ts:698-699`)
+- baseline (이 계획 작업에서 실행, `559af37`): `cd app && flutter --suppress-analytics test` → `00:20 +179: All tests passed!`; `cd packages/kolbi_core && dart test` → `00:00 +46: All tests passed!`; `npm --prefix server test` → `Test Files  23 passed (23)` / `Tests  469 passed (469)`
+- not verified: 위 "기존 시험 영향" 판단의 실행 확인(코드가 없어 계획 단계에서는 읽기로만 확인), `FakeAccessibilityFeatures(accessibleNavigation: true)`가 `MediaQuery.accessibleNavigationOf`에 그대로 닿는지(같은 방식의 `disableAnimations`는 `accessibility_test.dart:101`에서 쓰임 — M3 첫 시험에서 확인), 설정 화면에 칸을 더했을 때 기존 설정 화면 시험(접근성·글자 크기)이 그대로인지(M2 첫 작업에서 확인), 실기기 수명 주기 전환의 종류, 실제 카카오 결과에서 관련성 검사가 맞는 곳을 놓치는 비율
+- run preconditions: SPEC-PLACE-001·SPEC-ASSIST-001 `completed`(충족), 소유자 OD 결정(충족, 2026-11-29), plan-audit PASS(대기, Tier M 기준 0.80), Implementation Kickoff Approval(대기). D-11 협의는 서버를 바꾸지 않으므로 필요 없음(그래도 run은 개발 서버를 건드리지 않고 `server/.env`를 읽지 않음)
+- note (계획 작업 범위): 이 작업(0.1.0 작성과 0.1.1 반영)은 `.moai/specs/SPEC-AUTOPILOT-001/` 아래 네 파일만 만들고 고쳤으며 커밋하지 않았다. 패키지를 내려받지 않았고 개발 서버를 띄우거나 건드리지 않았다. 시험 세 가지(앱·`kolbi_core`·서버)는 기준선을 재려고 실행했다
+
+## §E.2 Run-phase Evidence
+
+_<pending run-phase>_
+
+## §E.3 Run-phase Audit-Ready Signal
+
+_<pending run-phase>_
+
+## §E.4 Sync-phase Audit-Ready Signal
+
+_<pending sync-phase>_
