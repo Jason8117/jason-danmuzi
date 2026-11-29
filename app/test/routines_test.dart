@@ -3,6 +3,7 @@
 // Only fakes: no real OS notification is scheduled and nothing is opened (epic D-6).
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show Tristate;
 
 import 'package:callmate/app.dart';
 import 'package:callmate/core/clock.dart';
@@ -123,6 +124,15 @@ String currentPath(WidgetTester tester) => appRouter(tester).state.uri.path;
 
 String payloadFor(String routineId, [String? openUrl]) =>
     jsonEncode({'routineId': routineId, 'openUrl': openUrl});
+
+bool chipSelected(WidgetTester tester, String freq) => tester
+    .widget<ChoiceChip>(
+      find.descendant(
+        of: find.byKey(Key('routine-freq-$freq')),
+        matching: find.byType(ChoiceChip),
+      ),
+    )
+    .selected;
 
 double top(WidgetTester tester, Finder finder) => tester.getTopLeft(finder).dy;
 
@@ -275,12 +285,7 @@ void main() {
     for (final freq in ['daily', 'weekly', 'monthly']) {
       expect(find.byKey(Key('routine-freq-$freq')), findsOneWidget);
     }
-    expect(
-      tester
-          .widget<ChoiceChip>(find.byKey(const Key('routine-freq-daily')))
-          .selected,
-      isTrue,
-    );
+    expect(chipSelected(tester, 'daily'), isTrue);
     expect(
       find.descendant(
         of: find.byKey(const Key('routine-time')),
@@ -426,12 +431,7 @@ void main() {
         tester.widget<TextField>(find.byKey(titleField)).controller!.text,
         '○○앱 출석체크',
       );
-      expect(
-        tester
-            .widget<ChoiceChip>(find.byKey(const Key('routine-freq-daily')))
-            .selected,
-        isTrue,
-      );
+      expect(chipSelected(tester, 'daily'), isTrue);
       expect(
         find.descendant(
           of: find.byKey(const Key('routine-time')),
@@ -923,5 +923,147 @@ void main() {
     expect(harness.routines.count('delete'), 1);
     expect(harness.scheduler.replaceAllCalls, isEmpty);
     expect(tester.takeException(), isNull);
+  });
+
+  // AC-024 / REQ-024
+  testWidgets('routine screens meet the accessibility guidelines', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    Future<void> guidelines(String name) async {
+      for (final guideline in [
+        androidTapTargetGuideline,
+        iOSTapTargetGuideline,
+        labeledTapTargetGuideline,
+        textContrastGuideline,
+      ]) {
+        await expectLater(
+          tester,
+          meetsGuideline(guideline),
+          reason: '$name ${guideline.description}',
+        );
+      }
+    }
+
+    int filledButtons() =>
+        find.byType(FilledButton).hitTestable().evaluate().length;
+
+    // Tasks tab with `three`
+    await pumpRoutines(tester, tasks: quietTasks());
+    await openTasksTab(tester);
+    await guidelines('tasks');
+    expect(filledButtons(), lessThanOrEqualTo(1));
+
+    // H06 with weekly chosen
+    await tapAndSettle(tester, find.byKey(createButton));
+    await tester.enterText(find.byKey(titleField), '운동');
+    await tapAndSettle(tester, find.byKey(const Key('routine-freq-weekly')));
+    await tapAndSettle(tester, find.byKey(const Key('routine-day-1')));
+    await guidelines('sheet');
+    expect(
+      find.descendant(
+        of: find.byKey(sheet),
+        matching: find.byType(FilledButton),
+      ),
+      findsOneWidget,
+    );
+    for (final (freq, selected) in [
+      ('daily', false),
+      ('weekly', true),
+      ('monthly', false),
+    ]) {
+      final flags = tester
+          .getSemantics(find.byKey(Key('routine-freq-$freq')))
+          .flagsCollection;
+      expect(flags.isSelected == Tristate.isTrue, selected, reason: freq);
+      expect(flags.isInMutuallyExclusiveGroup, isTrue, reason: freq);
+    }
+    for (final (day, selected) in [(1, true), (2, false)]) {
+      final flags = tester
+          .getSemantics(find.byKey(Key('routine-day-$day')))
+          .flagsCollection;
+      expect(flags.isSelected == Tristate.isTrue, selected, reason: 'day $day');
+    }
+
+    // T07 of ①
+    await pumpRoutines(tester, tasks: quietTasks());
+    await openTasksTab(tester);
+    await tapAndSettle(tester, card('r1'));
+    await guidelines('detail');
+    expect(filledButtons(), lessThanOrEqualTo(1));
+
+    // The purpose notice
+    await openEmptySheet(
+      tester,
+      setup: (h) => h.scheduler.osState = NotificationPermission.disabled,
+    );
+    await fillDaily(tester);
+    await tapAndSettle(tester, find.byKey(saveButton));
+    expect(find.byKey(consent), findsOneWidget);
+    await guidelines('consent');
+    expect(
+      find.descendant(
+        of: find.byKey(consent),
+        matching: find.byType(FilledButton),
+      ),
+      findsOneWidget,
+    );
+
+    // 360x640 at 2x text: every screen draws without overflow, and [저장] can still be pressed.
+    const small = Size(360, 640);
+    final harness = await pumpRoutines(
+      tester,
+      tasks: quietTasks(),
+      size: small,
+      textScale: 2,
+    );
+    await openTasksTab(tester);
+    Finder scrollableIn(Key screen) => find
+        .descendant(of: find.byKey(screen), matching: find.byType(Scrollable))
+        .first;
+    await tester.scrollUntilVisible(
+      card('r3'),
+      200,
+      scrollable: scrollableIn(tasksScreen),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull, reason: 'tasks');
+    await tapAndSettle(tester, card('r1'));
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('routine-delete')),
+      200,
+      scrollable: scrollableIn(detail),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull, reason: 'detail');
+    await goBack(tester);
+    await tester.scrollUntilVisible(
+      find.byKey(createButton),
+      200,
+      scrollable: scrollableIn(tasksScreen),
+    );
+    await tapAndSettle(tester, find.byKey(createButton));
+    await tester.enterText(find.byKey(titleField), '운동');
+    // Centred in the sheet before tapping: at 2x text the drag handle covers the top edge.
+    Future<void> tapCentred(Finder finder) async {
+      await Scrollable.ensureVisible(tester.element(finder), alignment: 0.5);
+      await tester.pump();
+      await tester.tap(finder);
+      await settle(tester);
+    }
+
+    await tapCentred(find.byKey(const Key('routine-freq-weekly')));
+    await tapCentred(find.byKey(const Key('routine-day-3')));
+    expect(tester.takeException(), isNull, reason: 'sheet');
+    await Scrollable.ensureVisible(
+      tester.element(find.byKey(saveButton)),
+      alignment: 0.5,
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(saveButton));
+    await settle(tester);
+    expect(harness.routines.count('create'), 1);
+    expect(tester.takeException(), isNull);
+    handle.dispose();
   });
 }

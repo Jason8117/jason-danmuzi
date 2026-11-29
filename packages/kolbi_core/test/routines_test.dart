@@ -682,4 +682,111 @@ void main() {
     expect(catalog.resolve('web').isKnown, isFalse);
     expect(groupTasks([reminder], now: now).routines, isEmpty);
   });
+
+  // Value semantics and the remaining JSON branches (added after GREEN to cover the model file).
+  test('routine values compare by value and round-trip through json', () {
+    final weekly = RoutineSchedule(
+      freq: RoutineFreq.weekly,
+      time: '07:30',
+      weekdays: [5, 1, 1],
+    );
+    expect(
+      weekly,
+      RoutineSchedule(
+        freq: RoutineFreq.weekly,
+        time: '07:30',
+        weekdays: [1, 5],
+      ),
+    );
+    expect(
+      weekly.hashCode,
+      RoutineSchedule(
+        freq: RoutineFreq.weekly,
+        time: '07:30',
+        weekdays: [1, 5],
+      ).hashCode,
+    );
+    expect(weekly == daily('07:30'), isFalse);
+    expect(weekly.toString(), contains('weekly'));
+    expect(weekly.toJson(), {
+      'freq': 'weekly',
+      'time': '07:30',
+      'weekdays': [1, 5],
+      'tz': 'Asia/Seoul',
+    });
+    expect(monthly(31, '09:00').toJson(), {
+      'freq': 'monthly',
+      'time': '09:00',
+      'dayOfMonth': 31,
+      'tz': 'Asia/Seoul',
+    });
+    expect(
+      RoutineSchedule(
+        freq: RoutineFreq.daily,
+        time: '09:00',
+        weekdays: [1],
+      ).weekdays,
+      isEmpty,
+    );
+
+    for (final bad in [
+      {'freq': 'daily', 'time': '9:00'},
+      {'freq': 'daily', 'time': '09:00', 'tz': 'UTC'},
+      {'freq': 'weekly', 'time': '09:00', 'weekdays': <int>[]},
+      {
+        'freq': 'weekly',
+        'time': '09:00',
+        'weekdays': [8],
+      },
+      {'freq': 'monthly', 'time': '09:00'},
+      {'freq': 'monthly', 'time': '09:00', 'dayOfMonth': 32},
+      'x',
+    ]) {
+      expect(RoutineSchedule.tryFromJson(bad), isNull, reason: '$bad');
+    }
+    expect(
+      RoutineSchedule.tryFromJson(monthly(31, '09:00').toJson()),
+      monthly(31, '09:00'),
+    );
+
+    final r = Routine.tryFromJson(routineJson())!;
+    expect(Routine.tryFromJson(r.toJson())!.toJson(), r.toJson());
+    for (final broken in [
+      {...routineJson(), 'id': ''},
+      {...routineJson(), 'kind': 'call'},
+      {...routineJson(), 'openUrl': 3},
+      {...routineJson(), 'enabled': 'yes'},
+      {...routineJson(), 'version': '1'},
+      {...routineJson(), 'createdAt': 'not a date'},
+    ]) {
+      expect(Routine.tryFromJson(broken), isNull, reason: '$broken');
+    }
+    final edited = r.copyWith(
+      title: '출석',
+      enabled: false,
+      version: 2,
+      updatedAt: DateTime.utc(2026, 12),
+    );
+    expect(
+      [edited.title, edited.enabled, edited.version, edited.openUrl],
+      ['출석', false, 2, r.openUrl],
+    );
+    expect(r.copyWith(clearOpenUrl: true).openUrl, isNull);
+    expect(const RoutinePatch(openUrl: 'kakaotalk://open').toJson(), {
+      'openUrl': 'kakaotalk://open',
+    });
+    expect(RoutinePatch(schedule: daily('09:00')).toJson(), {
+      'schedule': daily('09:00').toJson(),
+    });
+
+    final plan = alarmPlanFor(three(), now: now);
+    expect(plan.first.hashCode, alarmPlanFor(three(), now: now).first.hashCode);
+    expect(plan.first.toString(), contains('r1'));
+    expect(
+      AlarmRepeat.once(DateTime.utc(2026, 12, 1)).toString(),
+      contains('once'),
+    );
+    expect(reminderTextFor('x').toString(), contains('시간이에요'));
+    expect(reminderTextFor('x').hashCode, reminderTextFor('x').hashCode);
+  });
 }

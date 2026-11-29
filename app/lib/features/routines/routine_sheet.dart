@@ -93,6 +93,16 @@ class _RoutineSheetState extends ConsumerState<RoutineSheet> {
 
   void _changed() => setState(() => _urlError = null);
 
+  void _chooseFreq(RoutineFreq freq) => setState(() {
+    _freq = freq;
+    _dayError = null;
+  });
+
+  void _toggleDay(int day) => setState(() {
+    _weekdays.contains(day) ? _weekdays.remove(day) : _weekdays.add(day);
+    _dayError = null;
+  });
+
   @override
   void dispose() {
     _title.dispose();
@@ -211,16 +221,20 @@ class _RoutineSheetState extends ConsumerState<RoutineSheet> {
                   (RoutineFreq.weekly, '매주'),
                   (RoutineFreq.monthly, '매월'),
                 ])
+                  // One node per chip carrying the selection and the single-choice group (REQ-024).
                   Semantics(
+                    key: Key('routine-freq-${freq.name}'),
+                    container: true,
+                    button: true,
                     inMutuallyExclusiveGroup: true,
+                    selected: _freq == freq,
+                    label: label,
+                    excludeSemantics: true,
+                    onTap: () => _chooseFreq(freq),
                     child: ChoiceChip(
-                      key: Key('routine-freq-${freq.name}'),
                       label: Text(label),
                       selected: _freq == freq,
-                      onSelected: (_) => setState(() {
-                        _freq = freq;
-                        _dayError = null;
-                      }),
+                      onSelected: (_) => _chooseFreq(freq),
                     ),
                   ),
               ],
@@ -232,14 +246,19 @@ class _RoutineSheetState extends ConsumerState<RoutineSheet> {
                 runSpacing: AppSpace.xs,
                 children: [
                   for (var day = 1; day <= 7; day++)
-                    FilterChip(
+                    Semantics(
                       key: Key('routine-day-$day'),
-                      label: Text(_weekdayNames[day - 1]),
+                      container: true,
+                      button: true,
                       selected: _weekdays.contains(day),
-                      onSelected: (on) => setState(() {
-                        on ? _weekdays.add(day) : _weekdays.remove(day);
-                        _dayError = null;
-                      }),
+                      label: '${_weekdayNames[day - 1]}요일',
+                      excludeSemantics: true,
+                      onTap: () => _toggleDay(day),
+                      child: FilterChip(
+                        label: Text(_weekdayNames[day - 1]),
+                        selected: _weekdays.contains(day),
+                        onSelected: (_) => _toggleDay(day),
+                      ),
                     ),
                 ],
               ),
