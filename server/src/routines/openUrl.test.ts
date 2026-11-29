@@ -34,6 +34,10 @@ const OPEN_URL_VECTORS: Array<{ input: string; url: string | null | undefined }>
   { input: "itms-services://?action=download-manifest", url: undefined },
   { input: "shortcuts://run-shortcut?name=x", url: undefined },
   { input: "kakaotalk:open", url: undefined },
+  { input: "https://a.com:99999/", url: undefined },
+  { input: "https://a%20b.com", url: undefined },
+  { input: "https://a%00.com", url: undefined },
+  { input: "https://ex%2Fample.com", url: undefined },
   { input: "", url: null },
   { input: "   ", url: null },
 ];
@@ -51,7 +55,7 @@ const DENIED = [
 describe("open url rule (SPEC-ROUTINE-001 design.md D7)", () => {
   // AC-006 / REQ-006
   it("open url vectors shared with the app", () => {
-    expect(OPEN_URL_VECTORS).toHaveLength(30); // 29 table rows; the last row has two inputs.
+    expect(OPEN_URL_VECTORS).toHaveLength(34); // 33 table rows; the last row has two inputs.
     for (const { input, url } of OPEN_URL_VECTORS) {
       const check = checkOpenUrl(input);
       if (url === undefined) {

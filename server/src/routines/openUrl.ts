@@ -25,6 +25,15 @@ const FORBIDDEN_CHARS = /[\u0000-\u001F\u007F\s\\]/;
 const APP_PREFIX = /^([^:/?#]+):\/\//;
 const SCHEME = /^[a-z][a-z0-9+.-]{1,31}$/;
 
+const PORT = /:(\d+)$/;
+
+function portInRange(authority: string): boolean {
+  const digits = PORT.exec(authority)?.[1];
+  if (digits === undefined) return true;
+  const trimmed = digits.replace(/^0+(?=\d)/, "");
+  return trimmed.length <= 5 && Number(trimmed) <= 65535;
+}
+
 /** Parsing failures are rejections: the exception (which carries the input) never leaves this function. */
 function parses(value: string): URL | undefined {
   try {
@@ -48,6 +57,9 @@ export function checkOpenUrl(value: unknown): OpenUrlCheck {
     const end = rest.search(/[/?#]/);
     const authority = end === -1 ? rest : rest.slice(0, end);
     if (authority === "" || authority.includes("@")) return REJECTED;
+    // A "%" in the host or a port above 65535: the text decides, so Dart Uri (which accepts them) agrees with
+    // WHATWG URL here (sync audit 1 S3).
+    if (authority.includes("%") || !portInRange(authority)) return REJECTED;
     const url = parses(trimmed);
     if (!url || url.hostname === "") return REJECTED;
     return { ok: true, url: trimmed };

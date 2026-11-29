@@ -68,6 +68,14 @@ const _rejected = OpenUrlCheck._(OpenUrlVerdict.rejected);
 final _forbiddenChars = RegExp(r'[\u0000-\u001F\u007F\s\\]');
 final _appPrefix = RegExp(r'^([^:/?#]+)://');
 final _scheme = RegExp(r'^[a-z][a-z0-9+.-]{1,31}$');
+final _port = RegExp(r':(\d+)$');
+
+bool _portInRange(String authority) {
+  final digits = _port.firstMatch(authority)?[1];
+  if (digits == null) return true;
+  final trimmed = digits.replaceFirst(RegExp(r'^0+(?=\d)'), '');
+  return trimmed.length <= 5 && int.parse(trimmed) <= 65535;
+}
 
 // @MX:ANCHOR: [AUTO] The app-side gate before anything is opened from a notification (REQ-006, REQ-021).
 // @MX:REASON: The server checks the same table before saving; this second check covers old data and hand-edited files.
@@ -83,6 +91,9 @@ OpenUrlCheck openUrlCheck(String? value) {
     final end = rest.indexOf(RegExp(r'[/?#]'));
     final authority = end == -1 ? rest : rest.substring(0, end);
     if (authority.isEmpty || authority.contains('@')) return _rejected;
+    // A "%" in the host or a port above 65535: WHATWG URL rejects most of these and Dart Uri accepts them, so the
+    // text decides for both (sync audit 1 S3).
+    if (authority.contains('%') || !_portInRange(authority)) return _rejected;
     final uri = Uri.tryParse(trimmed);
     if (uri == null || uri.host.isEmpty) return _rejected;
     return OpenUrlCheck._(OpenUrlVerdict.allowed, trimmed);
