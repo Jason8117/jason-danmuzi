@@ -5,17 +5,21 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:callmate/app.dart';
+import 'package:callmate/core/chat/chat_delete_dialog.dart';
 import 'package:callmate/core/chat/conversation_store.dart';
 import 'package:callmate/core/chat/device_conversation_store.dart';
 import 'package:callmate/core/clock.dart';
 import 'package:callmate/core/config/app_settings.dart';
 import 'package:callmate/features/assistant/conversation.dart';
 import 'package:callmate/features/assistant/speech/speech_recognizer.dart';
+import 'package:callmate/features/calls/application/calls_controller.dart';
 import 'package:callmate/features/calls/data/calls_repository.dart';
 import 'package:callmate/features/settings/settings_screen.dart';
 import 'package:callmate/shell/chat_cards.dart';
 import 'package:callmate/shell/navigation.dart';
 import 'package:callmate/shell/place_search.dart';
+import 'package:callmate/shell/routine_feed.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +30,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../packages/kolbi_core/test/support/conversation_store_contract.dart';
 import 'support/fake_location_reader.dart';
 import 'support/fake_places_repository.dart';
+import 'support/fake_routines_repository.dart';
 import 'support/fake_speech_recognizer.dart';
 import 'support/shell_support.dart';
 
@@ -310,6 +315,47 @@ Map<String, Object> deviceWith(
 };
 
 DateTime daysAgo(int days) => shellNow.subtract(Duration(days: days));
+
+Future<void> deleteEntry(WidgetTester tester, String id) async {
+  await tapAndSettle(tester, find.byKey(Key('chat-entry-menu-$id')));
+  await tapAndSettle(tester, find.byKey(const Key('chat-entry-delete')));
+}
+
+Future<void> openDayDelete(WidgetTester tester, String day) async {
+  await tapAndSettle(tester, find.byKey(Key('chat-day-menu-$day')));
+  await tapAndSettle(tester, find.byKey(const Key('chat-day-delete')));
+}
+
+Future<void> clearFromSettings(
+  WidgetTester tester, {
+  bool confirm = true,
+}) async {
+  await tapAndSettle(tester, find.byKey(const Key('chat-history-clear')));
+  expect(find.text(chatClearAllTitle), findsOneWidget);
+  await tapAndSettle(
+    tester,
+    find.byKey(Key(confirm ? 'chat-delete-confirm' : 'chat-delete-cancel')),
+  );
+}
+
+Iterable<String> chatKeys(SharedPreferences prefs) =>
+    prefs.getKeys().where((k) => k.startsWith(chatHistoryKeyPrefix));
+
+List<String> storedIds(SharedPreferences prefs) => [
+  for (final e in recordEntries(prefs)) e['id']! as String,
+];
+
+/// Everything stored apart from the conversation records.
+Map<String, Object?> otherValues(SharedPreferences prefs) => {
+  for (final key in prefs.getKeys())
+    if (!key.startsWith(chatHistoryKeyPrefix)) key: prefs.get(key),
+};
+
+Future<void> startCountdown(WidgetTester tester) async {
+  await sendText(tester, '라 파스타 금요일 7시 예약해 줘');
+  await tester.pump();
+  expect(countdown, findsOneWidget);
+}
 
 void main() {
   group('device adapter port suite (AC-015)', () {
@@ -907,6 +953,475 @@ void main() {
         await restart(tester, app);
         expect(app.preferences.getString('chatHistory.mine'), newer);
         expect(find.text('메모리에만 있는 말'), findsNothing);
+      },
+    );
+  });
+
+  group('deleting (M4)', () {
+    testWidgets('AC-010: settings clears every record after the confirmation', (
+      tester,
+    ) async {
+      final newer = jsonEncode({
+        'schemaVersion': 2,
+        'profileId': 'x',
+        'entries': [],
+      });
+      var app = await pumpStorage(
+        tester,
+        prefs: deviceWith(
+          [said('a', shellNow, '지울 말')],
+          extra: {
+            'chatHistory.other': recordOf('other', [said('o', shellNow)]),
+            'chatHistory.x2': newer,
+          },
+        ),
+        open: false,
+      );
+      await openSettingsScreen(tester);
+      await clearFromSettings(tester, confirm: false);
+      expect(chatKeys(app.preferences).length, 3);
+      await clearFromSettings(tester);
+      expect(chatKeys(app.preferences), isEmpty);
+      expect(app.preferences.getString(localProfileIdKey), 'mine');
+      await back(tester);
+      await reopen(tester);
+      expect(find.text('지울 말'), findsNothing);
+      expect(find.text('이런 부탁도 할 수 있어요'), findsOneWidget);
+
+      // The newer-record notice goes with the clear, and new messages are stored again.
+      app = await pumpStorage(
+        tester,
+        prefs: {
+          ...confirmMode,
+          localProfileIdKey: 'mine',
+          'chatHistory.mine': jsonEncode({'schemaVersion': 2, 'entries': []}),
+        },
+        open: false,
+      );
+      await openSettingsScreen(tester);
+      expect(find.text(chatNewerRecordNotice), findsOneWidget);
+      await clearFromSettings(tester);
+      expect(find.text(chatNewerRecordNotice), findsNothing);
+      await back(tester);
+      await reopen(tester);
+      conversation(tester).said('다시 저장되는 말', spoken: false);
+      await settle(tester);
+      await restart(tester, app);
+      expect(find.text('다시 저장되는 말'), findsOneWidget);
+    });
+
+    testWidgets(
+      'AC-010: cleared under an open assistant: empty, nothing pending',
+      (tester) async {
+        final app = await pumpStorage(tester, intake: readyResult());
+        await sendText(tester, '라 파스타 예약해 줘');
+        await settle(tester);
+        expect(confirmCard, findsOneWidget);
+        openAssistantSettings(appRouter(tester));
+        await settle(tester);
+        await clearFromSettings(tester);
+        await back(tester);
+        expect(find.text('라 파스타 예약해 줘'), findsNothing);
+        expect(pendingSlot, findsNothing);
+        expect(find.text('이런 부탁도 할 수 있어요'), findsOneWidget);
+        await sendText(tester, '다른 부탁 하나 할게요');
+        await settle(tester);
+        expect(recordEntries(app.preferences), hasLength(1));
+        expect(app.calls.createRequests, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'AC-010: cleared while sending, the late answer adds the status and summary only',
+      (tester) async {
+        final app = await pumpStorage(
+          tester,
+          prefs: autoMode,
+          intake: readyResult(),
+        );
+        final hold = Completer<void>();
+        app.calls.hold = hold;
+        await startCountdown(tester);
+        await tapNow(tester, dialNow);
+        expect(app.calls.createRequests, hasLength(1));
+        openAssistantSettings(appRouter(tester));
+        await settle(tester);
+        await clearFromSettings(tester);
+        hold.complete();
+        await settle(tester);
+        await back(tester);
+        expect(app.calls.createRequests, hasLength(1));
+        expect(
+          [for (final e in recordEntries(app.preferences)) e['kind']],
+          ['taskStatus', 'summary'],
+        );
+        expect(pendingSlot, findsNothing);
+      },
+    );
+
+    testWidgets(
+      'AC-010: the conversation menu stops the countdown; nothing is created',
+      (tester) async {
+        final app = await pumpStorage(
+          tester,
+          prefs: autoMode,
+          intake: readyResult(),
+        );
+        await startCountdown(tester);
+        await tapAndSettle(tester, find.byKey(const Key('chat-menu')));
+        await tapAndSettle(tester, find.byKey(const Key('chat-clear-all')));
+        expect(find.text(chatClearAllTitle), findsOneWidget);
+        await wait(tester, 6);
+        expect(
+          app.calls.createRequests,
+          isEmpty,
+          reason: 'paused under the dialog',
+        );
+        await tapAndSettle(
+          tester,
+          find.byKey(const Key('chat-delete-confirm')),
+        );
+        expect(pendingSlot, findsNothing);
+        await wait(tester, 10);
+        expect(app.calls.createRequests, isEmpty);
+        expect(chatKeys(app.preferences), isEmpty);
+      },
+    );
+
+    testWidgets(
+      'AC-011: one message goes, by ⋮ or by long press, and stays gone',
+      (tester) async {
+        final app = await pumpStorage(
+          tester,
+          prefs: deviceWith([
+            said('a', shellNow, '첫째 말'),
+            said('b', shellNow, '둘째 말'),
+            said('c', shellNow, '셋째 말'),
+          ]),
+        );
+        await deleteEntry(tester, 'b');
+        expect(find.text('둘째 말'), findsNothing);
+        expect(storedIds(app.preferences), ['a', 'c']);
+        await restart(tester, app);
+        expect(find.text('첫째 말'), findsOneWidget);
+        expect(find.text('둘째 말'), findsNothing);
+        await tester.longPress(find.text('첫째 말'));
+        await settle(tester);
+        await tapAndSettle(tester, find.byKey(const Key('chat-entry-delete')));
+        expect(storedIds(app.preferences), ['c']);
+      },
+    );
+
+    testWidgets(
+      'AC-011: deleting a message keeps a paused countdown and a sending mark',
+      (tester) async {
+        // (1) A paused countdown stays.
+        var app = await pumpStorage(
+          tester,
+          prefs: autoMode,
+          intake: readyResult(),
+        );
+        await startCountdown(tester);
+        final first = storedIds(app.preferences).first;
+        await deleteEntry(tester, first);
+        expect(countdown, findsOneWidget);
+        expect(app.calls.createRequests, isEmpty);
+
+        // (2) A sending countdown keeps "전화를 걸고 있어요" and its disabled button; the answer lands once.
+        app = await pumpStorage(tester, prefs: autoMode, intake: readyResult());
+        final hold = Completer<void>();
+        app.calls.hold = hold;
+        await startCountdown(tester);
+        await tapNow(tester, dialNow);
+        await deleteEntry(tester, storedIds(app.preferences).first);
+        expect(find.text('라 파스타에 전화를 걸고 있어요'), findsOneWidget);
+        expect(
+          tester.widget<ButtonStyleButton>(find.byKey(dialNow)).onPressed,
+          isNull,
+        );
+        hold.complete();
+        await settle(tester);
+        expect(app.calls.createRequests, hasLength(1));
+        expect(
+          recordEntries(app.preferences)
+              .where((e) => e['kind'] == 'taskStatus'),
+          hasLength(1),
+        );
+      },
+    );
+
+    testWidgets(
+      'AC-011: a status card goes, its task stays, and the notice is not stored',
+      (tester) async {
+        final app = await pumpStorage(tester, intake: readyResult());
+        await startTask(tester, '라 파스타 금요일 7시 예약해 줘');
+        final status =
+            recordEntries(app.preferences)
+                    .firstWhere((e) => e['kind'] == 'taskStatus')['id']!
+                as String;
+        await deleteEntry(tester, status);
+        expect(find.byKey(const Key('chat-task-task-9')), findsNothing);
+        expect(find.text('업무는 업무 탭에 그대로 있어요'), findsOneWidget);
+        expect(app.calls.callLog.contains('delete'), isFalse);
+        expect(
+          containerOf(tester).read(callsControllerProvider).value!.keys,
+          contains('task-9'),
+        );
+        expect(chatValues(app.preferences).contains('업무 탭'), isFalse);
+      },
+    );
+
+    testWidgets(
+      'AC-011 / AC-012: the screen reader has both delete actions; four guidelines',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        await pumpStorage(
+          tester,
+          prefs: deviceWith([said('a', shellNow, '첫째 말')]),
+        );
+        expect(
+          tester.getSemantics(find.byKey(const ValueKey('chat-entry-a'))),
+          isSemantics(
+            customActions: [const CustomSemanticsAction(label: '이 메시지 지우기')],
+          ),
+        );
+        expect(
+          tester.getSemantics(find.byKey(const Key('chat-day-2026-11-26'))),
+          isSemantics(
+            customActions: [const CustomSemanticsAction(label: '이 날짜 지우기')],
+          ),
+        );
+        for (final guideline in [
+          androidTapTargetGuideline,
+          iOSTapTargetGuideline,
+          labeledTapTargetGuideline,
+          textContrastGuideline,
+        ]) {
+          await expectLater(
+            tester,
+            meetsGuideline(guideline),
+            reason: guideline.description,
+          );
+        }
+        handle.dispose();
+      },
+    );
+
+    testWidgets(
+      'AC-012: Seoul day headers, also with a UTC clock and in another year',
+      (tester) async {
+        final e2359 = DateTime.utc(2026, 11, 28, 14, 59);
+        final e0000 = DateTime.utc(2026, 11, 28, 15);
+        final e1500 = DateTime.utc(2026, 11, 29, 6);
+        final app = await pumpStorage(
+          tester,
+          prefs: deviceWith([
+            said('a', e2359, '28일 밤 말'),
+            said('b', e0000, '29일 자정 말'),
+            said('c', e1500, '29일 오후 말'),
+          ]),
+          open: false,
+        );
+        app.clock.now = DateTime.utc(2026, 11, 29, 7);
+        await reopen(tester);
+        double y(String text) => tester.getTopLeft(find.text(text)).dy;
+        expect(find.text('11월 28일 토요일'), findsOneWidget);
+        expect(find.text('11월 29일 일요일'), findsOneWidget);
+        expect(y('11월 28일 토요일') < y('28일 밤 말'), isTrue);
+        expect(y('28일 밤 말') < y('11월 29일 일요일'), isTrue);
+        expect(y('11월 29일 일요일') < y('29일 자정 말'), isTrue);
+
+        await openDayDelete(tester, '2026-11-29');
+        expect(find.text('11월 29일 대화 2개를 지울까요?'), findsOneWidget);
+        await tapAndSettle(tester, find.byKey(const Key('chat-delete-cancel')));
+        expect(storedIds(app.preferences), ['a', 'b', 'c']);
+        await openDayDelete(tester, '2026-11-29');
+        await tapAndSettle(
+          tester,
+          find.byKey(const Key('chat-delete-confirm')),
+        );
+        expect(storedIds(app.preferences), ['a']);
+        await restart(tester, app);
+        expect(find.text('28일 밤 말'), findsOneWidget);
+        expect(find.text('29일 자정 말'), findsNothing);
+
+        final other = await pumpStorage(
+          tester,
+          prefs: deviceWith(
+            [said('y', DateTime.utc(2025, 12, 31, 3), '작년 말')],
+            extra: {'chatRetention': 'forever'},
+          ),
+          open: false,
+        );
+        other.clock.now = DateTime.utc(2026, 11, 29, 7);
+        await reopen(tester);
+        expect(find.text('2025년 12월 31일 수요일'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'AC-012: a day delete pauses the countdown for good; the card and the task stay',
+      (tester) async {
+        var app = await pumpStorage(
+          tester,
+          prefs: autoMode,
+          intake: readyResult(),
+        );
+        await startCountdown(tester);
+        await openDayDelete(tester, '2026-11-26');
+        await tapAndSettle(
+          tester,
+          find.byKey(const Key('chat-delete-confirm')),
+        );
+        expect(chatValues(app.preferences).contains('예약해 줘'), isFalse);
+        await wait(tester, 10);
+        expect(app.calls.createRequests, isEmpty);
+        expect(countdown, findsOneWidget);
+        await tapNow(tester, dialNow);
+        await settle(tester);
+        expect(app.calls.createRequests, hasLength(1));
+
+        // Sending meanwhile: the mark stays and the answer lands once.
+        app = await pumpStorage(tester, prefs: autoMode, intake: readyResult());
+        final hold = Completer<void>();
+        app.calls.hold = hold;
+        await startCountdown(tester);
+        await tapNow(tester, dialNow);
+        await openDayDelete(tester, '2026-11-26');
+        await tapAndSettle(
+          tester,
+          find.byKey(const Key('chat-delete-confirm')),
+        );
+        expect(find.text('라 파스타에 전화를 걸고 있어요'), findsOneWidget);
+        hold.complete();
+        await settle(tester);
+        expect(app.calls.createRequests, hasLength(1));
+        expect(
+          recordEntries(app.preferences)
+              .where((e) => e['kind'] == 'taskStatus'),
+          hasLength(1),
+        );
+
+        // A status card deleted with its day: the task stays.
+        await openDayDelete(tester, '2026-11-26');
+        await tapAndSettle(
+          tester,
+          find.byKey(const Key('chat-delete-confirm')),
+        );
+        expect(find.byKey(const Key('chat-task-task-9')), findsNothing);
+        expect(app.calls.callLog.contains('delete'), isFalse);
+        expect(
+          containerOf(tester).read(callsControllerProvider).value!.keys,
+          contains('task-9'),
+        );
+      },
+    );
+
+    testWidgets(
+      'AC-013: no delete touches settings, the profile, tasks or reminders',
+      (tester) async {
+        final routines = FakeRoutinesRepository();
+        final prefs = deviceWith(
+          [said('a', daysAgo(10), '열흘 전 말'), said('b', shellNow, '오늘 말')],
+          extra: {
+            'callbackNumber': '010-1111-2222',
+            'serverUrl': 'http://127.0.0.1:8797',
+            'chatRetention': '30d',
+          },
+          base: autoMode,
+        );
+        final app = await pumpStorage(
+          tester,
+          prefs: prefs,
+          overrides: [routinesRepositoryProvider.overrideWithValue(routines)],
+        );
+        final before = otherValues(app.preferences);
+        void same(String step, {Set<String> except = const {}}) {
+          final now = otherValues(app.preferences);
+          for (final key in before.keys) {
+            if (except.contains(key)) continue;
+            expect(now[key], before[key], reason: '$step: $key');
+          }
+          expect(app.calls.callLog.contains('delete'), isFalse, reason: step);
+          expect(routines.count('delete'), 0, reason: step);
+        }
+
+        await deleteEntry(tester, 'b');
+        same('one');
+        await openDayDelete(tester, '2026-11-16');
+        await tapAndSettle(
+          tester,
+          find.byKey(const Key('chat-delete-confirm')),
+        );
+        same('day');
+        startChatHistory(containerOf(tester));
+        await settle(tester);
+        same('start');
+        openAssistantSettings(appRouter(tester));
+        await settle(tester);
+        await chooseRetention(tester, '7d');
+        same('retention', except: {'chatRetention'});
+        await clearFromSettings(tester);
+        same('clear', except: {'chatRetention'});
+
+        // [저장] never touches the history or the retention.
+        await back(tester);
+        conversation(tester).said('남을 말', spoken: false);
+        await settle(tester);
+        openAssistantSettings(appRouter(tester));
+        await settle(tester);
+        final record = app.preferences.getString('chatHistory.mine');
+        await tester.enterText(find.byType(TextFormField).first, '');
+        await tapAndSettle(tester, find.text('저장'));
+        await tester.enterText(find.byType(TextFormField).first, '박지은');
+        await tapAndSettle(tester, find.text('저장'));
+        expect(app.preferences.getString('requesterName'), '박지은');
+        expect(app.preferences.getString('chatHistory.mine'), record);
+        expect(app.preferences.getString('chatRetention'), '7d');
+      },
+    );
+
+    testWidgets(
+      'AC-007: "대화 기록" meets the four guidelines and fits 360x640 at x2',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        for (final (size, scale) in [
+          (const Size(800, 2400), 1.0),
+          (const Size(360, 640), 2.0),
+        ]) {
+          await pumpStorage(
+            tester,
+            prefs: deviceWith([said('a', shellNow, '첫째 말')]),
+            size: size,
+            textScale: scale,
+          );
+          await tester.pump();
+          expect(tester.takeException(), isNull, reason: 'assistant $size');
+          openAssistantSettings(appRouter(tester));
+          await settle(tester);
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('chat-history-clear')),
+            200,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await settle(tester);
+          expect(tester.takeException(), isNull, reason: 'settings $size');
+          if (scale == 1.0) {
+            for (final guideline in [
+              androidTapTargetGuideline,
+              iOSTapTargetGuideline,
+              labeledTapTargetGuideline,
+              textContrastGuideline,
+            ]) {
+              await expectLater(
+                tester,
+                meetsGuideline(guideline),
+                reason: guideline.description,
+              );
+            }
+          }
+        }
+        handle.dispose();
       },
     );
   });

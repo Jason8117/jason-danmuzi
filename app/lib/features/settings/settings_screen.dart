@@ -4,6 +4,7 @@ import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/chat/chat_delete_dialog.dart';
 import '../../core/chat/conversation_store.dart';
 import '../../core/config/app_settings.dart';
 import '../../core/widgets/trust_notice.dart';
@@ -242,6 +243,16 @@ class _ChatHistorySection extends ConsumerWidget {
     ref.read(chatHistoryProvider).purge();
   }
 
+  /// REQ-010: every `chatHistory.*` record, after the confirmation; tasks and settings stay (REQ-013).
+  Future<void> _clear(BuildContext context, WidgetRef ref) async {
+    final ok = await confirmChatDelete(
+      context,
+      title: chatClearAllTitle,
+      message: '이 기기에 남은 AI 비서와의 대화가 모두 지워져요. 업무와 설정은 그대로예요.',
+    );
+    if (ok) ref.read(chatHistoryProvider).clearAll();
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
@@ -281,6 +292,13 @@ class _ChatHistorySection extends ConsumerWidget {
                   ),
               ],
             ),
+          ),
+          const SizedBox(height: AppSpace.sm),
+          OutlinedButton.icon(
+            key: const Key('chat-history-clear'),
+            onPressed: () => _clear(context, ref),
+            icon: const Icon(Icons.delete_outline),
+            label: const Text('대화 기록 모두 지우기'),
           ),
         ],
       ),

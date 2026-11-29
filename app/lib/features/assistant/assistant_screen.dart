@@ -7,6 +7,9 @@ import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/chat/chat_delete_dialog.dart';
+import '../../core/chat/conversation_store.dart';
+import '../../core/clock.dart';
 import '../../core/config/app_settings.dart';
 import '../../shell/chat_cards.dart';
 import '../../shell/navigation.dart';
@@ -361,6 +364,52 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     }
   }
 
+  /// SPEC-CHAT-004 REQ-010: [대화 모두 지우기] → confirmation → every record; the pending card closes.
+  Future<void> _openChatMenu() async {
+    final chosen = await showModalBottomSheet<bool>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: ListTile(
+          key: const Key('chat-clear-all'),
+          leading: const Icon(Icons.delete_sweep_outlined),
+          title: const Text('대화 모두 지우기'),
+          onTap: () => Navigator.of(context).pop(true),
+        ),
+      ),
+    );
+    if (chosen != true || !mounted) return;
+    final ok = await confirmChatDelete(
+      context,
+      title: chatClearAllTitle,
+      message: '이 기기에 남은 AI 비서와의 대화가 모두 지워져요. 업무와 설정은 그대로예요.',
+    );
+    if (ok) ref.read(chatHistoryProvider).clearAll();
+  }
+
+  /// SPEC-CHAT-004 REQ-011: one entry; a task status card leaves its task in the task tab.
+  void _deleteEntry(StoredChatEntry entry) {
+    _chat.removeEntries([entry.id]);
+    if (entry is ChatTaskStatus && mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('업무는 업무 탭에 그대로 있어요')));
+    }
+  }
+
+  /// SPEC-CHAT-004 REQ-012: every entry of the Seoul [day], after the confirmation (a route: a countdown
+  /// pauses and stays paused).
+  Future<void> _deleteDay(DateTime day) async {
+    final ids = [
+      for (final e in entriesOnDay(ref.read(conversationProvider).entries, day))
+        e.id,
+    ];
+    if (ids.isEmpty) return;
+    final ok = await confirmChatDelete(
+      context,
+      title: '${chatDayShortLabel(day)} 대화 ${ids.length}개를 지울까요?',
+    );
+    if (ok && mounted) _chat.removeEntries(ids);
+  }
+
   void _close() {
     _controller.cancel();
     closeAssistant(GoRouter.of(context));
@@ -381,6 +430,16 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
               onPressed: _close,
             ),
             title: const Text('AI 비서'),
+            actions: [
+              // SPEC-CHAT-004 REQ-010: the conversation's menu, once there is a conversation.
+              if (!chat.isEmpty)
+                IconButton(
+                  key: const Key('chat-menu'),
+                  tooltip: '대화 메뉴',
+                  onPressed: _openChatMenu,
+                  icon: const Icon(Icons.more_vert),
+                ),
+            ],
           ),
           body: SafeArea(
             child: !chat.isEmpty
@@ -435,6 +494,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     }
     return ChatThread(
       state: chat,
+      now: ref.read(clockProvider)(),
+      onDelete: _deleteEntry,
+      onDeleteDay: _deleteDay,
       pendingCard: card,
       taskStatus: (context, entry) =>
           registry.taskStatus?.call(context, entry) ?? const SizedBox.shrink(),
