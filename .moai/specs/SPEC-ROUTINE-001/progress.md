@@ -50,3 +50,10 @@
 - 첫 GREEN 실행에서 저장소 요청 시험 하나가 시험 쪽 문제(`http.Response`가 한글 본문을 Latin-1로 인코딩하려다 실패)로 실패해 `http.Response.bytes(utf8.encode(...))`로 고쳤다. 구현 코드 문제가 아니었다.
 - 결과: `dart test` → `00:00 +45: All tests passed!`(기준 +33 + 새 12), `dart analyze` → `No issues found!`. 앱 `flutter analyze`는 기준과 같은 info 1건.
 - 서식: 새 파일과 `kolbi_core.dart`에만 `dart format` 적용.
+
+### M2 — 서버 모듈과 저장
+
+- RED(시험 먼저): `server/src/routines/{openUrl,routineStore,routineService}.test.ts`와 `architecture.test.ts` 끝의 규칙 셋을 먼저 쓰고 `npx vitest run src/routines src/architecture.test.ts` → 새 파일 셋은 `Cannot find module './openUrl.js'`·`'./routineStore.js'`, 구조 규칙 둘은 `AssertionError: expected [] to include 'routines/routineService.ts'`·`expected 0 to be greater than 0`. 원문 `red/m2_server_red.txt`. "http layer does not know the concrete routine store"는 `app.ts`가 아직 반복을 모르므로 RED에서도 통과했다(빈 집합 위의 규칙, 정직하게 밝힘).
+- GREEN: `routines/types.ts`(`Routine`·`RoutineError`·`MAX_ROUTINES`), `routines/openUrl.ts`(`checkOpenUrl`: 글자 검사 → `new URL`은 `try` 안, 예외 객체를 밖으로 내지 않음), `routines/routineStore.ts`(`InMemoryRoutineStore`, `JsonFileRoutineStore.open/save`: 임시 파일 + `rename`, 깨진 JSON은 기동 실패, 모양 틀린 항목은 `{skipped}`만 경고, 쓰기 실패는 `{path, code}`만 로그), `routines/routineService.ts`(Promise 사슬 하나로 변경 연산 직렬화, 한도 검사도 사슬 안, 저장 성공 뒤에만 메모리 교체·발행, 멈춤·다시 켜기는 바뀐 것이 없으면 판·이벤트 없음). `events/eventBus.ts`에 유니온 둘, `http/schemas.ts`에 `RoutineInputBody`·`RoutinePatchBody`·`RoutineParams`(고정 문구만, 거절 주소는 "openUrl is not allowed"), `config.ts`에 `ROUTINES_FILE`과 `routinesFile` 계산·같은 경로 거절(메시지에 경로 없음).
+- 계획과 다른 점: `schemas.ts`의 반복 스키마와 `config.ts` 변경을 M3가 아니라 M2에서 했다. AC-001 시험("routine input is validated and normalized")이 `RoutineInputBody`를, AC-005 (6) 시험이 `loadConfig`를 부르기 때문이다. 파일 목록은 plan §B 그대로다.
+- 결과: `npm --prefix server test` → `Test Files  22 passed (22)` / `Tests  462 passed (462)`(기준 449 + 새 13), `npm --prefix server run typecheck` → exit 0. 서버에는 서식 도구 설정이 없어 기존 파일 모양에 맞춰 손으로 썼다.

@@ -129,3 +129,56 @@ describe("place search boundaries (SPEC-PLACE-001)", () => {
     expect(offending).toEqual([]);
   });
 });
+
+/** Non-test source files under routines/, as paths relative to src/. */
+function routinesFiles(): string[] {
+  if (!existsSync(new URL("./routines/", import.meta.url))) return [];
+  return readdirSync(new URL("./routines/", import.meta.url), { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
+    .map((file) => `routines/${file.split(sep).join("/")}`);
+}
+
+describe("routine boundaries (SPEC-ROUTINE-001)", () => {
+  // AC-008 / REQ-008 (design.md D2 rule 1)
+  it("routines module stays out of providers, brain, services and places", () => {
+    const files = routinesFiles();
+    expect(files).toContain("routines/routineService.ts");
+    expect(files).toContain("routines/routineStore.ts");
+
+    const allowed = (file: string, specifier: string) =>
+      specifier.startsWith("./") ||
+      specifier === "../events/eventBus.js" ||
+      specifier === "../logger.js" ||
+      specifier === "node:crypto" ||
+      specifier === "zod" ||
+      (file === "routines/routineStore.ts" && (specifier === "node:fs/promises" || specifier === "node:path"));
+    const badImports = files.flatMap((file) =>
+      importedModules(source(file))
+        .filter((specifier) => !allowed(file, specifier))
+        .map((specifier) => `${file}: ${specifier}`),
+    );
+    expect(badImports).toEqual([]);
+  });
+
+  // AC-008 / REQ-008 (design.md D2 rule 2)
+  it("http layer does not know the concrete routine store", () => {
+    const app = source("http/app.ts");
+    expect(linesContaining(app, ["JsonFileRoutineStore", "InMemoryRoutineStore", "routines/routineStore"])).toEqual([]);
+    const routineImports = importedModules(app).filter((specifier) => specifier.includes("routines/"));
+    expect(routineImports.every((s) => s === "../routines/routineService.js" || s === "../routines/types.js")).toBe(true);
+  });
+
+  // AC-008 / REQ-008 (design.md D2 rule 3)
+  it("no any for routine data", () => {
+    const anyPattern = /Record<string, any>|:\s*any\b|as any\b|<any>/;
+    const files = routinesFiles();
+    expect(files.length).toBeGreaterThan(0);
+    const offending = files.flatMap((file) =>
+      source(file)
+        .split("\n")
+        .map((line, index) => `${file}:${index + 1}: ${line.trim()}`)
+        .filter((line) => anyPattern.test(line)),
+    );
+    expect(offending).toEqual([]);
+  });
+});
