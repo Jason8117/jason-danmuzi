@@ -21,6 +21,9 @@ abstract final class RouteNames {
   /// SPEC-PLACE-001 REQ-009: place selection (SCR-H02) over the assistant.
   static const assistantPlaces = 'assistant-places';
 
+  /// SPEC-AUTOPILOT-001 REQ-004: "곧 전화할게요" (SCR-A02) over the assistant or place selection.
+  static const assistantDial = 'assistant-dial';
+
   /// SPEC-ASSIST-001 REQ-011: the live call screen, outside the tab shell.
   static const liveCall = 'live-call';
 }

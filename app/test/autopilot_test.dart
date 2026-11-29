@@ -8,12 +8,17 @@ import 'package:callmate/core/clock.dart';
 import 'package:callmate/core/config/app_settings.dart';
 import 'package:callmate/features/assistant/speech/speech_recognizer.dart';
 import 'package:callmate/features/calls/data/calls_repository.dart';
+import 'package:callmate/features/calls/presentation/auto_dial_screen.dart';
+import 'package:callmate/features/calls/presentation/plan_card_screen.dart';
+import 'package:callmate/features/places/place_search_screen.dart';
 import 'package:callmate/shell/navigation.dart';
 import 'package:callmate/shell/place_search.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kolbi_core/kolbi_core.dart';
+import 'package:kolbi_ui/kolbi_ui.dart' show describeError;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -142,6 +147,84 @@ AppSettings settingsValue(WidgetTester tester) =>
 const modeAuto = Key('call-start-mode-auto');
 const modeConfirm = Key('call-start-mode-confirm');
 
+Map<String, dynamic> readyJson({
+  Map<String, dynamic> draft = const {},
+  List<String> missing = const [],
+  String? phoneSource = 'history',
+  String source = 'llm',
+  String? numberIssue,
+}) => {
+  'draft': {
+    'targetName': '라 파스타',
+    'phoneNumber': '+8221234567',
+    'goal': '금요일 7시 2명 예약',
+    'conditions': ['8시도 괜찮아요'],
+    'language': 'ko',
+    ...draft,
+  },
+  'missing': missing,
+  'phoneSource': ?phoneSource,
+  'source': source,
+  'numberIssue': ?numberIssue,
+};
+
+/// acceptance.md `ready`: settled by the AI, the number from an earlier call.
+final ready = IntakeResult.fromJson(readyJson());
+
+/// acceptance.md `practiceReady`: the heuristic interpretation with the number in the sentence.
+final practiceReady = IntakeResult.fromJson(
+  readyJson(
+    draft: {'goal': '라 파스타 02-123-4567 금요일 7시 2명 예약', 'conditions': <String>[]},
+    phoneSource: 'text',
+    source: 'heuristic',
+  ),
+);
+
+/// acceptance.md `needsPlace`: no number, the AI's search term.
+const needsPlace = IntakeResult(
+  draft: PlanDraft(goal: '금요일 7시 2명 예약', source: IntakeSource.llm),
+  missing: ['phoneNumber'],
+  placeQuery: '강남역 파스타집',
+);
+
+const request = '라 파스타 금요일 7시 2명 예약해 줘';
+const dialNow = Key('auto-dial-now');
+const dialEdit = Key('auto-dial-edit');
+const dialCancel = Key('auto-dial-cancel');
+
+/// Sends [text] and lets intake answer and the next screen build, without moving time (the countdown
+/// starts at t = 0 of the next pump with a duration).
+Future<void> sendText(WidgetTester tester, String text) async {
+  await tester.enterText(find.byKey(field), text);
+  await tester.pump();
+  await tester.tap(find.byKey(send));
+  for (var i = 0; i < 6; i++) {
+    await tester.pump();
+  }
+}
+
+/// [seconds] of countdown in steps of 100 ms (no settle).
+Future<void> wait(WidgetTester tester, double seconds) async {
+  for (var i = 0; i < (seconds * 10).round(); i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> tapNow(WidgetTester tester, Key key) async {
+  await tester.ensureVisible(find.byKey(key));
+  await tester.tap(find.byKey(key));
+  for (var i = 0; i < 4; i++) {
+    await tester.pump();
+  }
+}
+
+Finder get dialScreen => find.byType(AutoDialScreen);
+Finder get planCard => find.byType(PlanCardScreen);
+Finder get placeList => find.byType(PlaceSearchScreen);
+
+TextEditingController input(WidgetTester tester) =>
+    tester.widget<TextField>(find.byKey(field)).controller!;
+
 void main() {
   group('two modes (M2)', () {
     testWidgets('the stored mode is read without saving a default', (
@@ -244,9 +327,652 @@ void main() {
       expect(settingsValue(tester).callStartMode, CallStartMode.auto);
       expect(settingsValue(tester).requesterName, '이영희');
 
+      // Back to the assistant: the next request counts down (M3).
+      app.calls.intakeResult = ready;
+      await settle(tester);
+      openAssistant(appRouter(tester), text: true);
+      await settle(tester);
+      await sendText(tester, request);
+      expect(dialScreen, findsOneWidget);
+      expect(planCard, findsNothing);
+      await tapNow(tester, dialCancel);
+      await settle(tester);
+
       await settingsOf(tester).setCallStartMode(CallStartMode.confirm);
       expect(app.preferences.getString('callStartMode'), 'confirm');
     });
+  });
+
+  group('intake path (M3)', () {
+    testWidgets('everyone starts in auto mode until they choose', (
+      tester,
+    ) async {
+      const newUser = {
+        'requesterName': '김민수',
+        'androidSpeechServiceNoticeAcknowledged': true,
+      };
+      final cases = <(Map<String, Object>, bool)>[
+        (newUser, true),
+        ({...newUser, 'trustNoticeAcknowledged': true}, true),
+        (
+          {
+            ...newUser,
+            'trustNoticeAcknowledged': true,
+            'callStartMode': 'confirm',
+          },
+          false,
+        ),
+        (
+          {...newUser, 'trustNoticeAcknowledged': true, 'callStartMode': 'xyz'},
+          false,
+        ),
+      ];
+      for (final (i, (prefs, auto)) in cases.indexed) {
+        final app = await pumpAutopilotApp(tester, prefs: prefs, intake: ready);
+        await sendText(tester, request);
+        await settle(tester);
+        expect(
+          dialScreen,
+          auto ? findsOneWidget : findsNothing,
+          reason: 'case ${i + 1}',
+        );
+        expect(
+          planCard,
+          auto ? findsNothing : findsOneWidget,
+          reason: 'case ${i + 1}',
+        );
+        if (i == 0) {
+          expect(
+            find.text('전화하기 전에 알려 드려요'),
+            findsOneWidget,
+            reason: 'first call notice first',
+          );
+        }
+        if (auto) {
+          expect(
+            app.preferences.containsKey('callStartMode'),
+            isFalse,
+            reason: 'default not stored',
+          );
+        }
+        expect(app.calls.intakeCalls, [request]);
+        for (final r in app.calls.createRequests) {
+          expect(r.toJson().toString(), isNot(contains('callStartMode')));
+        }
+      }
+    });
+
+    testWidgets('confirm mode keeps the plan card and the place list', (
+      tester,
+    ) async {
+      var app = await pumpAutopilotApp(
+        tester,
+        prefs: confirmProfile,
+        intake: ready,
+      );
+      await sendText(tester, request);
+      await settle(tester);
+      expect(currentPath(tester), '/assistant/plan');
+      expect(app.calls.createRequests, isEmpty);
+      await wait(tester, 10);
+      expect(app.calls.createRequests, isEmpty);
+      await tapAndSettle(tester, find.byKey(const Key('plan-start')));
+      expect(app.calls.createRequests, hasLength(1));
+      expect(app.calls.createRequests.single.autoStart, isTrue);
+      expect(dialScreen, findsNothing);
+
+      app = await pumpAutopilotApp(
+        tester,
+        prefs: confirmProfile,
+        intake: needsPlace,
+      );
+      await sendText(tester, '강남역 근처 파스타집, 금요일 7시 2명 예약해 줘');
+      await settle(tester);
+      await wait(tester, 10);
+      expect(currentPath(tester), '/assistant/places');
+      expect(dialScreen, findsNothing);
+      expect(app.calls.createRequests, isEmpty);
+      await tapAndSettle(tester, find.text('여기로 전화').first);
+      expect(planCard, findsOneWidget);
+      expect(dialScreen, findsNothing);
+    });
+
+    testWidgets(
+      'a settled request counts down instead of opening the plan card',
+      (tester) async {
+        final cases = <(String, ServerInfo, IntakeResult)>[
+          ('real, AI', realServer, ready),
+          ('practice, heuristic', practiceServer, practiceReady),
+          ('practice, AI', practiceServer, ready),
+        ];
+        for (final (name, server, result) in cases) {
+          final app = await pumpAutopilotApp(
+            tester,
+            intake: result,
+            setup: (r) => r.server = server,
+          );
+          await sendText(tester, request);
+          expect(currentPath(tester), '/assistant/dial', reason: name);
+          expect(dialScreen, findsOneWidget, reason: name);
+          expect(planCard, findsNothing, reason: name);
+          expect(app.calls.createRequests, isEmpty, reason: name);
+        }
+
+        // (4) The AI interpretation does not wait for /v1/config.
+        final held = Completer<void>();
+        var app = await pumpAutopilotApp(
+          tester,
+          intake: ready,
+          setup: (r) => r.serverHold = held,
+        );
+        await sendText(tester, request);
+        expect(dialScreen, findsOneWidget, reason: 'opened at once');
+
+        // (5) A heuristic one waits up to 2 s, then reads the server as unknown.
+        final held2 = Completer<void>();
+        app = await pumpAutopilotApp(
+          tester,
+          intake: practiceReady,
+          setup: (r) => r
+            ..server = practiceServer
+            ..serverHold = held2,
+        );
+        await sendText(tester, request);
+        await tester.pump(const Duration(milliseconds: 1900));
+        expect(dialScreen, findsNothing);
+        expect(planCard, findsNothing);
+        await tester.pump(const Duration(milliseconds: 200));
+        await settle(tester);
+        expect(planCard, findsOneWidget);
+        expect(dialScreen, findsNothing);
+        expect(app.calls.createRequests, isEmpty);
+        held.complete();
+        held2.complete();
+      },
+    );
+
+    testWidgets('unsettled requests open the same screens as before', (
+      tester,
+    ) async {
+      final cases =
+          <
+            (
+              String,
+              IntakeResult?,
+              void Function(AutopilotCallsRepository),
+              String,
+            )
+          >[
+            (
+              'real server, heuristic',
+              practiceReady,
+              (r) {},
+              '/assistant/plan',
+            ),
+            (
+              'unknown server',
+              practiceReady,
+              (r) => r.server = unknownServer,
+              '/assistant/plan',
+            ),
+            (
+              'failing server',
+              practiceReady,
+              (r) => r.serverError = Exception('down'),
+              '/assistant/plan',
+            ),
+            (
+              'older server 404',
+              null,
+              (r) => r
+                ..server = practiceServer
+                ..intakeError = const ApiException(
+                  'not_found',
+                  'x',
+                  statusCode: 404,
+                ),
+              '/assistant/plan',
+            ),
+            (
+              'no name',
+              IntakeResult.fromJson(
+                readyJson(draft: {'targetName': null}, missing: ['targetName']),
+              ),
+              (r) {},
+              '/assistant/plan',
+            ),
+            (
+              'blocked number',
+              IntakeResult.fromJson(
+                readyJson(
+                  draft: {'phoneNumber': null},
+                  missing: ['phoneNumber'],
+                  numberIssue: 'blocked',
+                ),
+              ),
+              (r) {},
+              '/assistant/plan',
+            ),
+            (
+              'short request',
+              IntakeResult.fromJson(
+                readyJson(draft: {'goal': '예약', 'conditions': <String>[]}),
+              ),
+              (r) {},
+              '/assistant/plan',
+            ),
+            (
+              'practice, number source unknown',
+              IntakeResult.fromJson(
+                readyJson(
+                  draft: {
+                    'goal': '라 파스타 02-123-4567 금요일 7시 2명 예약',
+                    'conditions': <String>[],
+                  },
+                  phoneSource: null,
+                  source: 'heuristic',
+                ),
+              ),
+              (r) => r.server = practiceServer,
+              '/assistant/plan',
+            ),
+            ('needs a place', needsPlace, (r) {}, '/assistant/places'),
+          ];
+      for (final (name, result, setup, path) in cases) {
+        final app = await pumpAutopilotApp(
+          tester,
+          intake: result,
+          setup: setup,
+        );
+        await sendText(tester, request);
+        await tester.pump(const Duration(seconds: 3));
+        await settle(tester);
+        expect(currentPath(tester), path, reason: name);
+        await wait(tester, 10);
+        expect(app.calls.createRequests, isEmpty, reason: name);
+        expect(dialScreen, findsNothing, reason: name);
+      }
+    });
+
+    testWidgets('the countdown starts the same call as the plan card', (
+      tester,
+    ) async {
+      // (1)(2) The screen, then one request at 5 s.
+      var app = await pumpAutopilotApp(tester, intake: ready);
+      await sendText(tester, request);
+      expect(find.text('곧 전화할게요'), findsOneWidget);
+      expect(find.text('라 파스타에 5초 뒤 전화할게요'), findsOneWidget);
+      expect(find.text('전화할 곳'), findsOneWidget);
+      expect(find.text('라 파스타'), findsOneWidget);
+      expect(find.text('전화번호'), findsOneWidget);
+      expect(find.text('02-123-4567'), findsOneWidget);
+      expect(find.text('지난번 통화한 번호'), findsOneWidget);
+      expect(find.text('부탁할 일'), findsOneWidget);
+      expect(find.text('금요일 7시 2명 예약'), findsOneWidget);
+      expect(find.text('조건: 8시도 괜찮아요'), findsOneWidget);
+      expect(
+        find.text('통화 첫마디에 AI 비서라고 밝혀요 · 돈이 드는 일은 먼저 물어요'),
+        findsOneWidget,
+      );
+      for (final key in [dialNow, dialEdit, dialCancel]) {
+        expect(find.byKey(key), findsOneWidget);
+      }
+      expect(find.text('지금 걸기'), findsOneWidget);
+      expect(find.text('수정'), findsOneWidget);
+      expect(find.text('취소'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('라 파스타에 4초 뒤 전화할게요'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      expect(app.calls.createRequests, isEmpty);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(app.calls.createRequests, hasLength(1));
+      expect(detailOf('task-9'), findsOneWidget);
+      final fromCountdown = app.calls.createRequests.single.toJson();
+      expect(fromCountdown['autoStart'], isTrue);
+      expect(fromCountdown['goal'], '금요일 7시 2명 예약\n조건: 8시도 괜찮아요');
+
+      // (3) [지금 걸기] at 1 s: one request, still one 10 s later.
+      app = await pumpAutopilotApp(tester, intake: ready);
+      await sendText(tester, request);
+      await tester.pump(const Duration(seconds: 1));
+      await tapNow(tester, dialNow);
+      expect(app.calls.createRequests, hasLength(1));
+      await wait(tester, 10);
+      expect(app.calls.createRequests, hasLength(1));
+
+      // (4) An untouched plan card sends the same request.
+      app = await pumpAutopilotApp(
+        tester,
+        prefs: confirmProfile,
+        intake: ready,
+      );
+      await sendText(tester, request);
+      await settle(tester);
+      await tapAndSettle(tester, find.byKey(const Key('plan-start')));
+      expect(app.calls.createRequests.single.toJson(), fromCountdown);
+
+      // (5) While the create request is held, every button is disabled and progress shows.
+      final hold = Completer<void>();
+      app = await pumpAutopilotApp(
+        tester,
+        intake: ready,
+        setup: (r) => r.hold = hold,
+      );
+      await sendText(tester, request);
+      await tester.pump(const Duration(seconds: 1));
+      await tapNow(tester, dialNow);
+      for (final key in [dialNow, dialEdit, dialCancel]) {
+        expect(
+          tester.widget<ButtonStyleButton>(find.byKey(key)).onPressed,
+          isNull,
+          reason: '$key',
+        );
+      }
+      expect(
+        find.descendant(
+          of: dialScreen,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsOneWidget,
+      );
+      hold.complete();
+      await settle(tester);
+    });
+
+    testWidgets(
+      'nothing is created before the countdown ends, and cancel creates nothing',
+      (tester) async {
+        // (1) Nothing up to 4.9 s.
+        var app = await pumpAutopilotApp(tester, intake: ready);
+        await sendText(tester, request);
+        for (var i = 0; i < 49; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(
+            app.calls.createRequests,
+            isEmpty,
+            reason: '${(i + 1) * 100} ms',
+          );
+        }
+
+        // (2) [취소] at 3 s: nothing, back on the assistant with the sentence.
+        app = await pumpAutopilotApp(tester, intake: ready);
+        await sendText(tester, request);
+        await tester.pump(const Duration(seconds: 3));
+        await tapNow(tester, dialCancel);
+        await wait(tester, 10);
+        await settle(tester);
+        expect(app.calls.createRequests, isEmpty);
+        expect(currentPath(tester), '/assistant');
+        expect(input(tester).text, request);
+        expect(app.calls.tasks, isEmpty);
+
+        // (3) [지금 걸기] at 4.9 s, then the 5 s tick: exactly one.
+        app = await pumpAutopilotApp(tester, intake: ready);
+        await sendText(tester, request);
+        await wait(tester, 4.9);
+        await tester.tap(find.byKey(dialNow));
+        await tester.pump(const Duration(seconds: 1));
+        await settle(tester);
+        expect(app.calls.createRequests, hasLength(1));
+
+        // (5) System back at 2 s: nothing, the assistant with the sentence.
+        app = await pumpAutopilotApp(tester, intake: ready);
+        await sendText(tester, request);
+        await tester.pump(const Duration(seconds: 2));
+        await tester.binding.handlePopRoute();
+        await wait(tester, 10);
+        await settle(tester);
+        expect(app.calls.createRequests, isEmpty);
+        expect(currentPath(tester), '/assistant');
+        expect(input(tester).text, request);
+
+        // (6) Back while the request is held: that one request stands, no navigation afterwards.
+        final hold = Completer<void>();
+        app = await pumpAutopilotApp(
+          tester,
+          intake: ready,
+          setup: (r) => r.hold = hold,
+        );
+        await sendText(tester, request);
+        await tester.pump(const Duration(seconds: 1));
+        await tapNow(tester, dialNow);
+        await tester.binding.handlePopRoute();
+        await settle(tester);
+        hold.complete();
+        await tester.pump(const Duration(seconds: 2));
+        await settle(tester);
+        expect(app.calls.createRequests, hasLength(1));
+        expect(tester.takeException(), isNull);
+        expect(currentPath(tester), '/assistant');
+        expect(detailOf('task-9'), findsNothing);
+        expect(planCard, findsNothing);
+      },
+    );
+
+    testWidgets('edit goes back to the plan card or the place list', (
+      tester,
+    ) async {
+      final app = await pumpAutopilotApp(tester, intake: ready);
+      await sendText(tester, request);
+      await tester.pump(const Duration(seconds: 2));
+      await tapNow(tester, dialEdit);
+      await settle(tester);
+      await wait(tester, 10);
+      expect(currentPath(tester), '/assistant/plan');
+      expect(dialScreen, findsNothing);
+      expect(find.text('라 파스타'), findsOneWidget);
+      expect(find.text('02-123-4567'), findsOneWidget);
+      expect(find.text('금요일 7시 2명 예약'), findsOneWidget);
+      expect(find.text('8시도 괜찮아요'), findsOneWidget);
+      expect(app.calls.createRequests, isEmpty);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(currentPath(tester), '/assistant');
+    });
+
+    testWidgets('screen readers wait for a tap; reduced motion still counts', (
+      tester,
+    ) async {
+      // (1) Screen reader: no countdown until [지금 걸기].
+      var app = await pumpAutopilotApp(tester, intake: ready);
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      await sendText(tester, request);
+      expect(find.text('라 파스타에 전화할 준비가 됐어요'), findsOneWidget);
+      expect(find.textContaining('초 뒤 전화할게요'), findsNothing);
+      await wait(tester, 10);
+      expect(app.calls.createRequests, isEmpty);
+      await tapNow(tester, dialNow);
+      expect(app.calls.createRequests, hasLength(1));
+      await settle(tester);
+
+      // Turned on while counting: ready, the time left is dropped.
+      tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+      app = await pumpAutopilotApp(tester, intake: ready);
+      await sendText(tester, request);
+      await tester.pump(const Duration(seconds: 2));
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      await tester.pump();
+      expect(find.text('라 파스타에 전화할 준비가 됐어요'), findsOneWidget);
+      await wait(tester, 10);
+      expect(app.calls.createRequests, isEmpty);
+      tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+
+      // (2) Reduced motion: no moving progress, and it still counts.
+      app = await pumpAutopilotApp(tester, intake: ready);
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      await sendText(tester, request);
+      for (var s = 0; s < 4; s++) {
+        expect(
+          find.descendant(
+            of: dialScreen,
+            matching: find.byType(CircularProgressIndicator),
+          ),
+          findsNothing,
+        );
+        // The countdown row (the list's overscroll indicator has its own AnimatedBuilder).
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('auto-dial-countdown')),
+            matching: find.byType(AnimatedBuilder),
+          ),
+          findsNothing,
+        );
+        expect(find.byKey(const Key('auto-dial-countdown')), findsOneWidget);
+        await tester.pump(const Duration(seconds: 1));
+      }
+      await tester.pump(const Duration(seconds: 1));
+      expect(app.calls.createRequests, hasLength(1));
+      await settle(tester);
+      tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+
+      // (3) One polite announcement when the screen opens, none per second.
+      app = await pumpAutopilotApp(tester, intake: ready);
+      tester.takeAnnouncements();
+      await sendText(tester, request);
+      await wait(tester, 4);
+      final said = tester
+          .takeAnnouncements()
+          .where((a) => a.message.contains('라 파스타'))
+          .toList();
+      expect(said.map((a) => a.message), ['라 파스타에 5초 뒤 전화할게요']);
+      expect(said.single.assertiveness, Assertiveness.polite);
+      final semantics = tester.getSemantics(find.text('라 파스타에 1초 뒤 전화할게요'));
+      expect(semantics.label, '라 파스타에 1초 뒤 전화할게요');
+      expect(
+        find.bySemanticsLabel('1'),
+        findsNothing,
+        reason: 'the number alone is not read',
+      );
+      await wait(tester, 2);
+      await settle(tester);
+    });
+
+    testWidgets('leaving the app stops the countdown for good', (tester) async {
+      for (final state in [
+        AppLifecycleState.paused,
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+      ]) {
+        final app = await pumpAutopilotApp(tester, intake: ready);
+        await sendText(tester, request);
+        await tester.pump(const Duration(seconds: 2));
+        tester.binding.handleAppLifecycleStateChanged(state);
+        await wait(tester, 10);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await wait(tester, 10);
+        expect(
+          find.text('잠시 멈췄어요. 걸려면 [지금 걸기]를 눌러 주세요.'),
+          findsOneWidget,
+          reason: '$state',
+        );
+        expect(app.calls.createRequests, isEmpty, reason: '$state');
+        await tapNow(tester, dialNow);
+        expect(app.calls.createRequests, hasLength(1), reason: '$state');
+        await settle(tester);
+      }
+    });
+
+    testWidgets('the first call waits for the trust notice', (tester) async {
+      final firstCall = {...autoProfile}..remove('trustNoticeAcknowledged');
+      var app = await pumpAutopilotApp(tester, prefs: firstCall, intake: ready);
+      await sendText(tester, request);
+      await settle(tester);
+      expect(find.text('전화하기 전에 알려 드려요'), findsOneWidget);
+      await wait(tester, 10);
+      expect(find.textContaining('초 뒤 전화할게요'), findsNothing);
+      expect(app.calls.createRequests, isEmpty);
+      await tester.tap(find.text('확인했어요'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump();
+      }
+      expect(find.text('라 파스타에 5초 뒤 전화할게요'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      expect(app.calls.createRequests, hasLength(1));
+      await settle(tester);
+
+      app = await pumpAutopilotApp(tester, prefs: firstCall, intake: ready);
+      await sendText(tester, request);
+      await settle(tester);
+      await tester.binding.handlePopRoute(); // closes the sheet
+      await settle(tester);
+      await wait(tester, 10);
+      expect(dialScreen, findsOneWidget);
+      expect(find.text('잠시 멈췄어요. 걸려면 [지금 걸기]를 눌러 주세요.'), findsOneWidget);
+      expect(app.calls.createRequests, isEmpty);
+    });
+
+    testWidgets('a failed start falls back to the plan card', (tester) async {
+      final errors = <Object>[
+        const ApiException(
+          'blocked_number',
+          '긴급·특수번호에는 걸 수 없어요.',
+          statusCode: 400,
+        ),
+        const ApiException(
+          'shutting_down',
+          '서버가 종료 중입니다. 잠시 후 다시 시도해 주세요.',
+          statusCode: 503,
+        ),
+        Exception('connection refused'),
+      ];
+      for (final error in errors) {
+        final app = await pumpAutopilotApp(
+          tester,
+          intake: ready,
+          setup: (r) => r.createError = error,
+        );
+        await sendText(tester, request);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pump();
+        expect(
+          find.text(describeError(error)),
+          findsOneWidget,
+          reason: '$error',
+        );
+        await wait(tester, 10);
+        await settle(tester);
+        expect(currentPath(tester), '/assistant/plan', reason: '$error');
+        expect(planCard, findsOneWidget);
+        expect(find.text('라 파스타'), findsOneWidget);
+        expect(app.calls.createRequests, hasLength(1), reason: '$error');
+      }
+    });
+
+    testWidgets(
+      'reminders and the name step come first; the server is untouched',
+      (tester) async {
+        var app = await pumpAutopilotApp(tester, intake: ready);
+        await sendText(tester, '매일 밤 9시에 ○○앱 출석 알려 줘');
+        await settle(tester);
+        expect(find.byKey(const Key('routine-sheet')), findsOneWidget);
+        expect(app.calls.intakeCalls, isEmpty);
+        expect(dialScreen, findsNothing);
+
+        final noName = {...autoProfile}..remove('requesterName');
+        app = await pumpAutopilotApp(tester, prefs: noName, intake: ready);
+        await sendText(tester, request);
+        await settle(tester);
+        expect(currentPath(tester), '/assistant/settings');
+        expect(app.calls.intakeCalls, isEmpty);
+        expect(dialScreen, findsNothing);
+      },
+    );
+
+    testWidgets(
+      'a direct /assistant/dial link without a start goes to the assistant',
+      (tester) async {
+        await pumpAutopilotApp(tester, openAssistantFirst: false);
+        await pushLocation(tester, '/assistant/dial');
+        expect(currentPath(tester), '/assistant');
+        expect(dialScreen, findsNothing);
+      },
+    );
   });
 }
 

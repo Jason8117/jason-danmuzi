@@ -63,6 +63,16 @@
 - 계획과 다른 점: AC-001·AC-002의 "부탁을 보내면 SCR-A02/계획 카드가 열린다" 부분은 SCR-A02가 생기는 M3에서 같은 시험 파일에 더한다(M2 커밋은 초록 상태로 둔다).
 - 서식: 새 시험 파일에만 `dart format`. 기존 파일 둘은 한 번 `dart format`이 주변 줄까지 다시 감싸는 것을 보고 되돌린 뒤 손으로 고쳐 더하기만 남김(`git diff --stat` → `app_settings.dart | 17 +`, `settings_screen.dart | 50 +`). `flutter analyze` → 기준과 같은 info 1건.
 
+### M3 — 카운트다운 화면과 이동
+
+- RED(시험 먼저): `app/test/autopilot_test.dart`에 "intake path (M3)" 블록 열세 시험(AC-001, AC-003, AC-004, AC-005, AC-008, AC-009 (1)(2)(3)(5)(6), AC-010 (1), AC-011, AC-012, AC-013, AC-014, AC-015 (1)(2), `extra` 없는 `/assistant/dial`)과 AC-002 시험 끝의 "자동 진행을 고른 뒤 부탁 → SCR-A02" 부분을 먼저 쓰고 실행 → 컴파일 실패 `Error: Error when reading 'lib/features/calls/presentation/auto_dial_screen.dart': No such file or directory`, `Error: Undefined name 'AutoDialScreen'.`. 원문 `red/m3_app_red.txt`.
+- GREEN: `auto_dial_screen.dart`(SCR-A02. 상태 `notice`(첫 통화 안내 대기) → `counting`/`ready`/`paused` → `starting`. 1초 `Timer.periodic`, `_done` 깃발은 요청을 보내는 순간과 `dispose`에서 세워 그 뒤 만들기가 없음, `mounted`가 아니면 `openTask`·스낵바·계획 카드 이동 없음, `resumed` 밖의 수명 주기는 `counting`을 `paused`로(돌아와도 그대로), 안내 중 앱을 벗어나면 확인 뒤에도 `paused`, `MediaQuery.accessibleNavigationOf`면 `ready`(세는 중 켜지면 바로 `ready`), 움직임 줄이기면 원 없이 숫자만, 상태 문장은 상태가 바뀔 때 한 번 공손하게 알림, 남은 초 숫자는 `ExcludeSemantics`, 고른 곳의 주소 행, [지금 걸기] 채움·[수정] 선·[취소] 글자, `starting` 중 셋 모두 비활성), `routes.dart`(`assistantDial`), `app_router.dart`(`/assistant/dial`, `extra`가 `AutoDialStart`가 아니면 `/assistant`), `navigation.dart`(`openAssistantDial`·`editAutoDial`·`cancelAutoDial`·`replaceAutoDialWithPlan`), `shell/server_info.dart`(`currentServerInfo`·`serverInfoWithin`), `assistant_screen.dart`(접수 뒤 갈래만: 방식이 `auto`이고 휴리스틱이면 `serverInfoWithin(ref, 2초)`, `autoDialReady`면 SCR-A02, 아니면 지금 갈래. 알림 부탁 분기·이름 확인은 그대로).
+- 첫 실행에서 실패한 둘과 처리: (a) 세는 중 화면 낭독기가 켜질 때 다음 프레임에야 `ready`가 되던 것을 `didChangeDependencies`에서 바로 바꾸도록 고침(구현 쪽). (b) 움직임 줄이기 검사에서 `AnimatedBuilder`가 하나 잡혔는데, 따라가 보니 `ListView`의 넘침 표시(`StretchingOverscrollIndicator`)였다. 시험의 범위를 카운트다운 줄(`Key('auto-dial-countdown')`)로 좁힘(시험 쪽). 카운트다운 줄에는 움직이는 것이 없다.
+- 첫 작업 확인(E7): `FakeAccessibilityFeatures(accessibleNavigation: true)`를 화면을 열기 전에 두면 SCR-A02가 `ready`로 열린다(시험 "screen readers wait for a tap; reduced motion still counts"의 (1)). 값이 `MediaQuery.accessibleNavigationOf`에 그대로 닿는다.
+- M2 첫 작업의 "비서 분기를 넣은 직후" 실행: `flutter --suppress-analytics test` → `00:23 +194: All tests passed!`(원문 `preflight/m3_after_branch.txt`). 기존 시험 실패 0개, AC-016 표 밖의 기존 시험은 수정 없이 통과.
+- 계획과 다른 점: (1) `navigation.dart`에 계획의 함수 셋 말고 `replaceAutoDialWithPlan` 하나를 더함. [수정](부탁 해석 출처)과 만들기 실패(REQ-014, 출처와 관계없이 계획 카드)가 같은 "SCR-A02 자리에 계획 카드" 이동을 쓰기 때문이다. (2) 휴리스틱 해석에서 서버 정보를 기다리는 2초 동안 입력의 보내기 상태(`_sending`)를 유지함(두 번 보내기 방지, 화면 변화 없음).
+- 서식: 새 파일 셋과, 기준 커밋에서 이미 `dart format` 상태였던 고친 파일 넷(`assistant_screen.dart`, `navigation.dart`, `routes.dart`, `app_router.dart`)에만 적용(기준 파일을 따로 서식 검사해 바뀌는 곳이 없음을 확인). `flutter analyze` → 기준과 같은 info 1건.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 _<pending run-phase>_

@@ -75,6 +75,38 @@ void openAssistantPlan(GoRouter router, PlanDraft draft) =>
 void openAssistantPlaces(GoRouter router, PlaceSearchStart start) =>
     router.pushNamed(RouteNames.assistantPlaces, extra: start);
 
+/// SPEC-AUTOPILOT-001: the countdown (SCR-A02) over the assistant (a settled request) or over place
+/// selection (an auto-picked place); back returns to the screen underneath.
+void openAssistantDial(GoRouter router, AutoDialStart start) =>
+    router.pushNamed(RouteNames.assistantDial, extra: start);
+
+/// [수정] on the countdown (REQ-010): the plan card in its place, or back to the same place list.
+void editAutoDial(GoRouter router, AutoDialStart start) {
+  switch (start.origin) {
+    case AutoDialOrigin.intake:
+      replaceAutoDialWithPlan(router, start.draft);
+    case AutoDialOrigin.place:
+      router.pop();
+  }
+}
+
+/// The plan card in place of the countdown; back returns to what was under the countdown (REQ-010, REQ-014).
+void replaceAutoDialWithPlan(GoRouter router, PlanDraft draft) =>
+    router.pushReplacementNamed(RouteNames.assistantPlan, extra: draft);
+
+/// [취소] on the countdown (REQ-009): back to the assistant, whose input still holds the sentence.
+void cancelAutoDial(GoRouter router) {
+  final assistant = router.namedLocation(RouteNames.assistant);
+  // Bounded like openTask: a pop that does not take effect must never spin forever.
+  for (
+    var i = 0;
+    i < 32 && router.canPop() && router.state.uri.path != assistant;
+    i++
+  ) {
+    router.pop();
+  }
+}
+
 /// Settings over the assistant (the request needs the requester's name).
 void openAssistantSettings(GoRouter router) =>
     router.pushNamed(RouteNames.assistantSettings);

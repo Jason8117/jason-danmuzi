@@ -4,7 +4,14 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:kolbi_core/kolbi_core.dart'
-    show placeSearchStartFor, reminderDraftFor;
+    show
+        AutoDialOrigin,
+        AutoDialStart,
+        CallStartMode,
+        IntakeSource,
+        autoDialReady,
+        placeSearchStartFor,
+        reminderDraftFor;
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +19,7 @@ import '../../core/config/app_settings.dart';
 import '../../shell/navigation.dart';
 import '../../shell/request_intake.dart';
 import '../../shell/routine_feed.dart';
+import '../../shell/server_info.dart';
 import 'assistant_controller.dart';
 import 'mic_consent_sheet.dart';
 import 'request_box.dart';
@@ -142,10 +150,26 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     setState(() => _sending = true);
     final result = await requestIntake(ref, messenger, text);
     if (!mounted) return;
+    // SPEC-AUTOPILOT-001 REQ-004: only a heuristic draft depends on the server kind, so only then wait
+    // (at most 2 s) for `/v1/config`; unknown reads as "not a practice server".
+    final auto =
+        result != null &&
+        ref.read(settingsProvider).callStartMode == CallStartMode.auto;
+    final server = auto && result.draft.source == IntakeSource.heuristic
+        ? await serverInfoWithin(ref, const Duration(seconds: 2))
+        : null;
+    if (!mounted) return;
     setState(() => _sending = false);
     // Back from the plan card or place selection (or after an error) the sentence is still there to edit.
     if (spoken) _controller.keepAsText(text);
     if (result == null) return;
+    if (auto && autoDialReady(result, server)) {
+      openAssistantDial(
+        router,
+        AutoDialStart(draft: result.draft, origin: AutoDialOrigin.intake),
+      );
+      return;
+    }
     // SPEC-PLACE-001 REQ-009: no number and not blocked → choose a place first.
     final start = placeSearchStartFor(text, result);
     if (start != null) {
