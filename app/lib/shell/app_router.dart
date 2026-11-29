@@ -3,7 +3,6 @@ import 'package:go_router/go_router.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 
 import '../features/assistant/assistant_screen.dart';
-import '../features/calls/presentation/auto_dial_screen.dart';
 import '../features/calls/presentation/call_templates.dart';
 import '../features/calls/presentation/home_screen.dart';
 import '../features/calls/presentation/live_call_screen.dart';
@@ -144,14 +143,12 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) =>
                 PlaceSearchScreen(start: state.extra! as PlaceSearchStart),
           ),
-          // SPEC-AUTOPILOT-001 REQ-004, REQ-006: the countdown, over the assistant or place selection.
+          // SPEC-CHAT-001 REQ-023: SCR-A02 is gone (the countdown is a chat card); the old address only
+          // returns to the assistant, so an old link never lands on an error screen.
           GoRoute(
             path: 'dial',
             name: RouteNames.assistantDial,
-            redirect: (context, state) =>
-                state.extra is AutoDialStart ? null : '/assistant',
-            builder: (context, state) =>
-                AutoDialScreen(start: state.extra! as AutoDialStart),
+            redirect: (context, state) => '/assistant',
           ),
           GoRoute(
             path: 'settings',

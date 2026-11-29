@@ -1,0 +1,243 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kolbi_core/kolbi_core.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/chat/conversation_store.dart';
+import '../../core/clock.dart';
+import '../../shell/chat_cards.dart';
+
+/// What the conversation shows: the stored history, the working line, and the one pending card with its
+/// sending state (design.md §3.2).
+@immutable
+class ConversationState {
+  const ConversationState({
+    this.entries = const [],
+    this.working,
+    this.pending,
+    this.sending = false,
+    this.phoneError,
+  });
+
+  final List<StoredChatEntry> entries;
+  final Working? working;
+  final PendingEntry? pending;
+  final bool sending;
+  final String? phoneError;
+
+  /// REQ-002: nothing said and nothing waiting — the assistant shows its first screen.
+  bool get isEmpty => entries.isEmpty && pending == null && working == null;
+
+  ChatPendingView? get pendingView => pending == null
+      ? null
+      : ChatPendingView(
+          entry: pending!,
+          sending: sending,
+          phoneError: phoneError,
+        );
+}
+
+// @MX:ANCHOR: [AUTO] The conversation's only owner: history through the store, the pending card, and the
+// sending mark every create request passes.
+// @MX:REASON: REQ-010 — beginStart/finishStart live here, not in a card widget, so a result after the card is
+// gone still lands and a card drawn again can never send a second request.
+// @MX:SPEC: SPEC-CHAT-001 REQ-001, REQ-003, REQ-010
+class ConversationController extends Notifier<ConversationState> {
+  ConversationStore get _store => ref.read(conversationStoreProvider);
+
+  int _sequence = 0;
+
+  /// Pending entries a widget has already drawn once (design.md §3.2).
+  final _presented = <String>{};
+
+  @override
+  ConversationState build() =>
+      ConversationState(entries: ref.read(conversationStoreProvider).entries);
+
+  DateTime get _now => ref.read(clockProvider)().toUtc();
+
+  String _newId() =>
+      'c-${DateTime.now().microsecondsSinceEpoch}-${_sequence++}';
+
+  void _emit({
+    Working? working,
+    bool keepWorking = true,
+    PendingEntry? pending,
+    bool keepPending = true,
+    bool? sending,
+    String? phoneError,
+    bool keepPhoneError = true,
+  }) {
+    state = ConversationState(
+      entries: _store.entries,
+      working: keepWorking ? state.working : working,
+      pending: keepPending ? state.pending : pending,
+      sending: sending ?? state.sending,
+      phoneError: keepPhoneError ? state.phoneError : phoneError,
+    );
+  }
+
+  void _add(StoredChatEntry entry) => _store.add(entry);
+
+  /// What the user sent (REQ-004).
+  void said(String text, {required bool spoken}) {
+    _add(UserSaid(id: _newId(), createdAt: _now, text: text, spoken: spoken));
+    _emit();
+  }
+
+  /// One assistant line.
+  void say(String text) {
+    _add(AssistantSaid(id: _newId(), createdAt: _now, text: text));
+    _emit();
+  }
+
+  void summary(SummaryKind kind) {
+    _add(Summary(id: _newId(), createdAt: _now, kind: kind));
+    _emit();
+  }
+
+  void working() => _emit(
+    working: Working(id: _newId(), createdAt: _now),
+    keepWorking: false,
+  );
+
+  void doneWorking() => _emit(keepWorking: false);
+
+  /// Puts a new pending card in the slot and returns its ID. Refused (null) while a card is sending
+  /// (REQ-010); a waiting card it replaces is closed with the same summary as [moveOn].
+  String? show(PendingBuilder next) {
+    if (state.sending) return null;
+    if (state.pending != null) {
+      _add(Summary(id: _newId(), createdAt: _now, kind: SummaryKind.movedOn));
+    }
+    final id = _newId();
+    _emit(
+      pending: next(id, _now),
+      keepPending: false,
+      sending: false,
+      keepPhoneError: false,
+    );
+    return id;
+  }
+
+  /// A new request closes the waiting card (OD-4): the countdown stops, nothing is created.
+  void moveOn() {
+    if (state.pending == null || state.sending) return;
+    _add(Summary(id: _newId(), createdAt: _now, kind: SummaryKind.movedOn));
+    _emit(keepPending: false, sending: false, keepPhoneError: false);
+  }
+
+  /// Closes the card [promptId] with [summary] and opens [next] in its place; ignored when it is not the
+  /// pending card or is sending.
+  void resolve(String promptId, {SummaryKind? summary, PendingBuilder? next}) {
+    if (state.pending?.id != promptId || state.sending) return;
+    if (summary != null) {
+      _add(Summary(id: _newId(), createdAt: _now, kind: summary));
+    }
+    _emit(
+      pending: next?.call(_newId(), _now),
+      keepPending: false,
+      sending: false,
+      keepPhoneError: false,
+    );
+  }
+
+  /// Synchronous check-and-mark: true only for the pending card that is not already sending.
+  bool beginStart(String promptId) {
+    if (state.pending?.id != promptId || state.sending) return false;
+    _emit(sending: true);
+    return true;
+  }
+
+  // @MX:WARN: [AUTO] Applies a create result without the card widget; the pending entry may be gone.
+  // @MX:REASON: REQ-010 / design.md §2.3 step 4 — a late success only adds the status line and summary.
+  void finishStart(String promptId, ChatStartResult result) {
+    final mine = state.pending?.id == promptId;
+    switch (result) {
+      case ChatStarted(:final taskId, :final targetName):
+        _add(
+          ChatTaskStatus(
+            id: _newId(),
+            createdAt: _now,
+            taskId: taskId,
+            targetName: targetName,
+          ),
+        );
+        _add(
+          Summary.started(
+            id: _newId(),
+            createdAt: _now,
+            targetName: targetName,
+          ),
+        );
+        if (mine) {
+          _emit(keepPending: false, sending: false, keepPhoneError: false);
+        } else {
+          _emit();
+        }
+      case ChatStartFailed(:final message, :final phoneProblem):
+        final pending = state.pending;
+        if (!mine) {
+          say(message);
+          return;
+        }
+        switch (pending) {
+          // REQ-009: a failed countdown becomes the confirm card of the same draft; never sent again.
+          case CountdownPrompt(:final start):
+            _add(AssistantSaid(id: _newId(), createdAt: _now, text: message));
+            _emit(
+              pending: ConfirmPrompt(
+                id: _newId(),
+                createdAt: _now,
+                draft: start.draft,
+              ),
+              keepPending: false,
+              sending: false,
+              phoneError: phoneProblem ? message : null,
+              keepPhoneError: false,
+            );
+          default:
+            if (!phoneProblem) {
+              _add(AssistantSaid(id: _newId(), createdAt: _now, text: message));
+            }
+            _emit(
+              sending: false,
+              phoneError: phoneProblem ? message : null,
+              keepPhoneError: false,
+            );
+        }
+    }
+  }
+
+  /// The confirm card's number was edited: its error goes.
+  void clearPhoneError() {
+    if (state.phoneError != null) _emit(keepPhoneError: false);
+  }
+
+  bool claimFirstPresentation(String promptId) => _presented.add(promptId);
+
+  /// The callbacks a card for [promptId] reports through; [inputBusy], [attach] and [detach] come from the
+  /// screen that draws it.
+  ChatCardCallbacks callbacksFor(
+    String promptId, {
+    required bool Function() inputBusy,
+    required void Function(ChatCardHandle handle) attach,
+    required void Function(ChatCardHandle handle) detach,
+  }) => ChatCardCallbacks(
+    beginStart: () => beginStart(promptId),
+    finishStart: (result) => finishStart(promptId, result),
+    cancelled: () => resolve(promptId, summary: SummaryKind.cancelled),
+    resolve: ({summary, next}) =>
+        resolve(promptId, summary: summary, next: next),
+    say: say,
+    claimFirstPresentation: () => claimFirstPresentation(promptId),
+    inputBusy: inputBusy,
+    attach: attach,
+    detach: detach,
+  );
+}
+
+/// Never auto-disposed: the conversation outlives the assistant screen (REQ-001).
+final conversationProvider =
+    NotifierProvider<ConversationController, ConversationState>(
+      ConversationController.new,
+    );

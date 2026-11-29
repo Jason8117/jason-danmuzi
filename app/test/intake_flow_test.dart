@@ -90,7 +90,8 @@ void main() {
     await tapAndSettle(tester, find.byKey(send));
 
     expect(repo.intakeCalls, ['라 파스타에 전화해서 7시 예약']);
-    expect(find.text('이렇게 걸어 볼게요'), findsOneWidget);
+    // SPEC-CHAT-001: the confirm card in the conversation instead of the plan card.
+    expect(find.text('이렇게 전화할게요'), findsOneWidget);
   });
 
   testWidgets('home sends one line to intake: without a name it opens settings first', (tester) async {
@@ -100,11 +101,10 @@ void main() {
     await tester.pump();
     await tapAndSettle(tester, find.byKey(send));
 
-    expect(find.text('설정'), findsOneWidget);
+    // SPEC-CHAT-001 REQ-005: the name form in the conversation; the sentence is the user's line.
+    expect(find.byKey(const Key('chat-profile')), findsOneWidget);
     expect(repo.intakeCalls, isEmpty);
-
-    await tapAndSettle(tester, find.byType(BackButton));
-    expect(input(tester).text, '라 파스타에 전화해서 7시 예약');
+    expect(find.text('라 파스타에 전화해서 7시 예약'), findsOneWidget);
   });
 
   testWidgets('home sends one line to intake: the manual form stays reachable', (tester) async {
@@ -171,9 +171,9 @@ void main() {
     await tester.pump();
     await tapAndSettle(tester, find.byKey(send));
 
-    expect(find.text('이렇게 걸어 볼게요'), findsOneWidget);
+    expect(find.text('이렇게 전화할게요'), findsOneWidget);
     expect(find.byKey(const Key('plan-goal-field')), findsNothing);
-    expect(find.text('라 파스타 7시 예약'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('chat-confirm')), matching: find.text('라 파스타 7시 예약')), findsOneWidget);
     expect(find.byKey(const Key('plan-phone-field')), findsOneWidget);
     expect(find.byKey(const Key('plan-target-field')), findsOneWidget);
     expect(find.text('AI 없이 간단히 정리했어요. 내용을 확인해 주세요.'), findsOneWidget);

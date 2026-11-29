@@ -91,6 +91,9 @@ Future<void> openFromButton(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 1));
 }
 
+/// SPEC-CHAT-001: the confirm card that replaced the plan card after a request in the assistant.
+Finder get confirmCard => find.byKey(const Key('chat-confirm'));
+
 String? chipText(WidgetTester tester) => tester
     .widgetList<Text>(
       find.descendant(of: find.byKey(chip), matching: find.byType(Text)),
@@ -235,15 +238,20 @@ void main() {
     await settle(tester);
 
     expect(repo.intakeCalls, [sentence]);
-    expect(find.byType(PlanCardScreen), findsOneWidget);
-    expect(find.text(sentence), findsOneWidget);
+    // SPEC-CHAT-001: the confirm card in the conversation, and the input is empty.
+    expect(confirmCard, findsOneWidget);
+    expect(
+      find.descendant(of: confirmCard, matching: find.text(sentence)),
+      findsOneWidget,
+    );
+    expect(input(tester).text, isEmpty);
     expect(find.byKey(tabToday).hitTestable(), findsNothing);
     // AC-004: after the assistant opened, Kolbi got the final text only.
     expect(repo.callLog.sublist(before), ['intake']);
 
-    await systemBack(tester);
+    await tapAndSettle(tester, find.byKey(const Key('chat-confirm-cancel')));
     expect(find.byKey(const Key('assistant-screen')), findsOneWidget);
-    expect(find.byType(PlanCardScreen), findsNothing);
+    expect(confirmCard, findsNothing);
     expect(speech.listenCalls, hasLength(1));
   });
 
@@ -266,8 +274,11 @@ void main() {
     await openFromButton(tester);
     await settle(tester);
     await settle(tester);
-    expect(find.byType(PlanCardScreen), findsOneWidget);
-    expect(find.text(sentence), findsOneWidget);
+    expect(confirmCard, findsOneWidget);
+    expect(
+      find.descendant(of: confirmCard, matching: find.text(sentence)),
+      findsOneWidget,
+    );
     expect(find.text('AI 없이 간단히 정리했어요. 내용을 확인해 주세요.'), findsOneWidget);
 
     // Without a fake: no plugin, so the assistant opens in text mode without an exception.
@@ -394,14 +405,17 @@ void main() {
     expect(repo.intakeCalls, [sentence]);
 
     // (6) second half: the general recognizer is remembered for this run of the app.
-    await systemBack(tester); // plan card -> assistant
+    await tapAndSettle(tester, find.byKey(const Key('chat-confirm-cancel')));
     await tapAndSettle(tester, find.byKey(close));
     await openFromButton(tester);
     await settle(tester);
+    // SPEC-CHAT-001 REQ-002: reopened on the conversation, it waits for the microphone button.
+    expect(speech.listenCalls, hasLength(2));
+    await tapAndSettle(tester, find.byKey(const Key('chat-mic')));
     expect(speech.listenCalls, hasLength(3));
     expect(speech.listenCalls[2].onDevice, isFalse);
     expect(find.textContaining(od2), findsNothing);
-    await tapAndSettle(tester, find.byKey(orb));
+    await tapAndSettle(tester, find.byKey(const Key('chat-mic')));
     expect(speech.listenCalls, hasLength(4));
     expect(speech.listenCalls[3].onDevice, isFalse);
     expect(find.textContaining(od2), findsNothing);
@@ -541,7 +555,7 @@ void main() {
     await tester.pump();
     await tapAndSettle(tester, find.byKey(send));
     expect(repo.intakeCalls, ['내일 치과 예약 바꿔 줘']);
-    expect(find.byType(PlanCardScreen), findsOneWidget);
+    expect(confirmCard, findsOneWidget);
 
     // (2) /assistant?mode=text with recent places
     repo = await pumpAssistantApp(
@@ -588,7 +602,7 @@ void main() {
   testWidgets('missing profile and intake errors keep the request', (
     tester,
   ) async {
-    // (1) no profile: settings over the assistant, then back with the text kept
+    // (1) no profile: SPEC-CHAT-001 REQ-005 — the name form in the conversation, the request said in it
     var repo = await pumpAssistantApp(
       tester,
       speech: FakeSpeechRecognizer(),
@@ -599,12 +613,13 @@ void main() {
     await tester.enterText(find.byKey(field), '내일 치과 예약');
     await tester.pump();
     await tapAndSettle(tester, find.byKey(send));
-    expect(find.text('AI 비서와 기록'), findsOneWidget);
+    expect(find.byKey(const Key('chat-profile')), findsOneWidget);
+    expect(find.text('AI 비서와 기록'), findsNothing);
     expect(find.byKey(tabToday).hitTestable(), findsNothing);
     expect(tester.takeException(), isNull);
     expect(repo.intakeCalls, isEmpty);
-    await goBack(tester);
-    expect(input(tester).text, '내일 치과 예약');
+    expect(find.text('내일 치과 예약'), findsOneWidget);
+    expect(input(tester).text, isEmpty);
 
     // (2) another error: the message, no plan card, the text kept
     const error = ApiException(
@@ -623,7 +638,9 @@ void main() {
     await tester.pump();
     await tapAndSettle(tester, find.byKey(send));
     expect(repo.intakeCalls, ['내일 치과 예약']);
+    // SPEC-CHAT-001 REQ-006: the error as one assistant line, no snack bar, the sentence back in the input.
     expect(find.text(describeError(error)), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
     expect(find.byType(PlanCardScreen), findsNothing);
     expect(input(tester).text, '내일 치과 예약');
   });
@@ -641,7 +658,7 @@ void main() {
       expect(find.byKey(todayScreen), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      // No profile: settings opens over it, back returns to it.
+      // No profile: the name form in the conversation (SPEC-CHAT-001 REQ-005).
       var repo = await pumpAssistantApp(
         tester,
         speech: FakeSpeechRecognizer(),
@@ -652,13 +669,11 @@ void main() {
       await tester.enterText(find.byKey(field), '내일 치과 예약');
       await tester.pump();
       await tapAndSettle(tester, find.byKey(send));
-      expect(find.text('AI 비서와 기록'), findsOneWidget);
-      await goBack(tester);
-      expect(input(tester).text, '내일 치과 예약');
+      expect(find.byKey(const Key('chat-profile')), findsOneWidget);
       expect(repo.intakeCalls, isEmpty);
       expect(tester.takeException(), isNull);
 
-      // Submit: the plan card opens over it, and [이대로 시작] lands on the tasks tab.
+      // Submit: the confirm card in the conversation; [이대로 시작] stays in the assistant (SPEC-CHAT-001).
       repo = await pumpAssistantApp(tester, speech: FakeSpeechRecognizer());
       repo.nextCreated = shellTask('task-9', '라 파스타', status: 'planning');
       repo.intakeResult = IntakeResult(draft: draftFor('라 파스타 금요일 7시 예약'));
@@ -667,11 +682,11 @@ void main() {
       await tester.enterText(find.byKey(field), '라 파스타 금요일 7시 예약');
       await tester.pump();
       await tapAndSettle(tester, find.byKey(send));
-      expect(find.byType(PlanCardScreen), findsOneWidget);
+      expect(confirmCard, findsOneWidget);
       expect(tester.takeException(), isNull);
-      await tapAndSettle(tester, find.byKey(const Key('plan-start')));
-      expect(detailOf('task-9'), findsOneWidget);
-      expect(isSelected(tester, tabTasks), isTrue);
+      await tapAndSettle(tester, find.byKey(const Key('chat-confirm-start')));
+      expect(find.byKey(const Key('chat-task-task-9')), findsOneWidget);
+      expect(appRouter(tester).state.uri.path, '/assistant');
       expect(tester.takeException(), isNull);
     },
   );
@@ -739,7 +754,15 @@ void main() {
       }
       hold.complete();
       await settle(tester);
-      expect(find.byType(PlanCardScreen), findsOneWidget);
+      expect(confirmCard, findsOneWidget);
+      // SPEC-CHAT-001 REQ-022: the confirm card's header, once.
+      expect(
+        tester
+            .takeAnnouncements()
+            .map((a) => a.message)
+            .where((m) => m.startsWith('이렇게 전화할게요')),
+        ['이렇게 전화할게요. 고칠 곳이 있으면 눌러서 바꿔 주세요'],
+      );
     }
   });
 
@@ -1012,7 +1035,8 @@ void main() {
     await settle(tester);
     expect(speech.stopCalls, 1);
     expect(repo.intakeCalls, [words]);
-    expect(find.byType(PlanCardScreen), findsOneWidget);
+    expect(confirmCard, findsOneWidget);
+    expect(input(tester).text, isEmpty);
   });
 
   testWidgets('without a Korean recognizer the assistant opens in text mode', (

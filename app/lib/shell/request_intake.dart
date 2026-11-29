@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
-import 'package:material_ui/material_ui.dart';
 
 import '../features/calls/data/calls_repository.dart';
 import '../features/calls/presentation/call_templates.dart';
@@ -23,27 +22,26 @@ final recentPlacesProvider = Provider<List<Counterparty>?>(
   },
 );
 
-/// Sends a one-line request to `POST /v1/intake` (SPEC-INTAKE-001 REQ-017). A server without the endpoint
-/// gets a blank draft with nothing missing (REQ-022), so it goes to the plan card; any other failure shows a
-/// snack bar and returns null. The whole result is returned because `missing` decides whether place
-/// selection opens (SPEC-PLACE-001 REQ-009).
-Future<IntakeResult?> requestIntake(
-  WidgetRef ref,
-  ScaffoldMessengerState messenger,
-  String text,
-) async {
+/// What a one-line request to `POST /v1/intake` came back with: the result, or the sentence for its error.
+typedef IntakeOutcome = ({IntakeResult? result, String? error});
+
+/// Sends a one-line request to `POST /v1/intake` (SPEC-INTAKE-001 REQ-017) and shows nothing itself, so the
+/// conversation can say the error as an assistant line (SPEC-CHAT-001 REQ-006). A server without the endpoint
+/// gets a blank draft with nothing missing (REQ-022). The whole result is returned because `missing` decides
+/// whether place selection opens (SPEC-PLACE-001 REQ-009).
+Future<IntakeOutcome> requestIntakeResult(WidgetRef ref, String text) async {
   try {
     // The input has no language picker; the plan card can switch the call language.
-    return await ref
+    final result = await ref
         .read(callsRepositoryProvider)
         .intake(text, CallLanguage.ko);
+    return (result: result, error: null);
   } on ApiException catch (error) {
     if (error.statusCode == 404) {
-      return IntakeResult(draft: PlanDraft.blank(text));
+      return (result: IntakeResult(draft: PlanDraft.blank(text)), error: null);
     }
-    messenger.showSnackBar(SnackBar(content: Text(describeError(error))));
+    return (result: null, error: describeError(error));
   } catch (error) {
-    messenger.showSnackBar(SnackBar(content: Text(describeError(error))));
+    return (result: null, error: describeError(error));
   }
-  return null;
 }
