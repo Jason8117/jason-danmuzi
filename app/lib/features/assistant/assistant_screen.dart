@@ -186,11 +186,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   }
 
   /// After a sentence was handled: a spoken one returns to text mode with an empty input (REQ-004); [restore]
-  /// puts the sentence back (intake failed, the reminder sheet closed, a call was being placed).
+  /// puts the sentence back (intake failed, the reminder sheet closed, a call was being placed) unless the user typed something new.
   void _finish({required bool spoken, String? restore}) {
     if (!mounted) return;
     if (spoken) _controller.keepAsText('');
-    if (restore != null) _fill(restore);
+    // Never overwrite what the user typed while the sentence was handled.
+    if (restore != null && _input.text.trim().isEmpty) _fill(restore);
   }
 
   // @MX:ANCHOR: [AUTO] One path for spoken and typed sentences: commands for the pending card, then the
@@ -204,14 +205,15 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     final state = ref.read(conversationProvider);
     final seen = _seenGeneration;
     chat.said(text, spoken: spoken);
-    _clearInput();
     // REQ-004 / REQ-010: while a request is interpreted, a second sentence (a dictation that ends now)
-    // changes nothing; it goes back into the input, as while a call is being placed.
+    // changes nothing; it goes back into the input, as while a call is being placed. What the user typed
+    // meanwhile stays (_finish restores only into an empty input).
     if (_sending) {
       chat.say(_interpretingText);
       _finish(spoken: spoken, restore: text);
       return;
     }
+    _clearInput();
     final pending = state.pending;
     final handle = _handle;
     // REQ-019: anything sent keeps a place card from picking by itself.

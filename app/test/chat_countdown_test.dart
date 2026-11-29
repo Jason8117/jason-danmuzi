@@ -2094,6 +2094,50 @@ void main() {
       },
     );
 
+    testWidgets(
+      'a refused sentence does not overwrite what the user typed meanwhile (audit 2 N1)',
+      (tester) async {
+        final speech = FakeSpeechRecognizer(
+          sessions: [
+            [const SpeechFinal('다른 곳 예약해 줘')],
+          ],
+          gap: const Duration(seconds: 1),
+        );
+        final hold = Completer<void>();
+        final app = await pumpFlow(
+          tester,
+          intake: ready,
+          speech: speech,
+          setup: (repo) => repo.intakeHold = hold,
+        );
+        ProviderScope.containerOf(tester.element(find.byType(CallMateApp)))
+            .read(conversationProvider.notifier)
+            .say('무엇을 도와 드릴까요');
+        await tester.pump();
+        await tester.tap(find.byKey(mic));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.enterText(find.byKey(field), request);
+        await tester.pump();
+        await tester.tap(find.byKey(send));
+        for (var i = 0; i < 6; i++) {
+          await tester.pump();
+        }
+        expect(app.calls.intakeCalls, [request]);
+        // The user starts typing the next thing while the first request is interpreted.
+        await tester.enterText(find.byKey(field), '내일 2시');
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        for (var i = 0; i < 6; i++) {
+          await tester.pump();
+        }
+        expect(find.text('부탁을 살펴보고 있어요. 끝나면 다시 말씀해 주세요'), findsOneWidget);
+        expect(input(tester).text, '내일 2시');
+        hold.complete();
+        await wait(tester, 10);
+      },
+    );
+
     testWidgets('show() refuses while a card is sending (M1)', (tester) async {
       final host = await pumpCard(tester);
       final createHold = Completer<void>();
