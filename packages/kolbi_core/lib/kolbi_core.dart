@@ -13,6 +13,8 @@ export 'src/approval_comment.dart'
 export 'src/data/calls_repository.dart'
     show CallsEvent, TasksSnapshot, TaskUpdated, TaskDeleted, CallsRepository;
 export 'src/data/places_repository.dart' show PlacesRepository;
+export 'src/data/routines_repository.dart'
+    show RoutinesEvent, RoutineUpdated, RoutineDeleted, RoutinesRepository;
 export 'src/follow_up.dart'
     show
         seoulOffset,
@@ -24,6 +26,7 @@ export 'src/format/formatters.dart'
     show formatPhone, formatDuration, formatRelative, formatClock;
 export 'src/format/korean_particle.dart' show withSubjectParticle;
 export 'src/kinds/call_kind.dart' show CallTaskKind;
+export 'src/kinds/reminder_kind.dart' show ReminderTaskKind, kReminderKindId;
 export 'src/kinds/task_kind.dart'
     show
         TaskKindDescriptor,
@@ -59,10 +62,26 @@ export 'src/models/place_models.dart'
         Place,
         PlaceSearchResult,
         PlaceSearchStart;
+export 'src/models/routine_models.dart'
+    show RoutineFreq, RoutineSchedule, Routine, RoutineDraft, RoutinePatch;
 export 'src/network/api_client.dart' show ApiException, ApiClient;
 export 'src/network/live_channel.dart'
     show LiveStatus, LiveConnection, LiveChannel;
 export 'src/places/place_intent.dart' show placeSearchStartFor;
+export 'src/routines/alarm_plan.dart'
+    show
+        AlarmRepeatKind,
+        AlarmRepeat,
+        AlarmRequest,
+        maxAlarmRequests,
+        alarmPlanFor,
+        routineGroupOrder;
+export 'src/routines/next_occurrence.dart' show nextOccurrence, nextOccurrences;
+export 'src/routines/open_url.dart'
+    show OpenUrlVerdict, OpenUrlCheck, deniedOpenUrlSchemes, openUrlCheck;
+export 'src/routines/reminder_intent.dart' show reminderDraftFor;
+export 'src/routines/reminder_text.dart'
+    show ReminderText, reminderBody, clockLabel, reminderTextFor, scheduleLabel;
 export 'src/tasks/task_groups.dart'
     show TaskGroups, isApprovalRequest, groupTasks, HistoryDay, groupHistory;
 export 'src/tasks/task_steps.dart'

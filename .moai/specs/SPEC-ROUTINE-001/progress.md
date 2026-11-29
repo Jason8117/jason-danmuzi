@@ -25,3 +25,28 @@
 - D-11 (에픽 공통 결정, PLACE-001 소유자 답변 2026-11-28과 같은 규칙): run 단계는 실제 통화에 쓰이는 개발 서버를 멈추거나 다시 시작하거나 그 데이터 파일·설정을 건드리지 않는다. 로컬 확인은 `CALL_PROVIDER=simulated`, 임시 `DATA_FILE`, 다른 포트를 명령에 직접 준 서버로만 하며 `server/.env`는 읽거나 불러오지 않는다. 반복 파일은 `DATA_FILE` 옆에 생기므로 임시 `DATA_FILE`이면 개발 서버 `data/`에 쓰이지 않는다. `npm --prefix server test`는 서버를 띄우지 않으므로 그대로 쓴다
 - note: 서버·`kolbi_core`·앱이 바뀜. `kolbi_ui`, 서버 `store`·`services`·`brain`·`domain`·`providers`·`places`·`shutdown.ts`는 바뀌지 않음
 - note (계획 작업 범위): 이 작업은 `.moai/specs/SPEC-ROUTINE-001/` 아래 여섯 파일만 만들었고 커밋하지 않았다. 패키지를 내려받거나 `pub get`·`npm install`을 실행하지 않았다(pub.dev는 메타데이터 API와 설명서만 읽음)
+
+## §E.2 Run-phase Evidence
+
+증거 파일(gitignore, 감사용으로 보관): `.moai/state/verify/SPEC-ROUTINE-001/{pre,red,final}/`.
+
+### 사전 점검 (run 시작 시점, 어떤 변경보다 먼저 기록, 2026-11-29)
+
+- `git -C <wt> rev-parse HEAD` → `bb081a876e38f4e4e3497e45c888b3a0e0e3a163` (run_start_sha, 계획 커밋. 코드 기준선은 그 부모 `7ba82e1`이며 `bb081a8`은 `.moai/specs/SPEC-ROUTINE-001/`만 더함)
+- `git -C <wt> status --short` → (빈 출력)
+- 서버 `npm --prefix server test` → `Test Files  19 passed (19)` / `Tests  449 passed (449)`, `npm --prefix server run typecheck` → exit 0
+- 앱 `flutter --suppress-analytics test` → `00:14 +165: All tests passed!`, `flutter analyze` → `1 issue found.` (기존 info `test/support/fakes.dart:54:5 • use_null_aware_elements`)
+- kolbi_core `dart test` → `00:00 +33: All tests passed!`, `dart analyze` → `No issues found!`
+- kolbi_ui `flutter test` → `00:01 +72: All tests passed!`
+- 루트 `dart test` → `00:00 +2: All tests passed!`
+- `flutter --version` → `Flutter 3.50.1 • channel stable` / `Tools • Dart 3.14.0`
+- D-11: 이 run은 `server/.env`를 읽지 않고 `npm run dev`·`npm start`를 쓰지 않는다. 서버 확인은 `app.inject` 시험으로 한다. 직접 띄우는 확인이 필요하면 명령에 `CALL_PROVIDER=simulated`·임시 `DATA_FILE`·8787이 아닌 포트를 직접 주고 끝나면 멈춘다.
+- 원문: `.moai/state/verify/SPEC-ROUTINE-001/pre/{server_test,tc,app_test,app_an,core_test,core_an,ui_test,root_test}.txt`
+
+### M1 — 순수 함수와 예시 표 (`kolbi_core`)
+
+- RED(시험 먼저): `packages/kolbi_core/test/routines_test.dart`(D4 열여섯 줄 + `nextOccurrences`, D5 규칙 (a)~(e), D6 아홉 줄 + 고정 입력 스무 줄, D6.1 아홉 줄, `routineGroupOrder`, D7 스물아홉 줄(마지막 줄은 입력 둘이라 30개) + 거절 목록 전체 + 예외 없음, JSON·이벤트 해석, 옛 `CallsRepository.parseEvent`의 `null`, 저장소 요청 모양, `ReminderTaskKind`)와 `reminder_intent_test.dart`(D10 열여섯 줄 + 40자·빈 제목)를 먼저 쓰고 실행 → 컴파일 실패 `Error: Type 'RoutineSchedule' not found.`, `'OpenUrlVerdict' isn't a type.` 등. 원문 `red/m1_core_red.txt`. 새 모듈이라 RED는 단언 실패가 아니라 이름 없음으로 나타났다.
+- GREEN: `models/routine_models.dart`(`RoutineFreq`, `RoutineSchedule`(요일 정렬·중복 제거, `tryFromJson`은 예외 없음), `Routine.tryFromJson`/`listFromJson`, `RoutineDraft`, `RoutinePatch`(`clearOpenUrl`이면 `openUrl: null`)), `data/routines_repository.dart`(경로 여섯, `parseEvent`는 반복 이벤트 둘만), `routines/next_occurrence.dart`(서울 +09:00 벽시계 계산, `timezone` 없음), `routines/alarm_plan.dart`(`AlarmRepeat`·`AlarmRequest`·`alarmPlanFor`·`routineGroupOrder`, 60개 자르기 기준 D5 ③), `routines/reminder_text.dart`(가리기는 안정될 때까지 되풀이, `scheduleLabel`, `clockLabel`), `routines/open_url.dart`(글자 검사 먼저, 해석은 `Uri.tryParse`), `routines/reminder_intent.dart`(D10), `kinds/reminder_kind.dart`. `kolbi_core.dart`에 공개 이름만 더함.
+- 첫 GREEN 실행에서 저장소 요청 시험 하나가 시험 쪽 문제(`http.Response`가 한글 본문을 Latin-1로 인코딩하려다 실패)로 실패해 `http.Response.bytes(utf8.encode(...))`로 고쳤다. 구현 코드 문제가 아니었다.
+- 결과: `dart test` → `00:00 +45: All tests passed!`(기준 +33 + 새 12), `dart analyze` → `No issues found!`. 앱 `flutter analyze`는 기준과 같은 info 1건.
+- 서식: 새 파일과 `kolbi_core.dart`에만 `dart format` 적용.
