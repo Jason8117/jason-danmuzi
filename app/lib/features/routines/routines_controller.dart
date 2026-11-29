@@ -22,8 +22,20 @@ Duration? _noRetry(int retryCount, Object error) => null;
 class RoutinesController extends AsyncNotifier<Map<String, Routine>?> {
   RoutinesRepository get _repo => ref.read(routinesRepositoryProvider);
 
+  /// Set when the live channel dropped; the next `connected` reads the list again (design.md D8.2).
+  bool _dropped = false;
+
   @override
   Future<Map<String, Routine>?> build() async {
+    final events = ref.read(routineLiveEventsProvider).listen(apply);
+    ref.onDispose(events.cancel);
+    ref.listen(routineLiveStatusProvider, (previous, next) {
+      if (next == LiveStatus.disconnected) _dropped = true;
+      if (next == LiveStatus.connected && _dropped) {
+        _dropped = false;
+        unawaited(refresh());
+      }
+    });
     final list = await _load();
     if (list != null) unawaited(_reconcileWith(list.values));
     return list;
@@ -163,6 +175,22 @@ final notificationStatusProvider =
       retry: _noRetry,
     );
 
-/// Whether the purpose notice was answered on this device.
-bool notificationAsked(WidgetRef ref) =>
-    ref.read(sharedPreferencesProvider).getBool(notificationAskedKey) ?? false;
+/// Whether the purpose notice was answered on this device (stored in `SharedPreferences`).
+class NotificationAskedController extends Notifier<bool> {
+  @override
+  bool build() =>
+      ref.read(sharedPreferencesProvider).getBool(notificationAskedKey) ??
+      false;
+
+  Future<void> markAsked() async {
+    await ref
+        .read(sharedPreferencesProvider)
+        .setBool(notificationAskedKey, true);
+    state = true;
+  }
+}
+
+final notificationAskedProvider =
+    NotifierProvider<NotificationAskedController, bool>(
+      NotificationAskedController.new,
+    );

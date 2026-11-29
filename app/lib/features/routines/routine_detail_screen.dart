@@ -6,6 +6,7 @@ import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/clock.dart';
+import 'notification_consent_sheet.dart';
 import 'routine_sheet.dart';
 import 'routines_controller.dart';
 
@@ -60,9 +61,11 @@ class _RoutineDetailScreenState extends ConsumerState<RoutineDetailScreen> {
   @override
   void initState() {
     super.initState();
-    // Opening a routine reads the list again (design.md D8.1).
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _controller.refresh();
+    // Opening a routine reads the OS state and the list again; reconcile follows (design.md D8.1, D9.3).
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await ref.read(notificationStatusProvider.notifier).refresh();
+      if (mounted) await _controller.refresh();
     });
   }
 
@@ -132,7 +135,13 @@ class _RoutineDetailScreenState extends ConsumerState<RoutineDetailScreen> {
       final known = async.hasValue;
       return Scaffold(
         appBar: AppBar(),
-        body: known
+        body: async.hasError && !known
+            ? const MessageView(
+                icon: Icons.cloud_off_rounded,
+                title: '반복 알림을 불러오지 못했어요',
+                message: '잠시 뒤 업무 탭에서 다시 열어 주세요.',
+              )
+            : known
             ? const MessageView(
                 icon: Icons.notifications_off_outlined,
                 title: '이 반복 알림은 지워졌어요',
@@ -152,6 +161,7 @@ class _RoutineDetailScreenState extends ConsumerState<RoutineDetailScreen> {
         child: ListView(
           padding: const EdgeInsets.all(AppSpace.lg),
           children: [
+            const NotificationStateLine(),
             Row(
               children: [
                 Icon(

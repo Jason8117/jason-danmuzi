@@ -7,7 +7,10 @@ import 'dart:convert';
 import 'package:callmate/app.dart';
 import 'package:callmate/core/clock.dart';
 import 'package:callmate/core/config/app_settings.dart';
+import 'package:callmate/features/calls/application/calls_controller.dart';
 import 'package:callmate/features/calls/data/calls_repository.dart';
+import 'package:callmate/features/routines/alarms/notification_scheduler.dart';
+import 'package:callmate/features/routines/routines_controller.dart';
 import 'package:callmate/features/routines/routine_sheet.dart';
 import 'package:callmate/shell/kind_registration.dart';
 import 'package:callmate/shell/routine_feed.dart';
@@ -131,12 +134,17 @@ List<CallTask> quietTasks() =>
 Future<Harness> openEmptySheet(
   WidgetTester tester, {
   void Function(Harness)? setup,
+  Map<String, Object> prefs = const {
+    'requesterName': '김민수',
+    'trustNoticeAcknowledged': true,
+  },
 }) async {
   final harness = await pumpRoutines(
     tester,
     tasks: quietTasks(),
     routines: const [],
     setup: setup,
+    prefs: prefs,
   );
   await openTasksTab(tester);
   await tapAndSettle(tester, find.byKey(createButton));
@@ -568,5 +576,352 @@ void main() {
       'call',
       'reminder',
     ]);
+  });
+
+  // AC-019 / REQ-019
+  testWidgets('notifications follow the server list', (tester) async {
+    final harness = await pumpRoutines(tester, tasks: quietTasks());
+    await openTasksTab(tester);
+    final container = containerOf(tester);
+    final notifier = container.read(routinesControllerProvider.notifier);
+    List<Routine> current() =>
+        container.read(routinesControllerProvider).value!.values.toList();
+    void expectPlanMatches(int calls, String step) {
+      expect(harness.scheduler.replaceAllCalls, hasLength(calls), reason: step);
+      expect(
+        harness.scheduler.pending,
+        alarmPlanFor(current(), now: routinesNow),
+        reason: step,
+      );
+    }
+
+    // (1) the first list
+    expectPlanMatches(1, 'first list');
+    expect(harness.scheduler.pending.map((r) => r.routineId).toSet(), {
+      'r1',
+      'r2',
+    });
+
+    // (2) pause ①
+    unawaited(notifier.pause('r1'));
+    await settle(tester);
+    expectPlanMatches(2, 'pause');
+    expect(
+      harness.scheduler.pending.where((r) => r.routineId == 'r1'),
+      isEmpty,
+    );
+
+    // (3) delete ②
+    unawaited(notifier.delete('r2'));
+    await settle(tester);
+    expectPlanMatches(3, 'delete');
+    expect(
+      harness.scheduler.pending.where((r) => r.routineId == 'r2'),
+      isEmpty,
+    );
+
+    // (4) another device resumed ③
+    final resumed = harness.routines.routines
+        .firstWhere((r) => r.id == 'r3')
+        .copyWith(enabled: true, version: 2);
+    harness.calls.live.emit({
+      'type': 'routine.updated',
+      'routine': resumed.toJson(),
+    });
+    await settle(tester);
+    expectPlanMatches(4, 'live update');
+    expect(harness.scheduler.pending.map((r) => r.routineId), contains('r3'));
+
+    // (5) another device deleted ①
+    harness.calls.live.emit({'type': 'routine.deleted', 'routineId': 'r1'});
+    await settle(tester);
+    expectPlanMatches(5, 'live delete');
+    expect(current().map((r) => r.id), isNot(contains('r1')));
+
+    // (6) a late, older update changes nothing
+    final stale = resumed.copyWith(enabled: false, version: 1);
+    harness.calls.live.emit({
+      'type': 'routine.updated',
+      'routine': stale.toJson(),
+    });
+    await settle(tester);
+    expectPlanMatches(5, 'stale update');
+    expect(current().single.enabled, isTrue);
+
+    // (7) reconnect after the server list changed
+    harness.routines.routines = [
+      fakeRoutine(
+        'r9',
+        '새 반복',
+        RoutineSchedule(freq: RoutineFreq.daily, time: '08:00'),
+      ),
+    ];
+    final lists = harness.routines.count('list');
+    container.read(liveStatusProvider.notifier).set(LiveStatus.disconnected);
+    await settle(tester);
+    container.read(liveStatusProvider.notifier).set(LiveStatus.connected);
+    await settle(tester);
+    expect(harness.routines.count('list'), lists + 1);
+    expectPlanMatches(6, 'reconnect');
+    expect(harness.scheduler.pending.single.routineId, 'r9');
+    expect(tester.takeException(), isNull);
+  });
+
+  // AC-020 / REQ-020
+  testWidgets('notification permission is asked with a purpose first', (
+    tester,
+  ) async {
+    Future<void> save(WidgetTester tester, String title) async {
+      await fillDaily(tester, title: title);
+      await tapAndSettle(tester, find.byKey(saveButton));
+    }
+
+    // (1) not asked yet, off; the OS then allows
+    var harness = await openEmptySheet(
+      tester,
+      setup: (h) {
+        h.scheduler.osState = NotificationPermission.disabled;
+        h.scheduler.afterRequest = NotificationPermission.enabled;
+      },
+    );
+    await save(tester, '○○앱 출석');
+    expect(find.byKey(consent), findsOneWidget);
+    expect(find.text(consentText), findsOneWidget);
+    expect(harness.scheduler.requestCalls, 0);
+    expect(harness.prefs.getBool(notificationAskedKey), isNull);
+    expect(harness.scheduler.replaceAllCalls, isEmpty);
+    await tapAndSettle(tester, find.byKey(consentContinue));
+    expect(harness.scheduler.requestCalls, 1);
+    expect(harness.prefs.getBool(notificationAskedKey), isTrue);
+    expect(harness.scheduler.replaceAllCalls, hasLength(1));
+    expect(inTasks(find.text(permissionOffText)), findsNothing);
+
+    // (2) not asked yet, off; the OS still says no
+    harness = await openEmptySheet(
+      tester,
+      setup: (h) {
+        h.scheduler.osState = NotificationPermission.disabled;
+        h.scheduler.afterRequest = NotificationPermission.disabled;
+      },
+    );
+    await save(tester, '○○앱 출석');
+    await tapAndSettle(tester, find.byKey(consentContinue));
+    expect(harness.prefs.getBool(notificationAskedKey), isTrue);
+    expect(harness.routines.routines, hasLength(1));
+    expect(inTasks(find.text(permissionOffText)), findsOneWidget);
+    await tapAndSettle(tester, find.byKey(createButton));
+    await save(tester, '운동');
+    expect(find.byKey(consent), findsNothing);
+    expect(harness.scheduler.requestCalls, 1);
+    expect(harness.routines.routines, hasLength(2));
+    // Turned on in the OS settings: opening a routine takes the line away and reconciles.
+    harness.scheduler.osState = NotificationPermission.enabled;
+    final before = harness.scheduler.replaceAllCalls.length;
+    await tapAndSettle(tester, card('n1'));
+    expect(find.byKey(detail), findsOneWidget);
+    expect(find.text(permissionOffText), findsNothing);
+    expect(harness.scheduler.replaceAllCalls.length, before + 1);
+    await goBack(tester);
+    expect(inTasks(find.text(permissionOffText)), findsNothing);
+
+    // (3) asked before and still off: no notice, only the line
+    harness = await openEmptySheet(
+      tester,
+      prefs: {
+        'requesterName': '김민수',
+        'trustNoticeAcknowledged': true,
+        notificationAskedKey: true,
+      },
+      setup: (h) => h.scheduler.osState = NotificationPermission.disabled,
+    );
+    expect(inTasks(find.text(permissionOffText)), findsOneWidget);
+    await save(tester, '○○앱 출석');
+    expect(find.byKey(consent), findsNothing);
+    expect(harness.scheduler.requestCalls, 0);
+    expect(inTasks(find.text(permissionOffText)), findsOneWidget);
+
+    // (4) already on (Android 12 or earlier, or allowed before): reconcile at once
+    harness = await openEmptySheet(tester);
+    // The first list was reconciled when the tab opened; saving adds exactly one more.
+    final reconciled = harness.scheduler.replaceAllCalls.length;
+    await save(tester, '○○앱 출석');
+    expect(find.byKey(consent), findsNothing);
+    expect(harness.scheduler.replaceAllCalls, hasLength(reconciled + 1));
+    expect(harness.scheduler.pending.single.routineId, 'n1');
+    expect(harness.scheduler.requestCalls, 0);
+    expect(harness.prefs.getBool(notificationAskedKey), isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  // AC-021 / REQ-021
+  testWidgets('tapping a reminder opens its target', (tester) async {
+    Future<Harness> running({void Function(Harness)? setup}) async {
+      final harness = await pumpRoutines(
+        tester,
+        tasks: quietTasks(),
+        setup: setup,
+      );
+      await openTasksTab(tester);
+      await tapAndSettle(tester, find.byKey(tabToday));
+      unawaited(startReminderTaps(containerOf(tester)));
+      await settle(tester);
+      return harness;
+    }
+
+    // (1) a site: opened, no screen change
+    var harness = await running();
+    harness.scheduler.emitTap(payloadFor('r1', 'https://m.example.com/attend'));
+    await settle(tester);
+    expect(harness.opener.opened, ['https://m.example.com/attend']);
+    expect(currentPath(tester), '/');
+
+    // (2) no address: the routine screen
+    harness = await running();
+    harness.scheduler.emitTap(payloadFor('r2'));
+    await settle(tester);
+    expect(harness.opener.opened, isEmpty);
+    expect(currentPath(tester), '/routines/r2');
+
+    // (3) paused: never opened, the routine screen, reconciled
+    harness = await running();
+    final reconciled = harness.scheduler.replaceAllCalls.length;
+    harness.scheduler.emitTap(payloadFor('r3', 'myapp://bill'));
+    await settle(tester);
+    expect(harness.opener.opened, isEmpty);
+    expect(currentPath(tester), '/routines/r3');
+    expect(harness.scheduler.replaceAllCalls.length, reconciled + 1);
+
+    // (4) deleted elsewhere
+    harness = await running();
+    harness.scheduler.emitTap(
+      payloadFor('gone', 'https://m.example.com/attend'),
+    );
+    await settle(tester);
+    expect(harness.opener.opened, isEmpty);
+    expect(find.text('이 반복 알림은 지워졌어요'), findsOneWidget);
+
+    // (5) the app or site did not open
+    harness = await running(setup: (h) => h.opener.result = false);
+    harness.scheduler.emitTap(payloadFor('r1', 'https://m.example.com/attend'));
+    await settle(tester);
+    expect(currentPath(tester), '/routines/r1');
+    expect(find.text('정한 곳을 열지 못했어요'), findsOneWidget);
+
+    // (6) the list's address fails the rule (a hand-edited file): the payload's address is never used
+    harness = await running(
+      setup: (h) {
+        h.routines.routines = [
+          h.routines.routines.first.copyWith(openUrl: 'javascript:alert(1)'),
+          ...h.routines.routines.skip(1),
+        ];
+      },
+    );
+    harness.scheduler.emitTap(payloadFor('r1', 'https://m.example.com/attend'));
+    await settle(tester);
+    expect(harness.opener.opened, isEmpty);
+    expect(currentPath(tester), '/routines/r1');
+
+    // (7) launched by the reminder, the list takes 3 s: after 2 s the routine screen, nothing opened
+    harness = await pumpRoutines(
+      tester,
+      tasks: quietTasks(),
+      setup: (h) {
+        h.scheduler.launch = payloadFor('r1', 'https://m.example.com/attend');
+        h.routines.listHold = Completer<void>();
+      },
+    );
+    unawaited(startReminderTaps(containerOf(tester)));
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(currentPath(tester), '/');
+    await tester.pump(const Duration(milliseconds: 600));
+    await settle(tester);
+    expect(currentPath(tester), '/routines/r1');
+    expect(harness.opener.opened, isEmpty);
+    harness.routines.listHold!.complete();
+    await settle(tester);
+    expect(
+      find.descendant(
+        of: find.byKey(detail),
+        matching: find.text('매일 오후 9:00'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('routine-detail-open')),
+        matching: find.text('m.example.com'),
+      ),
+      findsOneWidget,
+    );
+    expect(harness.opener.opened, isEmpty);
+
+    // (8) launched by a paused routine's reminder, the list fails
+    harness = await pumpRoutines(
+      tester,
+      tasks: quietTasks(),
+      setup: (h) {
+        h.scheduler.launch = payloadFor('r3', 'myapp://bill');
+        h.routines.listError = httpError(502);
+      },
+    );
+    unawaited(startReminderTaps(containerOf(tester)));
+    await settle(tester);
+    expect(harness.opener.opened, isEmpty);
+    expect(currentPath(tester), '/routines/r3');
+
+    // (9) launched, the list arrives within the 2 s: the list's address opens
+    harness = await pumpRoutines(
+      tester,
+      tasks: quietTasks(),
+      setup: (h) {
+        h.scheduler.launch = payloadFor(
+          'r1',
+          'https://payload-only.example.com',
+        );
+        h.routines.listDelay = const Duration(seconds: 1);
+      },
+    );
+    unawaited(startReminderTaps(containerOf(tester)));
+    await tester.pump(const Duration(milliseconds: 1100));
+    await settle(tester);
+    expect(harness.opener.opened, ['https://m.example.com/attend']);
+    expect(currentPath(tester), '/');
+    expect(tester.takeException(), isNull);
+  });
+
+  // AC-022 / REQ-022
+  testWidgets('devices without local notifications still manage routines', (
+    tester,
+  ) async {
+    final harness = await openEmptySheet(
+      tester,
+      setup: (h) => h.scheduler.supported = false,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(sheet),
+        matching: find.text(unsupportedText),
+      ),
+      findsOneWidget,
+    );
+    await fillDaily(tester);
+    await tapAndSettle(tester, find.byKey(saveButton));
+    expect(harness.routines.count('create'), 1);
+    expect(find.byKey(consent), findsNothing);
+    await tapAndSettle(tester, card('n1'));
+    expect(
+      find.descendant(
+        of: find.byKey(detail),
+        matching: find.text(unsupportedText),
+      ),
+      findsOneWidget,
+    );
+    await tapAndSettle(tester, find.byKey(detailSwitch));
+    expect(harness.routines.count('pause'), 1);
+    await tapAndSettle(tester, find.byKey(const Key('routine-delete')));
+    await tapAndSettle(tester, find.byKey(const Key('routine-delete-confirm')));
+    expect(harness.routines.count('delete'), 1);
+    expect(harness.scheduler.replaceAllCalls, isEmpty);
+    expect(tester.takeException(), isNull);
   });
 }

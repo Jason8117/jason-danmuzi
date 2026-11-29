@@ -3,6 +3,7 @@ import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'notification_consent_sheet.dart';
 import 'routines_controller.dart';
 
 /// Picks a time; the OS time picker by default. Tests override it because the dial cannot be driven reliably.
@@ -44,6 +45,7 @@ Future<Routine?> showRoutineSheet(
   if (saved == null) return null;
   if (editing == null) {
     messenger.showSnackBar(const SnackBar(content: Text(_savedToast)));
+    if (context.mounted) await afterRoutineCreated(context);
   }
   return saved;
 }
@@ -315,6 +317,7 @@ class _RoutineSheetState extends ConsumerState<RoutineSheet> {
                 ],
               ),
             ),
+            const NotificationStateLine(showOff: false),
             if (_error case final error?)
               Padding(
                 padding: const EdgeInsets.only(top: AppSpace.md),

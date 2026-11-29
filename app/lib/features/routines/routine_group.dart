@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/clock.dart';
 import '../../shell/navigation.dart';
+import 'notification_consent_sheet.dart';
 import 'routine_sheet.dart';
 import 'routines_controller.dart';
 
@@ -38,6 +39,7 @@ class RoutineGroup extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const NotificationStateLine(showUnsupported: false),
         if (ordered.isEmpty) sentence,
         for (final routine in ordered) RoutineCard(routine: routine),
         const SizedBox(height: AppSpace.sm),
