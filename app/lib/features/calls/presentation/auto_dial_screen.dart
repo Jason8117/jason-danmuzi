@@ -125,6 +125,13 @@ class _AutoDialScreenState extends ConsumerState<AutoDialScreen>
   // @MX:SPEC: SPEC-AUTOPILOT-001 REQ-008
   Future<void> _startCall() async {
     if (_done || !mounted) return;
+    // Sync audit 1 (M1): [지금 걸기] from the pause after a dismissed notice must not skip it
+    // (SPEC-FOLLOWUP-001 REQ-014); the 0 s tick only runs after confirmation, so it never waits here.
+    if (!ref.read(settingsProvider).trustNoticeAcknowledged) {
+      if (!await ensureTrustAcknowledged(context, ref) || !mounted || _done) {
+        return;
+      }
+    }
     _done = true;
     _timer?.cancel();
     setState(() => _phase = _Phase.starting);
@@ -150,6 +157,14 @@ class _AutoDialScreenState extends ConsumerState<AutoDialScreen>
       messenger.showSnackBar(SnackBar(content: Text(describeError(error))));
       replaceAutoDialWithPlan(router, _draft);
     }
+  }
+
+  /// [수정]/[취소]: nothing is created afterwards, and the counting text goes even if the navigation that
+  /// follows does not take effect (sync audit 1, S4).
+  void _leave() {
+    _done = true;
+    _timer?.cancel();
+    setState(() => _phase = _Phase.paused);
   }
 
   String get _status => switch (_phase) {
@@ -273,8 +288,7 @@ class _AutoDialScreenState extends ConsumerState<AutoDialScreen>
                   onPressed: busy
                       ? null
                       : () {
-                          _done = true;
-                          _timer?.cancel();
+                          _leave();
                           editAutoDial(router, widget.start);
                         },
                   child: const Text('수정'),
@@ -285,8 +299,7 @@ class _AutoDialScreenState extends ConsumerState<AutoDialScreen>
                   onPressed: busy
                       ? null
                       : () {
-                          _done = true;
-                          _timer?.cancel();
+                          _leave();
                           cancelAutoDial(router);
                         },
                   child: const Text('취소'),

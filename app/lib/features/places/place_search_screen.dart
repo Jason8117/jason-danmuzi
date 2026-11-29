@@ -92,14 +92,25 @@ class _PlaceSearchScreenState extends ConsumerState<PlaceSearchScreen> {
   }
 
   /// REQ-006 / REQ-007: the first automatic search's result opens the countdown when every rule holds.
-  void _maybeAutoPick(PlaceResults state) {
+  Future<void> _maybeAutoPick(PlaceResults state) async {
     if (_autoPicked || !state.automatic) return;
     if (ref.read(settingsProvider).callStartMode != CallStartMode.auto) return;
     _autoPicked = true;
+    // Sync audit 1 (S3): a result that beats `/v1/config` waits for it like the assistant does (2 s at
+    // most, unknown afterwards), so the same request does not depend on which answer came first.
+    final server =
+        currentServerInfo(ref) ??
+        await serverInfoWithin(ref, const Duration(seconds: 2));
+    // Meanwhile the user may have searched again or chosen a place: then the list is theirs.
+    if (!mounted ||
+        !identical(_controller.value, state) ||
+        !(ModalRoute.of(context)?.isCurrent ?? false)) {
+      return;
+    }
     final picked = autoPickFor(
       widget.start,
       PlaceSearchResult(source: state.source, places: state.places),
-      currentServerInfo(ref),
+      server,
       usedPosition: state.usedPosition,
     );
     final draft = picked == null ? null : _controller.draftFor(picked);

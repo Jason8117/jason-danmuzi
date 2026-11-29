@@ -74,13 +74,13 @@ git diff --stat <run_start_sha> -- app/test packages/kolbi_core/test
 - **Given** `autoProfile`, `realServer`, `intakeResult = needsPlace`, 장소 대역은 `kakaoFour`
 - **When** (1) 부탁을 보낸다 (2) (1)에서 [수정]으로 목록에 돌아와 10초를 흘린다 (3) 새로 띄워 목록에서 검색어를 "망원동 파스타"로 고쳐 [다시 찾기]를 누른다(검색어는 첫 검색 결과가 오기 전에, 대역의 `hold`로 첫 결과를 붙잡아 둔 채 고친다) (4) 근처 부탁(`placeQuery: '치과'`, 위치 아직 안 물음, 장소 대역은 첫 걸 수 있는 곳이 "미소치과"(분류 "치과")인 결과)에서 위치 안내 [계속]을 누르고 위치를 허용한다 (5) 근처 부탁에서 위치를 거부해 동네를 적고 [찾기]를 누른다 (6) `practiceServer`·`unknownServer`에서 (1)과 같은 부탁을 보내고 10초를 흘린다 (7) `placeQuery: '파스타집'`(근처 아님) (8) 대상 이름만 있는 `needsPlace`(`draft.targetName: '라 파스타'`, `placeQuery` 없음, 근처 아님)로 각각 부탁을 보내고 10초를 흘린다
 - **Then** (1) 장소 목록 위에 `/assistant/dial`이 열리고 화면의 전화할 곳 "라 파스타", 번호 `02-111-0000`과 출처 라벨(`PhoneSource.search.label`), 주소 "서울 강남구 테헤란로 12"(대역 후보의 `address`, `app/test/support/fake_places_repository.dart:16`)가 보이며, 검색은 한 번(`queries == ['강남역 파스타집']`)이다 (2) 같은 네 후보가 보이고 SCR-A02가 다시 열리지 않으며 `createRequests`가 비어 있다 (3) 고친 검색의 결과로는 SCR-A02가 열리지 않는다 (4) 허용 뒤의 첫 검색 결과로 SCR-A02가 열린다 (5) 동네 검색 결과로는 열리지 않는다 (6) 장소 목록만 보이고 SCR-A02가 열리지 않으며 `createRequests`가 비어 있다(OD-4) (7)·(8) 장소 목록만 보이고 SCR-A02가 열리지 않는다(지역 낱말 없음, 이름 출처는 근처 검색만). 어느 경우에도 장소 결과나 장소 ID가 `SharedPreferences`에 새로 생기지 않는다(시험 전후 키 목록 비교, `callStartMode` 말고는 같음)
-- 시험: `autopilot_test.dart` — "the first search result is picked once, only from the automatic search"
+- 시험: `autopilot_test.dart` — "the first search result is picked once, only from the automatic search"; (0.1.5, sync 감사 1차 S3) "a late server answer is waited for, at most 2 s and once" — 첫 결과가 서버 정보보다 먼저 오면 2초까지 기다려 같은 결과로 고르고, 2초 안에 답이 없으면 목록을 두며 늦은 답으로 다시 고르지 않는다
 
 ## AC-007 — 자동 고르기 검사 (REQ-007)
 
 - **Given** `kolbi_core`의 `autoPickFor`와 `placeSearchStartFor`
-- **When** `plan.md` §A.3 표 28줄을 넣고, `placeSearchStartFor`에 서버 검색어 있음·대상 이름만 있음·둘 다 없음을 넣고, 지역 낱말 판정에 강남역·망원동·마포구·을지로·가로수길·강남·홍대·수원시(지역), 파스타집·치과·스타벅스·망원·수리·베이커리·스시·냉면·가구·문구·무역·운동·비스트로(지역 아님)를 넣는다
-- **Then** 28줄이 모두 기대값이고(17줄 "파스타집" 근처 아님, 18줄 "라 파스타" 이름 출처 근처 아님, 19줄 "강남역 치과" → "OO약국 강남역점", 22줄 "에어컨 수리", 23줄 "베이커리 카페", 24줄 "스시 오마카세", 27줄 근처 "망원 치과" → "망원약국"은 모두 고르지 않고, 25줄 "강남 가구"와 26줄 "수원시 냉면"은 고름), `keywordFrom`이 차례로 `served`·`name`·`sentence`이며, 지역 낱말 판정이 괄호대로다. 앱에서는 `autoProfile`과 (a) 근처 부탁에서 위치를 쓴 첫 결과가 표 6줄 모양(첫 걸 수 있는 곳 "바른의원", 분류 "의원")인 경우 (d) `placeQuery: '강남역 치과'`에 첫 걸 수 있는 곳이 "OO약국 강남역점"(분류 "약국")인 경우 (b) 출처가 `heuristic`인 `needsPlace` (c) 서버 검색어 없이 문장 규칙으로 정해진 검색어에서 장소 목록만 보이고(네 경우 모두), 10초를 흘려도 SCR-A02가 열리지 않으며 `createRequests`가 비어 있다
+- **When** `plan.md` §A.3 표 30줄을 넣고, `placeSearchStartFor`에 서버 검색어 있음·대상 이름만 있음·둘 다 없음을 넣고, 지역 낱말 판정에 강남역·망원동·마포구·을지로·가로수길·강남·홍대·수원시(지역), 파스타집·치과·스타벅스·망원·수리·베이커리·스시·냉면·가구·문구·무역·운동·비스트로(지역 아님)를 넣는다. 0.1.5(sync 감사 1차 S2)에서 서울숲길·종로(지역)와 스시로·파스타로·고기로·마라탕길·치킨로·피자길(지역 아님)을 더한다
+- **Then** 30줄이 모두 기대값이고(29줄 "스시로 초밥"은 지역 낱말이 없어 고르지 않고, 30줄 "을지로 파스타로"는 "파스타로"를 업종으로 보아 "파스타로 을지로점"을 고름, 17줄 "파스타집" 근처 아님, 18줄 "라 파스타" 이름 출처 근처 아님, 19줄 "강남역 치과" → "OO약국 강남역점", 22줄 "에어컨 수리", 23줄 "베이커리 카페", 24줄 "스시 오마카세", 27줄 근처 "망원 치과" → "망원약국"은 모두 고르지 않고, 25줄 "강남 가구"와 26줄 "수원시 냉면"은 고름), `keywordFrom`이 차례로 `served`·`name`·`sentence`이며, 지역 낱말 판정이 괄호대로다. 앱에서는 `autoProfile`과 (a) 근처 부탁에서 위치를 쓴 첫 결과가 표 6줄 모양(첫 걸 수 있는 곳 "바른의원", 분류 "의원")인 경우 (d) `placeQuery: '강남역 치과'`에 첫 걸 수 있는 곳이 "OO약국 강남역점"(분류 "약국")인 경우 (b) 출처가 `heuristic`인 `needsPlace` (c) 서버 검색어 없이 문장 규칙으로 정해진 검색어에서 장소 목록만 보이고(네 경우 모두), 10초를 흘려도 SCR-A02가 열리지 않으며 `createRequests`가 비어 있다
 - 시험: `packages/kolbi_core/test/autopilot_test.dart` — "autoPickFor follows the example table", "placeSearchStartFor records where the keyword came from"; `autopilot_test.dart` — "guarded results keep the place list"
 
 ## AC-008 — 카운트다운과 시작 (REQ-008)
@@ -95,7 +95,7 @@ git diff --stat <run_start_sha> -- app/test packages/kolbi_core/test
 - **Given** `autoProfile`, `ready`
 - **When** (1) 4.9초까지 100ms씩 흘리며 매번 본다 (2) 3초에 [취소]를 누르고 10초를 더 흘린다 (3) 4.9초에 [지금 걸기]를 누르고 1초를 더 흘린다 (4) 장소 자동 고르기에서 열린 SCR-A02에서 [취소]를 누른다 (5) 2초에 시스템 뒤로 가기(`tester.binding.handlePopRoute()`)를 하고 10초를 더 흘린다. 장소 자동 고르기에서 열린 SCR-A02에서도 같게 한다 (6) 대역의 `hold`로 만들기 응답을 붙잡은 채 [지금 걸기]를 누르고, 시스템 뒤로 가기를 한 뒤 응답을 풀고 2초를 흘린다
 - **Then** (1) 매번 `createRequests`가 비어 있다 (2) 요청이 없고, 현재 경로가 `/assistant`이며 입력칸에 보낸 문장이 그대로 있다. 기록 탭에도 새 행이 없다 (3) 요청이 정확히 하나다 (4) 장소 목록을 지나 `/assistant`로 돌아가고 입력칸에 문장이 있으며 요청이 없다 (5) 요청이 없고, 부탁 해석에서 열린 경우 `/assistant`(입력칸에 문장), 장소에서 열린 경우 `/assistant/places`(같은 후보, 다시 자동 고르기 없음)다 (6) 요청이 정확히 하나이고 `tester.takeException()`이 `null`이며, 응답 뒤 업무 탭이나 계획 카드로 저절로 옮겨 가지 않는다
-- 시험: `autopilot_test.dart` — "nothing is created before the countdown ends, and cancel creates nothing"
+- 시험: `autopilot_test.dart` — "nothing is created before the countdown ends, and cancel creates nothing"; (0.1.5, sync 감사 1차 S4) "edit and cancel leave no countdown text behind" — [취소]·[수정]을 누른 바로 다음 프레임(나가는 중인 화면)에 상태 문장이 세는 문장이 아니라 멈춘 문장이고, 요청이 없다
 
 ## AC-010 — [수정] (REQ-010)
 
@@ -121,8 +121,8 @@ git diff --stat <run_start_sha> -- app/test packages/kolbi_core/test
 ## AC-013 — 이 기기의 첫 통화 (REQ-013)
 
 - **Given** `autoProfile`에서 `trustNoticeAcknowledged`를 뺀 사전 값(`callStartMode: 'auto'`는 그대로), `ready`
-- **When** (1) 부탁을 보내 안내가 뜬 채로 10초를 흘리고 [확인했어요]를 누른 뒤 5초를 흘린다 (2) 새로 띄워 안내를 닫고 10초를 흘린다
-- **Then** (1) 안내가 떠 있는 동안 남은 초가 없고 요청이 없으며, 확인 뒤 5초에 요청이 하나다 (2) 멈춘 상태 문장이 보이고 요청이 없다
+- **When** (1) 부탁을 보내 안내가 뜬 채로 10초를 흘리고 [확인했어요]를 누른 뒤 5초를 흘린다 (2) 새로 띄워 안내를 닫고 10초를 흘린 뒤, [지금 걸기]를 누르고 다시 뜬 안내를 닫고, 한 번 더 [지금 걸기]를 눌러 [확인했어요]를 누른다(sync 감사 1차 M1, 0.1.5)
+- **Then** (1) 안내가 떠 있는 동안 남은 초가 없고 요청이 없으며, 확인 뒤 5초에 요청이 하나다 (2) 멈춘 상태 문장이 보이고 요청이 없다. [지금 걸기]를 누르면 안내가 다시 뜨고 요청이 없으며, 닫으면 SCR-A02에 남고 요청이 없다. [확인했어요] 뒤에 요청이 정확히 하나이고 `trustNoticeAcknowledged`가 참이다
 - 시험: `autopilot_test.dart` — "the first call waits for the trust notice"
 
 ## AC-014 — 만들기 실패 (REQ-014)
@@ -180,7 +180,7 @@ git diff --stat <run_start_sha> -- app/test packages/kolbi_core/test
 ## 잔여 위험
 
 - 번호 출처가 지난 통화(`history`)인 경우는 실제로 받은 적 있는 상대의 번호이고(`server/src/services/callService.ts:285-292`) 서버가 번호 정책을 다시 검사하지만, 그 사이 가게 번호가 바뀌었을 수 있다. SCR-A02에 출처 라벨 "지난번 통화한 번호"가 보여 사용자가 알아볼 수 있다.
-- 지역 낱말 판정은 끝말(`역`·`동`·`구`·`로`·`길`)과 업종 예외 목록, 지역 이름 목록에 기댄다. 목록에 없는 동네 이름("망원", "시청" 등)은 업종 낱말로 읽힌다. 근처가 아닌 검색에서는 지역 낱말이 모자라 고르지 않고, 근처 검색에서는 관련성을 분류로만 보므로 그 낱말이 관련성을 채우지 못한다. 남는 오판은 예외 목록에 없는 업종 낱말이 끝말 때문에 지역으로 읽히는 경우다. 다른 업종 낱말과 함께 있으면 좌표 없는 전국 검색에서 고를 수 있다. 이 경우는 서버 검색어일 때만이고, 남은 업종 낱말이 후보와 맞아야 하며, SCR-A02가 고른 곳의 주소를 보여 다른 도시면 사용자가 [취소]할 수 있다. 화면 검토에서 그런 낱말이 나오면 예외 목록에 더한다. 또 근처 검색에서 분류에 업종 낱말이 없는 맞는 곳(예: "파스타집" → 분류 "양식")은 고르지 않고 목록을 보인다(안전한 쪽).
+- 지역 낱말 판정은 끝말(`역`·`동`·`구`·`로`·`길`)과 업종 예외 목록, 지역 이름 목록에 기댄다. 목록에 없는 동네 이름("망원", "시청" 등)은 업종 낱말로 읽힌다. 근처가 아닌 검색에서는 지역 낱말이 모자라 고르지 않고, 근처 검색에서는 관련성을 분류로만 보므로 그 낱말이 관련성을 채우지 못한다. 남는 오판은 예외 목록에 없는 업종 낱말이 끝말 때문에 지역으로 읽히는 경우다. 다른 업종 낱말과 함께 있으면 좌표 없는 전국 검색에서 고를 수 있다. 이 경우는 서버 검색어일 때만이고, 남은 업종 낱말이 후보와 맞아야 하며, SCR-A02가 고른 곳의 주소를 보여 다른 도시면 사용자가 [취소]할 수 있다. 화면 검토에서 그런 낱말이 나오면 예외 목록에 더한다. (0.1.5 주석) sync 감사 1차가 찾은 "스시로"·"파스타로"·"고기로"·"마라탕길"은 이제 지역이 아니다: `로`·`길`로 끝나도 앞부분이 음식·가게 낱말 목록(`_businessStems`)에 있으면 업종으로 본다. 목록에 없는 상호형 낱말(예: "농협중앙로")은 여전히 같은 범위의 잔여 위험이다. 또 근처 검색에서 분류에 업종 낱말이 없는 맞는 곳(예: "파스타집" → 분류 "양식")은 고르지 않고 목록을 보인다(안전한 쪽).
 
 - 서버의 `placeQuery`가 AI 낱말인지 서버 문장 규칙인지 앱이 알 수 없다. AI 해석인데 AI가 검색어를 주지 않은 드문 경우, 짧고 그럴듯한 문장 규칙 검색어가 관련성 검사를 지나 자동으로 골라질 수 있다. 카운트다운과 [취소]가 마지막 안전망이다. 서버 응답에 출처를 더하는 개정으로 줄일 수 있다(기존 시험 `server/src/http/app.test.ts:698-699` 수정 필요).
 - 관련성 검사는 글자 포함 비교라 가게 이름에 검색어가 없는 맞는 곳을 놓친다(목록이 보일 뿐 안전). 반대로 이름에 낱말이 우연히 들어간 다른 업종을 고를 수 있다.

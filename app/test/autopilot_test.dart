@@ -802,6 +802,32 @@ void main() {
       },
     );
 
+    testWidgets('edit and cancel leave no countdown text behind', (
+      tester,
+    ) async {
+      // Sync audit 1 (S4): the leaving screen (or one whose navigation failed) never keeps counting text.
+      for (final key in [dialCancel, dialEdit]) {
+        final app = await pumpAutopilotApp(tester, intake: ready);
+        await sendText(tester, request);
+        await tester.pump(const Duration(seconds: 2));
+        await tester.tap(find.byKey(key));
+        await tester.pump();
+        final status = find.byKey(
+          const Key('auto-dial-status'),
+          skipOffstage: false,
+        );
+        expect(status, findsOneWidget, reason: '$key: still on the way out');
+        expect(
+          tester.widget<Text>(status).data,
+          '잠시 멈췄어요. 걸려면 [지금 걸기]를 눌러 주세요.',
+          reason: '$key',
+        );
+        await wait(tester, 10);
+        await settle(tester);
+        expect(app.calls.createRequests, isEmpty, reason: '$key');
+      }
+    });
+
     testWidgets('edit goes back to the plan card or the place list', (
       tester,
     ) async {
@@ -957,6 +983,26 @@ void main() {
       expect(dialScreen, findsOneWidget);
       expect(find.text('잠시 멈췄어요. 걸려면 [지금 걸기]를 눌러 주세요.'), findsOneWidget);
       expect(app.calls.createRequests, isEmpty);
+      // Sync audit 1 (M1): [지금 걸기] from that pause shows the notice again and sends nothing until
+      // [확인했어요] (SPEC-FOLLOWUP-001 REQ-014).
+      await tapNow(tester, dialNow);
+      await settle(tester);
+      expect(find.text('전화하기 전에 알려 드려요'), findsOneWidget);
+      expect(app.calls.createRequests, isEmpty);
+      await tester.binding.handlePopRoute(); // closes the sheet again
+      await settle(tester);
+      expect(dialScreen, findsOneWidget);
+      expect(app.calls.createRequests, isEmpty);
+      await tapNow(tester, dialNow);
+      await settle(tester);
+      await tester.tap(find.text('확인했어요'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump();
+      }
+      expect(app.calls.createRequests, hasLength(1));
+      expect(settingsValue(tester).trustNoticeAcknowledged, isTrue);
+      await settle(tester);
+      expect(app.calls.createRequests, hasLength(1));
     });
 
     testWidgets('a failed start falls back to the plan card', (tester) async {
@@ -1156,6 +1202,52 @@ void main() {
         }
       },
     );
+
+    testWidgets('a late server answer is waited for, at most 2 s and once', (
+      tester,
+    ) async {
+      // Sync audit 1 (S3): the first result can arrive before `/v1/config`.
+      // (1) The answer comes shortly after the result: the same pick as when it was already known.
+      var hold = Completer<void>();
+      var app = await pumpAutopilotApp(
+        tester,
+        intake: needsPlace,
+        setup: (r) => r.serverHold = hold,
+      );
+      await sendText(tester, placeRequest);
+      await settle(tester);
+      expect(placeList, findsOneWidget);
+      expect(dialScreen, findsNothing);
+      await tester.pump(const Duration(milliseconds: 200));
+      hold.complete();
+      await settle(tester);
+      expect(currentPath(tester), '/assistant/dial');
+      expect(
+        find.descendant(of: dialScreen, matching: find.text('서울 강남구 테헤란로 12')),
+        findsOneWidget,
+      );
+      expect(app.calls.createRequests, isEmpty);
+      await tapNow(tester, dialCancel);
+      await settle(tester);
+
+      // (2) No answer within 2 s: unknown, the list stays, and a later answer picks nothing.
+      hold = Completer<void>();
+      app = await pumpAutopilotApp(
+        tester,
+        intake: needsPlace,
+        setup: (r) => r.serverHold = hold,
+      );
+      await sendText(tester, placeRequest);
+      await settle(tester);
+      await wait(tester, 2.5);
+      hold.complete();
+      await settle(tester);
+      await wait(tester, 10);
+      expect(currentPath(tester), '/assistant/places');
+      expect(dialScreen, findsNothing);
+      expect(app.calls.createRequests, isEmpty);
+      expect(app.places.queries, ['강남역 파스타집']);
+    });
 
     testWidgets('guarded results keep the place list', (tester) async {
       final cases =

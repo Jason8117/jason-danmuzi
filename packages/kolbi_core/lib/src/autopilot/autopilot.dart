@@ -113,6 +113,13 @@ const _notRegion = {
   '경로', '미로', '피로', '비스트로', '레트로', '산책길',
 };
 
+/// Food and shop words that read as a road with `로`·`길` ("스시로", "마라탕길"), sync audit 1 (S2). A road
+/// name mistaken for one of these only keeps the list (no region word), the safe direction.
+const _businessStems = {
+  '스시', '초밥', '파스타', '피자', '치킨', '고기', '마라탕', '국수', '칼국수', '쌀국수', '우동', '라멘', //
+  '커피', '갈비', '곱창', '족발', '김밥', '버거', '햄버거', '떡볶이', '돈가스', '카레', '타코', '빵', //
+};
+
 const _regionNames = {
   '강남', '홍대', '신촌', '이태원', '여의도', '잠실', '판교', '성수', '건대', '명동', '서울', '부산', //
   '대구', '인천', '광주', '대전', '울산', '세종', '제주', '서울시', '부산시', '대구시', '인천시', //
@@ -126,7 +133,9 @@ bool isRegionWord(String word) {
   if (_regionNames.contains(w)) return true;
   return w.characters.length >= 2 &&
       _regionSuffixes.any(w.endsWith) &&
-      !_notRegion.contains(w);
+      !_notRegion.contains(w) &&
+      !((w.endsWith('로') || w.endsWith('길')) &&
+          _businessStems.contains(w.substring(0, w.length - 1)));
 }
 
 String _squash(String text) =>

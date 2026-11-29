@@ -187,18 +187,22 @@ void main() {
       '강남',
       '홍대',
       '수원시',
+      '서울숲길',
+      '종로',
     ]) {
       expect(isRegionWord(word), isTrue, reason: word);
     }
     for (final word in [
       '파스타집', '치과', '스타벅스', '망원', '수리', '베이커리', '스시', '냉면', //
       '가구', '문구', '무역', '운동', '비스트로', '역', '라면', '택시',
+      // Sync audit 1 (S2): a food word with 로/길 is a business, not a road.
+      '스시로', '파스타로', '고기로', '마라탕길', '치킨로', '피자길',
     ]) {
       expect(isRegionWord(word), isFalse, reason: word);
     }
   });
 
-  // AC-007 (plan.md §A.3, twenty-eight rows)
+  // AC-007 (plan.md §A.3, thirty rows)
   test('autoPickFor follows the example table', () {
     final pasta = kakao([place('라 파스타 강남점', '양식')]);
     final rows =
@@ -413,6 +417,22 @@ void main() {
             realServer,
             true,
             null,
+          ),
+          (
+            29,
+            start('스시로 초밥'),
+            kakao([place('OO초밥 부산점', '초밥')]),
+            realServer,
+            false,
+            null,
+          ),
+          (
+            30,
+            start('을지로 파스타로'),
+            kakao([place('파스타로 을지로점', '양식')]),
+            realServer,
+            false,
+            '파스타로 을지로점',
           ),
         ];
     for (final (row, s, r, server, usedPosition, expected) in rows) {
