@@ -55,6 +55,17 @@ committed: false    # 계획 산출물은 아직 커밋하지 않음
 - M2 시점 검증: `flutter test` 전체 `+216: All tests passed!`, `flutter analyze` 기준선과 같은 1건.
 - 계획과 다른 점: M2 시험은 비서 화면을 거치지 않는 카드 단위 시험(시험 안의 작은 호스트 위젯)이다. 비서 화면을 거치는 흐름 시험(이식 표 2)은 비서 화면 연결(M3) 뒤 같은 파일에 더한다.
 
+### M3 — 대화 화면, 보내기 갈래, 확인·진행 상태·이름 양식·장소 후보 카드
+
+- RED: `flutter test test/chat_test.dart` → 컴파일 실패 없이 16개 중 15개 실패(`red/m3_chat_test_red.txt`; 대화 배치·확인 카드 키가 없음). GREEN 뒤 16개 통과.
+- 만든·고친 파일: `assistant_screen.dart`(`_submit`을 A.3대로: 사용자 말 → 입력칸 비움 → 명령표 → 새 부탁이면 `moveOn` → 알림 → 이름 양식 → 접수와 갈래; 빈 대화면 지금 화면, 아니면 대화 배치; 다시 열면 받아쓰기를 저절로 시작하지 않음; 비서 말·요약·대기 카드 머리 문장 알림), `chat_thread.dart`, `profile_card.dart`, `confirm_card.dart`, `task_status_card.dart`, `places/chat/place_candidates_card.dart`, `shell/request_intake.dart`(`requestIntakeResult` 추가, 기존 `requestIntake`는 감쌈), `shell/chat_cards.dart`(등록부에 카드 셋 추가).
+- 계획과 다른 점(정직하게 적음): 장소 후보 카드를 M4가 아니라 M3에서 만들었다. 비서가 장소 선택 화면 대신 장소 카드를 열게 바꾸는 순간 `places_test.dart`의 도우미와 `:161`·`:500`이 깨지므로, 커밋마다 전체 시험을 통과시키려면 카드와 그 시험 변경을 같은 커밋에 둬야 했다. M4에는 장소 선택 화면의 자동 고르기 삭제와 장소 쪽 이식 시험이 남는다. 또 `autopilot_test.dart`의 M3·M4 묶음과 `:1406`의 SCR-A02 부분은 이 커밋에서 지웠다(SCR-A02가 아직 있어도 비서가 더는 그 화면을 열지 않아 깨지므로). 비서 경로의 이식 시험은 이 커밋에서 `chat_countdown_test.dart`의 "intake path" 묶음으로 옮겼고, 장소 경로 이식은 M4에서 한다.
+- 기존 시험 판정(M1에서 하기로 한 "표 1이 맞는지" 확인을 실행으로 함): 비서 화면을 바꾼 직후, 시험을 고치기 전에 전체를 돌린 결과 깨진 시험은 `assistant_test` 8개(표의 `:206`·`:250`·`:354`·`:525`·`:588`·`:632`·`:680`·`:994`와 정확히 같음), `intake_flow_test` 3개(`:73`·`:96`·`:166`, `:182`는 통과), `shell_test` 1개(`:310`), `places_test`는 도우미 `openPlaces`를 쓰는 시험 전부(표의 도우미 변경으로 해결), `autopilot_test`는 표의 M3·M4·M5·`:307`. `routines_test.dart:411`은 수정 없이 통과. 표 밖의 시험 파일은 깨지지 않았다 → blocker 없음.
+- 고친 기존 시험: 표 1의 줄만. `places_test.dart`의 도우미는 비서 입력칸에 문장을 적은 뒤(보내지 않음) `/assistant/places`를 시작값과 함께 엶 — 그래서 `:267`의 "[고치기] 뒤 입력칸에 문장" 단언이 수정 없이 통과한다. `autopilot_test.dart`는 import `:11`과 그 때문에 쓰지 않게 된 import 둘(`location_reader.dart`, `kolbi_ui`)을 지움.
+- 이식 시험(`chat_countdown_test.dart` intake path 14개)은 이미 있던 단언을 옮긴 것이라 구현 뒤에 썼다(test-after). 처음 실행에서 모두 통과했다.
+- M3 시점 검증: `flutter test` → `00:19 +229: All tests passed!`(`.moai/state/verify/SPEC-CHAT-001/m3_app_test.txt`), `flutter analyze` → 기준선 1건만.
+- 서식: 새 파일과, 기준 커밋에서 서식이 맞던 고친 파일만 `dart format`. `intake_flow_test.dart`는 기준 커밋에서 이미 서식이 맞지 않아(`--set-exit-if-changed` 1) 서식을 적용하지 않음(D-5).
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 _<run-phase 대기>_

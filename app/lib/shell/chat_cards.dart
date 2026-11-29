@@ -2,7 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../features/calls/presentation/chat/confirm_card.dart';
 import '../features/calls/presentation/chat/countdown_card.dart';
+import '../features/calls/presentation/chat/task_status_card.dart';
+import '../features/places/chat/place_candidates_card.dart';
 
 // SPEC-CHAT-001 design.md §2.2: the assistant draws chat cards owned by other features through this registry,
 // like the task kind registry (kind_registration.dart). Features never import each other (SHELL-001 REQ-018).
@@ -153,5 +156,19 @@ final chatCardRegistryProvider = Provider<ChatCardRegistry>(
       sending: view.sending,
       callbacks: callbacks,
     ),
+    confirm: (context, view, callbacks) => ChatConfirmCard(
+      key: ValueKey('chat-confirm-${view.entry.id}'),
+      prompt: view.entry as ConfirmPrompt,
+      sending: view.sending,
+      phoneError: view.phoneError,
+      callbacks: callbacks,
+    ),
+    places: (context, view, callbacks) => ChatPlacesCard(
+      key: ValueKey('chat-places-${view.entry.id}'),
+      prompt: view.entry as PlacesPrompt,
+      callbacks: callbacks,
+    ),
+    taskStatus: (context, entry) =>
+        ChatTaskStatusCard(key: ValueKey(entry.id), entry: entry),
   ),
 );

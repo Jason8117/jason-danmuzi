@@ -125,7 +125,9 @@ Key cardKey(String id) => Key('place-card-$id');
 Key callKey(String id) => Key('place-call-$id');
 Key detailKey(String id) => Key('place-detail-$id');
 
-/// Opens place selection from the assistant with [text] and the intake [intake].
+/// Opens place selection over the assistant with [text] typed in its input and the start that [intake] gives.
+/// SPEC-CHAT-001: a request sent in the assistant now opens the chat's place card, so SCR-H02 is opened
+/// directly here, as [목록 크게 보기] does.
 Future<PlacesApp> openPlaces(
   WidgetTester tester, {
   String text = pastaRequest,
@@ -144,9 +146,24 @@ Future<PlacesApp> openPlaces(
     overrides: overrides,
   );
   app.calls.nextCreated = CallTask.fromJson(taskJson(id: 'created-1'));
-  await sendRequest(tester, text);
+  await openPlacesRoute(tester, text, intake ?? missingNumber());
   expect(find.byType(PlaceSearchScreen), findsOneWidget);
   return app;
+}
+
+/// Types [text] into the assistant (without sending) and opens `/assistant/places` for it.
+Future<void> openPlacesRoute(
+  WidgetTester tester,
+  String text,
+  IntakeResult intake,
+) async {
+  await tester.enterText(find.byKey(field), text);
+  await tester.pump();
+  await pushLocation(
+    tester,
+    '/assistant/places',
+    extra: placeSearchStartFor(text, intake),
+  );
 }
 
 double top(WidgetTester tester, Finder finder) => tester.getTopLeft(finder).dy;
@@ -157,29 +174,28 @@ EditableText editable(WidgetTester tester, Key key) =>
     );
 
 void main() {
-  // AC-009 / REQ-009
+  // AC-009 / REQ-009; SPEC-CHAT-001 REQ-006: the conversation's place card instead of SCR-H02.
   testWidgets(
     'the assistant opens place selection only when the number is missing',
     (tester) async {
+      const placeCard = Key('chat-places');
+      const confirmCard = Key('chat-confirm');
       for (final intake in [
         missingNumber(),
         missingNumber(targetName: '라 파스타'),
       ]) {
         final app = await pumpPlacesApp(tester, intake: intake);
         await sendRequest(tester, pastaRequest);
-        expect(find.byType(PlaceSearchScreen), findsOneWidget);
-        expect(find.byType(PlanCardScreen), findsNothing);
-        expect(currentPath(tester), '/assistant/places');
+        expect(find.byKey(placeCard), findsOneWidget);
+        expect(find.byKey(confirmCard), findsNothing);
+        expect(find.byType(PlaceSearchScreen), findsNothing);
+        expect(currentPath(tester), '/assistant');
         expect(find.byKey(tabToday).hitTestable(), findsNothing);
         expect(app.calls.intakeCalls, [pastaRequest]);
 
-        await systemBack(tester);
-        expect(find.byType(PlaceSearchScreen), findsNothing);
+        await tapAndSettle(tester, find.byKey(const Key('chat-places-cancel')));
+        expect(find.byKey(placeCard), findsNothing);
         expect(currentPath(tester), '/assistant');
-        expect(
-          tester.widget<TextField>(find.byKey(field)).controller!.text,
-          pastaRequest,
-        );
       }
 
       final others = <({IntakeResult? intake, Object? error})>[
@@ -207,9 +223,9 @@ void main() {
           intakeError: other.error,
         );
         await sendRequest(tester, pastaRequest);
-        expect(find.byType(PlaceSearchScreen), findsNothing);
-        expect(find.byType(PlanCardScreen), findsOneWidget);
-        expect(currentPath(tester), '/assistant/plan');
+        expect(find.byKey(placeCard), findsNothing);
+        expect(find.byKey(confirmCard), findsOneWidget);
+        expect(currentPath(tester), '/assistant');
         expect(app.places.searchCalls, isEmpty);
       }
     },
@@ -241,16 +257,21 @@ void main() {
       missing: const ['phoneNumber'],
       placeQuery: '치과의원',
     );
-    Future<PlacesApp> open(IntakeResult intake) => openPlaces(
-      tester,
-      text: dentist,
-      intake: intake,
-      overrides: [
-        locationReaderProvider.overrideWithValue(
-          FakeLocationReader(state: LocationAccess.granted),
-        ),
-      ],
-    );
+    // SPEC-CHAT-001: sent in the assistant, the search runs in the conversation's place card.
+    Future<PlacesApp> open(IntakeResult intake) async {
+      final app = await pumpPlacesApp(
+        tester,
+        intake: intake,
+        overrides: [
+          locationReaderProvider.overrideWithValue(
+            FakeLocationReader(state: LocationAccess.granted),
+          ),
+        ],
+      );
+      await sendRequest(tester, dentist);
+      expect(find.byKey(const Key('chat-places')), findsOneWidget);
+      return app;
+    }
 
     var app = await open(served);
     expect(editable(tester, searchField).controller.text, '치과의원');
@@ -521,7 +542,12 @@ void main() {
     await systemBack(tester);
     expect(find.byType(PlaceSearchScreen), findsNothing);
     expect(currentPath(tester), '/assistant');
-    await tapAndSettle(tester, find.byKey(send));
+    // SPEC-CHAT-001: place selection opened again directly (sending would open the chat's place card).
+    await pushLocation(
+      tester,
+      '/assistant/places',
+      extra: placeSearchStartFor(pastaRequest, draft),
+    );
     await tapAndSettle(tester, find.byKey(callKey('k1')));
     await tapAndSettle(tester, find.byKey(const Key('plan-start')));
     expect(app.calls.createRequests.single.targetName, '라 파스타');
