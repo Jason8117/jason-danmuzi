@@ -1,8 +1,86 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 
-/// SPEC-CHAT-001 REQ-001: the conversation history's store. App memory in this SPEC; SPEC-CHAT-004 overrides
-/// it with the device adapter. In core so settings can clear it later without a feature-to-feature import.
-final conversationStoreProvider = Provider<ConversationStore>(
-  (ref) => MemoryConversationStore(),
-);
+import '../clock.dart';
+import '../config/app_settings.dart';
+import 'device_conversation_store.dart';
+
+/// SPEC-CHAT-001 REQ-001 / SPEC-CHAT-004 REQ-001: the conversation history's store — this device's record for
+/// its profile ID. In core so settings can clear it without a feature-to-feature import.
+final conversationStoreProvider = Provider<ConversationStore>((ref) {
+  final prefs = ref.watch(sharedPreferencesProvider);
+  return DeviceConversationStore(prefs, ensureLocalProfileId(prefs));
+});
+
+/// What changed the store last: [cleared] only for "모두 지우기", the one change that also closes the pending
+/// card (plan.md §A.0 2, MF-1).
+@immutable
+class ChatStoreChange {
+  const ChatStoreChange({this.revision = 0, this.cleared = false});
+
+  final int revision;
+  final bool cleared;
+}
+
+class ChatStoreChangeNotifier extends Notifier<ChatStoreChange> {
+  @override
+  ChatStoreChange build() => const ChatStoreChange();
+
+  void notify({required bool cleared}) =>
+      state = ChatStoreChange(revision: state.revision + 1, cleared: cleared);
+}
+
+/// Bumped after every change made outside the conversation controller's own adds; the controller listens.
+final chatStoreChangeProvider =
+    NotifierProvider<ChatStoreChangeNotifier, ChatStoreChange>(
+      ChatStoreChangeNotifier.new,
+    );
+
+// @MX:ANCHOR: [AUTO] Every history change other than an add: delete one / a day, clear, retention, app start.
+// @MX:REASON: SPEC-CHAT-004 REQ-008 .. REQ-010 — each goes through the store and then the change signal, so
+// an open assistant drops what was deleted at once and nothing deleted comes back.
+// @MX:SPEC: SPEC-CHAT-004 REQ-001, REQ-008, REQ-009, REQ-010
+/// The history operations settings, the assistant and app start share. Never touches tasks or settings
+/// (REQ-013).
+class ChatHistory {
+  ChatHistory(this._ref);
+
+  final Ref _ref;
+
+  ConversationStore get _store => _ref.read(conversationStoreProvider);
+
+  DateTime get _now => _ref.read(clockProvider)().toUtc();
+
+  ChatRetention get _retention => _ref.read(settingsProvider).chatRetention;
+
+  void _changed({bool cleared = false}) =>
+      _ref.read(chatStoreChangeProvider.notifier).notify(cleared: cleared);
+
+  /// REQ-008: removes what is older than the retention; signals only when something went.
+  void purge() {
+    if (_store.purge(_now, _retention)) _changed();
+  }
+
+  /// REQ-011 / REQ-012: removes these entries only; the pending card stays.
+  void remove(Iterable<String> ids) {
+    _store.removeMany(ids);
+    _changed();
+  }
+
+  /// REQ-010: every `chatHistory.*` record on this device; the pending card closes.
+  void clearAll() {
+    _store.clear();
+    _changed(cleared: true);
+  }
+
+  /// REQ-008 / REQ-009: app start.
+  void start() {
+    _store
+      ..purgeOtherProfiles()
+      ..purge(_now, _retention);
+    _changed();
+  }
+}
+
+final chatHistoryProvider = Provider<ChatHistory>(ChatHistory.new);

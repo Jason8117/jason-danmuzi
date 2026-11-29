@@ -418,8 +418,40 @@ Place place(String id, String name, String category, String number) => Place(
 
 final misoDental = kakao([place('m1', '미소치과', '치과', '02-333-0000')]);
 
-/// The keys stored before and after a place flow differ only by what the test chose (D-8).
-Set<String> storedKeys(SharedPreferences prefs) => prefs.getKeys().toSet();
+/// The keys stored before and after a place flow differ only by what the test chose (D-8). The conversation
+/// keys (SPEC-CHAT-004: `localProfileId`, `chatHistory.*`) are left out; [chatValues] checks what they hold.
+Set<String> storedKeys(SharedPreferences prefs) => {
+  for (final key in prefs.getKeys())
+    if (!isChatKey(key)) key,
+};
+
+bool isChatKey(String key) =>
+    key == 'localProfileId' || key.startsWith('chatHistory.');
+
+/// Every conversation record on the device, joined (SPEC-CHAT-004 acceptance.md "저장된 문자열").
+String chatValues(SharedPreferences prefs) => [
+  for (final key in prefs.getKeys())
+    if (key.startsWith('chatHistory.')) '${prefs.get(key)}',
+].join('\n');
+
+/// SPEC-CHAT-004 AC-016: no candidate, number or address in the conversation records ([called] is the one
+/// place a task was created for, if any).
+void expectNoPlacesInChat(SharedPreferences prefs, {String? called}) {
+  final stored = chatValues(prefs);
+  for (final marker in [
+    '라 파스타',
+    '파스타 하우스',
+    '봉골레 키친',
+    '응급 파스타',
+    '02-111-0000',
+    '+8221110000',
+    '테헤란로',
+    '망원로',
+  ]) {
+    if (marker == called) continue;
+    expect(stored.contains(marker), isFalse, reason: marker);
+  }
+}
 
 void main() {
   group('countdown card (M2)', () {
@@ -1604,6 +1636,7 @@ void main() {
         expect(countdown, findsNothing);
         expect(app.calls.createRequests, isEmpty);
         expect(storedKeys(app.preferences), before, reason: 'no place stored');
+        expectNoPlacesInChat(app.preferences);
 
         // (3) The search term edited before the first result: the edited search never auto-picks.
         final hold = Completer<void>();
@@ -1690,6 +1723,7 @@ void main() {
           expect(countdown, findsNothing, reason: name);
           expect(app.calls.createRequests, isEmpty, reason: name);
           expect(storedKeys(app.preferences), before, reason: name);
+          expectNoPlacesInChat(app.preferences);
         }
       },
     );

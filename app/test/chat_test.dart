@@ -199,6 +199,12 @@ Future<void> reopen(WidgetTester tester) async {
 
 Finder get confirmCard => find.byKey(const Key('chat-confirm'));
 
+/// SPEC-CHAT-004 AC-016: the stored keys apart from the conversation keys (`localProfileId`, `chatHistory.*`).
+Set<String> nonChatKeys(SharedPreferences prefs) => {
+  for (final key in prefs.getKeys())
+    if (key != 'localProfileId' && !key.startsWith('chatHistory.')) key,
+};
+
 void main() {
   group('the conversation (M3)', () {
     testWidgets(
@@ -209,7 +215,7 @@ void main() {
           prefs: confirmMode,
           intake: readyResult(),
         );
-        final before = app.preferences.getKeys().toSet();
+        final before = nonChatKeys(app.preferences);
         await sendText(tester, '라 파스타 금요일 7시 예약해 줘');
         expect(find.text('라 파스타 금요일 7시 예약해 줘'), findsOneWidget);
         expect(confirmCard, findsOneWidget);
@@ -228,10 +234,18 @@ void main() {
         expect(app.store.calls.toSet(), {'add'});
         expect(app.store.added, everyElement(isA<StoredChatEntry>()));
         expect(
-          app.preferences.getKeys().toSet(),
+          nonChatKeys(app.preferences),
           before,
-          reason: 'nothing stored on the device',
+          reason: 'nothing stored on the device outside the conversation keys',
         );
+        // SPEC-CHAT-004 AC-016: the conversation keys hold no address, number or coordinate.
+        final chat = [
+          for (final key in app.preferences.getKeys())
+            if (key.startsWith('chatHistory.')) '${app.preferences.get(key)}',
+        ].join('\n');
+        for (final marker in ['+8221234567', '02-123-4567', '테헤란로', '37.5']) {
+          expect(chat.contains(marker), isFalse, reason: marker);
+        }
         expect(
           app.calls.callLog.toSet().difference({'intake', 'list', 'create'}),
           isEmpty,

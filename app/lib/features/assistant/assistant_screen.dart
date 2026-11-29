@@ -81,6 +81,11 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     _announcedEntries.addAll(chat.entries.map((e) => e.id));
     _announcedPending = chat.pending?.id;
     ref.listenManual(conversationProvider, (_, next) => _announceChat(next));
+    // SPEC-CHAT-004 REQ-002 / REQ-008: opening the assistant purges what is past the retention. After the
+    // frame, because providers may not change while the tree builds.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _chat.load();
+    });
     // REQ-002: reopened on a conversation, the assistant waits for the microphone button.
     _controller.start(
       textMode: widget.textMode || widget.fill != null || !chat.isEmpty,

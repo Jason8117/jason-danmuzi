@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/chat/conversation_store.dart';
 import '../../core/clock.dart';
+import '../../core/config/app_settings.dart';
 import '../../shell/chat_cards.dart';
 
 /// What the conversation shows: the stored history, the working line, and the one pending card with its
@@ -49,9 +50,33 @@ class ConversationController extends Notifier<ConversationState> {
   /// Pending entries a widget has already drawn once (design.md §3.2).
   final _presented = <String>{};
 
+  // @MX:NOTE: [AUTO] The change signal is listened to, never watched: a rebuild would drop the pending card
+  // and the sending mark. Only "모두 지우기" (cleared) closes the pending card (SPEC-CHAT-004 MF-1).
   @override
-  ConversationState build() =>
-      ConversationState(entries: ref.read(conversationStoreProvider).entries);
+  ConversationState build() {
+    ref.listen(chatStoreChangeProvider, (_, change) => _storeChanged(change));
+    // REQ-002 / REQ-008: loading is purging first, then reading.
+    final store = ref.read(conversationStoreProvider)
+      ..purge(_now, ref.read(settingsProvider).chatRetention);
+    return ConversationState(entries: store.entries);
+  }
+
+  /// SPEC-CHAT-004 REQ-001: the store changed elsewhere (or by [removeEntries]); the list is read again. A
+  /// clear also closes the pending card; a request already sent is answered by [finishStart]'s late rule.
+  void _storeChanged(ChatStoreChange change) {
+    if (!change.cleared) {
+      _emit();
+      return;
+    }
+    _emit(keepPending: false, sending: false, keepPhoneError: false);
+  }
+
+  /// REQ-002 / REQ-008: the assistant opened — what is past the retention goes (the signal re-reads the list).
+  void load() => ref.read(chatHistoryProvider).purge();
+
+  /// REQ-011 / REQ-012: removes history entries only; the pending card and the sending mark stay.
+  void removeEntries(Iterable<String> ids) =>
+      ref.read(chatHistoryProvider).remove(ids);
 
   DateTime get _now => ref.read(clockProvider)().toUtc();
 
