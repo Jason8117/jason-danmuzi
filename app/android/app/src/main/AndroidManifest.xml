@@ -4,6 +4,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <!-- SPEC-PLACE-001: one rough position for "근처" place searches; no fine or background location. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- SPEC-ROUTINE-001: reminders are scheduled again after a reboot or an app update. No exact-alarm
+         permission: reminders are roughly on time (OD-2). POST_NOTIFICATIONS comes from the plugin. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <application
         android:label="CallMate"
         android:name="${applicationName}"
@@ -35,6 +38,16 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- SPEC-ROUTINE-001: flutter_local_notifications' scheduled and boot receivers. -->
+        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
+        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
+            </intent-filter>
+        </receiver>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

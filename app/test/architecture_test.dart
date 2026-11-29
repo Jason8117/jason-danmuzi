@@ -266,4 +266,81 @@ void main() {
     expect(manifest, isNot(contains('ACCESS_FINE_LOCATION')));
     expect(manifest, isNot(contains('ACCESS_BACKGROUND_LOCATION')));
   });
+
+  // SPEC-ROUTINE-001 AC-022 / AC-023 / REQ-023: the notification and url packages sit behind the routines ports.
+  test('notification packages stay behind the routines ports', () {
+    const scheduler =
+        'lib/features/routines/alarms/platform_notification_scheduler.dart';
+    const opener = 'lib/features/routines/alarms/platform_url_opener.dart';
+    List<String> importing(String prefix) => [
+      for (final file in [
+        ...dartFiles('lib'),
+        ...dartFiles('../packages/kolbi_ui/lib'),
+        ...dartFiles('../packages/kolbi_core/lib'),
+      ])
+        for (final uri in directiveUris(file))
+          if (uri.startsWith(prefix)) file,
+    ];
+    final notifications = importing('package:flutter_local_notifications');
+    final timezone = importing('package:timezone');
+    final launcher = importing('package:url_launcher');
+    expect(notifications, isNotEmpty, reason: 'the scheduler imports it');
+    expect(timezone, isNotEmpty, reason: 'the scheduler imports it');
+    expect(launcher, isNotEmpty, reason: 'the opener imports it');
+    expect(notifications.toSet(), {scheduler});
+    expect(timezone.toSet(), {scheduler});
+    expect(launcher.toSet(), {opener});
+
+    final inTests = <String>[
+      for (final file in dartFiles('test'))
+        for (final uri in directiveUris(file))
+          if (uri.startsWith('package:flutter_local_notifications') ||
+              uri.startsWith('package:url_launcher'))
+            file,
+    ];
+    expect(inTests, isEmpty);
+
+    // REQ-022: web and a missing plugin are reported as unsupported, never thrown.
+    final source = File(scheduler).readAsStringSync();
+    expect(source, contains('kIsWeb'));
+    expect(source, contains('MissingPluginException'));
+
+    // design.md D9.3: the routines feature never uses permission_handler.
+    final routinesPermission = <String>[
+      for (final file in dartFiles('lib/features/routines'))
+        for (final uri in directiveUris(file))
+          if (uri.startsWith('package:permission_handler/')) file,
+    ];
+    expect(routinesPermission, isEmpty);
+  });
+
+  // SPEC-ROUTINE-001 AC-019 / REQ-019 (OD-2): roughly-on-time alarms only.
+  test('scheduling stays inexact', () {
+    final source = File(
+      'lib/features/routines/alarms/platform_notification_scheduler.dart',
+    ).readAsStringSync();
+    expect(source, contains('AndroidScheduleMode.inexactAllowWhileIdle'));
+    for (final exact in [
+      'AndroidScheduleMode.exact',
+      'AndroidScheduleMode.alarmClock',
+      'requestExactAlarmsPermission',
+    ]) {
+      expect(source, isNot(contains(exact)), reason: exact);
+    }
+  });
+
+  // SPEC-ROUTINE-001 AC-023 / REQ-023: reboot rescheduling, no exact-alarm permission, desugaring on.
+  test('platform files declare boot rescheduling without exact alarms', () {
+    final manifest = File(
+      'android/app/src/main/AndroidManifest.xml',
+    ).readAsStringSync();
+    expect(manifest, contains('android.permission.RECEIVE_BOOT_COMPLETED'));
+    expect(manifest, contains('ScheduledNotificationReceiver'));
+    expect(manifest, contains('ScheduledNotificationBootReceiver'));
+    expect(manifest, isNot(contains('SCHEDULE_EXACT_ALARM')));
+    expect(manifest, isNot(contains('USE_EXACT_ALARM')));
+    final gradle = File('android/app/build.gradle.kts').readAsStringSync();
+    expect(gradle, contains('isCoreLibraryDesugaringEnabled = true'));
+    expect(gradle, contains('desugar_jdk_libs:2.1.4'));
+  });
 }

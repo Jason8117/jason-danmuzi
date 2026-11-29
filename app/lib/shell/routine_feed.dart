@@ -10,6 +10,8 @@ import '../features/calls/data/calls_repository.dart';
 import '../features/calls/presentation/approval_listener.dart'
     show scaffoldMessengerKey;
 import '../features/routines/alarms/notification_scheduler.dart';
+import '../features/routines/alarms/platform_notification_scheduler.dart';
+import '../features/routines/alarms/platform_url_opener.dart';
 import '../features/routines/alarms/url_opener.dart';
 import '../features/routines/routines_controller.dart';
 import 'app_router.dart';
@@ -28,11 +30,13 @@ final routinesRepositoryProvider = Provider<RoutinesRepository>(
 
 /// Local notifications. Tests override it with a fake; nothing schedules real OS notifications in tests.
 final notificationSchedulerProvider = Provider<NotificationScheduler>(
-  (ref) => const UnsupportedNotificationScheduler(),
+  (ref) => PlatformNotificationScheduler(),
 );
 
 /// Opens a reminder's address. Tests override it with a fake.
-final urlOpenerProvider = Provider<UrlOpener>((ref) => const NoUrlOpener());
+final urlOpenerProvider = Provider<UrlOpener>(
+  (ref) => const PlatformUrlOpener(),
+);
 
 /// Whether at least one routine exists; the tasks tab then shows its groups instead of the empty state.
 final hasRoutinesProvider = Provider<bool>(

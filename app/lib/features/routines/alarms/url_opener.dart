@@ -4,11 +4,3 @@ abstract interface class UrlOpener {
   /// False when nothing could open it; never throws.
   Future<bool> open(String url);
 }
-
-/// Opens nothing; the default until the platform opener is wired.
-class NoUrlOpener implements UrlOpener {
-  const NoUrlOpener();
-
-  @override
-  Future<bool> open(String url) async => false;
-}
