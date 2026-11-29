@@ -25,6 +25,10 @@ class FakeNotificationScheduler implements NotificationScheduler {
   /// The payload that launched the app.
   String? launch;
 
+  /// When set, `replaceAll` works like the platform adapter: it clears the pending list at once, then
+  /// schedules one request at a time, each after [hold] completes (overlap test, sync audit 1 S1).
+  Completer<void>? hold;
+
   final _taps = StreamController<String>.broadcast();
 
   void emitTap(String payload) => _taps.add(payload);
@@ -43,7 +47,16 @@ class FakeNotificationScheduler implements NotificationScheduler {
   @override
   Future<void> replaceAll(List<AlarmRequest> requests) async {
     replaceAllCalls.add(requests);
-    pending = requests;
+    final gate = hold;
+    if (gate == null) {
+      pending = requests;
+      return;
+    }
+    pending = const [];
+    for (final request in requests) {
+      await gate.future;
+      pending = [...pending.where((p) => p.id != request.id), request];
+    }
   }
 
   @override

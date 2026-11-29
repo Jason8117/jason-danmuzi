@@ -132,7 +132,46 @@ class RoutinesController extends AsyncNotifier<Map<String, Routine>?> {
     if (current != null) await _reconcileWith(current.values);
   }
 
-  Future<void> _reconcileWith(Iterable<Routine> routines) async {
+  /// True while a reconcile is talking to the scheduler.
+  bool _reconciling = false;
+
+  /// The newest list waiting for the running reconcile to finish; older waiting lists are dropped.
+  List<Routine>? _nextList;
+
+  /// Completes when the plan for [_nextList] (or a newer one) has been applied.
+  Completer<void>? _nextDone;
+
+  // @MX:WARN: [AUTO] Reconciles never overlap: replaceAll clears, then schedules one request at a time, so two
+  // running together can leave a paused or deleted routine scheduled (sync audit 1 S1).
+  // @MX:REASON: REQ-019; only the latest waiting list is applied, superseded ones are skipped.
+  Future<void> _reconcileWith(Iterable<Routine> routines) {
+    _nextList = routines.toList();
+    final done = _nextDone ??= Completer<void>();
+    if (!_reconciling) unawaited(_drain());
+    return done.future;
+  }
+
+  Future<void> _drain() async {
+    _reconciling = true;
+    try {
+      while (_nextList != null) {
+        final routines = _nextList!;
+        final done = _nextDone!;
+        _nextList = null;
+        _nextDone = null;
+        try {
+          await _applyPlan(routines);
+          done.complete();
+        } catch (error, stack) {
+          done.completeError(error, stack);
+        }
+      }
+    } finally {
+      _reconciling = false;
+    }
+  }
+
+  Future<void> _applyPlan(List<Routine> routines) async {
     final scheduler = ref.read(notificationSchedulerProvider);
     final permission = await scheduler.permission();
     if (permission != NotificationPermission.enabled) return;

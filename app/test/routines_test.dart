@@ -667,6 +667,44 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  // REQ-019, sync audit 1 S1: reconciles run one at a time and superseded plans are skipped.
+  testWidgets('overlapping reconciles leave only the latest plan', (
+    tester,
+  ) async {
+    final harness = await pumpRoutines(tester, tasks: quietTasks());
+    await openTasksTab(tester);
+    final container = containerOf(tester);
+    final notifier = container.read(routinesControllerProvider.notifier);
+    List<Routine> current() =>
+        container.read(routinesControllerProvider).value!.values.toList();
+    expect(harness.scheduler.replaceAllCalls, hasLength(1));
+
+    final gate = Completer<void>();
+    harness.scheduler.hold = gate;
+    // A: the current list (①, ②) starts scheduling and stalls on the gate.
+    unawaited(notifier.reconcile());
+    await tester.pump();
+    // B and C arrive while A is still scheduling: ① deleted, then ② deleted.
+    harness.calls.live.emit({'type': 'routine.deleted', 'routineId': 'r1'});
+    await tester.pump();
+    harness.calls.live.emit({'type': 'routine.deleted', 'routineId': 'r2'});
+    await tester.pump();
+    gate.complete();
+    await settle(tester);
+
+    final plan = alarmPlanFor(current(), now: routinesNow);
+    expect(plan, isEmpty);
+    expect(
+      harness.scheduler.pending,
+      plan,
+      reason: 'no request of a superseded plan may stay scheduled',
+    );
+    // A ran to its end, B was superseded by C before it started.
+    expect(harness.scheduler.replaceAllCalls, hasLength(3));
+    expect(harness.scheduler.replaceAllCalls.last, plan);
+    expect(tester.takeException(), isNull);
+  });
+
   // AC-020 / REQ-020
   testWidgets('notification permission is asked with a purpose first', (
     tester,
