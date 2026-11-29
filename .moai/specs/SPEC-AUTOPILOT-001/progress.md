@@ -158,4 +158,65 @@
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
-_<pending sync-phase>_
+```yaml
+sync_complete_at: 2026-11-29
+sync_commit_sha: pending-backfill   # sync 커밋은 자기 SHA를 적을 수 없음. 뒤 커밋에서 채움
+sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
+sync_audit: pending
+spec_version: 0.1.4
+run_start_sha: bf0f8f1   # bf0f8f18d4b79a501a402baa71f75db4a250329b, 계획 커밋. 코드 기준선은 부모 559af37
+run_commit_sha: 6aa880d   # M5(접근성·회귀·run 증거). 이 sync 커밋 직전 HEAD
+milestone_commits: [44c7e2b (M1), 1ebdfa4 (M2), b7c8eb3 (M3), 73a8190 (M4), 6aa880d (M5 + run 증거)]
+route: B   # 작업 폴더 /Users/jason/Documents/Jason-Danmuzi/wt-autopilot-001의 feat/SPEC-AUTOPILOT-001, PR은 아직(병합은 소유자)
+pushed_state: not-pushed
+measured_by: "run 단계 기록에서 옮김(§E.2 최종 확인, M5 커밋 직전 트리). manager-docs는 시험을 다시 돌리지 않음. sync는 문서만 바꿈"
+server_tests_at_sync: "npm --prefix server test -> Test Files 23 passed (23) / Tests 469 passed (469) (기준선과 같음)"
+app_tests_at_sync: "flutter --suppress-analytics test --coverage -> 00:31 +199: All tests passed! (기준 +179)"
+app_analyze_at_sync: "flutter analyze -> 1 issue found. (기존 info test/support/fakes.dart:54:5, 새 문제 0)"
+kolbi_core_tests_at_sync: "dart test -> +54: All tests passed! (기준 +46)"
+kolbi_core_analyze_at_sync: "dart analyze -> No issues found!"
+kolbi_ui_tests_at_sync: "flutter test -> +72 (변경 없음)"
+ios_simulator_build_at_sync: "flutter build ios --simulator --debug -> ✓ Built Runner.app"
+architecture_tests_at_sync: "flutter test test/architecture_test.dart -> +13: All tests passed!"
+acceptance_distinct_ac_ids: 16   # grep -oE 'AC-[0-9]+' .moai/specs/SPEC-AUTOPILOT-001/acceptance.md | sort -u | wc -l -> 16. REQ/AC 16/16
+ac_result: "16 / 16 PASS (§E.2 AC 표)"
+coverage: "autopilot.dart 100.0% (60/60), auto_dial_screen.dart 98.8% (162/164), server_info.dart 100.0% (4/4); 고친 파일 94.8~100%, call_models.dart는 파일 전체 79.4%(더한 provider 줄은 시험됨)"
+frontmatter_status_transitions:
+  spec.md: in-progress -> implemented   # version 0.1.3 -> 0.1.4, updated 2026-11-29, HISTORY 0.1.4 행
+spec_body_annotation:   # 본문 요구사항·인수 기준은 바꾸지 않음
+  spec.md: "HISTORY 0.1.4 행만(sync 기록, AC 결과, 계획과 다른 점 넷, 소유자 웹 검토와 CHAT-001 방향)"
+  acceptance.md: "잔여 위험에 sync 주석 2줄(잔여 위험 그대로·법률 검토 표시 불변, 웹 검토 시연 문장이 자동 진행 조건을 못 채움); 완료 정의 뒤 sync 주석 4줄"
+changelog_entry_position: not-applicable   # 저장소에 CHANGELOG.md 없음. 사용자에게 보이는 변화는 README「전화 거는 방식」에 적음
+mx_scan: skipped   # 문서만 바꾼 sync. run이 단 @MX:ANCHOR(auto_dial_screen.dart 만들기 한 곳)는 그대로
+divergence:
+  planned_vs_changed_files: "git diff --name-only bf0f8f1..6aa880d (.moai/specs 제외) -> 18개 = plan §B와 같음(kolbi_core 6, 앱 12). 계획 밖 파일 0"
+  protected_paths: "git diff --stat 559af37..6aa880d -- server -> 출력 없음(서버 변경 0). plan_card_screen.dart, trust_notice.dart, kolbi_ui, app/pubspec.yaml, features/routines, app/test/support도 변경 0(§E.2 변경 범위)"
+  plan_deviations:
+    - "SCR-A02의 [지금 걸기]·[수정]·[취소]를 화면 아래 고정 칸(bottomNavigationBar)에 둠. 360×640·글자 2.0에서 버튼이 목록 밖으로 밀려 5초 안에 [취소]를 찾으려면 화면을 내려야 했기 때문(M5 첫 실행 원문 red/m5_app_first_run.txt). 상태·문구·버튼 구성은 계획 그대로"
+    - "navigation.dart에 replaceAutoDialWithPlan 하나를 더함([수정](부탁 해석 출처)과 만들기 실패가 같은 'SCR-A02 자리에 계획 카드' 이동을 씀)"
+    - "휴리스틱 해석에서 서버 정보를 기다리는 2초 이하 동안 보내기 상태(_sending)를 유지해 보내기 버튼을 막음(두 번 보내기 방지, 화면 변화 없음)"
+    - "AC-005 (9) 시험은 장소 검색을 붙잡아 둔 채 '접수 뒤 SCR-A02가 아니라 장소 목록'을 봄(실제 서버·AI 해석의 needsPlace는 AC-006대로 목록 위에서 자동 고르기가 되므로)"
+  test_notes:
+    - "'guarded results keep the place list'는 기능이 없던 RED에서도 통과함(목록이 그대로 있다는 단언). 회귀 방지 시험으로 둠"
+owner_decisions:
+  - "OD-1~OD-13 모두 결정(2026-11-29 소유자). OD-4(연습 서버는 대상·번호가 정해진 부탁만 자동 진행, 장소 자동 고르기는 끔)와 OD-8(모든 사용자 기본값 자동 진행)은 권장안과 다름, 나머지는 권장값(OD-1 5초 포함)"
+  - "plan-audit: review-1 PASS-with-debt 0.86 -> 0.1.2 반영 -> review-2 PASS-with-debt 0.91 -> 0.1.3 반영(오케스트레이터 diff 확인)"
+  - "D-11: run·sync는 server/.env를 읽지 않고 개발 서버를 띄우거나 멈추지 않음. 소유자가 검토용으로 띄운 서버(8797)와 웹 서버(8790)는 sync가 건드리지 않음. 서버 코드 변경 0이라 D-11 협의는 필요 없었음"
+owner_screen_review:   # 2026-11-29, 소유자가 웹 빌드와 연습 서버로 봄
+  - note: "'라 파스타 02-123-4567 금요일 7시 2명 예약해 줘'에서 연습 서버의 휴리스틱 해석이 대상 이름을 뽑지 못해 계획 카드가 열림"
+    decision: "의도한 안전한 대체 동작(REQ-005, autoDialReady 규칙 2). 다만 run 보고서의 시연 문장은 자동 진행 조건을 채우지 못했음을 기록함. 코드 변경 없음"
+  - note: "부탁에서 통화까지 화면을 넘기는 방식 자체를 대화 안에서 끝내고 싶음"
+    decision: "다음 SPEC으로 대화 중심 방향을 정함(가칭 SPEC-CHAT-001, 아직 쓰지 않음). 확인·수정·시작, 장소 고르기, 통화 중 진행과 승인, 결과·후속·알림을 모두 비서 대화 안에서 글·음성·대화 속 입력 양식으로 처리하고 화면 이동을 없앰. 대화가 앱의 첫 화면이 되고 탭은 보조가 됨. 03 §5.1에서 고르지 않았던 'B. 대화 홈'을 다시 보는 결정이라 03에 개정 메모를 둠. 이 SPEC의 autoDialReady·autoPickFor·newCallRequestFor와 callStartMode 설정은 그대로 다시 쓰고, 별도 화면인 SCR-A02는 대화 메시지로 바뀜. 에픽 개요 §2 예정 행과 §4.6"
+known_limits:
+  - "기존 사용자도 업데이트 뒤 예고 없이 자동 진행을 만남(OD-8). SCR-A02 문장과 [취소]·[수정]이 안내 역할, 설정에서 '직접 확인'을 고를 수 있음"
+  - "연습 서버에서는 장소 자동 고르기를 볼 수 없음(OD-4)"
+  - "지난 통화에서 온 번호는 그 사이 바뀌었을 수 있음(SCR-A02에 '지난번 통화한 번호' 출처 라벨)"
+  - "지역 낱말 오판은 끝말·예외 목록·지역 이름 목록의 범위 안에 머묾(acceptance 잔여 위험). SCR-A02가 고른 곳의 주소를 보임"
+  - "통화 첫마디 AI 고지·통화 중 승인(D-7)의 법률 검토 표시는 바뀌지 않음"
+  - "실제 카카오 결과에서 관련성 검사가 맞는 곳을 놓치는 비율과 실기기 수명 주기 전환의 종류는 위젯 시험으로 볼 수 없음"
+debt_carried:
+  - "실제 전화 서버에서의 장소 자동 고르기 미확인(연습 서버에서는 꺼짐)"
+  - "카운트다운이 끝나 작업이 열리는 흐름의 소유자 화면 확인 미완(웹 검토 문장이 계획 카드로 감)"
+owner_checks_pending: ["휴리스틱이 대상 이름을 뽑는 문장으로 연습 서버 카운트다운·[취소] 확인", "실제 전화 서버에서 장소 자동 고르기 확인", "실기기에서 앱 벗어남(전화 수신·알림 센터) 멈춤 확인"]
+docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,entry-points,dependencies,data-flow}.md", "docs/product/{10_PRODUCT_PLAN,11_ARCHITECTURE,12_IMPLEMENTATION_PLAN}.md", "docs/planning/{03_SERVICE_FEATURE_PLAN,04_DESIGN_PLAN,06_DESIGN_DECISIONS}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", ".moai/specs/EPIC-ASSISTANT-UX/overview.md", "README.md"]
+```

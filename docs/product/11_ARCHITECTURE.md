@@ -5,6 +5,7 @@
 - 근거: 현재 코드(인용한 `path:line`은 2026-11-26 작업 트리 기준), `docs/planning/03_SERVICE_FEATURE_PLAN.md`(이하 "03"), `docs/planning/04_DESIGN_PLAN.md`(이하 "04"), `docs/04_SDK_ADDON_PLATFORM_ARCHITECTURE.md`(이하 "SDK 제안"), `.moai/project/{product,structure,tech}.md`.
 - 표기: **가정**은 근거 없이 둔 설계 전제, **검증 필요**는 외부 계약(허브, A2A 세부 필드, 외부 API)과 맞춰 보아야 하는 항목이다. 코드 조각은 모양을 보이기 위한 설계용 의사 코드이며 최종 이름은 각 SPEC의 run 단계에서 정한다.
 - 개정 이력
+  - 2026-11-29: SPEC-AUTOPILOT-001 sync. §2.5 구현 표에 `/assistant/dial`, SPEC-AUTOPILOT-001 구현 문단(두 방식과 설정 키, `kolbi_core` 판단 함수, SCR-A02, 장소 자동 고르기, 서버 정보 shell 다리, 연습 서버 규칙, 이동 함수)을 더함. 서버는 바뀌지 않음.
   - 2026-11-29: SPEC-ROUTINE-001 sync. §2.5 구현 표에 `/routines/:id`, SPEC-ROUTINE-001 구현 문단(반복 화면, 알림·주소 열기 포트와 어댑터, 맞추기, 누름, 권한, 플랫폼 설정)을 더함. §3.4 `kind` 행을 OD-9대로 고침(서버 필드는 회차 작업이 생기는 SPEC으로 미룸). §3.5 반복 행, §4.4를 실제 경로 모양·저장 파일·한도·`routine.deleted`로 고침. S-9를 더함.
   - 2026-11-28: SPEC-PLACE-001 sync. §2.5 구현 표에 `/assistant/places`, SPEC-PLACE-001 구현 문단(장소 선택·상세, 위치 포트, 패키지 경계, 권한 선언, 계획 카드, 대표번호 표시)을 더함. §4.3을 실제 포트 모양(번호 판정을 제공자가 아니라 `placeSearch.ts`에서), 확인된 카카오 필드, 키 없는 실제 통화 서버의 꺼짐(OD-2), 접수 응답의 `placeQuery`(0.2.0)로 고침. S-2에 증명 시험을 적음.
   - 2026-11-28: SPEC-ASSIST-001 sync. §2.5 구현 표에 비서 자식 경로 셋과 `/calls/:id/live`를 더하고 이동 규칙을 실제 함수로 고침(`submitFromAssistant` 삭제), SPEC-ASSIST-001 구현 문단(받아쓰기 포트·플랫폼 어댑터, 패키지 경계, 권한 선언, OD-2 Android 편차)을 더함. AD-10 보강을 자식 경로 방식으로 바꿈.
@@ -209,6 +210,7 @@ app/lib/
 | `/assistant` | `assistant` | 셸 밖(루트) | SCR-A01 AI 비서(SPEC-ASSIST-001이 SHELL의 임시 화면을 바꿈) |
 | `/assistant/plan`·`/assistant/settings`·`/assistant/new` | `assistant-plan`·`assistant-settings`·`assistant-new` | 셸 밖(비서 자식) | 계획 카드·설정·직접 입력(탭 경로와 같은 화면 위젯, SPEC-ASSIST-001) |
 | `/assistant/places` | `assistant-places` | 셸 밖(비서 자식) | SCR-H02 장소 선택(SPEC-PLACE-001) |
+| `/assistant/dial` | `assistant-dial` | 셸 밖(비서 자식) | SCR-A02 곧 전화할게요(`extra`는 `AutoDialStart`, 아니면 `/assistant`로, SPEC-AUTOPILOT-001) |
 | `/routines/:id` | `routine` | 업무 | SCR-T07 반복 상세(SPEC-ROUTINE-001) |
 | `/calls/:id/live` | `live-call` | 셸 밖(루트) | SCR-T08 통화 중(SPEC-ASSIST-001) |
 
@@ -250,6 +252,17 @@ app/lib/
 - 패키지 경계: `flutter_local_notifications` 22.3.3·`timezone` 0.11.2·`url_launcher` 6.3.3(모두 BSD 계열, 판 고정)은 앱 의존이며 어댑터 두 파일만 가져온다(`architecture_test.dart`가 검사). `kolbi_core`·`kolbi_ui`는 이 패키지들을 모른다. 웹과 플러그인이 없는 환경은 `unsupported`로 끝나고 반복 관리만 된다.
 - 플랫폼 설정: Android `RECEIVE_BOOT_COMPLETED`와 플러그인 수신기 둘, 디슈가링(`desugar_jdk_libs` 2.1.4), 부정확 알람만(정확한 알람 권한 없음, OD-2). iOS는 `AppDelegate.swift`에 알림 센터 위임 한 줄, `Info.plist` 변경 없음. Android debug 빌드는 기존 `permission_handler_android`의 `compileSdk` 37 요구로 실패하며(SDK 미설치) 소유자 결정으로 남았다.
 - 앱 시작: `main.dart`는 `ProviderContainer` + `UncontrolledProviderScope`로 띄우고 첫 프레임 뒤 `startRoutines`를 부른다.
+
+**SPEC-AUTOPILOT-001 구현(2026-11-29).** 서버·`/v1`은 바뀌지 않았다.
+
+- 두 방식: 설정 "전화 거는 방식"(SCR-M01 설정, "AI 비서와 기록" 앞)에서 "자동 진행"과 "직접 확인"을 고른다. `AppSettings.callStartMode`, `SharedPreferences` 키 `callStartMode`. 값이 없으면 `auto`로 읽되 저장하지 않고(사용자가 고를 때 바로 저장, [저장]과 무관), 모르는 값은 `confirm`으로 읽는다(`kolbi_core` `CallStartMode.parse`). "직접 확인"은 지금 흐름 그대로다.
+- 판단 함수(`kolbi_core` `lib/src/autopilot/autopilot.dart`, Flutter 없이 순수): `autoDialReady(IntakeResult, ServerInfo?)`는 접수 결과가 "정해졌는지"를 규칙 1~6으로 본다(예시 표 15줄). `autoPickFor(PlaceSearchStart, PlaceSearchResult, ServerInfo?, usedPosition:)`는 첫 자동 검색에서 걸 수 있는 첫 후보를 고를지 규칙 0~7로 본다(예시 표 28줄: 실제 전화 서버, AI 해석, 검색어 출처가 서버 검색어·대상 이름, 4낱말 이하·30자 미만, 지역·위치가 분명함, 결과 출처 카카오, 관련성). 지역 낱말은 `isRegionWord`(끝말 `역`·`동`·`구`·`로`·`길` + 업종 예외 목록, 또는 고정 지역 이름 목록. `시`·`군`·`읍`·`면`·`리`는 목록으로만)이고 관련성에는 쓰지 않는다. 근처 검색의 관련성은 서버 검색어면 분류로만, 대상 이름이면 이름 전체로 본다. `newCallRequestFor`는 손대지 않은 계획 카드의 [이대로 시작]과 같은 요청을 만든다. 그 밖에 `autoDialCountdown`(5초), `AutoDialStart`·`AutoDialOrigin`(`intake`·`place`), `isPracticeServer`, `PlaceKeywordFrom`·`PlaceSearchStart.keywordFrom`(`placeSearchStartFor`가 세 갈래를 기록), `ServerInfo.provider`(선택, 글자가 아니면 `null`).
+- 연습 서버 규칙(OD-4): `provider == "simulated"`이고 `realCalls`가 거짓이면 연습 서버다. 휴리스틱 해석은 대상·번호가 정해진 경우(`missing` 빔, 이름 있음, 번호가 E.164 꼴·막히지 않음·출처가 부탁 문장 또는 지난 통화, 부탁 5~1,000자)만 자동 진행하고, 장소 자동 고르기는 하지 않는다. `provider`가 없는 옛 서버, 읽기 실패, 시간 초과는 연습 서버가 아니라 "모름"이며 자동 고르기도 하지 않는다.
+- 서버 정보 다리: `shell/server_info.dart`의 `currentServerInfo`(이미 읽은 값)와 `serverInfoWithin(ref, 시간)`(실패·초과는 `null`). 기능 간 import 금지를 지키려는 셸 다리이며 `request_intake.dart`·`place_search.dart`와 같은 방식이다. 비서는 해석이 휴리스틱일 때만 접수 뒤 최대 2초 기다리고, 그동안 보내기 상태를 유지해 보내기 버튼을 막는다(AI 해석은 기다리지 않음).
+- 흐름: 비서 보내기의 알림 부탁 분기와 이름 확인은 그대로 앞에 있다. 접수 뒤 방식이 `auto`이고 `autoDialReady`면 `openAssistantDial`(출처 `intake`), 아니면 지금처럼 장소 목록이나 계획 카드다. 장소 선택 화면은 열릴 때 서버 정보 읽기를 시작하고, `PlaceResults.automatic`(첫 `search`와 허용된 첫 근처 검색에만 붙음, [다시 찾기]·지역 다시 찾기·재시도는 아님)인 결과에 한 번만 `autoPickFor`를 불러 후보가 있으면 고른 곳의 주소와 함께 `openAssistantDial`(출처 `place`)한다.
+- SCR-A02(`features/calls/presentation/auto_dial_screen.dart`): 상태 안내 대기 → 세는 중/준비/멈춤 → 거는 중. 1초 `Timer.periodic`, 만들기는 0초 또는 [지금 걸기]에서 한 번만(`_done` 깃발, `dispose`에서도 세움)이라 화면이 먼저 사라지면 아무것도 만들지 않는다. 화면 낭독기(`MediaQuery.accessibleNavigationOf`)가 켜져 있으면 세지 않고, `resumed` 밖의 수명 주기에서는 멈춘 뒤 다시 세지 않는다. 이 기기의 첫 통화면 신뢰 안내를 먼저 보인다. 세 버튼은 화면 아래 고정 칸(`bottomNavigationBar`)에 둔다. 만들기 실패는 스낵바와 함께 같은 초안의 계획 카드로 바꾸며 다시 보내지 않는다.
+- 이동 함수(`shell/navigation.dart`): `openAssistantDial`(그 위에 `push`), `editAutoDial`(출처 `intake`면 계획 카드로 바꿈, `place`면 장소 목록으로 `pop`), `replaceAutoDialWithPlan`(계획 카드로 `pushReplacement`, [수정]과 만들기 실패가 같이 씀, plan에 없던 함수), `cancelAutoDial`(비서까지 `pop`, 입력칸 문장 유지).
+- 바꾸지 않은 것: `plan_card_screen.dart`, `trust_notice.dart`, `kolbi_ui`, `app/pubspec.yaml`(새 의존 없음), `features/routines`, 서버 전체. 통화 중 돈·약정 승인(D-7)과 만료 = 거절은 두 방식 모두 같다. 다음 SPEC(가칭 SPEC-CHAT-001, 대화 중심)은 SCR-A02를 대화 메시지로 바꾸고 위 판단 함수와 설정은 그대로 쓴다.
 
 ---
 

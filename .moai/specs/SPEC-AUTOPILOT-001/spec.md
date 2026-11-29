@@ -1,8 +1,8 @@
 ---
 id: SPEC-AUTOPILOT-001
 title: "부탁에서 통화까지 단계 줄이기 — 자동 진행(카운트다운·자동 고르기)과 직접 확인 두 방식"
-version: "0.1.3"
-status: in-progress
+version: "0.1.4"
+status: implemented
 created: 2026-11-29
 updated: 2026-11-29
 author: jason
@@ -26,6 +26,7 @@ related_specs: [SPEC-INTAKE-001, SPEC-FOLLOWUP-001, SPEC-ROUTINE-001, SPEC-APPRO
 | 0.1.1 | 2026-11-29 | jason (manager-spec) | 소유자 결정 반영(2026-11-29): OD-1~OD-13 모두 결정. OD-8을 권장안과 다르게 "모든 사용자의 기본값은 자동 진행"으로 정함(REQ-001, 기본값을 따로 저장하지 않음). OD-4를 권장안과 다르게 "연습 서버에서는 대상·번호가 정해진 부탁만 자동 진행, 장소 자동 고르기는 끔"으로 정함(REQ-004, REQ-005, REQ-007). 연습 서버 판단에 `/v1/config`의 `provider`를 앱이 읽도록 `ServerInfo`에 칸을 더함. 정해진 해석에 번호 출처(부탁 문장·지난 통화)와 E.164 꼴 검사를 더함. 기본값이 바뀌어 기존 비서 시험 세 개가 자동 진행에 닿으므로 그 파일의 사전 값에 "직접 확인" 한 줄을 더함(AC-016 표). 파일 15 → 17개, REQ·AC 수는 그대로(16/16) |
 | 0.1.2 | 2026-11-29 | jason (manager-spec) | plan-audit 1차(PASS-with-debt 0.86, `.moai/reports/plan-audit/SPEC-AUTOPILOT-001-review-1.md`) 지적 M1~M4·S1~S7 반영: 서버 정보 shell 다리 `app/lib/shell/server_info.dart`(M1), 장소 자동 고르기의 지역·위치 검사와 관련성에서 지역 낱말 빼기, 이름 출처는 근처 검색만(M2, REQ-007), 화면이 어떤 이유로든 사라지면 세기를 멈춤(M3, REQ-009), L2·F-SET-01·SCR-M06·P17과의 관계와 "L1의 변형" 분류(M4, §6), 법적 성격 한 줄(S1, §4), 카카오 분류 모양(S2), AC-014 예(S3), 서버 정보 기다림은 휴리스틱만(S4, REQ-004), 설정 화면 시험 목록(S5), 인용 정리(S6), 지난 통화 번호의 잔여 위험(S7). 파일 17 → 18개, REQ·AC 수는 그대로(16/16) |
 | 0.1.3 | 2026-11-29 | jason (manager-spec) | plan-audit 2차(PASS-with-debt 0.91, `.moai/reports/plan-audit/SPEC-AUTOPILOT-001-review-2.md`) 지적 N1~N3 반영: 지역 낱말 끝말 판정을 `역`·`동`·`구`·`로`·`길`과 업종 예외 목록으로 줄이고 `시`·`군`·`읍`·`면`·`리`는 지역 이름 목록으로만 판정, 남는 오판의 범위를 정직하게 적고 SCR-A02에 고른 곳의 주소를 보임(N1, REQ-007·REQ-008), 근처 검색의 관련성은 분류로만(이름 출처는 이름 전체)(N2, REQ-007), P17 단계 수를 Phase 2에 다시 정하는 sync 항목(N3). 예시 표 21 → 28줄. REQ·AC 수는 그대로(16/16) |
+| 0.1.4 | 2026-11-29 | jason (manager-docs) | sync. 상태 in-progress → implemented. run 결과: AC 16/16 PASS(앱 +199, `kolbi_core` +54, 서버 469 그대로, `progress.md` §E.2·§E.3). 계획과 다르게 한 점 넷: SCR-A02의 세 버튼을 화면 아래 고정 칸에 둠(큰 글자에서도 [취소]가 늘 보이게), `navigation.dart`에 `replaceAutoDialWithPlan`을 더함, 휴리스틱 해석의 서버 정보 대기(2초 이하) 동안 보내기 버튼을 막아 둠, AC-005 (9) 시험은 장소 검색을 붙잡아 둔 채 봄. 소유자 웹 검토(2026-11-29): 연습 서버의 휴리스틱 해석이 "라 파스타 02-123-4567 금요일 7시 2명 예약해 줘"에서 대상 이름을 뽑지 못해 계획 카드가 열림(의도한 안전한 대체 동작이며, run 보고서의 시연 문장이 자동 진행 조건을 채우지 못했음). 소유자가 다음 SPEC으로 대화 중심 방향(가칭 SPEC-CHAT-001)을 정함: 이 SPEC의 판단 함수와 설정은 그대로 다시 쓰고, 별도 화면인 SCR-A02는 대화 메시지로 바뀐다. 요구사항·인수 기준 본문은 바꾸지 않음 |
 
 ## 1. 배경과 목적
 
