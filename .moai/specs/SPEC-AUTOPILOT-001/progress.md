@@ -47,6 +47,22 @@
 - 결과: `dart test` → `00:00 +54: All tests passed!`(기준 +46 + 새 8, 기존 `places_test.dart` 수정 없음), `dart analyze` → `No issues found!`.
 - 서식: 새 파일 둘(`autopilot.dart`, `test/autopilot_test.dart`)에만 `dart format`. 고친 기존 파일 셋은 주변 서식에 맞춰 손으로 고침(파일 전체 서식은 하지 않음).
 
+### M2 — 방식 값과 설정 칸
+
+#### M2 첫 작업 기록 (plan §C M2, acceptance AC-016 표)
+
+- `app/test/assistant_test.dart`의 공통 사전 값 `profile`에 `'callStartMode': 'confirm',` 한 줄만 더함(`git diff --stat` → `app/test/assistant_test.dart | 1 +`).
+- 비서 분기를 넣기 전, 이 한 줄만 더한 상태의 앱 전체 시험: `flutter --suppress-analytics test` → `00:19 +179: All tests passed!`(원문 `preflight/m2_first_before_branch.txt`). 비서 분기를 넣은 직후의 실행은 M3에 기록한다.
+- 설정 화면에 칸을 더한 뒤의 앱 전체 시험: `00:19 +181: All tests passed!`(+179 + 새 2, 원문 `preflight/m2_after_settings.txt`). 실패한 시험 0개. 설정 화면이 나오는 기존 시험(`shell_test.dart:215`·`:290`·`:450`, `trust_notice_test.dart:168`, `assistant_test.dart:601`·`:654`, `accessibility_test.dart`의 설정 화면 블록, `font_overflow_test.dart`)이 모두 수정 없이 통과했다. AC-016 표 밖에서 깨진 시험은 없다.
+
+#### M2 본 작업
+
+- RED(시험 먼저): `app/test/autopilot_test.dart`의 공통 도우미(`AutopilotCallsRepository`: `serverInfo` 답·예외·붙잡기, `pumpAutopilotApp`, 사전 값 `autoProfile`·`confirmProfile`·`defaultProfile`, 서버 정보 `realServer`·`practiceServer`·`unknownServer`)와 "two modes (M2)" 블록 두 시험을 먼저 쓰고 실행 → 컴파일 실패 `Error: The getter 'callStartMode' isn't defined for the type 'AppSettings'.`, `Error: The method 'setCallStartMode' isn't defined for the type 'SettingsController'.`. 원문 `red/m2_app_red.txt`.
+- GREEN: `app_settings.dart`(`AppSettings.callStartMode`, 키 `callStartMode`, `CallStartMode.parse`로 읽음(없음 → `auto`, 모르는 값 → `confirm`), 기본값은 쓰지 않음, `setCallStartMode`는 바로 저장, `save()`는 지금 값을 보존), `settings_screen.dart`("AI 비서와 기록" 앞에 `SectionCard(title: '전화 거는 방식')`, `RadioGroup` + `RadioListTile` 둘, 아래 한 줄).
+- 시험 쪽 발견: `RadioListTile`의 라디오는 자기 의미 노드를 만들어 타일 노드로 "merged up"된다. 그래서 `isChecked`·`isInMutuallyExclusiveGroup`은 `getSemantics(...).flagsCollection`(노드 자기 값)이 아니라 `getSemanticsData().flagsCollection`(합친 값)에서 읽는다. `isSelected`는 타일의 `selected`로 준다.
+- 계획과 다른 점: AC-001·AC-002의 "부탁을 보내면 SCR-A02/계획 카드가 열린다" 부분은 SCR-A02가 생기는 M3에서 같은 시험 파일에 더한다(M2 커밋은 초록 상태로 둔다).
+- 서식: 새 시험 파일에만 `dart format`. 기존 파일 둘은 한 번 `dart format`이 주변 줄까지 다시 감싸는 것을 보고 되돌린 뒤 손으로 고쳐 더하기만 남김(`git diff --stat` → `app_settings.dart | 17 +`, `settings_screen.dart | 50 +`). `flutter analyze` → 기준과 같은 info 1건.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 _<pending run-phase>_
