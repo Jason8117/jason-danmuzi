@@ -164,4 +164,75 @@ blockers: none
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
-_<sync-phase 대기>_
+```yaml
+sync_complete_at: 2026-11-29
+sync_commit_sha: pending-backfill   # sync 커밋은 자기 SHA를 적을 수 없음. 뒤 커밋에서 채움
+sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
+sync_audit: pending
+spec_version: 0.1.4
+run_start_sha: 454b630   # 계획 커밋. 코드 기준선은 부모 5a008d0(main, PR #5 병합)
+run_commit_sha: 6edb151   # M5(SCR-A02 삭제·접근성·남은 AC·run 증거). 이 sync 커밋 직전 HEAD
+milestone_commits: [a57c349 (M1), be42019 (M2), c6df2bb (M3), adf9e04 (M4), 6edb151 (M5 + run 증거)]
+route: B   # 작업 폴더 /Users/jason/Documents/Jason-Danmuzi/wt-chat-001의 feat/SPEC-CHAT-001, PR은 아직(병합은 소유자)
+pushed_state: not-pushed
+measured_by: "run 단계 기록에서 옮김(§E.2 최종 확인, M5 트리). 오케스트레이터가 M5 트리에서 다시 돌려 같은 수를 확인함. manager-docs는 시험을 다시 돌리지 않았고 .moai/state/verify/SPEC-CHAT-001/final/의 출력 끝줄과 git diff만 직접 읽음. sync는 문서만 바꿈"
+server_tests_at_sync: "npm test -> Tests 469 passed (469) (기준선과 같음)"
+server_diff_at_sync: "git diff --stat 5a008d0..6edb151 -- server -> 출력 없음(서버 변경 0)"
+app_tests_at_sync: "flutter --suppress-analytics test --coverage -> 00:22 +248: All tests passed! (기준 +202)"
+app_analyze_at_sync: "flutter analyze -> 1 issue found. (기존 info test/support/fakes.dart:54:5, 새 문제 0)"
+kolbi_core_tests_at_sync: "dart test -> +134: All tests passed! (기준 +54); dart analyze -> No issues found!"
+kolbi_ui_tests_at_sync: "flutter test -> +75: All tests passed! (기준 +72); analyze -> No issues found!"
+ios_simulator_build_at_sync: "flutter build ios --simulator --debug -> ✓ Built build/ios/iphonesimulator/Runner.app"
+web_build_at_sync: "오케스트레이터 확인: 웹 빌드 성공(소유자 웹 검토에 씀). manager-docs는 출력을 직접 보지 않음"
+acceptance_distinct_ac_ids: 23   # AC-001~AC-023, REQ/AC 23/23
+ac_result: "23 / 23 PASS (§E.2 AC 대응 표)"
+coverage: "새·고친 앱 파일 줄 커버리지 1297/1356 = 95.6% (final/coverage_new_files.txt). 가장 낮은 것 request_intake.dart 75.0%(감싼 requestIntake를 부르는 곳이 없음), chat_cards.dart 84.8%. kolbi_core 커버리지는 재지 않음"
+frontmatter_status_transitions:
+  spec.md: in-progress -> implemented   # version 0.1.3 -> 0.1.4, updated 2026-11-29, HISTORY 0.1.4 행
+spec_body_annotation:   # 본문 요구사항·인수 기준은 바꾸지 않음
+  spec.md: "HISTORY 0.1.4 행만(sync 기록, AC 결과, 계획과 다른 점, 소유자 웹 검토 세 건과 CHAT-002로 넘긴 결정)"
+  acceptance.md: "잔여 위험 뒤 sync 주석 4줄(잔여 위험 그대로, run에서 더 드러난 장소 카드 판정, 승인 알림 띠·업무 탭 승인 카드, 웹에서 확인 못 한 AC-011), 완료 정의 뒤 sync 주석 5줄"
+other_spec_touched:
+  SPEC-CHAT-002/spec.md: "0.0.2 -> 0.0.3, HISTORY 행과 §1.1 범위 메모(소유자 웹 검토 결정), OD-3 행에 확정 표시. 요약 문서 그대로, status draft 그대로"
+changelog_entry_position: not-applicable   # 저장소에 CHANGELOG.md 없음. 사용자에게 보이는 변화는 README「대화로 부탁하기」에 적음
+mx_scan: skipped   # 문서만 바꾼 sync. run이 단 @MX:ANCHOR(chat_call_start.dart startCallFromChat)는 그대로
+divergence:
+  planned_vs_changed_files: "git diff --name-status 454b630..6edb151 (.moai/specs 제외) -> 33개(추가 19, 고침 13, 삭제 1) = plan §B와 같음. 계획 밖 파일 0"
+  protected_paths: "server 변경 0, packages/kolbi_core/lib/src/autopilot/ 변경 0, pubspec.yaml 변경 0, architecture_test.dart 변경 0(§E.2 최종 확인 표)"
+  plan_deviations:
+    - "진행 상태 저장 항목의 Dart 이름은 설계의 TaskStatus 대신 ChatTaskStatus(kolbi_core의 작업 상태 열거형 TaskStatus와 겹침). JSON kind는 taskStatus, 필드(taskId, targetName) 그대로. Summary의 틀 필드 이름은 template"
+    - "kolbi_ui 대화 틀(KolbiChatBubble·KolbiChatNote·KolbiChatCard)을 M3에서 M2로 당김(카운트다운 카드가 씀). 파일 수 그대로"
+    - "장소 후보 카드를 M4가 아니라 M3에서 만듦. 비서가 장소 카드를 여는 순간 places_test.dart가 깨지므로 커밋마다 전체 시험을 통과시키려고 카드와 시험 변경을 한 커밋에 둠"
+    - "autopilot_test.dart 정리를 M3(비서 경로 묶음, SCR-A02 부분)와 M4(장소 경로)에 나눔. 이식 시험은 chat_countdown_test.dart로"
+    - "대화 입력줄의 마이크는 장소 카드의 '사용자 행동'으로 세지 않음(REQ-019가 꼽는 것은 입력과 명령, AC-011 넷째 줄). 자동 고르기 대기 중 듣기 시작 → 카운트다운이 멈춤으로 열림. 마이크는 세는 카운트다운을 여전히 멈춤"
+    - "접근성 시험을 나눔: 네 지침은 800×2400·1.0에서, 360×640·2.0에서는 넘침 없음과 [취소] hitTestable만(그 크기에서 대비 지침이 스크롤 가장자리의 잘린 글자를 버튼 줄 배경과 함께 재어 실패함, 실제 대비 문제 아님을 위치 디버그로 확인). AC-022 두 줄에 맞춤"
+  test_notes:
+    - "구현 뒤에 쓴 시험: M2 카운트다운 카드 시험 14개(돌연변이 확인 4건 red/m2_mutation_*.txt, 처음 둘은 시험이 못 잡아 보강 뒤 재확인), M3·M4 이식 시험, M4 장소 카드 시험 8개"
+owner_decisions:
+  - "OD-1~OD-13 모두 결정(2026-11-29 소유자, spec HISTORY 0.1.1). OD-3은 권장안과 달리 기기 저장 → SPEC-CHAT-004로 떼어 냄. 이 SPEC은 저장 포트와 메모리 구현까지"
+  - "plan-audit: review-1 FAIL 0.82 -> 0.1.2 반영 -> review-2 PASS-with-debt 0.90 -> 0.1.3 반영"
+  - "서버 다루기(AUTOPILOT-001의 D-11과 같은 규칙): run·sync는 server/.env를 읽지 않고 개발 서버를 띄우지 않음(run의 시연 대본 검증은 env -i로 띄운 임시 연습 서버 8899를 끝낸 뒤 비었음을 확인, §E.2 M5). sync는 서버를 띄우거나 멈추지 않음"
+owner_screen_review:   # 2026-11-29, 소유자가 웹 빌드와 연습 서버로 봄
+  - note: "카운트다운 카드가 대화 안에 뜨고, 5초 뒤 대화 속 진행 상태 카드('라파스타 · 통화 중')가 나타남"
+    decision: "동작 확인. 코드 변경 없음"
+  - note: "통화 중 승인 알림 띠('…예약금 결제가 필요합니다. 진행할까요?', 소유자 기록 [보기], 코드의 버튼 이름은 [답하기] approval_listener.dart:40)가 대화 입력줄을 덮고, 누르면 업무 상세로 감. 업무 탭 승인 카드도 누르면 업무 상세로 감. 소유자가 모두 화면 이동 없이 대화 안으로 모으기를 요청"
+    decision: "SPEC-CHAT-002에서 처리(이 SPEC 범위 밖, REQ-020은 통화 글·승인을 다루지 않음). 대화 안 승인 카드(빠른 조건 칩, 조건 입력 선택, [거절]/[승인], 남은 초), 실시간 통화 글, 대화 안 통화 끊기. 업무 탭 승인 카드와 알림 띠를 누르면 업무 상세 대신 대화 승인 카드로. 업무 상세는 [자세히 보기] 뒤에만. SPEC-CHAT-002 spec.md 0.0.3 §1.1에 범위 메모"
+  - note: "'입력하면 카운트다운이 멈춤'을 브라우저에서 확인하지 못함(보낸 뒤 입력칸 초점이 빠지고 알림 띠가 입력칸을 덮음)"
+    decision: "자동 시험 AC-011('typing, the microphone, and a busy input pause it')이 근거. 실기기 확인은 소유자 확인으로 남김"
+known_limits:
+  - "대화 기록은 앱 메모리뿐이라 앱을 다시 켜면 비어 있음(기기 저장은 SPEC-CHAT-004)"
+  - "network 실패(응답 없음·20초 초과) 뒤 사용자가 업무 탭을 보지 않고 다시 누르면 같은 곳에 두 번 걸 수 있음. 앱은 안내 문장과 목록 한 번 새로 읽기만 함"
+  - "통화 중 승인은 아직 알림 띠·업무 상세에서 함(SPEC-CHAT-002 전까지). 알림 띠가 대화 입력줄을 덮음"
+  - "규칙표에 없는 자연스러운 말은 새 부탁으로 접수됨(OD-5)"
+  - "장소 카드의 '목록 바뀜' 판정은 검색 중도 바뀜으로 셈(결과 전에 입력을 시작하면 '두 번째'가 되묻기)"
+  - "가려짐 판정은 틱마다라 창이 뜬 뒤 다음 틱까지(1초 안) 숫자가 그대로 보임(발신으로 이어지지 않음)"
+  - "360×640·2.0에서는 네 접근성 지침 가운데 넘침과 [취소]만 자동 확인"
+  - "통화 첫마디 AI 고지와 통화 중 승인(D-7)의 법률 검토 표시는 바뀌지 않음"
+debt_carried:
+  - "실제 전화 서버에서 장소 카드의 자동 고르기 미확인(연습 서버에서는 꺼짐, AUTOPILOT-001에서 이어짐)"
+  - "실기기 화면·받아쓰기 지연·수명 주기 전환 미확인(위젯 시험만)"
+  - "kolbi_core 커버리지 수치 없음"
+owner_checks_pending: ["실기기에서 입력·마이크로 카운트다운이 멈추는지", "실제 전화 서버에서 장소 카드의 첫 후보 자동 고르기", "실기기에서 앱 벗어남(전화 수신·알림 센터) 멈춤", "실기기 마이크 '취소' 받아쓰기 지연"]
+docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,entry-points,dependencies,data-flow}.md", "docs/product/{10_PRODUCT_PLAN,11_ARCHITECTURE,12_IMPLEMENTATION_PLAN}.md", "docs/planning/{03_SERVICE_FEATURE_PLAN,04_DESIGN_PLAN,06_DESIGN_DECISIONS}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", ".moai/specs/EPIC-ASSISTANT-UX/overview.md", ".moai/specs/SPEC-CHAT-002/spec.md", "README.md"]
+docs_new_ids: ["04 §17.3 CMP-40 대화 말풍선, CMP-41 대화 카드 틀(plan §G의 '새 컴포넌트 ID'를 이 sync에서 번호를 매김)", "06 DR-16(대화 안 카드로, DR-4·DR-15의 SCR-A02 개정)"]
+```

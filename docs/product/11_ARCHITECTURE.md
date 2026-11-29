@@ -5,6 +5,7 @@
 - 근거: 현재 코드(인용한 `path:line`은 2026-11-26 작업 트리 기준), `docs/planning/03_SERVICE_FEATURE_PLAN.md`(이하 "03"), `docs/planning/04_DESIGN_PLAN.md`(이하 "04"), `docs/04_SDK_ADDON_PLATFORM_ARCHITECTURE.md`(이하 "SDK 제안"), `.moai/project/{product,structure,tech}.md`.
 - 표기: **가정**은 근거 없이 둔 설계 전제, **검증 필요**는 외부 계약(허브, A2A 세부 필드, 외부 API)과 맞춰 보아야 하는 항목이다. 코드 조각은 모양을 보이기 위한 설계용 의사 코드이며 최종 이름은 각 SPEC의 run 단계에서 정한다.
 - 개정 이력
+  - 2026-11-29: SPEC-CHAT-001 sync. §2.5 구현 표의 `/assistant/dial`을 redirect만 남은 경로로 고치고, SPEC-CHAT-001 구현 문단(대화 모델과 저장소 포트, 대화 제어기, 카드 등록부, 단일 출입구, 명령 규칙표, 카드 넷, SCR-A02와 장소 선택 자동 고르기 삭제, `kolbi_ui` 대화 틀)을 더함. 서버는 바뀌지 않음.
   - 2026-11-29: SPEC-AUTOPILOT-001 sync. §2.5 구현 표에 `/assistant/dial`, SPEC-AUTOPILOT-001 구현 문단(두 방식과 설정 키, `kolbi_core` 판단 함수, SCR-A02, 장소 자동 고르기, 서버 정보 shell 다리, 연습 서버 규칙, 이동 함수)을 더함. 서버는 바뀌지 않음.
   - 2026-11-29: SPEC-ROUTINE-001 sync. §2.5 구현 표에 `/routines/:id`, SPEC-ROUTINE-001 구현 문단(반복 화면, 알림·주소 열기 포트와 어댑터, 맞추기, 누름, 권한, 플랫폼 설정)을 더함. §3.4 `kind` 행을 OD-9대로 고침(서버 필드는 회차 작업이 생기는 SPEC으로 미룸). §3.5 반복 행, §4.4를 실제 경로 모양·저장 파일·한도·`routine.deleted`로 고침. S-9를 더함.
   - 2026-11-28: SPEC-PLACE-001 sync. §2.5 구현 표에 `/assistant/places`, SPEC-PLACE-001 구현 문단(장소 선택·상세, 위치 포트, 패키지 경계, 권한 선언, 계획 카드, 대표번호 표시)을 더함. §4.3을 실제 포트 모양(번호 판정을 제공자가 아니라 `placeSearch.ts`에서), 확인된 카카오 필드, 키 없는 실제 통화 서버의 꺼짐(OD-2), 접수 응답의 `placeQuery`(0.2.0)로 고침. S-2에 증명 시험을 적음.
@@ -210,7 +211,7 @@ app/lib/
 | `/assistant` | `assistant` | 셸 밖(루트) | SCR-A01 AI 비서(SPEC-ASSIST-001이 SHELL의 임시 화면을 바꿈) |
 | `/assistant/plan`·`/assistant/settings`·`/assistant/new` | `assistant-plan`·`assistant-settings`·`assistant-new` | 셸 밖(비서 자식) | 계획 카드·설정·직접 입력(탭 경로와 같은 화면 위젯, SPEC-ASSIST-001) |
 | `/assistant/places` | `assistant-places` | 셸 밖(비서 자식) | SCR-H02 장소 선택(SPEC-PLACE-001) |
-| `/assistant/dial` | `assistant-dial` | 셸 밖(비서 자식) | SCR-A02 곧 전화할게요(`extra`는 `AutoDialStart`, 아니면 `/assistant`로, SPEC-AUTOPILOT-001) |
+| `/assistant/dial` | `assistant-dial` | 셸 밖(비서 자식) | 화면 없음. 늘 `/assistant`로 보내는 redirect(옛 SCR-A02 주소, SPEC-CHAT-001에서 화면을 지움) |
 | `/routines/:id` | `routine` | 업무 | SCR-T07 반복 상세(SPEC-ROUTINE-001) |
 | `/calls/:id/live` | `live-call` | 셸 밖(루트) | SCR-T08 통화 중(SPEC-ASSIST-001) |
 
@@ -263,6 +264,20 @@ app/lib/
 - SCR-A02(`features/calls/presentation/auto_dial_screen.dart`): 상태 안내 대기 → 세는 중/준비/멈춤 → 거는 중. 1초 `Timer.periodic`, 만들기는 0초 또는 [지금 걸기]에서 한 번만(`_done` 깃발, `dispose`에서도 세움)이라 화면이 먼저 사라지면 아무것도 만들지 않는다. 화면 낭독기(`MediaQuery.accessibleNavigationOf`)가 켜져 있으면 세지 않고, `resumed` 밖의 수명 주기에서는 멈춘 뒤 다시 세지 않는다. 이 기기의 첫 통화면 신뢰 안내를 먼저 보인다. 세 버튼은 화면 아래 고정 칸(`bottomNavigationBar`)에 둔다. 만들기 실패는 스낵바와 함께 같은 초안의 계획 카드로 바꾸며 다시 보내지 않는다.
 - 이동 함수(`shell/navigation.dart`): `openAssistantDial`(그 위에 `push`), `editAutoDial`(출처 `intake`면 계획 카드로 바꿈, `place`면 장소 목록으로 `pop`), `replaceAutoDialWithPlan`(계획 카드로 `pushReplacement`, [수정]과 만들기 실패가 같이 씀, plan에 없던 함수), `cancelAutoDial`(비서까지 `pop`, 입력칸 문장 유지).
 - 바꾸지 않은 것: `plan_card_screen.dart`, `trust_notice.dart`, `kolbi_ui`, `app/pubspec.yaml`(새 의존 없음), `features/routines`, 서버 전체. 통화 중 돈·약정 승인(D-7)과 만료 = 거절은 두 방식 모두 같다. 다음 SPEC(가칭 SPEC-CHAT-001, 대화 중심)은 SCR-A02를 대화 메시지로 바꾸고 위 판단 함수와 설정은 그대로 쓴다.
+
+**SPEC-CHAT-001 구현(2026-11-29).** 서버·`/v1`은 바뀌지 않았다. 대화 중심 비서의 첫 단계로, 부탁 확인·고치기·시작, 카운트다운, 장소 고르기, 이름 입력, 만든 뒤의 진행 상태를 화면 이동 없이 비서 대화 안에서 처리한다. 통화 중 진행과 승인은 SPEC-CHAT-002, 결과·후속·첫 화면은 SPEC-CHAT-003, 대화 기록의 기기 저장은 SPEC-CHAT-004에서 다룬다.
+
+- 대화 모델(`kolbi_core` `lib/src/chat/chat_entries.dart`): 봉인 타입 `ChatEntry` 아홉 종류. 저장용 넷(`UserSaid`·`AssistantSaid`·`Summary`·`ChatTaskStatus`)은 `StoredChatEntry`이고 스키마 버전 1의 JSON(`id`, UTC `createdAt`, `kind`, `payload`)을 가진다. 대기 카드 넷(`ProfilePrompt`·`ConfirmPrompt`·`CountdownPrompt`·`PlacesPrompt`)과 처리 중 줄 `Working`에는 JSON 변환이 없다. 진행 상태 항목은 설계의 `TaskStatus` 대신 `ChatTaskStatus`로 이름 지었다(기존 작업 상태 열거형 `TaskStatus`와 겹침). `Summary`는 고정 틀이며 곳 이름은 실제로 만든 작업(`started`)에만 담긴다.
+- 저장소 포트(`kolbi_core` `lib/src/chat/conversation_store.dart`): `ConversationStore`(`entries`, `add`, `remove`)는 `StoredChatEntry`만 받으므로 대기 카드는 형으로 막혀 저장되지 않는다. 기본 구현은 `MemoryConversationStore`이고 앱은 `core/chat/conversation_store.dart`의 `conversationStoreProvider`로 받는다(설정 화면의 지우기가 기능 간 가져오기 없이 같은 저장소를 쓰도록 core에 둠). 기기 저장·지우기·보존 기간·내보내기는 SPEC-CHAT-004.
+- 대화 제어기(`features/assistant/conversation.dart`): `ConversationController`는 자동 해제하지 않는 `Notifier`다. 기록, 대기 카드(많아야 하나)와 그 상태(기다림·보내는 중·실패 문장), 카드별 "처음 띄움" 기록을 가진다. `beginStart`는 카드마다 한 요청만 들여보내고, `finishStart`는 카드 위젯이 이미 사라졌어도 결과를 받아 진행 상태 항목 하나와 요약을 남긴다. 다시 그린 카드(`claimFirstPresentation` 거짓)는 카운트다운이면 멈춘 채, 장소 후보면 결과 없이 시작한다.
+- 화면 배치(`features/assistant/chat_thread.dart`): 기록(오래된 것부터), 입력줄 바로 위 스크롤 밖의 "지금 할 일" 자리, 입력줄. 대기 카드가 스크롤로 밀려 나가지 않으며 대기 자리와 입력줄은 높이의 85% 안에 둔다. 빈 대화면 지금 비서 화면 그대로다.
+- 카드 등록부(`shell/chat_cards.dart`): 작업 종류 등록부와 같은 방식으로, 비서는 통화·장소 기능의 카드를 `chatCardRegistryProvider`로만 그린다(`ChatCardHandle`·`ChatCardCallbacks`·`ChatStartResult`). 기능 간 import 금지(`architecture_test.dart`)는 바꾸지 않았다.
+- 단일 출입구(`features/calls/presentation/chat/chat_call_start.dart`): 대화에서 만드는 모든 작업(확인 카드의 [이대로 시작], 카운트다운의 0초·[지금 걸기], 각각 "걸어" 뒤 포함)은 `startCallFromChat`을 지난다. 첫 통화면 신뢰 안내를 먼저 보이고([확인했어요]로만 확인), 한 번만 `POST /v1/tasks`를 보내며, 화면을 옮기지 않는다. 저절로 다시 보내지 않고, `network` 오류(응답 없음·20초 초과)에서는 "전화가 걸렸을 수도 있어요. 업무 탭에서 먼저 확인해 주세요"와 작업 목록 한 번 새로 읽기만 한다. 대화 카드 폴더에서 `.create(`는 이 파일 한 곳뿐이다.
+- 명령 규칙표(`kolbi_core` `lib/src/chat/chat_commands.dart`, OD-5): 대기 카드가 있을 때 보낸 문장을 기기 안 고정 규칙표 `chatCommandFor`로 먼저 읽는다(취소·수정·저장·"걸어"·"두 번째 거" 고르기·되묻기). "걸어"는 새 5초 카운트다운일 뿐 바로 걸지 않는다. "승인"·"좋아" 같은 말은 되묻는다. 예시 표 68줄을 시험이 고정한다.
+- 카드 넷: 확인 카드(`chat/confirm_card.dart`, 계획 카드의 칸을 그 자리에서 고침, [자세히 보기]면 "계획 카드에서 이어 가요" 요약으로 닫고 계획 카드가 이어받음), 카운트다운 카드(`chat/countdown_card.dart`, SCR-A02의 규칙 그대로에 입력·마이크·창이 덮음으로도 멈춤, 실패면 같은 초안의 확인 카드), 장소 후보 카드(`features/places/chat/place_candidates_card.dart`, 번호 붙은 후보, 방식 `auto`면 첫 자동 검색 결과에 한 번 `autoPickFor`, [목록 크게 보기]는 SCR-H02), 진행 상태 카드(`chat/task_status_card.dart`, 작업 목록과 실시간 채널로 상태 칩, [자세히 보기]는 `openTask`). 이름 양식(`features/assistant/profile_card.dart`, OD-13)은 설정 화면 대신 대화 안에서 같은 키에 저장한다.
+- 지운 것: SCR-A02(`auto_dial_screen.dart`)와 이동 함수 넷(`openAssistantDial`·`editAutoDial`·`replaceAutoDialWithPlan`·`cancelAutoDial`). `/assistant/dial`은 `/assistant`로 보내는 redirect만 남았다. 장소 선택 화면(SCR-H02)의 자동 고르기도 지웠다. 이 화면은 장소 카드의 [목록 크게 보기]로만 열리고 저절로 고르지 않는다.
+- `kolbi_ui` 대화 틀: `KolbiChatBubble`·`KolbiChatNote`(`widgets/chat_bubble.dart`), `KolbiChatCard`(`widgets/chat_card.dart`, 머리·상태·본문은 함께 스크롤, 버튼 줄은 늘 보여 큰 글자에서도 [취소]를 찾으려고 스크롤하지 않음).
+- 바꾸지 않은 것: 서버 전체, `kolbi_core` `autopilot/`(판단 함수 그대로 다시 씀), `plan_card_screen.dart`, `trust_notice.dart`, `approval_listener.dart`, `live_call_screen.dart`, `pubspec.yaml` 전부(새 의존 없음). 통화 중 승인 알림 띠의 [답하기]와 업무 탭 승인 카드는 지금처럼 업무 상세를 연다(대화로 옮기는 일은 SPEC-CHAT-002).
 
 ---
 

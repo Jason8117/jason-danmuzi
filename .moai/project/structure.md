@@ -12,8 +12,8 @@
 ├── pubspec.lock          워크스페이스 전체의 잠금 파일 하나(app/pubspec.lock은 없음)
 ├── test/                 workspace_test.dart — 워크스페이스 구성 검사(루트 `dart test`, pre-commit 게이트가 실행)
 ├── packages/
-│   ├── kolbi_core/       순수 Dart(Flutter 의존 없음): 모델, 형식 함수, ApiClient, LiveChannel, CallsRepository, PlacesRepository·장소 모델·첫 검색어 규칙(SPEC-PLACE-001), 반복 모델·RoutinesRepository·다음 알림 시각·알림 계획·알림 문구·여는 주소 검사·알림 부탁 규칙(SPEC-ROUTINE-001), 전화 거는 방식·자동 진행 판단 함수 autoDialReady·autoPickFor·newCallRequestFor(lib/src/autopilot/, SPEC-AUTOPILOT-001). 배럴 lib/kolbi_core.dart, 구현 lib/src/
-│   └── kolbi_ui/         Flutter: 디자인 토큰, 테마, 공용 위젯, 입력 포매터. 배럴 lib/kolbi_ui.dart, 구현 lib/src/, 글꼴 자산 assets/fonts/(PretendardVariable.ttf, OFL.txt — SPEC-DESIGN-001)
+│   ├── kolbi_core/       순수 Dart(Flutter 의존 없음): 모델, 형식 함수, ApiClient, LiveChannel, CallsRepository, PlacesRepository·장소 모델·첫 검색어 규칙(SPEC-PLACE-001), 반복 모델·RoutinesRepository·다음 알림 시각·알림 계획·알림 문구·여는 주소 검사·알림 부탁 규칙(SPEC-ROUTINE-001), 전화 거는 방식·자동 진행 판단 함수 autoDialReady·autoPickFor·newCallRequestFor(lib/src/autopilot/, SPEC-AUTOPILOT-001), 대화 항목·명령 규칙표·대화 기록 포트 ConversationStore(lib/src/chat/, SPEC-CHAT-001). 배럴 lib/kolbi_core.dart, 구현 lib/src/
+│   └── kolbi_ui/         Flutter: 디자인 토큰, 테마, 공용 위젯(SPEC-CHAT-001부터 대화 말풍선 KolbiChatBubble·KolbiChatNote, 대화 카드 틀 KolbiChatCard), 입력 포매터. 배럴 lib/kolbi_ui.dart, 구현 lib/src/, 글꼴 자산 assets/fonts/(PretendardVariable.ttf, OFL.txt — SPEC-DESIGN-001)
 ├── app/                  Flutter 클라이언트 (iOS, Android, web 타깃 디렉터리 존재, resolution: workspace)
 │   ├── lib/              앱 소스
 │   ├── test/             위젯·단위 테스트(architecture_test.dart: 앱 의존 규칙)
@@ -116,17 +116,19 @@
 lib/
 ├── main.dart, app.dart              main.dart가 registerKolbiFontLicenses()로 Pretendard 라이선스를 등록(SPEC-SHELL-001). SPEC-ROUTINE-001부터 ProviderContainer + UncontrolledProviderScope로 띄우고 첫 프레임 뒤 startRoutines(시작 맞추기·알림 누름 등록)
 ├── shell/                           SPEC-SHELL-001. 기능 화면을 모으는 유일한 곳
-│   ├── app_router.dart              유일한 GoRouter: StatefulShellRoute 4갈래 + 셸 밖 /assistant(자식 plan·settings·new·places·dial)와 /calls/:id/live
+│   ├── app_router.dart              유일한 GoRouter: StatefulShellRoute 4갈래 + 셸 밖 /assistant(자식 plan·settings·new·places·dial; SPEC-CHAT-001부터 dial은 /assistant로 보내는 redirect뿐)와 /calls/:id/live
 │   ├── routes.dart                  경로 이름 RouteNames, 탭 AppTab(today·tasks·history·me)
-│   ├── navigation.dart              이동 함수(openTask, openTab, openAssistant·closeAssistant, 비서 자식 경로 openAssistantPlan·Settings·Manual·Places·Dial, 카운트다운의 editAutoDial·cancelAutoDial·replaceAutoDialWithPlan(SPEC-AUTOPILOT-001), openSettings, openLiveCall·closeLiveCall)와 taskLocation·liveCallLocation
+│   ├── navigation.dart              이동 함수(openTask, openTab, openAssistant·closeAssistant, 비서 자식 경로 openAssistantPlan·Settings·Manual·Places(SPEC-AUTOPILOT-001의 openAssistantDial·editAutoDial·cancelAutoDial·replaceAutoDialWithPlan은 SPEC-CHAT-001에서 지움), openSettings, openLiveCall·closeLiveCall)와 taskLocation·liveCallLocation
 │   ├── tab_scaffold.dart            다섯 칸 탭 바(가운데 비서 버튼, 업무 배지, 다시 누름, 라벨 배율 상한 1.3), BranchStack, TabScrollScope
 │   ├── kind_registration.dart       작업 종류 등록부·표시자 공급자, call 종류 표시자, TaskDetailRoute
 │   ├── task_feed.dart               기능들이 함께 읽는 작업 목록·묶음·기록 날짜 공급자, 다시 불러오기
-│   ├── request_intake.dart          비서가 쓰는 부탁 접수(requestIntake → /v1/intake, IntakeResult)·템플릿·최근 장소 공급자(SPEC-ASSIST-001, SPEC-PLACE-001에서 requestPlanDraft를 바꿈)
+│   ├── chat_cards.dart              대화 카드 등록부(ChatCardHandle·ChatCardCallbacks·ChatStartResult·chatCardRegistryProvider). 비서가 통화·장소 기능의 카드를 기능 간 가져오기 없이 그림(SPEC-CHAT-001)
+│   ├── request_intake.dart          비서가 쓰는 부탁 접수(requestIntake → /v1/intake, IntakeResult; SPEC-CHAT-001부터 스낵바 없이 오류 문장을 돌려주는 requestIntakeResult)·템플릿·최근 장소 공급자(SPEC-ASSIST-001, SPEC-PLACE-001에서 requestPlanDraft를 바꿈)
 │   ├── place_search.dart            placesRepositoryProvider·locationReaderProvider(장소 기능이 쓰는 셸 다리, SPEC-PLACE-001)
 │   ├── server_info.dart             서버 정보(/v1/config) 셸 다리 currentServerInfo·serverInfoWithin(실패·시간 초과는 null). 비서와 장소 선택이 연습 서버 판단에 씀(SPEC-AUTOPILOT-001)
 │   └── routine_feed.dart            반복 기능의 셸 다리(SPEC-ROUTINE-001): 저장소·예약기·주소 열기 공급자, 실시간 반복 이벤트·연결 상태, 알림 누름 처리 handleReminderTap·startReminderTaps, 앱 시작 startRoutines, RoutineGroup·showRoutineSheet 다시 내보내기
 ├── core/
+│   ├── chat/conversation_store.dart 대화 기록 저장소 공급자 conversationStoreProvider(기본 앱 메모리 MemoryConversationStore, SPEC-CHAT-004가 기기 저장으로 덮음, SPEC-CHAT-001)
 │   ├── clock.dart                   주입 가능한 시계 clockProvider(오늘 인사·날짜, 묶음 기준 시각)
 │   ├── config/app_settings.dart     서버 URL·토큰·요청자 설정, 신뢰 안내 확인 기록, 전화 거는 방식 callStartMode(값이 없으면 auto로 읽고 저장하지 않음, 모르는 값은 confirm, setCallStartMode는 바로 저장, SPEC-AUTOPILOT-001)(shared_preferences + 빌드 정의)
 │   ├── network/api_client.dart      REST 클라이언트 (다시 내보내기 → kolbi_core src/network/api_client.dart)
@@ -139,7 +141,10 @@ lib/
 │   ├── utils/formatters.dart        포매터 (다시 내보내기 → kolbi_core src/format/formatters.dart)
 └── features/
     ├── assistant/                         SPEC-ASSIST-001. AI 비서(SCR-A01, 늘 몰입형 다크)
-    │   ├── assistant_screen.dart            Orb·상태 칩·받아쓰기 문장·조작 줄, 글로 입력 모드, 접근성 상태 알림. 접수 뒤 자동 진행 갈래(방식 auto + autoDialReady면 SCR-A02, 휴리스틱 해석이면 서버 정보를 2초까지 기다림, SPEC-AUTOPILOT-001)
+    │   ├── assistant_screen.dart            Orb·상태 칩·받아쓰기 문장·조작 줄, 글로 입력 모드, 접근성 상태 알림. SPEC-CHAT-001부터 보내기는 사용자 말 → 명령표 → 새 부탁 → 알림·이름 양식 → 접수와 갈래(방식 auto + autoDialReady면 카운트다운 카드, 장소가 필요하면 장소 후보 카드, 아니면 확인 카드; 휴리스틱 해석이면 서버 정보를 2초까지 기다림). 빈 대화면 지금 화면, 대화가 생기면 대화 배치
+    │   ├── conversation.dart                대화 제어기 ConversationController(자동 해제 안 함: 기록, 대기 카드 하나와 보내는 중 표시, 카드가 사라져도 결과 반영, SPEC-CHAT-001)
+    │   ├── chat_thread.dart                 대화 배치(기록 · 입력줄 바로 위 스크롤 밖 "지금 할 일" 자리 · 입력줄, SPEC-CHAT-001)
+    │   ├── profile_card.dart                대화 속 이름 양식(설정 화면 대신, 같은 키에 저장, SPEC-CHAT-001)
     │   ├── assistant_controller.dart        비서 상태(대기·듣는 중·처리 중, 실패 규칙, 앱 실행 동안의 대체 인식 기억)
     │   ├── mic_consent_sheet.dart           마이크 목적 안내, OD-2 안내, Android 음성 인식 서비스 안내, 설정 열기 안내
     │   ├── request_box.dart                 글로 입력 모드의 부탁 입력 상자(옛 오늘 _IntakeBox)
@@ -147,7 +152,8 @@ lib/
     │       ├── speech_recognizer.dart       받아쓰기 포트(SpeechRecognizer, SpeechEvent, speechRecognizerProvider)
     │       └── platform_speech_recognizer.dart  speech_to_text·permission_handler 어댑터(두 패키지를 가져오는 유일한 파일)
     ├── places/                            SPEC-PLACE-001. 장소 선택(SCR-H02)·장소 상세(SCR-H03)
-    │   ├── place_search_screen.dart         검색칸·출처 줄·후보 목록·[번호 직접 입력], 로딩·없음·실패·꺼짐·걸 곳 없음, 동네 이름 칸. 첫 자동 검색 결과에 한 번 autoPickFor → SCR-A02(SPEC-AUTOPILOT-001)
+    │   ├── place_search_screen.dart         검색칸·출처 줄·후보 목록·[번호 직접 입력], 로딩·없음·실패·꺼짐·걸 곳 없음, 동네 이름 칸. SPEC-CHAT-001부터 대화 장소 카드의 [목록 크게 보기]로만 열리고 저절로 고르지 않음(SPEC-AUTOPILOT-001의 자동 고르기를 지움)
+    │   ├── chat/place_candidates_card.dart  대화 속 장소 후보 카드(번호 붙은 후보, "두 번째 거" 명령, 첫 자동 검색 결과에 한 번 autoPickFor → 같은 자리에 카운트다운 카드, SPEC-CHAT-001)
     │   ├── place_search_controller.dart     화면이 소유하는 ValueNotifier 상태(대기·위치 필요·동네 묻기·로딩·결과·실패), 늦은 응답 무시. PlaceResults.automatic·usedPosition(첫 검색·첫 근처 검색에만 automatic, SPEC-AUTOPILOT-001)
     │   ├── place_card.dart                  후보 카드(CMP-05): 이름·분류·거리·주소·번호 상태, 걸 수 없는 이유, 첫 걸 수 있는 후보 강조
     │   ├── place_detail_sheet.dart          장소 상세 시트(CMP-06): [번호 복사], [여기에 물어보기](걸 수 있을 때만)
@@ -170,7 +176,7 @@ lib/
     │   ├── domain/                          call_models·intake_models·counterparties·follow_up·approval_comment 모두 다시 내보내기(→ kolbi_core src/; approval_comment는 kolbi_ui의 CodePointLengthLimitingFormatter도 함께)
     │   ├── data/calls_repository.dart       Riverpod 공급자 3개(apiClientProvider 등) + kolbi_core CallsRepository·이벤트 다시 내보내기
     │   ├── application/calls_controller.dart  Riverpod 상태 관리, 버전 병합
-    │   └── presentation/                    화면(home = 오늘 탭(SPEC-ASSIST-001부터 부탁 입력 상자 없음), plan_card, auto_dial = SCR-A02 곧 전화할게요(5초 카운트다운, [지금 걸기]·[수정]·[취소] 아래 고정, SPEC-AUTOPILOT-001), new_call, call_detail = 맨 위 단계 타임라인·[통화 보기], live_call = 통화 중 몰입형 화면), trust_notice(다시 내보내기 → core/widgets/trust_notice.dart), approval_listener, call_templates, widgets/(approval_card·follow_up_actions·call_task_tile(작업 행, 옛 홈 _TaskTile)·call_timer(통화 시간, 상세와 통화 중 화면이 함께 씀)은 앱에 남음; status_chip·outcome_card·transcript_view는 다시 내보내기 → kolbi_ui src/widgets/)
+    │   └── presentation/                    화면(home = 오늘 탭(SPEC-ASSIST-001부터 부탁 입력 상자 없음), plan_card, chat/ = 대화 카드(SPEC-CHAT-001: 단일 출입구 chat_call_start.dart의 startCallFromChat, 확인 카드 confirm_card, 5초 카운트다운 countdown_card(옛 SCR-A02 auto_dial_screen은 지움), 진행 상태 task_status_card), new_call, call_detail = 맨 위 단계 타임라인·[통화 보기], live_call = 통화 중 몰입형 화면), trust_notice(다시 내보내기 → core/widgets/trust_notice.dart), approval_listener, call_templates, widgets/(approval_card·follow_up_actions·call_task_tile(작업 행, 옛 홈 _TaskTile)·call_timer(통화 시간, 상세와 통화 중 화면이 함께 씀)은 앱에 남음; status_chip·outcome_card·transcript_view는 다시 내보내기 → kolbi_ui src/widgets/)
     ├── inbox/inbox_screen.dart              업무 탭(SCR-T01): 개수 세 칸, 승인 요청·진행 중·반복 묶음(SPEC-ROUTINE-001부터 RoutineGroup), 기록 링크, 빈 상태(작업도 반복도 없을 때만)·오류
     ├── history/history_screen.dart          기록 탭(SCR-R01): 서울 날짜 묶음, 결과 칩·결과 한 줄
     ├── me/me_screen.dart                    내 정보 탭(SCR-M01): 프로필 카드, 비서·권한과 안전·앱 항목, 설정 연결
@@ -189,7 +195,7 @@ SPEC-MODULE-001 이후 앱 소스는 옛 경로 대신 배럴 `package:kolbi_cor
 
 ### 라우트 (`shell/app_router.dart`, SPEC-SHELL-001)
 
-`StatefulShellRoute` 4갈래(탭)와 셸 밖 최상위 경로 `/assistant`(SPEC-ASSIST-001부터 자식 경로 셋, SPEC-PLACE-001에서 넷, SPEC-AUTOPILOT-001에서 다섯)·`/calls/:id/live`로 이루어진다. 옛 경로 다섯 개는 그대로 두고 갈래에 나누어 넣었다.
+`StatefulShellRoute` 4갈래(탭)와 셸 밖 최상위 경로 `/assistant`(SPEC-ASSIST-001부터 자식 경로 셋, SPEC-PLACE-001에서 넷, SPEC-AUTOPILOT-001에서 다섯, SPEC-CHAT-001부터 `dial`은 redirect만)·`/calls/:id/live`로 이루어진다. 옛 경로 다섯 개는 그대로 두고 갈래에 나누어 넣었다.
 
 | 경로 | 이름(`RouteNames`) | 갈래(탭) | 화면 |
 |---|---|---|---|
@@ -207,7 +213,7 @@ SPEC-MODULE-001 이후 앱 소스는 옛 경로 대신 배럴 `package:kolbi_cor
 | `/assistant/settings` | `assistant-settings` | 셸 밖 | `SettingsScreen`(비서 위) |
 | `/assistant/new` | `assistant-new` | 셸 밖 | 직접 입력 양식(비서 위) |
 | `/assistant/places` | `assistant-places` | 셸 밖 | `PlaceSearchScreen`(SCR-H02, 비서 위; `extra`가 `PlaceSearchStart`가 아니면 `/assistant`로). 고른 곳의 계획 카드는 그 위 `/assistant/plan`에 쌓이므로 뒤로 가면 목록 그대로다(SPEC-PLACE-001) |
-| `/assistant/dial` | `assistant-dial` | 셸 밖 | `AutoDialScreen`(SCR-A02 곧 전화할게요, 비서 또는 장소 선택 위; `extra`가 `AutoDialStart`가 아니면 `/assistant`로). [수정]은 계획 카드로 바꾸거나 장소 목록으로 돌아가고, [취소]는 비서까지 닫는다(SPEC-AUTOPILOT-001) |
+| `/assistant/dial` | `assistant-dial` | 셸 밖 | 화면 없음. 옛 SCR-A02 주소라 늘 `/assistant`로 보낸다(SPEC-CHAT-001 REQ-023에서 `AutoDialScreen`을 지움, 카운트다운은 대화 카드) |
 | `/calls/:id/live` | `live-call` | 셸 밖 | `LiveCallScreen`(SCR-T08, 몰입형 다크; 자막·끊기·승인 카드, 통화가 끝나면 닫힘) |
 
 탭 사이 이동은 `shell/navigation.dart`의 함수로만 한다. 작업 열기(`openTask`)는 쌓인 화면을 모두 닫고 업무 탭을 고른 뒤 상세를 올리므로 뒤로 가면 업무 첫 화면이다. go_router 18에서 셸 밖 경로 위에 탭 경로를 올리면 assert가 나므로(SPEC-SHELL-001 research R1-G), 비서가 여는 화면(계획 카드·설정·직접 입력·장소 선택)은 모두 `/assistant`의 자식 경로다(SPEC-ASSIST-001 REQ-009, R1-G3; 장소 선택은 SPEC-PLACE-001 REQ-009). 비서는 접수 결과의 `missing`에 `phoneNumber`가 있고 차단 번호가 아니면 계획 카드 대신 장소 선택을 연다(`placeSearchStartFor`). SHELL의 `submitFromAssistant`(비서를 닫은 뒤 `/plan`)는 지웠다. 계획 카드의 프로필 링크는 `openSettings`가 지금 경로를 보고 `/assistant/settings`와 `/settings` 가운데 고른다. 비서를 첫 화면으로 열었을 때(웹 주소 직접 입력) 닫기는 `pop` 대신 오늘로 간다(`closeAssistant`, SHELL sync-audit F1). 통화 중 화면은 업무 상세 위에 `push`하고, 통화가 끝나면 `pop`으로 상세에 돌아간다(`closeLiveCall`).
@@ -274,7 +280,8 @@ SPEC-MODULE-001 이후 앱 소스는 옛 경로 대신 배럴 `package:kolbi_cor
 | 새 작업 종류 | `packages/kolbi_core/lib/src/kinds/`(서술자)와 `packages/kolbi_ui/lib/src/kinds/task_kind_presenter.dart`(표시자)를 구현해 `app/lib/shell/kind_registration.dart`에 등록 |
 | 업무 묶음·배지·기록 날짜·단계 계산 | `packages/kolbi_core/lib/src/tasks/task_groups.dart`, `task_steps.dart` |
 | 서버 주소·토큰 설정 | `app/lib/core/config/app_settings.dart` |
-| 자동 진행 판단(정해진 부탁·장소 자동 고르기·지역 낱말) | `packages/kolbi_core/lib/src/autopilot/autopilot.dart`. 시험 `packages/kolbi_core/test/autopilot_test.dart`가 예시 표(`autoDialReady` 15줄, `autoPickFor` 28줄, SPEC-AUTOPILOT-001 `plan.md` §A.2·§A.3)를 고정한다. 화면은 `app/lib/features/calls/presentation/auto_dial_screen.dart`, 앱 시험 `app/test/autopilot_test.dart` |
+| 자동 진행 판단(정해진 부탁·장소 자동 고르기·지역 낱말) | `packages/kolbi_core/lib/src/autopilot/autopilot.dart`. 시험 `packages/kolbi_core/test/autopilot_test.dart`가 예시 표(`autoDialReady` 15줄, `autoPickFor` 28줄, SPEC-AUTOPILOT-001 `plan.md` §A.2·§A.3)를 고정한다. 화면은 SPEC-CHAT-001부터 대화 카드(`app/lib/features/calls/presentation/chat/countdown_card.dart`, `app/lib/features/places/chat/place_candidates_card.dart`), 앱 시험 `app/test/chat_countdown_test.dart`·`autopilot_test.dart` |
+| 대화(기록·대기 카드·명령표·출입구) | 항목과 명령 규칙표 `packages/kolbi_core/lib/src/chat/`(예시 표 `packages/kolbi_core/test/chat_commands_test.dart`), 저장소 공급자 `app/lib/core/chat/conversation_store.dart`, 제어기·배치 `app/lib/features/assistant/conversation.dart`·`chat_thread.dart`, 카드 등록부 `app/lib/shell/chat_cards.dart`, 작업 만들기 출입구 `app/lib/features/calls/presentation/chat/chat_call_start.dart`(대화에서 `.create(`를 부르는 유일한 곳), 카드 틀 `packages/kolbi_ui/lib/src/widgets/chat_card.dart`·`chat_bubble.dart` (SPEC-CHAT-001) |
 | 받아쓰기(음성 인식 패키지·권한) | `app/lib/features/assistant/speech/`(포트 `speech_recognizer.dart`, 어댑터 `platform_speech_recognizer.dart`), 권한 문구는 `app/ios/Runner/Info.plist`(`NSMicrophoneUsageDescription`, `NSSpeechRecognitionUsageDescription`)와 `app/android/app/src/main/AndroidManifest.xml`(`RECORD_AUDIO`, `RecognitionService` 조회) |
 | Orb·몰입형 다크 | `packages/kolbi_ui/lib/src/widgets/orb.dart`(`KolbiOrb`), `src/theme/immersive_theme.dart`(`KolbiTheme.immersive()`) |
 
@@ -289,4 +296,4 @@ SPEC-MODULE-001 이후 앱 소스는 옛 경로 대신 배럴 `package:kolbi_cor
 
 ---
 
-Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-21 for SPEC-STORE/LIFECYCLE/POLICY/OUTCOME/ARCH-001 (state at facb660). Updated by /moai sync on 2026-11-27 for SPEC-UX-001 (state at c2e732d). Updated by /moai sync on 2026-11-27 for SPEC-MODULE-001 (state at 6cdf8af). Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (state at 5ee6eef). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (call start mode, /assistant/dial, kolbi_core autopilot; state at 6aa880d).
+Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-21 for SPEC-STORE/LIFECYCLE/POLICY/OUTCOME/ARCH-001 (state at facb660). Updated by /moai sync on 2026-11-27 for SPEC-UX-001 (state at c2e732d). Updated by /moai sync on 2026-11-27 for SPEC-MODULE-001 (state at 6cdf8af). Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (state at 5ee6eef). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (call start mode, /assistant/dial, kolbi_core autopilot; state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (chat entries, command table, conversation store port, chat cards, SCR-A02 removed; state at 6edb151).
