@@ -30,7 +30,22 @@ committed: false    # 계획 산출물은 아직 커밋하지 않음
 
 ## §E.2 Run-phase Evidence
 
-_<run-phase 대기>_
+### 사전 확인(pre-flight, 2026-11-29)
+
+- 작업 트리 `wt-chat-001`, 가지 `feat/SPEC-CHAT-001`, `git rev-parse HEAD` → `454b630a61b641cf67b44f1dea557fb2cc1c0e00`, `git status --short` → 빈 출력.
+- 기준선(출력 전문은 `.moai/state/verify/SPEC-CHAT-001/baseline/`):
+  - `cd server && npm test` → `Tests  469 passed (469)`, exit 0
+  - `cd app && flutter --suppress-analytics test` → `00:23 +202: All tests passed!`, exit 0
+  - `cd app && flutter --suppress-analytics analyze` → `1 issue found` (info `use_null_aware_elements`, `test/support/fakes.dart:54:5`, 기준선 그대로)
+  - `cd packages/kolbi_core && dart test` → `+54: All tests passed!`; `dart analyze` → `No issues found!`
+  - `cd packages/kolbi_ui && flutter --suppress-analytics test` → `+72: All tests passed!`
+
+### M1 — 명령 규칙표와 대화 항목(kolbi_core)
+
+- RED: `dart test test/chat_commands_test.dart` → 컴파일 실패(`Type 'ChatCandidate' not found` 등), `.moai/state/verify/SPEC-CHAT-001/red/m1_chat_commands_red.txt`.
+- GREEN: 같은 명령 → `+80: All tests passed!`(예시 표 68줄 + 직렬화·저장소 시험). `dart test` 전체 `+134`, `dart analyze` `No issues found!`.
+- 이름 차이(설계와 다른 점): 진행 상태 저장 항목의 Dart 클래스 이름은 `ChatTaskStatus`다. `kolbi_core`에 작업 상태 열거형 `TaskStatus`가 이미 있어 같은 이름을 쓸 수 없다. JSON의 `kind`는 설계대로 `taskStatus`이고 필드(`taskId`, `targetName`)도 같다. `Summary`의 틀 종류 필드는 `template`이다(부모의 `kind` 문자열과 겹치지 않게). 생성자 인자 이름은 `kind`로 그대로 둔다.
+- 이름으로 고르기: 설계 §4.3 예시 11("라 파스타로" → 두 곳 되묻기)을 맞추려고, 후보 이름 전체와 같으면 고르고, 짧은 낱말이 둘 이상의 이름에 들어 있으면 되묻고, 한 이름에만 들어 있으면 새 부탁으로 둔다(넓게 고르지 않는 쪽).
 
 ## §E.3 Run-phase Audit-Ready Signal
 

@@ -1,0 +1,333 @@
+import 'package:meta/meta.dart';
+
+import '../autopilot/autopilot.dart';
+import '../models/intake_models.dart';
+import '../models/place_models.dart';
+
+// SPEC-CHAT-001 design.md §3.1: the nine kinds of conversation entry. Only the four stored kinds have a JSON
+// form (schema version 1); pending cards and the working line live in memory and can never reach a store.
+
+/// The stored entry schema (SPEC-CHAT-004 reads and writes this version).
+const chatSchemaVersion = 1;
+
+/// One line of the conversation. [createdAt] is always kept in UTC.
+@immutable
+sealed class ChatEntry {
+  ChatEntry({required this.id, required DateTime createdAt})
+    : createdAt = createdAt.toUtc();
+
+  final String id;
+  final DateTime createdAt;
+}
+
+/// The four kinds a conversation store holds (user said, assistant said, summary, task status).
+sealed class StoredChatEntry extends ChatEntry {
+  StoredChatEntry({required super.id, required super.createdAt});
+
+  /// `userSaid`, `assistantSaid`, `summary` or `taskStatus`.
+  String get kind;
+
+  Map<String, Object?> get payload;
+
+  Map<String, Object?> toJson() => {
+    'schemaVersion': chatSchemaVersion,
+    'id': id,
+    'createdAt': createdAt.toIso8601String(),
+    'kind': kind,
+    'payload': payload,
+  };
+
+  /// Null for anything this version cannot read (another schema version, an unknown kind, a broken field).
+  static StoredChatEntry? fromJson(Map<String, Object?> json) {
+    if (json['schemaVersion'] != chatSchemaVersion) return null;
+    final id = json['id'];
+    final at = json['createdAt'] is String
+        ? DateTime.tryParse(json['createdAt']! as String)
+        : null;
+    final payload = json['payload'];
+    if (id is! String || at == null || payload is! Map) return null;
+    final p = payload.cast<String, Object?>();
+    switch (json['kind']) {
+      case 'userSaid':
+        final text = p['text'];
+        if (text is! String) return null;
+        return UserSaid(
+          id: id,
+          createdAt: at,
+          text: text,
+          spoken: p['spoken'] == true,
+        );
+      case 'assistantSaid':
+        final text = p['text'];
+        if (text is! String) return null;
+        return AssistantSaid(id: id, createdAt: at, text: text);
+      case 'summary':
+        final kind = SummaryKind.values
+            .where((k) => k.name == p['template'])
+            .firstOrNull;
+        if (kind == null) return null;
+        if (kind == SummaryKind.started) {
+          final name = p['targetName'];
+          if (name is! String) return null;
+          return Summary.started(id: id, createdAt: at, targetName: name);
+        }
+        return Summary(id: id, createdAt: at, kind: kind);
+      case 'taskStatus':
+        final taskId = p['taskId'];
+        final name = p['targetName'];
+        if (taskId is! String || name is! String) return null;
+        return ChatTaskStatus(
+          id: id,
+          createdAt: at,
+          taskId: taskId,
+          targetName: name,
+        );
+    }
+    return null;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is StoredChatEntry &&
+      other.runtimeType == runtimeType &&
+      other.id == id &&
+      other.createdAt == createdAt &&
+      _mapEquals(other.payload, payload);
+
+  @override
+  int get hashCode =>
+      Object.hash(runtimeType, id, createdAt, Object.hashAll(payload.values));
+}
+
+bool _mapEquals(Map<String, Object?> a, Map<String, Object?> b) =>
+    a.length == b.length &&
+    a.keys.every((k) => b.containsKey(k) && b[k] == a[k]);
+
+/// What the user sent, typed or [spoken].
+final class UserSaid extends StoredChatEntry {
+  UserSaid({
+    required super.id,
+    required super.createdAt,
+    required this.text,
+    required this.spoken,
+  });
+
+  final String text;
+  final bool spoken;
+
+  @override
+  String get kind => 'userSaid';
+
+  @override
+  Map<String, Object?> get payload => {'text': text, 'spoken': spoken};
+}
+
+/// The assistant's answer, a question back, or an error.
+final class AssistantSaid extends StoredChatEntry {
+  AssistantSaid({
+    required super.id,
+    required super.createdAt,
+    required this.text,
+  });
+
+  final String text;
+
+  @override
+  String get kind => 'assistantSaid';
+
+  @override
+  Map<String, Object?> get payload => {'text': text};
+}
+
+/// The fixed one-line templates a finished pending card leaves behind (design.md §3.1).
+enum SummaryKind {
+  chosePlace,
+  cancelled,
+  movedOn,
+  toPlanCard,
+  toPlaceList,
+  profileSaved,
+
+  /// The only template with a place name: the target of the task that was actually created.
+  started,
+}
+
+/// A fixed-template line. Only [SummaryKind.started] carries a name, so a place that was merely shown or
+/// chosen can never end up in a stored summary.
+final class Summary extends StoredChatEntry {
+  Summary({
+    required super.id,
+    required super.createdAt,
+    required SummaryKind kind,
+  }) : template = kind,
+       targetName = null {
+    if (kind == SummaryKind.started) {
+      throw ArgumentError.value(kind, 'kind', 'use Summary.started');
+    }
+  }
+
+  Summary.started({
+    required super.id,
+    required super.createdAt,
+    required String this.targetName,
+  }) : template = SummaryKind.started;
+
+  final SummaryKind template;
+  final String? targetName;
+
+  String get text => switch (template) {
+    SummaryKind.chosePlace => '장소를 골랐어요',
+    SummaryKind.cancelled => '취소했어요. 전화는 걸지 않았어요',
+    SummaryKind.movedOn => '앞의 부탁은 걸지 않고 새 부탁으로 넘어갔어요',
+    SummaryKind.toPlanCard => '계획 카드에서 이어 가요',
+    SummaryKind.toPlaceList => '장소 목록 화면에서 이어 가요',
+    SummaryKind.profileSaved => '이름을 저장했어요',
+    SummaryKind.started => '$targetName에 전화를 시작했어요',
+  };
+
+  @override
+  String get kind => 'summary';
+
+  @override
+  Map<String, Object?> get payload => {
+    'template': template.name,
+    if (targetName != null) 'targetName': targetName,
+  };
+}
+
+/// A task created from the conversation; its state is read from the task list, never stored.
+///
+/// Named `ChatTaskStatus` because `TaskStatus` is already the task status enum in this package.
+final class ChatTaskStatus extends StoredChatEntry {
+  ChatTaskStatus({
+    required super.id,
+    required super.createdAt,
+    required this.taskId,
+    required this.targetName,
+  });
+
+  final String taskId;
+  final String targetName;
+
+  @override
+  String get kind => 'taskStatus';
+
+  @override
+  Map<String, Object?> get payload => {
+    'taskId': taskId,
+    'targetName': targetName,
+  };
+}
+
+/// "부탁을 살펴보고 있어요" while intake answers; screen only.
+final class Working extends ChatEntry {
+  Working({required super.id, required super.createdAt});
+
+  String get text => '부탁을 살펴보고 있어요';
+}
+
+/// The four card kinds that wait for the user, for the command table.
+enum ChatPromptKind { profile, confirm, countdown, places }
+
+/// A card in the "지금 할 일" slot (at most one). Never stored, never restored.
+sealed class PendingEntry extends ChatEntry {
+  PendingEntry({required super.id, required super.createdAt});
+
+  ChatPromptKind get promptKind;
+}
+
+/// The name form; [text] is the request waiting for it.
+final class ProfilePrompt extends PendingEntry {
+  ProfilePrompt({
+    required super.id,
+    required super.createdAt,
+    required this.text,
+  });
+
+  final String text;
+
+  @override
+  ChatPromptKind get promptKind => ChatPromptKind.profile;
+}
+
+final class ConfirmPrompt extends PendingEntry {
+  ConfirmPrompt({
+    required super.id,
+    required super.createdAt,
+    required this.draft,
+  });
+
+  final PlanDraft draft;
+
+  @override
+  ChatPromptKind get promptKind => ChatPromptKind.confirm;
+}
+
+/// The countdown. [placeStart] is the search a place came from, so [수정] can search the same term again.
+final class CountdownPrompt extends PendingEntry {
+  CountdownPrompt({
+    required super.id,
+    required super.createdAt,
+    required this.start,
+    this.placeStart,
+  });
+
+  final AutoDialStart start;
+  final PlaceSearchStart? placeStart;
+
+  @override
+  ChatPromptKind get promptKind => ChatPromptKind.countdown;
+}
+
+/// Place candidates; the results themselves live only in the card widget (D-8).
+final class PlacesPrompt extends PendingEntry {
+  PlacesPrompt({
+    required super.id,
+    required super.createdAt,
+    required this.start,
+    required this.autoPick,
+  });
+
+  final PlaceSearchStart start;
+
+  /// Whether the card's first automatic search may pick a place (SPEC-CHAT-001 REQ-019).
+  final bool autoPick;
+
+  @override
+  ChatPromptKind get promptKind => ChatPromptKind.places;
+}
+
+/// One candidate as the command table sees it.
+@immutable
+class ChatCandidate {
+  const ChatCandidate({required this.name, required this.callable});
+
+  final String name;
+  final bool callable;
+}
+
+/// What the command table knows about the pending card (design.md §4).
+@immutable
+class ChatPrompt {
+  const ChatPrompt({
+    required this.kind,
+    this.sending = false,
+    this.candidates,
+    this.generation = 0,
+    this.seenGeneration,
+  });
+
+  final ChatPromptKind kind;
+
+  /// The create request went out and has not answered.
+  final bool sending;
+
+  /// The candidates shown now, in their shown order; null while there are no results yet.
+  final List<ChatCandidate>? candidates;
+
+  /// Bumped whenever the candidate list changes.
+  final int generation;
+
+  /// [generation] when the user started typing or listening; null when unknown.
+  final int? seenGeneration;
+}

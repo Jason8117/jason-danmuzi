@@ -2,7 +2,7 @@
 id: SPEC-CHAT-001
 title: "대화 중심 비서 1단계 — 대화 화면, 대화 속 확인·카운트다운·장소 고르기"
 version: "0.1.3"
-status: draft
+status: in-progress
 created: 2026-11-29
 updated: 2026-11-29
 author: jason

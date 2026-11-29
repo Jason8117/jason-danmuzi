@@ -21,6 +21,39 @@ export 'src/autopilot/autopilot.dart'
         isRegionWord,
         autoPickFor,
         newCallRequestFor;
+export 'src/chat/chat_commands.dart'
+    show
+        ChatCommand,
+        ChatCancel,
+        ChatEdit,
+        ChatStart,
+        ChatSave,
+        ChatPick,
+        ChatAskReason,
+        ChatAsk,
+        NotACommand,
+        chatCommandFor;
+export 'src/chat/chat_entries.dart'
+    show
+        chatSchemaVersion,
+        ChatEntry,
+        StoredChatEntry,
+        UserSaid,
+        AssistantSaid,
+        SummaryKind,
+        Summary,
+        ChatTaskStatus,
+        Working,
+        ChatPromptKind,
+        PendingEntry,
+        ProfilePrompt,
+        ConfirmPrompt,
+        CountdownPrompt,
+        PlacesPrompt,
+        ChatCandidate,
+        ChatPrompt;
+export 'src/chat/conversation_store.dart'
+    show ConversationStore, MemoryConversationStore;
 export 'src/data/calls_repository.dart'
     show CallsEvent, TasksSnapshot, TaskUpdated, TaskDeleted, CallsRepository;
 export 'src/data/places_repository.dart' show PlacesRepository;
