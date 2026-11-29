@@ -12,7 +12,7 @@
 ├── pubspec.lock          워크스페이스 전체의 잠금 파일 하나(app/pubspec.lock은 없음)
 ├── test/                 workspace_test.dart — 워크스페이스 구성 검사(루트 `dart test`, pre-commit 게이트가 실행)
 ├── packages/
-│   ├── kolbi_core/       순수 Dart(Flutter 의존 없음): 모델, 형식 함수, ApiClient, LiveChannel, CallsRepository, PlacesRepository·장소 모델·첫 검색어 규칙(SPEC-PLACE-001). 배럴 lib/kolbi_core.dart, 구현 lib/src/
+│   ├── kolbi_core/       순수 Dart(Flutter 의존 없음): 모델, 형식 함수, ApiClient, LiveChannel, CallsRepository, PlacesRepository·장소 모델·첫 검색어 규칙(SPEC-PLACE-001), 반복 모델·RoutinesRepository·다음 알림 시각·알림 계획·알림 문구·여는 주소 검사·알림 부탁 규칙(SPEC-ROUTINE-001). 배럴 lib/kolbi_core.dart, 구현 lib/src/
 │   └── kolbi_ui/         Flutter: 디자인 토큰, 테마, 공용 위젯, 입력 포매터. 배럴 lib/kolbi_ui.dart, 구현 lib/src/, 글꼴 자산 assets/fonts/(PretendardVariable.ttf, OFL.txt — SPEC-DESIGN-001)
 ├── app/                  Flutter 클라이언트 (iOS, Android, web 타깃 디렉터리 존재, resolution: workspace)
 │   ├── lib/              앱 소스
@@ -28,7 +28,7 @@
 └── README.md
 ```
 
-`server/data/`는 런타임 데이터 저장 위치이며(실제 작업 데이터 포함) 문서화 대상이 아니다.
+`server/data/`는 런타임 데이터 저장 위치이며(실제 작업 데이터 포함) 문서화 대상이 아니다. SPEC-ROUTINE-001부터 반복 정의 파일(`routines.json`, 기본은 `DATA_FILE`과 같은 폴더)도 여기에 생긴다.
 
 ## 서버 (`server/src/`)
 
@@ -38,10 +38,10 @@
 |---|---|
 | `index.ts` | 진입점(기동 복구 후 리슨, SIGINT/SIGTERM에 `shutdown.ts` 핸들러 연결) |
 | `shutdown.ts` | 종료 절차: 신규 작업 차단 → 진행 중 통화 끊기 → `app.close()` → 저장소 최종 flush → 종료 코드 0/1. 단계별 예산 3 s + 1 s + 5 s(합계 9 s) |
-| `config.ts` | 환경 변수 검증(zod)과 제공자·LLM 선택 |
-| `container.ts` | 구체 구현을 조립하는 유일한 위치 |
+| `config.ts` | 환경 변수 검증(zod)과 제공자·LLM 선택. 실제 반복 파일 경로 `routinesFile`(`ROUTINES_FILE`, 없으면 `DATA_FILE` 옆 `routines.json`)을 여기서 한 번만 계산하고, `DATA_FILE`과 같은 경로면 기동을 거절한다(메시지에 경로 없음, SPEC-ROUTINE-001) |
+| `container.ts` | 구체 구현을 조립하는 유일한 위치. 넷째 선택 인자 `routineStore`(기본 `InMemoryRoutineStore`)로 `RoutineService`를 만든다(SPEC-ROUTINE-001, 세 인자 호출은 그대로 동작) |
 | `logger.ts` | 로거 |
-| `architecture.test.ts` | 모듈 경계 테스트: HTTP 계층은 구체 제공자를 모름(장소 제공자 포함), 외부 데이터에 `any` 금지(장소 제공자 데이터 포함), `providers/`는 `brain/`을 import하지 않음, `places/`는 상태를 갖지 않고 `store`·`brain`·`services`를 가져오지 않음(SPEC-PLACE-001) |
+| `architecture.test.ts` | 모듈 경계 테스트: HTTP 계층은 구체 제공자를 모름(장소 제공자 포함), 외부 데이터에 `any` 금지(장소 제공자 데이터 포함), `providers/`는 `brain/`을 import하지 않음, `places/`는 상태를 갖지 않고 `store`·`brain`·`services`를 가져오지 않음(SPEC-PLACE-001), `routines/`는 `providers`·`brain`·`services`·`places`를 가져오지 않음, HTTP 계층은 구체 반복 저장소를 모름, 반복 데이터에 `any` 금지(SPEC-ROUTINE-001) |
 | `domain/types.ts` | `CallTask`, `TaskStatus`, `Language`, `OutcomeResult`(`unverified` 포함), `OutcomeSource`(`llm` \| `heuristic`) 등 도메인 타입 |
 | `domain/stateMachine.ts` | 상태 전이 규칙(`canTransition`, `assertTransition`) |
 | `domain/phone.ts` | 번호 정규화·마스킹, 차단 번호 판별, `checkTargetNumber`(ok / invalid / blocked) |
@@ -54,13 +54,17 @@
 | `providers/kat/` | KAT Cloud 연동: `katProvider.ts`(자기 라우트를 `routes()`로 선언), `webhook.ts`(서명 검증), `schemas.ts`(KAT API 응답·웹훅·미디어 프레임 zod 스키마) |
 | `services/callService.ts` | 작업 생명주기 조정(계획, 승인, 번호 정책 검사, 발신, 취소, 상한 적용, 종료 중 차단), 의뢰 해석(`draftIntake`, 응답의 `placeQuery`는 두뇌 값을 정리하고 비면 `placeQueryFor`로 채움 — SPEC-PLACE-001 0.2.0), 계획 완료 뒤 자동 시작(`autoStart`, 막히면 `autoStartBlocked`), 승인 코멘트 정제와 "사용자 안내:" 기록 줄 |
 | `store/taskStore.ts` | 작업 저장소(JSON 파일, 쓰기 실패 격리·제한된 재시도, 테스트용 `InMemoryTaskStore`) |
-| `events/eventBus.ts` | `task.updated` / `task.deleted` 이벤트 전달 |
-| `http/app.ts` | `/v1` 라우트, 인증, 오류 매핑, 제공자가 선언한 라우트 등록(`registerProviderRoutes`). `POST /v1/places/search`는 `Cache-Control: no-store`, `PlaceSearchError`는 `request.log.error`보다 먼저 잡아 종류·상태만 경고로 남기고 502 |
-| `http/schemas.ts` | 요청 스키마(zod), `PlaceSearchBody`(`query` 공백 제거 뒤 1~100자, 선택 `near{lat,lng}`) |
+| `events/eventBus.ts` | `task.updated` / `task.deleted` 이벤트 전달, SPEC-ROUTINE-001부터 `routine.updated`(반복 전체 값) / `routine.deleted`(`routineId`)도 |
+| `http/app.ts` | `/v1` 라우트, 인증, 오류 매핑, 제공자가 선언한 라우트 등록(`registerProviderRoutes`). `POST /v1/places/search`는 `Cache-Control: no-store`, `PlaceSearchError`는 `request.log.error`보다 먼저 잡아 종류·상태만 경고로 남기고 502. `AppDeps.routines`가 있을 때만 `/v1/routines` 경로 여섯을 등록하고(없으면 404, 옛 서버와 같음), `RoutineError`도 `request.log.error`보다 먼저 상태로 바꾼다(SPEC-ROUTINE-001) |
+| `http/schemas.ts` | 요청 스키마(zod), `PlaceSearchBody`(`query` 공백 제거 뒤 1~100자, 선택 `near{lat,lng}`), `RoutineInputBody`·`RoutinePatchBody`·`RoutineParams`(제목 다듬은 뒤 1~40자, `HH:mm`, 매주는 요일 하나 이상·정렬·중복 제거, 매월은 1~31일, `tz`는 `Asia/Seoul`만, `openUrl`은 `checkOpenUrl`; 오류 문구는 고정이며 입력 값을 되풀이하지 않음, SPEC-ROUTINE-001) |
 | `places/types.ts` | 장소 검색 포트 `PlaceSearchProvider`(`name: "kakao" \| "simulated"`, `search(query, signal)`), `PlaceQuery`, `ProviderPlace`(번호 원문), `PlaceCandidate`(응답 후보), `PhoneCheck`, 원인을 담지 않는 `PlaceSearchError(kind, status?)` (SPEC-PLACE-001) |
 | `places/placeSearch.ts` | `createPlaceSearch(provider, {timeoutMs = 5000})`: 질의 채우기(후보 5곳·반경 2,000m, `near` 좌표를 소수 셋째 자리로 반올림), `AbortController`와 시간 제한, 모든 번호를 `checkTargetNumber`로 판정, 모든 예외를 원인 없이 `PlaceSearchError`로 감쌈 |
 | `places/kakaoLocalPlaceSearch.ts` | 카카오 로컬 키워드 검색 어댑터(`GET /v2/local/search/keyword.json`, `Authorization: KakaoAK …`, zod 응답 스키마, `fetch` 주입) |
 | `places/simulatedPlaceSearch.ts` | 키 없이 쓰는 연습용 후보 5곳(결정적, 네트워크 없음) |
+| `routines/types.ts` | `Routine{id, kind: "reminder", title, schedule{freq, time, weekdays?, dayOfMonth?, tz: "Asia/Seoul"}, openUrl, enabled, createdAt, updatedAt, version}`, `RoutineInput`, `RoutinePatch`(`openUrl: null`은 주소 지우기), `MAX_ROUTINES` = 10(멈춘 것 포함, OD-11), 입력을 담지 않는 `RoutineError(statusCode, code, message)` (SPEC-ROUTINE-001) |
+| `routines/openUrl.ts` | 여는 주소 규칙 `checkOpenUrl`: 다듬은 빈 값은 `null`, `https://` + 비지 않은 권한 부분(`@` 없음) 또는 거절 목록에 없는 `scheme://`만 허용. 글자 검사를 `new URL`보다 먼저 하고 해석 예외는 그 자리에서 거절로 바꿈. 앱 `kolbi_core` `openUrlCheck`와 같은 29줄 표를 두 시험이 고정(SPEC-ROUTINE-001 `design.md` D7) |
+| `routines/routineStore.ts` | 포트 `RoutineStore{initial, save}`, `InMemoryRoutineStore`, `JsonFileRoutineStore.open(path)`: 바뀔 때마다 바로 쓰기(`<path>.tmp` + `rename`, 지연·종료 flush 없음), 없는 파일은 빈 목록, JSON이 아니면 기동 실패, 모양이 틀린 항목은 개수만 경고하고 건너뜀, 쓰기 실패는 `{path, code}`만 로그. `store/taskStore.ts`를 쓰지 않는다 |
+| `routines/routineService.ts` | `list`·`create`·`update`·`pause`·`resume`·`delete`. 변경 연산은 Promise 사슬 하나로 직렬화(한도 검사도 사슬 안), 저장이 성공한 뒤에만 메모리를 바꾸고 이벤트를 발행, 바뀐 것이 없으면 판·이벤트 없음. 11번째는 409 `routine_limit`, 없는 id는 404 `routine_not_found`, 저장 실패는 500 `routine_save_failed` |
 
 ### 계층 구조
 
@@ -83,7 +87,10 @@
              http/app.ts ──► places/ (PlaceSearch) ──► domain/phone.ts (checkTargetNumber)
                                  └─► 카카오 로컬 API (키가 있을 때) / 연습용 후보
 
-   container.ts: config를 읽어 brain·provider·store·bus를 조립해 CallService에 주입하고, 장소 검색 제공자를 골라 places에 넘김
+             http/app.ts ──► routines/ (RoutineService) ──► events/eventBus.ts (routine.updated · routine.deleted)
+                                 └─► routineStore (routines.json, 바뀔 때마다 바로 씀)
+
+   container.ts: config를 읽어 brain·provider·store·bus를 조립해 CallService에 주입하고, 장소 검색 제공자를 골라 places에 넘기며, 반복 저장소로 RoutineService를 만듦
 ```
 
 - `CallService`는 `CallBrain`, `CallProvider`, `TaskStore` 인터페이스에 의존하며, 이 밖에 `EventBus`와 `domain/stateMachine`도 직접 가져온다(`callService.ts`). 두뇌·제공자·저장소의 구체 클래스는 `container.ts`에서만 선택된다.
@@ -107,7 +114,7 @@
 
 ```
 lib/
-├── main.dart, app.dart              main.dart가 registerKolbiFontLicenses()로 Pretendard 라이선스를 등록(SPEC-SHELL-001)
+├── main.dart, app.dart              main.dart가 registerKolbiFontLicenses()로 Pretendard 라이선스를 등록(SPEC-SHELL-001). SPEC-ROUTINE-001부터 ProviderContainer + UncontrolledProviderScope로 띄우고 첫 프레임 뒤 startRoutines(시작 맞추기·알림 누름 등록)
 ├── shell/                           SPEC-SHELL-001. 기능 화면을 모으는 유일한 곳
 │   ├── app_router.dart              유일한 GoRouter: StatefulShellRoute 4갈래 + 셸 밖 /assistant(자식 plan·settings·new·places)와 /calls/:id/live
 │   ├── routes.dart                  경로 이름 RouteNames, 탭 AppTab(today·tasks·history·me)
@@ -116,7 +123,8 @@ lib/
 │   ├── kind_registration.dart       작업 종류 등록부·표시자 공급자, call 종류 표시자, TaskDetailRoute
 │   ├── task_feed.dart               기능들이 함께 읽는 작업 목록·묶음·기록 날짜 공급자, 다시 불러오기
 │   ├── request_intake.dart          비서가 쓰는 부탁 접수(requestIntake → /v1/intake, IntakeResult)·템플릿·최근 장소 공급자(SPEC-ASSIST-001, SPEC-PLACE-001에서 requestPlanDraft를 바꿈)
-│   └── place_search.dart            placesRepositoryProvider·locationReaderProvider(장소 기능이 쓰는 셸 다리, SPEC-PLACE-001)
+│   ├── place_search.dart            placesRepositoryProvider·locationReaderProvider(장소 기능이 쓰는 셸 다리, SPEC-PLACE-001)
+│   └── routine_feed.dart            반복 기능의 셸 다리(SPEC-ROUTINE-001): 저장소·예약기·주소 열기 공급자, 실시간 반복 이벤트·연결 상태, 알림 누름 처리 handleReminderTap·startReminderTaps, 앱 시작 startRoutines, RoutineGroup·showRoutineSheet 다시 내보내기
 ├── core/
 │   ├── clock.dart                   주입 가능한 시계 clockProvider(오늘 인사·날짜, 묶음 기준 시각)
 │   ├── config/app_settings.dart     서버 URL·토큰·요청자 설정, 신뢰 안내 확인 기록(shared_preferences + 빌드 정의)
@@ -146,12 +154,23 @@ lib/
     │   └── location/
     │       ├── location_reader.dart         위치 포트(LocationReader, LocationAccess)
     │       └── platform_location_reader.dart  geolocator 어댑터(대략 위치 한 번, 10초 제한, geolocator를 가져오는 유일한 파일)
+    ├── routines/                          SPEC-ROUTINE-001. 반복 알림(업무 탭 반복 묶음 CMP-24, 설정 시트 SCR-H06·CMP-25, 상세 SCR-T07)
+    │   ├── routines_controller.dart         반복 목록 AsyncNotifier(재시도 끔, 실시간 이벤트 병합, 재연결 때 다시 읽기, 바뀔 때마다 맞추기), 알림 OS 상태, "물었음" 저장값(SharedPreferences routines.notificationAsked)
+    │   ├── routine_group.dart               업무 탭 반복 묶음과 카드(다음 알림 시각 순, 멈춘 것 뒤, [반복 알림 만들기])
+    │   ├── routine_sheet.dart               SCR-H06: 제목·매일/매주/매월·요일·날짜·시각·여는 곳, 저장 뒤 권한 흐름
+    │   ├── routine_detail_screen.dart       SCR-T07: 일정·켜짐 스위치·다음 알림·[시각 바꾸기]·[반복 바꾸기]·[여는 곳 바꾸기]·지우기
+    │   ├── notification_consent_sheet.dart  알림 목적 사전 안내(CMP-23)와 알림 상태 줄(꺼짐·이 기기에서 못 받음)
+    │   └── alarms/
+    │       ├── notification_scheduler.dart  예약기 포트(NotificationScheduler: permission·request·replaceAll·taps·launchPayload)
+    │       ├── platform_notification_scheduler.dart  flutter_local_notifications·timezone 어댑터(두 패키지를 가져오는 유일한 파일)
+    │       ├── url_opener.dart              주소 열기 포트(UrlOpener)
+    │       └── platform_url_opener.dart     url_launcher 어댑터(가져오는 유일한 파일)
     ├── calls/
     │   ├── domain/                          call_models·intake_models·counterparties·follow_up·approval_comment 모두 다시 내보내기(→ kolbi_core src/; approval_comment는 kolbi_ui의 CodePointLengthLimitingFormatter도 함께)
     │   ├── data/calls_repository.dart       Riverpod 공급자 3개(apiClientProvider 등) + kolbi_core CallsRepository·이벤트 다시 내보내기
     │   ├── application/calls_controller.dart  Riverpod 상태 관리, 버전 병합
     │   └── presentation/                    화면(home = 오늘 탭(SPEC-ASSIST-001부터 부탁 입력 상자 없음), plan_card, new_call, call_detail = 맨 위 단계 타임라인·[통화 보기], live_call = 통화 중 몰입형 화면), trust_notice(다시 내보내기 → core/widgets/trust_notice.dart), approval_listener, call_templates, widgets/(approval_card·follow_up_actions·call_task_tile(작업 행, 옛 홈 _TaskTile)·call_timer(통화 시간, 상세와 통화 중 화면이 함께 씀)은 앱에 남음; status_chip·outcome_card·transcript_view는 다시 내보내기 → kolbi_ui src/widgets/)
-    ├── inbox/inbox_screen.dart              업무 탭(SCR-T01): 개수 세 칸, 승인 요청·진행 중·반복 묶음, 기록 링크, 빈 상태·오류
+    ├── inbox/inbox_screen.dart              업무 탭(SCR-T01): 개수 세 칸, 승인 요청·진행 중·반복 묶음(SPEC-ROUTINE-001부터 RoutineGroup), 기록 링크, 빈 상태(작업도 반복도 없을 때만)·오류
     ├── history/history_screen.dart          기록 탭(SCR-R01): 서울 날짜 묶음, 결과 칩·결과 한 줄
     ├── me/me_screen.dart                    내 정보 탭(SCR-M01): 프로필 카드, 비서·권한과 안전·앱 항목, 설정 연결
     └── settings/settings_screen.dart
@@ -165,7 +184,7 @@ SPEC-MODULE-001 이후 앱 소스는 옛 경로 대신 배럴 `package:kolbi_cor
 |---|---|
 | `packages/kolbi_core/test/dependency_rules_test.dart` | `lib/`가 `package:flutter/`, `dart:ui`, `package:flutter_riverpod/`, `package:riverpod/`, `package:shared_preferences/`, `package:kolbi_ui/`, `package:callmate/`를 가져오지 않음 |
 | `packages/kolbi_ui/test/dependency_rules_test.dart` | `lib/`가 `package:callmate/`, `package:go_router/`, `package:flutter_riverpod/`, `package:shared_preferences/`, `package:share_plus/`, `package:kolbi_core/src/`를 가져오지 않음 |
-| `app/test/architecture_test.dart` | 앱이 패키지 `src/`를 직접 가져오지 않음, 기능 간 import 허용 목록이 비어 있음(SPEC-SHELL-001), 옛 경로는 다시 내보내기만 함, 테스트의 `package:callmate` import가 모두 실제 파일을 가리킴, `core/`는 기능·셸을 가져오지 않음(고정된 다시 내보내기 파일 `core/router/app_router.dart` 제외), `GoRouter(`는 `lib/shell/app_router.dart`에만 있고 `lib/features/`에는 `.go(`·`goNamed(`·`goBranch(`와 경로 글자(`'/calls` 등)가 없음, `speech_to_text`·`permission_handler`는 `features/assistant/speech/platform_speech_recognizer.dart`에서만 가져옴, `Info.plist`·`AndroidManifest.xml`에 마이크·음성 인식 권한 선언이 있음(SPEC-ASSIST-001), `geolocator`는 `features/places/location/platform_location_reader.dart`에서만 가져옴, 위치 권한은 대략 위치만(`NSLocationWhenInUseUsageDescription`, `ACCESS_COARSE_LOCATION`; "항상" 키·정밀 위치 없음)(SPEC-PLACE-001) |
+| `app/test/architecture_test.dart` | 앱이 패키지 `src/`를 직접 가져오지 않음, 기능 간 import 허용 목록이 비어 있음(SPEC-SHELL-001), 옛 경로는 다시 내보내기만 함, 테스트의 `package:callmate` import가 모두 실제 파일을 가리킴, `core/`는 기능·셸을 가져오지 않음(고정된 다시 내보내기 파일 `core/router/app_router.dart` 제외), `GoRouter(`는 `lib/shell/app_router.dart`에만 있고 `lib/features/`에는 `.go(`·`goNamed(`·`goBranch(`와 경로 글자(`'/calls` 등)가 없음, `speech_to_text`·`permission_handler`는 `features/assistant/speech/platform_speech_recognizer.dart`에서만 가져옴, `Info.plist`·`AndroidManifest.xml`에 마이크·음성 인식 권한 선언이 있음(SPEC-ASSIST-001), `geolocator`는 `features/places/location/platform_location_reader.dart`에서만 가져옴, 위치 권한은 대략 위치만(`NSLocationWhenInUseUsageDescription`, `ACCESS_COARSE_LOCATION`; "항상" 키·정밀 위치 없음)(SPEC-PLACE-001), `flutter_local_notifications`·`timezone`은 `features/routines/alarms/platform_notification_scheduler.dart`, `url_launcher`는 `platform_url_opener.dart`에서만 가져오고 웹·플러그인 없음 처리(`kIsWeb`·`MissingPluginException`)가 있음, 예약은 부정확 모드만(`inexactAllowWhileIdle`), `AndroidManifest.xml`에 `RECEIVE_BOOT_COMPLETED`·재부팅 수신기가 있고 정확한 알람 권한은 없음(SPEC-ROUTINE-001) |
 
 ### 라우트 (`shell/app_router.dart`, SPEC-SHELL-001)
 
@@ -177,6 +196,7 @@ SPEC-MODULE-001 이후 앱 소스는 옛 경로 대신 배럴 `package:kolbi_cor
 | `/calls/new` | `new-call` | 오늘 | 새 통화(직접 입력 양식) |
 | `/plan` | `plan` | 오늘 | `PlanCardScreen`(계획 카드, `extra`로 `PlanDraft`를 받으며 없으면 `/`로 돌아감) |
 | `/inbox` | `inbox` | 업무 | `InboxScreen` |
+| `/routines/:id` | `routine` | 업무 | `RoutineDetailScreen`(SCR-T07, SPEC-ROUTINE-001). 반복 카드와 알림 누름이 `openRoutine`으로 연다(`openTask`처럼 쌓인 화면을 닫고 업무 탭 위에) |
 | `/calls/:id` | `task` | 업무 | `TaskDetailRoute` → 작업 종류의 상세(call이면 통화 상세 + 단계 타임라인) |
 | `/history` | `history` | 기록 | `HistoryScreen` |
 | `/me` | `me` | 내 정보 | `MeScreen` |
@@ -207,14 +227,20 @@ SPEC-MODULE-001 이후 앱 소스는 옛 경로 대신 배럴 `package:kolbi_cor
 | POST | `/v1/tasks/:id/cancel` | 취소 |
 | POST | `/v1/tasks/:id/approvals/:approvalId` | 통화 중 승인 응답 |
 | DELETE | `/v1/tasks/:id` | 삭제(204) |
+| GET | `/v1/routines` | 반복 목록 `{routines}`(SPEC-ROUTINE-001) |
+| POST | `/v1/routines` | 반복 만들기(201). 10개까지(멈춘 것 포함), 11번째는 409 `routine_limit` |
+| POST | `/v1/routines/:id` | 반복 고치기(바꿀 필드만, `openUrl: null`은 주소 지우기). CORS 허용 메서드와 `ApiClient`가 `GET`·`POST`·`DELETE`뿐이라 `PATCH` 대신 `POST` |
+| POST | `/v1/routines/:id/pause` | 멈추기(이미 멈춤이면 판·이벤트 없음) |
+| POST | `/v1/routines/:id/resume` | 다시 켜기 |
+| DELETE | `/v1/routines/:id` | 지우기(204) |
 | POST | `/kat/status` | KAT 상태 웹훅(KAT 모드 전용) |
 | WS | `/kat/media` | KAT 미디어 스트림(KAT 모드 전용) |
 
-오류 응답은 대체로 `{ error, message }` 형식이며 `invalid_request`(400), `blocked_number`(400, 긴급·특수번호), `unauthorized`(401), `invalid_state`(409), `internal`(500), `shutting_down`(503, 종료 진행 중), `place_search_failed`(502, 장소 제공자 실패·시간 초과, 원인 없음), `place_search_unavailable`(503, 키 없는 실제 통화 서버) 등을 쓴다. 동시 통화·일일 상한 초과 시에는 429(`too_many_active_calls`, `daily_limit`, `callService.ts`)를 반환한다. 예외로 `/kat/status` 서명 검증 실패는 `message` 없이 `{ error: "invalid_signature" }`(401)만 돌려준다.
+오류 응답은 대체로 `{ error, message }` 형식이며 `invalid_request`(400), `blocked_number`(400, 긴급·특수번호), `unauthorized`(401), `invalid_state`(409), `internal`(500), `shutting_down`(503, 종료 진행 중), `place_search_failed`(502, 장소 제공자 실패·시간 초과, 원인 없음), `place_search_unavailable`(503, 키 없는 실제 통화 서버), `routine_limit`(409, 반복 10개 초과), `routine_not_found`(404), `routine_save_failed`(500, 반복 파일 쓰기 실패) 등을 쓴다. 반복 오류 문구는 고정이며 제목·주소를 되풀이하지 않는다. 동시 통화·일일 상한 초과 시에는 429(`too_many_active_calls`, `daily_limit`, `callService.ts`)를 반환한다. 예외로 `/kat/status` 서명 검증 실패는 `message` 없이 `{ error: "invalid_signature" }`(401)만 돌려준다.
 
 ### WebSocket (`/v1/stream`)
 
-메시지는 세 종류다. 연결 직후 서버가 `{ type: "snapshot", tasks }`를 한 번 보내고(`http/app.ts`, 앱은 `calls_repository.dart`에서 파싱), 이후 `{ type: "task.updated", task }`와 `{ type: "task.deleted", taskId }` 이벤트가 이어진다(`events/eventBus.ts`).
+메시지는 세 종류다. 연결 직후 서버가 `{ type: "snapshot", tasks }`를 한 번 보내고(`http/app.ts`, 앱은 `calls_repository.dart`에서 파싱), 이후 `{ type: "task.updated", task }`와 `{ type: "task.deleted", taskId }` 이벤트가 이어진다(`events/eventBus.ts`). SPEC-ROUTINE-001부터 반복 파일을 쓴 뒤 `{ type: "routine.updated", routine }`과 `{ type: "routine.deleted", routineId }`도 같은 채널로 보낸다. 스냅숏은 그대로 작업만 담고, 앱은 다시 이어질 때 반복 목록을 새로 읽는다. 옛 앱은 모르는 이벤트를 버린다(`CallsRepository.parseEvent`의 `_ => null`). `/v1`의 기존 응답과 스냅숏은 바뀌지 않았다(`server/src/http/routines.test.ts` "existing /v1 answers are unchanged by routines").
 
 ### 버전 규칙
 
@@ -236,6 +262,10 @@ SPEC-MODULE-001 이후 앱 소스는 옛 경로 대신 배럴 `package:kolbi_cor
 | 장소 검색(제공자·후보 수·반경·시간 제한) | `server/src/places/`(포트 `types.ts`, `placeSearch.ts`, 카카오 어댑터, 연습용 후보), 조립 `container.ts`, 키 `config.ts`(`KAKAO_REST_API_KEY`, `KAKAO_LOCAL_BASE_URL`). 결과를 저장·캐시·로그하지 않는다는 증명 시험은 `server/src/http/places.test.ts` |
 | 첫 검색어 규칙 | 서버 `server/src/domain/placeQuery.ts`와 앱 대체 규칙 `packages/kolbi_core/lib/src/places/place_intent.dart`를 함께 고친다. 두 시험(`server/src/domain/placeQuery.test.ts`, `packages/kolbi_core/test/places_test.dart`)이 같은 예시 표(SPEC-PLACE-001 `design.md` D6, 24줄)를 고정한다 |
 | 장소 선택·상세·위치 | `app/lib/features/places/`(위치 패키지는 `location/platform_location_reader.dart`만), 위치 권한 문구는 `app/ios/Runner/Info.plist`(`NSLocationWhenInUseUsageDescription`)와 `AndroidManifest.xml`(`ACCESS_COARSE_LOCATION`) |
+| 반복 정의(경로·한도·저장·이벤트) | `server/src/routines/`(`types.ts`의 `MAX_ROUTINES`, `routineService.ts`, `routineStore.ts`), 요청 검증 `http/schemas.ts`, 경로 `http/app.ts`, 파일 경로 `config.ts`(`ROUTINES_FILE`), 이벤트 `events/eventBus.ts`. 앱 쪽 해석은 `packages/kolbi_core/lib/src/models/routine_models.dart`·`data/routines_repository.dart` |
+| 여는 주소 규칙 | 서버 `server/src/routines/openUrl.ts`와 앱 `packages/kolbi_core/lib/src/routines/open_url.dart`를 함께 고친다. 두 시험(`server/src/routines/openUrl.test.ts`, `packages/kolbi_core/test/routines_test.dart`)이 같은 표(SPEC-ROUTINE-001 `design.md` D7, 29줄)를 고정한다 |
+| 다음 알림 시각·알림 계획·잠금 화면 문구·일정 글자 | `packages/kolbi_core/lib/src/routines/`(`next_occurrence.dart`, `alarm_plan.dart`, `reminder_text.dart`). 비서의 알림 부탁 규칙은 `reminder_intent.dart`(예시 16줄) |
+| 로컬 알림·주소 열기(패키지·권한·플랫폼 설정) | `app/lib/features/routines/alarms/`(포트와 어댑터 둘), 맞추기·누름 처리 `app/lib/shell/routine_feed.dart`, Android `AndroidManifest.xml`(수신기·`RECEIVE_BOOT_COMPLETED`)·`build.gradle.kts`(디슈가링), iOS `AppDelegate.swift`(알림 센터 위임) |
 | 번호 표시 | `packages/kolbi_core/lib/src/format/formatters.dart`의 `formatPhone`. SPEC-PLACE-001부터 서버가 `+15880000`처럼 판정한 15xx·16xx·18xx 대표번호를 `1588-0000`으로 보인다(계획 카드, 업무 상세·결과·통화 중 화면, 오늘·기록 목록, 최근 장소 칩, 공유 문구 등 `formatPhone`을 쓰는 모든 곳) |
 | 화면·UI | `app/lib/features/calls/presentation/`(오늘·계획·상세·통화 중), `app/lib/features/{assistant,inbox,history,me}/` (공용 토큰·테마·위젯은 `packages/kolbi_ui/lib/src/`) |
 | 탭·경로·탭 사이 이동 | `app/lib/shell/`(`app_router.dart`, `routes.dart`, `navigation.dart`, `tab_scaffold.dart`) |
@@ -256,4 +286,4 @@ SPEC-MODULE-001 이후 앱 소스는 옛 경로 대신 배럴 `package:kolbi_cor
 
 ---
 
-Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-21 for SPEC-STORE/LIFECYCLE/POLICY/OUTCOME/ARCH-001 (state at facb660). Updated by /moai sync on 2026-11-27 for SPEC-UX-001 (state at c2e732d). Updated by /moai sync on 2026-11-27 for SPEC-MODULE-001 (state at 6cdf8af). Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (state at 5ee6eef). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91).
+Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-21 for SPEC-STORE/LIFECYCLE/POLICY/OUTCOME/ARCH-001 (state at facb660). Updated by /moai sync on 2026-11-27 for SPEC-UX-001 (state at c2e732d). Updated by /moai sync on 2026-11-27 for SPEC-MODULE-001 (state at 6cdf8af). Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (state at 5ee6eef). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (state at 36d8f33).

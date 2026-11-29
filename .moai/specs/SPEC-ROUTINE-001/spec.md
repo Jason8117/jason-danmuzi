@@ -1,8 +1,8 @@
 ---
 id: SPEC-ROUTINE-001
 title: "반복 알림과 바로 열기 — 서버 반복 정의, 기기 로컬 알림, 누르면 앱·사이트 열기"
-version: "0.1.2"
-status: in-progress
+version: "0.1.3"
+status: implemented
 created: 2026-11-29
 updated: 2026-11-29
 author: jason
@@ -25,6 +25,7 @@ related_specs: [SPEC-PLACE-001, SPEC-ASSIST-001, SPEC-SHELL-001, SPEC-STORE-001,
 | 0.1.0 | 2026-11-29 | jason (manager-spec) | 최초 작성(draft). 에픽 EPIC-KOLBI-APP의 여섯째 SPEC. 에픽 개요 §4.2, 03 F-ROUT-01·02·SC-05·흐름 3·§7, 04 SCR-H06·T07·CMP-24·25·§9.1·§13.3, 10 가정 A-4, 설계서 §4.4·§3.4를 전체 문서로 씀. 로컬 알림 패키지는 공식 문서로 확인함(`research.md` R1). base `7ba82e1`(PLACE-001 병합 직후). 실행 순서는 PLACE-001 다음(에픽 §2, 12 R-5) |
 | 0.1.1 | 2026-11-29 | jason (manager-spec) | 소유자가 OD-1~OD-12를 권장값 그대로 확정한 것을 반영(§5 상태 문장, `progress.md`). plan-audit 1차(FAIL 0.84) 지적 D1~D16·S7 반영: 여는 주소 규칙을 허용 목록 방식으로 바꾸고 거절 scheme을 넓힘(D7), 알림 권한 "물었음"을 앱 저장값으로 정함(D9.3), 일정 글자 형식 통일과 `scheduleLabel` 표(D6.1), 변경 연산 전체 직렬화(D2), Riverpod 자동 재시도 끄기(D8.1), 위젯 시험 확인을 M4 첫 작업으로, 매주 창·60개 자르기 기준(D4·D5), 비서 규칙의 요일 묶음·조사·12시(D10), 목록 확인 실패 때 열지 않음(REQ-021), `routines` 없는 조립은 경로 미등록(D1), 같은 파일 경로 기동 거절(D2), 빈 `openUrl`은 `null`(D1.1), `cancelAll` 확인(M6), OD-1 빌드 주장 정정, 가리기 정규식 수정(D6). REQ·AC 수 변화 없음(24/24) |
 | 0.1.2 | 2026-11-29 | jason (manager-spec) | plan-audit 2차(PASS-with-debt 0.91) 지적 N1~N10 반영: 거절 목록에서 `https`를 빼고 `facetime-prompt`·`facetime-audio-prompt`를 더함(D7), 실제 반복 파일 경로를 `loadConfig`가 계산해 기본 경로 충돌도 거절(D2), 비서 규칙의 날 말·독립 낱말 `반`·예시 열여섯 줄(D10), 알림으로 켜진 정상 경로 시험(AC-021), iOS 반복과 기기 시간대 확인 항목(M6), 낱말·명령 정리. REQ·AC 수 변화 없음(24/24) |
+| 0.1.3 | 2026-11-29 | jason (manager-docs) | sync 기록. run(M1~M7, `5477bc9`~`36d8f33`) 결과 AC 24/24 PASS(AC-005는 빚 있는 PASS: 조립 전체가 아니라 `loadConfig` → 저장소 → 서비스와 격리 서버 1회 실행으로 확인). 설계와 다른 점 하나: 맞추기의 "모두 지우기"는 `cancelAllPendingNotifications()` 뒤 다시 걸기로 구현(`cancelAll`·id별 `cancel`은 떠 있는 알림까지 지움, `design.md` D5의 뜻을 지키는 방법). 소유자 화면 검토(2026-11-29) 메모 셋과 후속 SPEC(가칭 AUTOPILOT-001) 결정은 `progress.md` §E.4. 남은 확인(Android 빌드의 SDK 37, 실기기 알림)은 `acceptance.md` 잔여 위험 sync 주석. 요구사항·인수 기준 본문은 바꾸지 않음 |
 
 ## 1. 배경과 목적
 

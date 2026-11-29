@@ -13,10 +13,10 @@
 | `@fastify/formbody` ^9.0.2 | `http/app.ts` |
 | `@fastify/websocket` ^11.3.7 | `http/app.ts` (`/v1/stream`, `/kat/media`, `maxPayload` 1MiB) |
 | `ws` ^8.23.0 | `providers/realtimeBridge.ts`(OpenAI Realtime 클라이언트), `providers/kat/katProvider.ts`(타입) |
-| `zod` ^4.6.7 | `config.ts`, `http/schemas.ts`, `http/app.ts`(`ZodError`), `brain/openaiBrain.ts`, `places/kakaoLocalPlaceSearch.ts`(카카오 응답 스키마, SPEC-PLACE-001) |
-| Node 내장 | `node:crypto`(UUID, HMAC, `timingSafeEqual`), `node:fs/promises`, `node:events`, `node:stream`, `node:timers/promises` |
+| `zod` ^4.6.7 | `config.ts`, `http/schemas.ts`, `http/app.ts`(`ZodError`), `brain/openaiBrain.ts`, `places/kakaoLocalPlaceSearch.ts`(카카오 응답 스키마, SPEC-PLACE-001), `routines/routineStore.ts`(저장 파일 항목 스키마, SPEC-ROUTINE-001) |
+| Node 내장 | `node:crypto`(UUID, HMAC, `timingSafeEqual`; `routines/routineService.ts`의 `randomUUID`), `node:fs/promises`(`routines/routineStore.ts` 포함), `node:path`(`config.ts`의 반복 파일 경로 계산, SPEC-ROUTINE-001), `node:events`, `node:stream`, `node:timers/promises` |
 
-OpenAI, KAT Cloud, 카카오 로컬은 SDK 없이 전역 `fetch`와 `ws`로 호출한다(`openaiBrain.ts`, `katProvider.ts`, `places/kakaoLocalPlaceSearch.ts` — 카카오 어댑터는 `fetch`를 주입받아 시험에서 가짜를 쓴다). 새 서버 패키지 의존은 없다(SPEC-PLACE-001).
+OpenAI, KAT Cloud, 카카오 로컬은 SDK 없이 전역 `fetch`와 `ws`로 호출한다(`openaiBrain.ts`, `katProvider.ts`, `places/kakaoLocalPlaceSearch.ts` — 카카오 어댑터는 `fetch`를 주입받아 시험에서 가짜를 쓴다). 새 서버 패키지 의존은 없다(SPEC-PLACE-001, SPEC-ROUTINE-001).
 
 ### 앱
 
@@ -27,11 +27,14 @@ OpenAI, KAT Cloud, 카카오 로컬은 SDK 없이 전역 `fetch`와 `ws`로 호�
 | `http` ^1.6.0 | `packages/kolbi_core/lib/src/network/api_client.dart` (앱 `core/network/api_client.dart`는 다시 내보내기) |
 | `web_socket_channel` ^3.0.3 | `packages/kolbi_core/lib/src/network/live_channel.dart` (앱 `core/network/live_channel.dart`는 다시 내보내기) |
 | `share_plus` ^13.3.1 | `features/calls/presentation/widgets/follow_up_actions.dart`(요약 공유, `.ics` 캘린더 파일 공유; SPEC-FOLLOWUP-001 OD-1) |
-| `shared_preferences` ^2.5.6 | `main.dart`, `core/config/app_settings.dart`, `features/assistant/assistant_screen.dart`(Android 음성 인식 서비스 안내 본 여부 `androidSpeechServiceNoticeAcknowledged`, `sharedPreferencesProvider`로) |
+| `shared_preferences` ^2.5.6 | `main.dart`, `core/config/app_settings.dart`, `features/assistant/assistant_screen.dart`(Android 음성 인식 서비스 안내 본 여부 `androidSpeechServiceNoticeAcknowledged`, `sharedPreferencesProvider`로), `features/routines/routines_controller.dart`(알림 권한 물었음 `routines.notificationAsked`, `sharedPreferencesProvider`로, SPEC-ROUTINE-001) |
 | `speech_to_text` ^7.5.0 | `features/assistant/speech/platform_speech_recognizer.dart`만(기기 음성 인식, SPEC-ASSIST-001; BSD 3-Clause) |
 | `permission_handler` ^13.0.2 | `features/assistant/speech/platform_speech_recognizer.dart`만(마이크·음성 인식 권한, 앱 설정 열기; MIT) |
 | `geolocator` ^14.1.2 | `features/places/location/platform_location_reader.dart`만(대략 위치 한 번, 위치 권한, 앱 설정 열기; MIT, SPEC-PLACE-001). 장소 기능은 `permission_handler`를 쓰지 않는다. `kolbi_core`·`kolbi_ui`는 위치 패키지를 모른다 |
-| `intl` ^0.20.3 | `main.dart`(`initializeDateFormatting('ko')`), 형식 처리 |
+| `flutter_local_notifications` 22.3.3 | `features/routines/alarms/platform_notification_scheduler.dart`만(기기 로컬 알림 예약·누름·권한 확인; BSD 계열, SPEC-ROUTINE-001) |
+| `timezone` 0.11.2 | 같은 파일만(`Asia/Seoul` `TZDateTime`; BSD 계열). `kolbi_core`는 쓰지 않는다 |
+| `url_launcher` 6.3.3 | `features/routines/alarms/platform_url_opener.dart`만(알림을 눌렀을 때 주소 열기; BSD 계열). 세 패키지 모두 `kolbi_core`·`kolbi_ui`·위젯 시험에는 없다 |
+| `intl` ^0.20.3 | `main.dart`(`initializeDateFormatting('ko')`), 형식 처리, `features/routines/routine_detail_screen.dart`(다음 알림 날짜) |
 | `material_ui` ^1.1.0 | 위젯 전반(`package:material_ui/material_ui.dart`), `packages/kolbi_ui` |
 
 ### 공용 패키지 (SPEC-MODULE-001, 루트 `pubspec.yaml` 워크스페이스)
@@ -54,6 +57,16 @@ flowchart TD
   index --> http[http/app.ts]
   index --> store[store/taskStore.ts]
   index --> logger[logger.ts]
+  index --> rstore[routines/routineStore.ts]
+  container --> rservice[routines/routineService.ts]
+  container --> rstore
+  rservice --> events
+  rservice --> rtypes[routines/types.ts]
+  http --> rservice
+  http --> rtypes
+  schemas --> ropen[routines/openUrl.ts]
+  events --> rtypes
+  rstore --> rtypes
   container --> brain[brain/*]
   container --> providers[providers/*]
   container --> service[services/callService.ts]
@@ -117,6 +130,16 @@ flowchart TD
   placeShell --> placesRepo[kolbi_core PlacesRepository]
   placesRepo --> api
   places --> location[places/location 포트 + 어댑터]
+  router --> routines[features/routines]
+  main --> routineShell[shell/routine_feed]
+  tabs --> routineShell
+  assistant --> routineShell
+  routines --> routineShell
+  routineShell --> controller
+  routineShell --> routinesRepo[kolbi_core RoutinesRepository]
+  routinesRepo --> api
+  routines --> alarms[routines/alarms 포트 + 어댑터]
+  alarms --> notif[flutter_local_notifications · timezone · url_launcher]
   location --> geo[geolocator]
   speech --> plugins[speech_to_text · permission_handler]
   screens --> feed
@@ -143,8 +166,8 @@ flowchart TD
 - `presentation/home_screen.dart`가 `data/calls_repository.dart`를 직접 import한다(`LiveChannel`은 `kolbi_core` 배럴로).
 - SPEC-SHELL-001 이후 라우터는 `shell/app_router.dart`에 있고, 셸이 `features/` 화면을 모아 등록한다. `core/router/app_router.dart`는 `routerProvider`를 다시 내보내는 파일로만 남았으며, `architecture_test.dart`가 이 파일 하나만 `core` 밖을 가리키도록 고정한다. 업무·기록·내 정보 기능은 `shell/`(공급자·이동 함수)을 가져오고, `shell/task_feed.dart`·`kind_registration.dart`가 `features/calls`를 가져온다.
 - `packages/kolbi_ui/lib/src/widgets/common.dart`가 `kolbi_core` 배럴을 import한다(오류가 `ApiException`이면 `userMessage`를 보여 주기 위해서다, `common.dart:269`). 허용된 방향(`kolbi_ui → kolbi_core`)이다.
-- 기능 간 의존은 없다. SPEC-PLACE-001의 장소 선택은 비서·통화 기능을 가져오지 않고 저장소·위치를 `shell/place_search.dart`로 받으며, 비서는 장소 선택을 경로 이름(`openAssistantPlaces`)으로만 연다. SPEC-ASSIST-001의 비서도 `features/calls`의 접수·템플릿을 직접 가져오지 않고 `shell/request_intake.dart`를 거친다(`shell/task_feed.dart`와 같은 방식). 마지막 1건(`settings_screen.dart` → `calls`의 `trust_notice.dart`)은 SPEC-SHELL-001이 신뢰 안내를 `core/widgets/trust_notice.dart`로 옮겨 풀었고(`settings_screen.dart:8`), `app/test/architecture_test.dart` 허용 목록은 비어 있다.
+- 기능 간 의존은 없다. SPEC-PLACE-001의 장소 선택은 비서·통화 기능을 가져오지 않고 저장소·위치를 `shell/place_search.dart`로 받으며, 비서는 장소 선택을 경로 이름(`openAssistantPlaces`)으로만 연다. SPEC-ROUTINE-001의 반복 기능도 비서·통화 기능을 가져오지 않는다. 업무 탭과 비서는 반복 묶음·시트를 `shell/routine_feed.dart`의 다시 내보내기로 받고, 셸 다리가 `features/calls`의 실시간 메시지 방송(`liveMessagesProvider`)에서 반복 이벤트만 넘긴다(작업 이벤트 처리 코드는 그대로). SPEC-ASSIST-001의 비서도 `features/calls`의 접수·템플릿을 직접 가져오지 않고 `shell/request_intake.dart`를 거친다(`shell/task_feed.dart`와 같은 방식). 마지막 1건(`settings_screen.dart` → `calls`의 `trust_notice.dart`)은 SPEC-SHELL-001이 신뢰 안내를 `core/widgets/trust_notice.dart`로 옮겨 풀었고(`settings_screen.dart:8`), `app/test/architecture_test.dart` 허용 목록은 비어 있다.
 
 ---
 
-Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-MODULE-001 (state at 6cdf8af). Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91).
+Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-MODULE-001 (state at 6cdf8af). Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (state at 36d8f33).

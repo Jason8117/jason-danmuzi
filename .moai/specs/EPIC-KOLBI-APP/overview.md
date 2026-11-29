@@ -1,6 +1,6 @@
 # 에픽 EPIC-KOLBI-APP — 콜비 앱의 모듈화와 확장 기반
 
-작성: 2026-11-26, jason (manager-spec). 상태: 계획 단계(SPEC-MODULE-001 `implemented`(2026-11-27), DESIGN-001 `implemented`(2026-11-27), SHELL-001 `implemented`(2026-11-27), ASSIST-001 `completed`(2026-11-28), PLACE-001 `completed`(2026-11-28), 나머지 세 SPEC은 요약만 있음). plan-audit 1차(2026-11-26): MODULE 0.77·SHELL 0.70·ASSIST 0.71 모두 FAIL → 반영 후 2차 대기, DESIGN-001은 SHELL에서 나뉘어 새로 씀.
+작성: 2026-11-26, jason (manager-spec). 상태: 계획 단계(SPEC-MODULE-001 `completed`(2026-11-27), DESIGN-001 `completed`(2026-11-27), SHELL-001 `completed`(2026-11-27), ASSIST-001 `completed`(2026-11-28), PLACE-001 `completed`(2026-11-28), ROUTINE-001 `implemented`(2026-11-29), 나머지 두 SPEC은 요약만 있음. MODULE·DESIGN·SHELL은 각 spec frontmatter가 이미 `completed`인데 이 줄과 §2 표가 늦게 갱신되어 2026-11-29 ROUTINE-001 sync에서 맞춤). plan-audit 1차(2026-11-26): MODULE 0.77·SHELL 0.70·ASSIST 0.71 모두 FAIL → 반영 후 2차 대기, DESIGN-001은 SHELL에서 나뉘어 새로 씀.
 
 개정: 2026-11-26 디자인 검토 반영(`docs/planning/06_DESIGN_DECISIONS.md`). 3탭 → 5칸 셸, Midnight Indigo 토큰, SPEC-ASSIST-001 추가(SPEC 6개 → 7개), 공통 결정 D-13~D-15.
 
@@ -35,14 +35,15 @@ SPEC-MODULE-001 ──► SPEC-DESIGN-001 ──► SPEC-SHELL-001 ──► SPE
 
 | 차수 | SPEC | 상태 | 우선순위 | `depends_on` | 문서 | Tier(예상) |
 |---|---|---|---|---|---|---|
-| 1 | SPEC-MODULE-001 워크스페이스와 패키지 분리 | implemented(0.2.2, 2026-11-27) | High | SPEC-UX-001(sync 완료) | spec·plan·acceptance·progress | M |
-| 2 | SPEC-DESIGN-001 Midnight Indigo 디자인 시스템(토큰·Pretendard·상태 칩 범주·선 카드) | implemented(0.2.1, 2026-11-27) | High | SPEC-MODULE-001 | spec·plan·acceptance·progress | M |
-| 3 | SPEC-SHELL-001 5칸 셸·작업 종류 등록부·업무 실행 단계 | implemented(0.3.2, 2026-11-27) | High | SPEC-MODULE-001, SPEC-DESIGN-001 | spec·plan·acceptance·design·research·progress | L |
+| 1 | SPEC-MODULE-001 워크스페이스와 패키지 분리 | completed(0.2.2, 2026-11-27) | High | SPEC-UX-001(sync 완료) | spec·plan·acceptance·progress | M |
+| 2 | SPEC-DESIGN-001 Midnight Indigo 디자인 시스템(토큰·Pretendard·상태 칩 범주·선 카드) | completed(0.2.1, 2026-11-27) | High | SPEC-MODULE-001 | spec·plan·acceptance·progress | M |
+| 3 | SPEC-SHELL-001 5칸 셸·작업 종류 등록부·업무 실행 단계 | completed(0.3.2, 2026-11-27) | High | SPEC-MODULE-001, SPEC-DESIGN-001 | spec·plan·acceptance·design·research·progress | L |
 | 4 | SPEC-ASSIST-001 AI 비서와 받아쓰기 | completed(0.3.1, 2026-11-28) | High | SPEC-SHELL-001, SPEC-DESIGN-001 | spec·plan·acceptance·progress | M |
 | 5 | SPEC-PLACE-001 장소 찾기 | completed(0.2.1, 2026-11-28) | High | SPEC-ASSIST-001 | spec·plan·acceptance·design·research·progress | L(예상 M보다 큼: 서버 새 모듈·외부 어댑터·새 경로 + 앱 새 기능·새 의존, 계획 49개 파일) |
-| 6 | SPEC-ROUTINE-001 반복 알림과 바로 열기 | 요약(§4.2) | Medium | SPEC-SHELL-001(실행은 PLACE-001 다음) | 이 문서 | M |
+| 6 | SPEC-ROUTINE-001 반복 알림과 바로 열기 | implemented(0.1.3, 2026-11-29) | Medium | SPEC-SHELL-001(실행은 PLACE-001 다음) | spec·plan·acceptance·design·research·progress | L(예상 M보다 큼: 서버 새 모듈·저장 파일·경로 여섯·이벤트 둘 + `kolbi_core` 순수 함수 + 앱 새 기능·새 의존 셋·플랫폼 설정, 55개 파일) |
 | 7 | SPEC-HUB-001 허브·A2A 포트와 인증 경계 | 요약(§4.3) | Medium | SPEC-PLACE-001 | 이 문서 | L |
 | 8 | SPEC-SDK-001 SDK 최소 범위 | 요약(§4.4) | Medium | SPEC-HUB-001 | 이 문서 | L |
+| — | SPEC-AUTOPILOT-001(가칭) 부탁에서 통화까지 단계 줄이기 | 예정(아직 쓰지 않음, §4.5) | — | SPEC-ROUTINE-001 PR 병합 뒤 | 이 문서 | — |
 
 순서 이유는 `docs/product/12_IMPLEMENTATION_PLAN.md` §1.1. 5~8차 SPEC은 앞 SPEC이 끝난 뒤 이 문서의 요약을 바탕으로 전체 문서를 쓴다.
 
@@ -91,6 +92,10 @@ SPEC-MODULE-001 ──► SPEC-DESIGN-001 ──► SPEC-SHELL-001 ──► SPE
 ### 4.4 SPEC-SDK-001 — SDK 최소 범위 (Medium, `depends_on: SPEC-HUB-001`)
 
 자체 앱이 이미 쓰는 패키지를 헤드리스·임베디드 SDK의 공개 표면으로 다듬는다(설계서 §6.1, §7). `kolbi_core`: `KolbiClient`(intake, 작업 만들기·조회·계획 승인·취소·승인 응답, `watchTask`, `capabilities`), `AuthTokenProvider`와 `StaticTokenProvider`(앱이 쓰며 요청 헤더는 지금과 같아야 함), 봉인된 이벤트 타입, `KolbiException`, 앱과 공유하는 버전 병합 함수. 서버 `platform` 모듈: `/platform/v1` 최소 경로(capabilities, sandbox sdk-sessions, intake, tasks, approve-plan, cancel, approvals, event-tickets, events), `PLATFORM_API_ENABLED` 기본 꺼짐, `server/specs/openapi.platform.v1.yaml`과 응답 대조 계약 테스트, 다른 principal의 자원은 404. `kolbi_ui`: 승인 카드를 콜백을 받는 `KolbiApprovalCard`로 추출하고 앱도 같은 위젯을 쓴다(기존 승인 카드·접근성 테스트가 수정 없이 통과), `KolbiTaskFlow`, `ThemeExtension` 기반 Theme Override(색·글꼴·모서리, Orb 스타일)와 대비 경고(설계서 §7.2, 06 DR-13). `examples/host_app`: 비밀 없이 시뮬레이터와 가짜 BFF로 흐름을 열고 결과를 받는 최소 앱과 위젯 테스트. 패키지별 `CHANGELOG.md`와 semver 0.x 정책. 외부 파트너 노출, 웹훅, 호스티드 애드온, 네이티브 SDK는 범위 밖이다.
+
+### 4.5 SPEC-AUTOPILOT-001(가칭) — 부탁에서 통화까지 단계 줄이기 (예정, 2026-11-29 소유자 결정)
+
+SPEC-ROUTINE-001 화면 검토(2026-11-29)에서 소유자가 "누르는 단계가 많다"고 보고, 이 PR 뒤 별도 SPEC으로 하기로 정했다. 방향만 적는다(SPEC 문서는 아직 쓰지 않음): 계획 카드 확인과 장소 선택 단계를 짧은 카운트다운과 [취소]/[수정]으로 바꾸어 사용자가 손대지 않으면 그대로 진행한다. 통화 중 돈·약정 승인(D-7)은 그대로 두며 줄이지 않는다. 순서(HUB-001과의 앞뒤)와 Tier는 그 SPEC의 계획 단계에서 정한다.
 
 ## 5. 에픽 밖(후속)
 

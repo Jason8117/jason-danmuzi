@@ -239,6 +239,11 @@ git diff <run_start_sha> -- app/test/ server/src/http/app.test.ts server/src/arc
 - 브라우저 앱 주소(예: `googlechrome://`)는 앱 주소로 허용되므로, `http` 거절을 돌아 평문 http 사이트가 열릴 수 있다. 막을지는 소유자가 정한다.
 - `ROUTINES_FILE`과 `DATA_FILE`의 같은 경로 검사는 `path.resolve` 비교라 심볼릭 링크로 같은 파일을 가리키는 경우는 막지 못한다.
 - Android `cancelAll`이 떠 있는 알림도 지운다면 M6에서 id별 `cancel`로 바꾼다. 바꾸기 전 빌드에서는 시작 맞추기가 아직 누르지 않은 알림을 지울 수 있다.
+- (sync 주석 2026-11-29) 위 `cancelAll` 항목은 M6에서 정리됐다. 소스 확인 결과 `cancelAll()`과 id별 `cancel(id)`가 모두 이미 떠 있는 알림까지 지우므로, `replaceAll`은 예약만 지우는 `cancelAllPendingNotifications()` 뒤 계획 전부 걸기로 구현했다(`progress.md` §E.2 M6 첫 작업 (4)). 떠 있는 알림은 맞추기가 건드리지 않는다.
+- (sync 주석 2026-11-29) Android debug 빌드(`flutter build apk --debug`)는 이 SPEC 전부터 있던 `permission_handler_android`가 `compileSdk` 37을 요구해 실패한다(설치된 SDK는 35·36). 새 패키지 셋은 원인이 아니고 `pubspec.lock`에서 그 패키지의 판은 `main`과 같다. 그래서 이 SPEC의 Android 쪽(재부팅 수신기·디슈가링·부정확 알람)은 빌드로 확인하지 못했다. SDK 37 설치와 `permission_handler` 판 조정 가운데 고르는 일은 소유자 결정으로 남는다.
+- (sync 주석 2026-11-29) UIScene 앱에서 앞에서 누름·알림으로 켜짐, iOS 기기 시간대가 서울이 아닐 때의 반복 시각은 소스로만 확인했다(`progress.md` §E.2 M6 첫 작업 (3)·(5)). 실기기 확인으로 남는다.
+- (sync 주석 2026-11-29) 서버 `routines/` 모듈의 커버리지는 재지 못했다(vitest 커버리지 공급자 없음). 앱 반복 기능은 82.4%(플랫폼 어댑터 둘을 빼면 94.8%), `kolbi_core` 반복 파일은 98.7%다.
+- (sync 주석 2026-11-29) 연습 모드(휴리스틱 두뇌)에서 비서 계획 문장이 요청한 시각 없이 "요청한 날짜와 시간에"로만 나온다(소유자 화면 검토). 이 SPEC의 범위 밖이며 연습 모드에만 해당한다. 실제 통화는 목표 문장을 받는 OpenAI 두뇌가 계획을 쓰므로 소유자가 고치지 않기로 했다.
 
 ## 완료 정의 (Definition of Done)
 
@@ -251,3 +256,10 @@ git diff <run_start_sha> -- app/test/ server/src/http/app.test.ts server/src/arc
 - [ ] 소유자 확인 1건: 실기기(Android 또는 iOS 한 대)에서 매일 반복을 2분 뒤로 만들어 알림이 오고, 잠금 화면 글이 "{제목} 시간이에요"이며, 누르면 정한 https 주소가 열림. 멈춘 뒤 다음 회차가 오지 않음. Android면 몇 분 늦었는지 기록
 - [ ] 서식은 변경 파일에만 적용
 - [ ] sync-phase 문서 항목(`plan.md` §G)이 manager-docs에 넘겨짐
+
+sync 주석(2026-11-29, 본문 기준은 바꾸지 않음):
+
+- run 결과 AC-001 ~ AC-024 모두 PASS(`progress.md` §E.2 AC 표, §E.3). AC-005는 빚 있는 PASS다. (1)의 "조립해서"는 `createContainer`·`buildApp` 전체가 아니라 `loadConfig` → `JsonFileRoutineStore.open(config.routinesFile)` → `RoutineService`로 시험했고, 실제 기동 경로는 M3의 격리 서버 1회 실행(`CALL_PROVIDER=simulated`, 임시 `DATA_FILE`, 포트 18791)으로 확인했다.
+- RED 원문은 M1~M7 모두 있다(`red/{m1_core,m2_server,m3_server,m4_app,m5_app,m5_app2,m6_app,m7_app}_red.txt`). AC-019 (1)~(3)과 `kolbi_core` 값 객체 시험은 test-after다.
+- 기존 시험 변경은 AC-024 표의 두 행(`app/test/architecture_test.dart` +77, `server/src/architecture.test.ts` +53, 더하기만)뿐이다.
+- 남은 소유자 확인: 실기기 알림 1건(잠금 화면 글, https 열기, 멈춘 뒤 안 옴, Android 지연), Android 빌드(SDK 37 또는 `permission_handler` 판), UIScene 누름·시작 누름, iOS 기기 시간대. 상태는 `progress.md` §E.4 `owner_checks_pending`에 있다.
