@@ -192,9 +192,8 @@ cd app && flutter build apk --debug               -> BUILD FAILED: ':permission_
 run_complete_at: 2026-11-29
 run_start_sha: bb081a8
 code_base_sha: 7ba82e1
-run_commit_sha: 36d8f33          # 마지막 구현 커밋. 이 절을 담은 커밋은 증거 기록용
-milestone_commits: [5477bc9 (M1), 35f4a2e (M2), d55c9f2 (M3), 18b6ccd (M4), 4c1abfa (M5), 04d909a (M6), 36d8f33 (M7)]
-spec_version: 0.1.2
+# run_commit_sha·milestone_commits는 §E.4 블록에 한 번만 둠(sync 감사 1차 S4: 키 중복 정리)
+spec_version: 0.1.3
 pushed: false
 run_status: complete
 ac_pass_count: 24                # AC-005는 PASS-WITH-DEBT(조립 전체가 아닌 config→store→service로 시험)
@@ -230,7 +229,7 @@ owner_checks_pending: ["실기기 알림 1건(잠금 화면 글·https 열기·�
 
 ```yaml
 sync_complete_at: 2026-11-29
-sync_commit_sha: pending-backfill   # 이 sync 커밋은 자기 SHA를 적을 수 없음. `git log -1 --format=%h -- .moai/specs/SPEC-ROUTINE-001/progress.md`로 읽음
+sync_commit_sha: e8d8eeb   # sync 커밋(감사 1차 후속에서 채움)
 sync_status: implemented   # sync 감사 통과 뒤 오케스트레이터가 completed로 올림(소유자 규칙)
 run_start_sha: bb081a8   # bb081a876e38f4e4e3497e45c888b3a0e0e3a163, 계획 커밋. 코드 기준선은 부모 7ba82e1
 run_commit_sha: 36d8f33   # 마지막 구현 커밋(M7). 그 뒤 c63149f는 run 증거 기록 커밋이며 이 sync 커밋 직전 HEAD
@@ -282,7 +281,7 @@ known_limits:
   - "29~31일 반복은 다음 두 회차만 예약되어 앱을 두 달 넘게 열지 않으면 그 뒤 회차가 빠질 수 있음"
   - "앱이 꺼진 동안 다른 기기에서 지운 반복이 한 번 더 울릴 수 있음(누르면 열지 않고 T07)"
   - "비서의 알림 부탁 판단은 고정 낱말 규칙(OD-3). 놓치면 업무 탭에서 직접 만듦"
-  - "여는 주소 규칙은 서버(WHATWG URL)와 앱(Dart Uri) 해석기가 달라 공유 표(29줄) 밖의 특이 입력에서 갈릴 수 있음. 브라우저 앱 주소(googlechrome:// 등)는 허용되어 http 거절을 돌 수 있음(소유자 판단 항목)"
+  - "여는 주소 규칙은 서버(WHATWG URL)와 앱(Dart Uri) 해석기가 달라 공유 표(29줄, 감사 1차 S3 뒤 33줄) 밖의 특이 입력에서 갈릴 수 있음. 브라우저 앱 주소(googlechrome:// 등)는 허용되어 http 거절을 돌 수 있음(소유자 판단 항목)"
   - "ROUTINES_FILE과 DATA_FILE 같은 경로 검사는 path.resolve 비교라 심볼릭 링크는 막지 못함"
   - "웹은 로컬 알림을 걸 수 없음(반복 관리만 되고 안내 줄이 보임)"
   - "알림으로 켜졌을 때 목록이 2초 안에 오지 않으면 주소를 열지 않고 T07만 엶"
@@ -315,5 +314,33 @@ plan_g_items:
   README.md: "「반복 알림」(만드는 길 둘, 잠금 화면 문구, 여는 주소, 알림 권한, 웹, Android 지연, 저장 파일과 ROUTINES_FILE), 화면 구성의 반복 묶음, 웹 검토 때 저장된 서버 주소 지우기, 폴더 트리"
   server/.env.example: "run에서 이미 바뀜(B.1): 주석 처리한 ROUTINES_FILE과 기본값·같은 경로 거절 설명. sync 변경 없음"
 project_docs_synced: [README.md, .moai/project/structure.md, .moai/project/tech.md, .moai/project/codemaps/modules.md, .moai/project/codemaps/entry-points.md, .moai/project/codemaps/dependencies.md, .moai/project/codemaps/data-flow.md, docs/product/11_ARCHITECTURE.md, docs/product/10_PRODUCT_PLAN.md, docs/planning/03_SERVICE_FEATURE_PLAN.md, docs/planning/04_DESIGN_PLAN.md, .moai/specs/EPIC-KOLBI-APP/overview.md]
-sync_audit: pending
+sync_audit: "1차 PASS-with-debt 88.2"   # .moai/reports/sync-audit/SPEC-ROUTINE-001-audit-1.md (비가중 87.9, 가중 88.2). S1~S4는 아래 후속 기록
 ```
+
+### §E.4 후속 — sync 감사 1차 (2026-11-29)
+
+감사 1차(`.moai/reports/sync-audit/SPEC-ROUTINE-001-audit-1.md`) 결과는 PASS-with-debt, 가중 조화 평균 88.2(비가중 87.9)다. 반드시 고칠 것은 없었고, 소유자 결정("전부 고치고 PR")에 따라 고치기를 권한 S1~S4를 모두 고쳤다. REQ·AC 본문과 spec `status`는 바꾸지 않았다(완료 표시는 오케스트레이터가 함).
+
+| ID | 고친 것 | RED 증거 | 커밋 |
+|---|---|---|---|
+| S1 | 맞추기를 `RoutinesController` 안에서 한 줄로 세움. 앞 맞추기가 끝나기 전에 들어온 목록은 기다리고, 기다리는 동안 더 새 목록이 오면 마지막 것만 적용(밀려난 계획은 건너뜀). 가짜 예약기에 더하기만 한 `hold` 문(한 번에 하나씩 거는 어댑터 흉내)과 시험 "overlapping reconciles leave only the latest plan" | 고치기 전: 지운 `r2`의 요청 3개가 예약에 남음(`Expected: []`) — `red/audit1_s1_reconcile_overlap.txt` | `134b928` |
+| S2 | `reminderTextFor`가 전각 숫자(`０`~`９`)를 숫자로 보고, 숫자 사슬 구분자에 `,`·전각 하이픈을 더하고, `원` 없는 `5만`·`3천`·`1억` 꼴도 금액으로 지움. D6 표에 네 줄 추가 | 고치기 전 네 입력 모두 숫자가 남음(`5만 3천원 결제` → `5만 결제 시간이에요` 등) — `red/audit1_s2_reminder_masking.txt` | `e73d1b8` |
+| S3 | 서버와 `kolbi_core` 둘 다 `https` 권한 부분의 `%`와 65535를 넘는 포트를 해석 전 글자 검사로 거절. 네 입력을 두 공유 표에 같이 더함(33줄, 입력 34개). 서버 판정은 네 입력 모두 그대로 거절. 부수 효과: `https://a%41.com`도 두 쪽 모두 거절로 같아짐 | 고치기 전 `kolbi_core`는 네 입력 모두 `allowed`, 서버는 모두 거절 — `red/audit1_s3_open_url_core.txt`, `red/audit1_s3_open_url_server.txt` | `61e0a3d` |
+| S4 | §E.3 블록의 중복 키 `run_commit_sha`·`milestone_commits`를 지우고(§E.4에 한 번만), `spec_version`을 0.1.3으로. §E.4의 `sync_commit_sha`를 `e8d8eeb`로 채우고 `sync_audit`을 기록. design.md D6·D7 예시 표에 새 줄과 주석 | 해당 없음(문서) | 이 문서 커밋 |
+
+RED 원문 경로는 모두 `.moai/state/verify/SPEC-ROUTINE-001/red/` 아래다(`.moai/state`는 git 무시 대상이라 저장소에 올라가지 않음).
+
+후속 뒤 확인(HEAD `61e0a3d` 트리):
+
+```
+npm --prefix server test            -> Test Files 23 passed (23) / Tests 469 passed (469)
+npm --prefix server run typecheck   -> exit 0
+cd app && flutter test              -> 00:19 +179: All tests passed!   (+1: S1 겹침 시험)
+cd app && flutter analyze           -> 1 issue found. (기준선 info test/support/fakes.dart:54:5)
+cd packages/kolbi_core && dart test -> 00:00 +46: All tests passed!  (표 줄은 기존 시험 안에 더함)
+cd packages/kolbi_core && dart analyze -> No issues found!
+cd packages/kolbi_ui && flutter test -> 00:01 +72: All tests passed!
+dart test (루트)                     -> 00:00 +2: All tests passed!
+```
+
+남은 정보 항목(감사가 "고치지 않아도 됨"으로 둔 것)은 그대로다: 깨진 `routines.json` 기동 오류에 파일 앞부분이 실림, 배열이 아닌 JSON을 빈 목록으로 봄, 플러그인이 합치는 `VIBRATE`, 작업·반복이 모두 없을 때 [반복 알림 만들기]가 보이지 않음, 끝에 붙은 `​`·동형 문자 주소 허용.
