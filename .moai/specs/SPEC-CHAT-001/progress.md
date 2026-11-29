@@ -72,9 +72,95 @@ committed: false    # 계획 산출물은 아직 커밋하지 않음
 - GREEN: `place_search_screen.dart`에서 `_autoPicked`, `_userActs`와 그 증가·비교, `onPointerDown` 감싸기, `_maybeAutoPick`, `currentServerInfo` 호출, 쓰지 않게 된 import 둘(`app_settings.dart`, `server_info.dart`)을 지움. `Listener`를 벗기면서 들여쓰기가 바뀌어 줄 수가 크게 보인다(동작 변경은 자동 고르기 삭제뿐).
 - 검증: `flutter test` → `00:20 +237: All tests passed!`(`m4_app_test.txt`), `flutter analyze` 기준선 1건만.
 
+### M5 — SCR-A02 삭제, 접근성, 남은 인수 기준, 연습 서버 시연 대본
+
+- RED: `chat_test.dart`에 M5 묶음 3개를 더한 뒤 실행 → "SCR-A02 is gone"(파일이 아직 있음)과 "every chat card …"(목록 번호 글자 대비 1.17, 360×640·2.0에서 이름 양식 26px 넘침, 시험 쪽 실수 둘 — 0.5초 뒤 "5초" 문장, `paused→resumed` 잘못된 수명 주기 전이) 실패, `red/m5_red.txt`.
+- GREEN: `auto_dial_screen.dart` 삭제, `navigation.dart`의 SCR-A02 이동 함수 넷 삭제, `app_router.dart`의 `assistant-dial`은 화면 없이 `/assistant`로 보내는 redirect만, `routes.dart` 주석. 접근성: 장소 후보 번호를 대비가 맞는 표(primaryContainer)로, `KolbiChatCard`는 머리·상태·본문을 함께 스크롤하고 버튼 줄만 고정, `ChatThread`는 대기 자리와 입력줄을 합쳐 높이의 85% 안에 두고 입력줄을 먼저 잰다(카드가 남은 자리를 씀).
+- 접근성 시험의 범위(정직하게 적음): 네 지침은 800×2400·1.0에서 대화 배치·카드 4종·진행 상태 카드에 대해 통과한다. 360×640·2.0에서는 넘침 없음과 [취소] `hitTestable`만 단언한다. 그 크기에서는 카드 본문이 짧은 스크롤이 되고, 대비 지침이 스크롤 가장자리에서 잘린 글자를 그 아래 버튼 줄(인디고 배경)과 함께 재어 실패한다(실제 글자 색 대비 문제가 아님을 위치 디버그로 확인). `assistant_test.dart`의 몰입형 접근성 시험도 작은 크기에서는 지침을 건너뛰는 같은 나눔이다. AC-022 첫째 줄(네 지침)은 크기를 정하지 않고, 둘째 줄(360×640·2.0)은 넘침과 [취소]만 요구하므로 이 나눔으로 맞춘다.
+- AC-011 넷째 줄에 맞춘 코드 변경: 대화 입력줄의 마이크 단추는 장소 카드의 "사용자 행동"으로 세지 않는다(REQ-019가 꼽는 것은 입력과 명령). 그래서 자동 고르기 대기 중 듣기 시작 → 카운트다운이 멈춤으로 열린다. 마이크는 여전히 세는 카운트다운을 멈춘다.
+- 남은 인수 기준 시험을 더함: AC-007(7자리 번호, 1,001자), AC-009(확인 카드의 `network` 오류), AC-020(두 작업 중 하나만 바뀜, 불러오는 중, 불러오지 못함 — 저장소에 진행 상태 항목을 미리 넣어 확인), AC-011(자동 고르기 대기 중 듣기), AC-013(첫 통화 기기에서 음성 "걸어").
+- 시연 대본 검증: 직접 띄운 연습 서버(`env -i PATH="$PATH" HOME="$HOME" CALL_PROVIDER=simulated PORT=8899 HOST=127.0.0.1 DATA_FILE=<scratchpad>/data.json npx tsx src/index.ts`, 끝난 뒤 종료하고 `lsof -iTCP:8899`·`pgrep`이 빈 출력임을 확인)에 `/v1/config`·`/v1/intake`·`/v1/places/search`·`/v1/tasks`를 보내 응답을 기록했다(`final/demo_server_probe.txt`). 그 응답을 그대로 가짜 저장소에 넣은 위젯 시험 3개("practice-server demo script")가 통과한다. 위젯 시험은 실제 HTTP를 쓰지 못하므로(`TestWidgetsFlutterBinding`) 앱이 실제 서버에 붙은 상태의 화면은 확인하지 않았다.
+
+### 최종 검증(2026-11-29, 출력 전문 `.moai/state/verify/SPEC-CHAT-001/final/`)
+
+| 명령 | 결과(마지막 줄 그대로) |
+|---|---|
+| `cd server && npm test` | `Tests  469 passed (469)`, exit 0 |
+| `git diff --stat 5a008d0 -- server/` | 빈 출력(`lines: 0`) |
+| `cd app && flutter --suppress-analytics test --coverage` | `00:22 +248: All tests passed!`, exit 0 |
+| `cd app && flutter --suppress-analytics analyze` | `1 issue found`(기준선의 `fakes.dart:54` info 하나, 새 경고 없음) |
+| `cd packages/kolbi_core && dart test` / `dart analyze` | `+134: All tests passed!` / `No issues found!` |
+| `cd packages/kolbi_ui && flutter --suppress-analytics test` / `analyze` | `+75: All tests passed!` / `No issues found!` |
+| `cd app && flutter build ios --simulator --debug` | `✓ Built build/ios/iphonesimulator/Runner.app`, exit 0 |
+| `git diff --stat 5a008d0 -- packages/kolbi_core/lib/src/autopilot/` | 빈 출력 |
+| `git diff --name-only 5a008d0 -- */pubspec.yaml` | 빈 출력 |
+| `grep -rn "AutoDialScreen\|openAssistantDial\|editAutoDial\|cancelAutoDial\|replaceAutoDialWithPlan" app/lib` | 빈 출력 |
+| `grep -rn "\.create(" app/lib/features/calls/presentation/chat` | `chat_call_start.dart:38` 한 곳 |
+| `grep -rn "openTask" app/lib/features/calls/presentation/chat` | `task_status_card.dart:76` 한 곳 |
+
+- 바뀐 파일: 코드·시험 33개(새 19, 고침 13, 삭제 1, `plan.md` §B와 같음) + SPEC 문서. 고친 기존 시험 파일은 `assistant_test`·`intake_flow_test`·`places_test`·`shell_test`·`autopilot_test` 다섯뿐(`final/boundary.txt`). `architecture_test.dart`와 §B.8의 손대지 않는 파일은 diff가 빔.
+- 새·고친 앱 파일 줄 커버리지(`final/coverage_new_files.txt`): 합계 1297/1356 = 95.6%. 가장 낮은 것은 `request_intake.dart` 75.0%(감싼 `requestIntake`를 이제 부르는 곳이 없음), `chat_cards.dart` 84.8%(빈 카드 대체 경로). `kolbi_core`의 커버리지는 재지 않았다(도구 없음, 80개 시험이 세 파일을 모두 부름).
+
+### AC 대응 표(23/23)
+
+| AC | 시험(파일: 이름) |
+|---|---|
+| AC-001 | `chat_commands_test.dart`: stored entries 묶음 전부, memory store; `chat_test.dart`: "history and the pending card survive closing the assistant, not the app"(저장소 호출 `add`만, 저장용 항목만, SharedPreferences 키 그대로, 호출 기록 intake·list·create만, 새 앱은 빈 대화) |
+| AC-002 | `assistant_test.dart:160`(수정 없음); `chat_test.dart`: "sending clears the input; working line…"(대화 배치·예시 칩 없음), "history … survive…"(다시 열면 듣기 0회) |
+| AC-003 | `chat_test.dart`: "a new request closes the waiting card…"; `chat_countdown_test.dart`: "cancel and back from an auto-picked place"(저장 항목에 "라 파스타" 없음), "edit from an auto-picked place, then a hand pick…"(시작 요약·`targetName`만 이름); `architecture_test.dart`(수정 없음) |
+| AC-004 | `chat_test.dart`: "reminders first, then the name form, then intake", "sending clears the input…", "a spoken request leaves the input empty", "a new request closes…"; `chat_countdown_test.dart`: "a sentence sent while placing the call changes nothing"; `routines_test.dart:411`(수정 없음) |
+| AC-005 | `chat_test.dart`: "reminders first, then the name form, then intake"(빈 이름 "저장" 되묻기, 저장 키, 안내·방식 값 그대로, intake 1회) |
+| AC-006 | `chat_test.dart`: "branches: countdown, confirm, places, blank, errors"; `chat_countdown_test.dart`: "a settled request counts down…"(2초 대기), "unsettled requests open the confirm card or the place card"; `intake_flow_test.dart:182`(수정 없음) |
+| AC-007 | `chat_test.dart`: "fields, the start rule, and the same request as the plan card", "AC-007: a 7-digit number or a 1,001-character goal…", "branches…"(번호 없는 초안의 번호 칸) |
+| AC-008 | `chat_test.dart`: "fields, the start rule…"(`toJson` 같음), "a late answer after closing lands as one task line", "number errors stay on the card; other errors are said", "[자세히 보기] hands over…" |
+| AC-009 | `chat_countdown_test.dart`: "counts five seconds and starts the same call…", "[지금 걸기] sends once; sending disables every button", "cancel and edit create nothing…", "a failed start falls back to the confirm card, never resent", "no answer: \"may have called\"…", "a failed start goes to the confirm card; only a new tap sends again"; `chat_test.dart`: "AC-009: no answer from the confirm card…" |
+| AC-010 | `chat_countdown_test.dart`: "nothing is created before 0 s, whatever ends the countdown (AC-010)", "a late answer after closing lands once…", "a result after the card is gone still lands, once", "drawn again before sending, the card starts paused", "a sheet or dialog over the card pauses it for good", "the sending mark lets one request through per card" |
+| AC-011 | `chat_countdown_test.dart`: "typing, the microphone, and a busy input pause it (AC-011)", "listening while the auto-pick waits…", "spoken \"걸어\" on the confirm card counts…", "leaving the app stops the countdown for good", "a busy input opens the card paused" |
+| AC-012 | `chat_countdown_test.dart`: "screen readers wait for a tap; reduced motion still counts", "one polite announcement when the card opens, none per second" |
+| AC-013 | `chat_countdown_test.dart`: "the first call waits for the trust notice", "every start waits for the trust notice; words never acknowledge it", "spoken \"걸어\" on a first-call device waits for the notice"; `chat_test.dart`: "SCR-A02 is gone…"(`.create(` 한 곳) |
+| AC-014 | `chat_countdown_test.dart`: "every start waits for the trust notice; words never acknowledge it"; `chat_test.dart`: "the trust notice is never acknowledged by words", "reminders first…"(이름 저장 뒤 안내 값 그대로) |
+| AC-015 | `chat_countdown_test.dart`: "the countdown starts the same call as the plan card, in the conversation"; `chat_test.dart`: "history … survive…"(`/assistant`), "SCR-A02 is gone…"(`openTask` 한 곳) |
+| AC-016 | `chat_commands_test.dart`: 예시 표 68줄; `chat_countdown_test.dart`: "numbered candidates, commands…"("두 번째 거", "다섯 번째"), "spoken \"걸어\" … spoken \"취소\" cancels"; `chat_test.dart`: "fillers and approvals are asked back…" |
+| AC-017 | `chat_countdown_test.dart`: "typed \"걸어 줘\" counts down again; \"지금 걸어\" while counting…", "screen readers wait…"(낭독기 켜짐에서 "걸어", 다른 의존 변화에도 유지); `chat_test.dart`: "\"걸어\" counts down with the edited number", "fillers and approvals…"(`decide` 0회) |
+| AC-018 | `chat_countdown_test.dart`: "numbered candidates, commands, uncallable ones, the full list", "the first search result is picked once…"(근처 안내·읽기 0회), "confirm mode keeps the confirm card and the place card" |
+| AC-019 | `chat_countdown_test.dart`: "the first search result is picked once, only from the automatic search", "a late server answer is waited for…", "acting during the wait keeps the list…", "guarded results keep the place list", "place selection opened directly never auto-picks" |
+| AC-020 | `chat_test.dart`: "follows its own task over the live channel and opens the detail", "[자세히 보기] opens the task on the tasks tab", "AC-020: each status card follows its own task; loading and failure read differently" |
+| AC-021 | 최종 검증 표(서버 diff 빔, `autopilot/` diff 빔); `live_call_test.dart:166`(수정 없음); `autopilot_test.dart` M2 `:269`(수정 없음)·`:307`(끝 단락만) |
+| AC-022 | `chat_test.dart`: "every chat card meets the guidelines and keeps [취소] in view at 360x640 x2", "a place flow announces in order, never the user lines", "assistant lines and summaries are announced once…", "reduced motion: a new line is at the bottom one frame later", "the conversation meets the guidelines"; `chat_widgets_test.dart`(kolbi_ui) |
+| AC-023 | `chat_test.dart`: "SCR-A02 is gone; the old link goes to the assistant"; `autopilot_test.dart`: "a direct /assistant/dial link…"; 전체 회귀 `+248`; 표 1의 바뀐 시험만 고침(M3 기록), 표 2의 이식은 `chat_countdown_test.dart`의 "countdown card (M2)"·"intake path"·"place path" 묶음 |
+
+표 2 이식 대응: `:386`→"everyone starts in auto mode…", `:444`→"confirm mode keeps…", `:479`→"a settled request counts down…", `:533`→"unsettled requests open…", `:649`→"the countdown starts the same call…"·"counts five seconds…", `:735`→"nothing is created before 0 s…"·"a late answer after closing…", `:805`·`:831`→"cancel and edit create nothing and leave no counting text", `:852`→"screen readers wait for a tap…", `:932`→"leaving the app stops the countdown for good", `:959`→"the first call waits for the trust notice", `:1008`→"a failed start falls back…"·"a failed start goes to the confirm card…", `:1045`→"reminders and the name form come first…", `:1077`→"the first search result is picked once…"(키 목록 단언 포함), `:1206`→"a late server answer…", `:1252`→"acting during the wait keeps the list…", `:1289`→"guarded results keep the place list", `:1341`→"cancel and back from an auto-picked place", `:1369`→"edit from an auto-picked place…", `:1406`의 SCR-A02 부분→`chat_test.dart` "every chat card meets the guidelines…". 빠진 줄 0.
+
+### 연습 서버 시연 대본(소유자 웹 검토용)
+
+연습 서버(`CALL_PROVIDER=simulated`, OpenAI 없음 → 휴리스틱 해석)에서 비서(가운데 버튼)를 열고 차례로 보낸다. 설정의 "전화 거는 방식"은 기본값 "자동 진행".
+
+1. `라파스타에 전화해서 금요일 7시 2명 예약해 줘 02-123-4567` → 대화 안 카운트다운 카드("라파스타에 5초 뒤 전화할게요"). 세는 중 `취소` → "취소했어요. 전화는 걸지 않았어요", 전화 없음.
+2. 같은 문장을 다시 보내고 입력칸에 아무 글자나 쓰면 "잠시 멈췄어요…". 그 글을 지우고 `걸어` → 새 5초 뒤 연습 통화가 만들어지고 대화에 진행 상태 카드(라파스타 · 상태 칩). [자세히 보기]로 업무 상세.
+3. `강남역 파스타집 금요일 7시 2명 예약해 줘` → 장소 후보 카드에 "연습용 강남역 파스타집 가/나/다"(1·2·3번, 연습 서버라 저절로 고르지 않음). `두 번째 거` → "장소를 골랐어요" + "연습용 강남역 파스타집 나에 5초 뒤 전화할게요". `수정` → 같은 검색어로 다시 찾은 후보 카드. `그만` → 취소.
+4. 그 밖에 해 볼 말: 대기 카드가 있을 때 `좋아`(되묻기), `승인`("승인 요청은 업무 화면에서 답할 수 있어요"), `확인했어요`(안내 버튼으로만 확인), 확인 카드에서 `고칠래`(칸 펼치기). 설정에서 "직접 확인"으로 바꾸면 1번 문장은 확인 카드로 열린다.
+- 첫 통화 안내를 아직 확인하지 않은 기기에서는 1·2번에서 안내 창이 먼저 뜨고 [확인했어요]를 눌러야 센다.
+- 위 1~3은 실제 연습 서버 응답을 기록해 위젯 시험으로 확인했다(`chat_test.dart` "practice-server demo script"). 웹 화면 자체는 확인하지 못했다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
-_<run-phase 대기>_
+```yaml
+run_status: audit-ready
+run_complete_at: 2026-11-29
+cycle_type: tdd
+base_sha: 5a008d0
+commits: [a57c349 M1, be42019 M2, c6df2bb M3, adf9e04 M4, M5는 이 커밋]
+ac_covered: 23/23
+files_changed: 33   # 새 19, 고침 13, 삭제 1
+server_change: none
+new_dependency: none
+existing_tests_changed: [assistant_test(8), intake_flow_test(3), places_test(도우미+3), shell_test(1), autopilot_test(표 1 줄)]
+test_after_disclosed: [M2 카운트다운 카드 시험(돌연변이 확인 4건), M3·M4 이식 시험, M4 장소 카드 시험 8개]
+blockers: none
+```
+
+- 미검증: 실기기·웹에서의 화면(위젯 시험만), 실기기 받아쓰기 지연, `kolbi_core` 커버리지 수치, 360×640·2.0에서의 네 지침(넘침과 [취소]만 확인).
+- 남은 위험: `acceptance.md` 잔여 위험 그대로. 추가로 — 장소 카드의 "목록 바뀜" 판정은 검색 중(불러오는 중 → 결과)도 바뀜으로 센다(결과가 오기 전에 입력을 시작하면 "두 번째"가 되묻기가 됨, 안전한 쪽). 이름으로 고르기는 후보 이름 전체가 맞을 때만 고르고, 짧은 낱말이 둘 이상의 이름에 들어 있을 때만 되묻는다.
 
 ## §E.4 Sync-phase Audit-Ready Signal
 

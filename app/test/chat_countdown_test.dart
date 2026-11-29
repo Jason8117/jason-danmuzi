@@ -1319,6 +1319,66 @@ void main() {
     });
 
     testWidgets(
+      'listening while the auto-pick waits: the countdown opens paused (AC-011)',
+      (tester) async {
+        final hold = Completer<void>();
+        final app = await pumpFlow(
+          tester,
+          intake: needsPlace,
+          setup: (r) => r.serverHold = hold,
+        );
+        await sendText(tester, placeRequest);
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(find.byKey(mic));
+        await tester.pump();
+        await tester.pump();
+        expect(app.speech.listenCalls, hasLength(1));
+        hold.complete();
+        await settle(tester);
+        expect(countdown, findsOneWidget);
+        expect(statusText(tester), paused);
+        await wait(tester, 10);
+        expect(app.calls.createRequests, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'spoken "걸어" on a first-call device waits for the notice (AC-013)',
+      (tester) async {
+        final speech = FakeSpeechRecognizer(
+          sessions: [
+            [const SpeechFinal('걸어')],
+          ],
+        );
+        final app = await pumpFlow(
+          tester,
+          prefs: const {
+            'requesterName': '김민수',
+            'androidSpeechServiceNoticeAcknowledged': true,
+            'callStartMode': 'confirm',
+          },
+          intake: ready,
+          speech: speech,
+        );
+        await sendText(tester, request);
+        await tester.tap(find.byKey(mic));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        await settle(tester);
+        expect(find.text('전화하기 전에 알려 드려요'), findsOneWidget);
+        await wait(tester, 10);
+        expect(app.calls.createRequests, isEmpty);
+        await tester.tap(find.text('확인했어요').last);
+        for (var i = 0; i < 4; i++) {
+          await tester.pump();
+        }
+        await wait(tester, 5);
+        await tester.pump();
+        expect(app.calls.createRequests, hasLength(1));
+      },
+    );
+
+    testWidgets(
       'spoken "걸어" on the confirm card counts; spoken "취소" cancels (AC-011, AC-016)',
       (tester) async {
         final speech = FakeSpeechRecognizer(

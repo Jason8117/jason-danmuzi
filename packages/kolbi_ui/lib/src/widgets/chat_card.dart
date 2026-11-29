@@ -2,8 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/tokens.dart';
 
-/// SPEC-CHAT-001 (D-14): the frame every chat card shares — a header row, a body that alone scrolls, and a
-/// button row that always stays in view (so [취소] never needs a scroll, REQ-022). One filled button per
+/// SPEC-CHAT-001 (D-14): the frame every chat card shares — a header row, the status and the body (scrolling
+/// together when space is short), and a button row that always stays in view (so [취소] never needs a scroll, REQ-022). One filled button per
 /// card is the caller's rule.
 class KolbiChatCard extends StatelessWidget {
   const KolbiChatCard({
@@ -41,26 +41,40 @@ class KolbiChatCard extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                if (leading case final leading?) ...[
-                  leading,
-                  const SizedBox(width: AppSpace.md),
-                ],
-                Expanded(
-                  child: Semantics(
-                    header: true,
-                    child: Text(title, style: theme.textTheme.titleMedium),
-                  ),
+            // Header, status and body scroll together when space is short (360x640, text x2); the button row
+            // below never scrolls.
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        if (leading case final leading?) ...[
+                          leading,
+                          const SizedBox(width: AppSpace.md),
+                        ],
+                        Expanded(
+                          child: Semantics(
+                            header: true,
+                            child: Text(
+                              title,
+                              style: theme.textTheme.titleMedium,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (status case final status?) ...[
+                      const SizedBox(height: AppSpace.xs),
+                      status,
+                    ],
+                    const SizedBox(height: AppSpace.sm),
+                    body,
+                  ],
                 ),
-              ],
+              ),
             ),
-            if (status case final status?) ...[
-              const SizedBox(height: AppSpace.xs),
-              status,
-            ],
-            const SizedBox(height: AppSpace.sm),
-            Flexible(child: SingleChildScrollView(child: body)),
             const SizedBox(height: AppSpace.sm),
             Wrap(
               spacing: AppSpace.sm,

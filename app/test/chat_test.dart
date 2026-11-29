@@ -1,6 +1,7 @@
 // SPEC-CHAT-001 conversation flows (AC-001 .. AC-008, AC-014 .. AC-018, AC-020 .. AC-022). Only fakes: no
 // real calls, no real external API (epic D-6).
 import 'dart:async';
+import 'dart:io';
 
 import 'package:callmate/app.dart';
 import 'package:callmate/core/chat/conversation_store.dart';
@@ -59,6 +60,26 @@ class RecordingStore extends MemoryConversationStore {
   }
 }
 
+/// The calls fake whose list can be held (the "불러오는 중" state).
+class HoldingCallsRepository extends CountingCallsRepository {
+  HoldingCallsRepository() : super(const []);
+
+  Completer<void>? listHold;
+
+  /// What `/v1/config` answers; the existing fake's default (no provider) when null.
+  ServerInfo? serverInfoResult;
+
+  @override
+  Future<ServerInfo> serverInfo() async =>
+      serverInfoResult ?? await super.serverInfo();
+
+  @override
+  Future<List<CallTask>> list() async {
+    await listHold?.future;
+    return super.list();
+  }
+}
+
 class ChatApp {
   ChatApp(
     this.calls,
@@ -68,7 +89,7 @@ class ChatApp {
     this.store,
     this.location,
   );
-  final CountingCallsRepository calls;
+  final HoldingCallsRepository calls;
   final FakePlacesRepository places;
   final SharedPreferences preferences;
   final FakeSpeechRecognizer speech;
@@ -103,13 +124,14 @@ Future<ChatApp> pumpChat(
   WidgetTester tester, {
   Map<String, Object> prefs = named,
   IntakeResult? intake,
-  void Function(CountingCallsRepository repo)? setup,
+  void Function(HoldingCallsRepository repo)? setup,
   FakeSpeechRecognizer? speech,
   FakePlacesRepository? places,
   FakeLocationReader? location,
   Size size = const Size(800, 2400),
   double textScale = 1,
   bool open = true,
+  List<StoredChatEntry> seed = const [],
 }) async {
   await tester.pumpWidget(const SizedBox());
   tester.view.physicalSize = size;
@@ -119,7 +141,7 @@ Future<ChatApp> pumpChat(
   addTearDown(tester.platformDispatcher.clearAllTestValues);
   SharedPreferences.setMockInitialValues(prefs);
   final preferences = await SharedPreferences.getInstance();
-  final calls = CountingCallsRepository(const [])
+  final calls = HoldingCallsRepository()
     ..intakeResult = intake
     ..nextCreated = shellTask('task-9', '라 파스타', status: 'planning');
   setup?.call(calls);
@@ -127,6 +149,9 @@ Future<ChatApp> pumpChat(
   final placesRepo = places ?? FakePlacesRepository();
   final reader = location ?? FakeLocationReader();
   final store = RecordingStore();
+  for (final entry in seed) {
+    store.add(entry);
+  }
   await tester.pumpWidget(
     ProviderScope(
       retry: (retryCount, error) => null,
@@ -741,5 +766,495 @@ void main() {
       handle.dispose();
       expect(Assertiveness.polite, isNotNull);
     });
+  });
+
+  group('SCR-A02 removal and accessibility (M5)', () {
+    testWidgets('SCR-A02 is gone; the old link goes to the assistant', (
+      tester,
+    ) async {
+      expect(
+        File('lib/features/calls/presentation/auto_dial_screen.dart')
+            .existsSync(),
+        isFalse,
+      );
+      final names = RegExp(
+        r'AutoDialScreen|openAssistantDial|editAutoDial|cancelAutoDial|replaceAutoDialWithPlan',
+      );
+      final found = [
+        for (final file in Directory(
+          'lib',
+        ).listSync(recursive: true).whereType<File>())
+          if (file.path.endsWith('.dart') &&
+              names.hasMatch(file.readAsStringSync()))
+            file.path,
+      ];
+      expect(found, isEmpty);
+      // AC-013 / AC-015: one create call and one openTask in the chat cards.
+      final chat = Directory('lib/features/calls/presentation/chat')
+          .listSync()
+          .whereType<File>();
+      expect(
+        [
+          for (final f in chat)
+            if (f.readAsStringSync().contains('.create('))
+              f.path.split('/').last,
+        ],
+        ['chat_call_start.dart'],
+      );
+      expect(
+        [
+          for (final f in chat)
+            if (f.readAsStringSync().contains('openTask'))
+              f.path.split('/').last,
+        ],
+        ['task_status_card.dart'],
+      );
+      await pumpChat(tester, open: false);
+      await pushLocation(
+        tester,
+        '/assistant/dial',
+        extra: AutoDialStart(
+          draft: readyResult().draft,
+          origin: AutoDialOrigin.intake,
+        ),
+      );
+      expect(currentPath(tester), '/assistant');
+      expect(find.byKey(const Key('chat-countdown')), findsNothing);
+    });
+
+    testWidgets(
+      'every chat card meets the guidelines and keeps [취소] in view at 360x640 x2',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        // AC-022: the four guidelines on the regular size; 360x640 with text x2 must not overflow and keeps
+        // [취소] tappable (the same split as assistant_test.dart's immersive check). At x2 a card's body is a
+        // short scroll, and the contrast guideline samples clipped text together with the button row below.
+        var small = false;
+        Future<void> check(String name, Key cancel) async {
+          for (final guideline in [
+            if (!small) ...[
+              androidTapTargetGuideline,
+              iOSTapTargetGuideline,
+              labeledTapTargetGuideline,
+              textContrastGuideline,
+            ],
+          ]) {
+            await expectLater(
+              tester,
+              meetsGuideline(guideline),
+              reason: '$name ${guideline.description}',
+            );
+          }
+          expect(tester.takeException(), isNull, reason: '$name: no overflow');
+          expect(
+            find.byKey(cancel).hitTestable(),
+            findsOneWidget,
+            reason: '$name [취소]',
+          );
+        }
+
+        for (final (size, scale) in [
+          (const Size(800, 2400), 1.0),
+          (const Size(360, 640), 2.0),
+        ]) {
+          final label = '${size.width.toInt()}x${size.height.toInt()} @$scale';
+          small = scale > 1;
+          // Name form.
+          await pumpChat(
+            tester,
+            prefs: const {
+              'trustNoticeAcknowledged': true,
+              'androidSpeechServiceNoticeAcknowledged': true,
+            },
+            size: size,
+            textScale: scale,
+          );
+          await sendText(tester, '라 파스타 예약해 줘');
+          await check('profile $label', const Key('chat-profile-cancel'));
+          // Confirm card, then the task status card.
+          await pumpChat(
+            tester,
+            prefs: confirmMode,
+            intake: readyResult(),
+            size: size,
+            textScale: scale,
+          );
+          await sendText(tester, '라 파스타 예약해 줘');
+          await check('confirm $label', confirmCancel);
+          expect(
+            find.descendant(
+              of: confirmCard,
+              matching: find.byType(FilledButton),
+            ),
+            findsOneWidget,
+          );
+          await tester.tap(find.byKey(confirmStart));
+          await settle(tester);
+          expect(find.byKey(const Key('chat-task-task-9')), findsOneWidget);
+          for (final guideline in [
+            if (!small) ...[
+              androidTapTargetGuideline,
+              iOSTapTargetGuideline,
+              labeledTapTargetGuideline,
+              textContrastGuideline,
+            ],
+          ]) {
+            await expectLater(
+              tester,
+              meetsGuideline(guideline),
+              reason: 'status $label ${guideline.description}',
+            );
+          }
+          expect(tester.takeException(), isNull);
+          // Countdown: counting, then paused, then ready (screen reader).
+          await pumpChat(
+            tester,
+            intake: readyResult(),
+            size: size,
+            textScale: scale,
+          );
+          await sendText(tester, '라 파스타 예약해 줘');
+          expect(
+            find.textContaining('초 뒤 전화할게요'),
+            findsOneWidget,
+            reason: label,
+          );
+          await check('counting $label', const Key('chat-dial-cancel'));
+          expect(
+            find.descendant(
+              of: find.byKey(const Key('chat-countdown')),
+              matching: find.byType(FilledButton),
+            ),
+            findsOneWidget,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          await tester.pump();
+          await check('paused $label', const Key('chat-dial-cancel'));
+          await tester.tap(find.byKey(const Key('chat-dial-cancel')));
+          await settle(tester);
+          await pumpChat(
+            tester,
+            intake: readyResult(),
+            size: size,
+            textScale: scale,
+          );
+          tester.platformDispatcher.accessibilityFeaturesTestValue =
+              const FakeAccessibilityFeatures(accessibleNavigation: true);
+          await sendText(tester, '라 파스타 예약해 줘');
+          expect(
+            find.text('라 파스타에 전화할 준비가 됐어요'),
+            findsOneWidget,
+            reason: label,
+          );
+          await check('ready $label', const Key('chat-dial-cancel'));
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+          // Place candidates.
+          await pumpChat(
+            tester,
+            prefs: confirmMode,
+            intake: needsPlace,
+            size: size,
+            textScale: scale,
+          );
+          await sendText(tester, '강남역 파스타집 예약해 줘');
+          await check('places $label', const Key('chat-places-cancel'));
+        }
+        handle.dispose();
+      },
+    );
+
+    testWidgets('a place flow announces in order, never the user lines', (
+      tester,
+    ) async {
+      await pumpChat(tester, intake: needsPlace, setup: (r) {});
+      tester.takeAnnouncements();
+      await sendText(tester, '강남역 근처 파스타집, 금요일 7시 2명 예약해 줘');
+      await tester.tap(find.byKey(const Key('place-call-k1')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('chat-dial-cancel')));
+      await settle(tester);
+      final said = tester
+          .takeAnnouncements()
+          .map((a) => a.message)
+          .where((m) => !m.contains('곳을 찾았어요'))
+          .toList();
+      expect(said, [
+        '이 중에서 골라 주세요. 번호로 말해도 돼요',
+        '장소를 골랐어요',
+        '라 파스타에 5초 뒤 전화할게요',
+        '취소했어요. 전화는 걸지 않았어요',
+      ]);
+    });
+  });
+
+  group('remaining criteria (M5)', () {
+    testWidgets(
+      'AC-007: a 7-digit number or a 1,001-character goal keeps [이대로 시작] off',
+      (tester) async {
+        await pumpChat(tester, prefs: confirmMode, intake: readyResult());
+        await sendText(tester, '라 파스타 예약해 줘');
+        await tester.tap(
+          find.descendant(of: confirmCard, matching: find.text('02-123-4567')),
+        );
+        await tester.pump();
+        await tester.enterText(
+          find.byKey(const Key('plan-phone-field')),
+          '123-4567',
+        );
+        await tester.pump();
+        expect(
+          tester.widget<FilledButton>(find.byKey(confirmStart)).onPressed,
+          isNull,
+        );
+        await tester.enterText(
+          find.byKey(const Key('plan-phone-field')),
+          '02-123-4567',
+        );
+        await tester.pump();
+        expect(
+          tester.widget<FilledButton>(find.byKey(confirmStart)).onPressed,
+          isNotNull,
+        );
+        await tester.tap(
+          find.descendant(of: confirmCard, matching: find.text('금요일 7시 2명 예약')),
+        );
+        await tester.pump();
+        await tester.enterText(
+          find.byKey(const Key('plan-goal-field')),
+          '가' * 1001,
+        );
+        await tester.pump();
+        expect(
+          tester.widget<FilledButton>(find.byKey(confirmStart)).onPressed,
+          isNull,
+        );
+      },
+    );
+
+    testWidgets(
+      'AC-009: no answer from the confirm card says "may have called" and refreshes once',
+      (tester) async {
+        final app = await pumpChat(
+          tester,
+          prefs: confirmMode,
+          intake: readyResult(),
+          setup: (r) => r.createError = const ApiException(
+            'network',
+            'Request timed out',
+          ),
+        );
+        await sendText(tester, '라 파스타 예약해 줘');
+        final before = app.calls.listCalls;
+        await tester.tap(find.byKey(confirmStart));
+        await settle(tester);
+        expect(find.text('전화가 걸렸을 수도 있어요. 업무 탭에서 먼저 확인해 주세요'), findsOneWidget);
+        expect(app.calls.listCalls, before + 1);
+        await tester.pump(const Duration(seconds: 30));
+        expect(app.calls.createRequests, hasLength(1));
+      },
+    );
+
+    testWidgets(
+      'AC-020: each status card follows its own task; loading and failure read differently',
+      (tester) async {
+        final app = await pumpChat(
+          tester,
+          prefs: confirmMode,
+          intake: readyResult(),
+        );
+        await sendText(tester, '라 파스타 예약해 줘');
+        await tester.tap(find.byKey(confirmStart));
+        await settle(tester);
+        app.calls.nextCreated = shellTask(
+          'task-10',
+          '파스타 하우스',
+          status: 'planning',
+        );
+        await sendText(tester, '파스타 하우스 예약해 줘');
+        await tester.tap(find.byKey(confirmStart));
+        await settle(tester);
+        Finder chipIn(String id, TaskStatus status) => find.descendant(
+          of: find.byKey(Key('chat-task-$id')),
+          matching: find.text(status.label),
+        );
+        expect(chipIn('task-9', TaskStatus.planning), findsOneWidget);
+        expect(chipIn('task-10', TaskStatus.planning), findsOneWidget);
+        app.calls.live.emit({
+          'type': 'task.updated',
+          'task': shellTaskJson(
+            'task-10',
+            '파스타 하우스',
+            status: 'dialing',
+            version: 5,
+          ),
+        });
+        await settle(tester);
+        expect(chipIn('task-10', TaskStatus.dialing), findsOneWidget);
+        expect(chipIn('task-9', TaskStatus.planning), findsOneWidget);
+
+        // Failed to load, and still loading: a stored status line for a task the list cannot show.
+        for (final (name, failing) in [('failed', true), ('loading', false)]) {
+          final hold = Completer<void>();
+          final app = await pumpChat(
+            tester,
+            open: false,
+            setup: (r) {
+              if (failing) {
+                r.listError = Exception('down');
+              } else {
+                r.listHold = hold;
+              }
+            },
+            seed: [
+              ChatTaskStatus(
+                id: 's1',
+                createdAt: shellNow,
+                taskId: 'task-1',
+                targetName: '라 파스타',
+              ),
+            ],
+          );
+          openAssistant(appRouter(tester), text: true);
+          await settle(tester);
+          expect(
+            find.text(failing ? '상태를 불러오지 못했어요' : '불러오는 중'),
+            findsOneWidget,
+            reason: name,
+          );
+          expect(app.calls.createRequests, isEmpty);
+          hold.complete();
+          await settle(tester);
+        }
+      },
+    );
+  });
+
+  // The owner's web-review script: the intake and place answers are the simulated server's, recorded with
+  // `env -i … CALL_PROVIDER=simulated … npx tsx src/index.ts` (.moai/state/verify/SPEC-CHAT-001/final/demo_server_probe.txt).
+  group('practice-server demo script', () {
+    const practice = ServerInfo(
+      provider: 'simulated',
+      realCalls: false,
+      brain: 'heuristic',
+    );
+    final pasta = IntakeResult.fromJson({
+      'draft': {
+        'targetName': '라파스타',
+        'phoneNumber': '+8221234567',
+        'goal': '라파스타에 전화해서 금요일 7시 2명 예약해 줘',
+        'conditions': <String>[],
+        'context': null,
+        'language': 'ko',
+      },
+      'missing': <String>[],
+      'phoneSource': 'text',
+      'numberIssue': null,
+      'source': 'heuristic',
+      'placeQuery': '라파스타',
+    });
+    final gangnam = IntakeResult.fromJson({
+      'draft': {
+        'targetName': null,
+        'phoneNumber': null,
+        'goal': '강남역 파스타집 금요일 7시 2명 예약해 줘',
+        'conditions': <String>[],
+        'context': null,
+        'language': 'ko',
+      },
+      'missing': ['targetName', 'phoneNumber'],
+      'phoneSource': null,
+      'numberIssue': null,
+      'source': 'heuristic',
+      'placeQuery': '강남역 파스타집',
+    });
+    Place sim(String id, String name, String phone, String e164) => Place(
+      id: id,
+      name: name,
+      category: '연습용',
+      address: '연습시 연습구 연습로 $id',
+      phone: phone,
+      phoneNumber: e164,
+      phoneCheck: PlacePhoneCheck.ok,
+    );
+    final simulatedPlaces = PlaceSearchResult(
+      source: PlaceSearchSource.simulated,
+      places: [
+        sim('1', '연습용 강남역 파스타집 가', '02-310-5983', '+8223105983'),
+        sim('2', '연습용 강남역 파스타집 나', '031-555-5983', '+82315555983'),
+        sim('3', '연습용 강남역 파스타집 다', '02-777-5983', '+8227775983'),
+      ],
+    );
+
+    testWidgets('1. a sentence with a number counts down; "취소" stops it', (
+      tester,
+    ) async {
+      final app = await pumpChat(
+        tester,
+        intake: pasta,
+        setup: (r) => r.serverInfoResult = practice,
+      );
+      await sendText(tester, '라파스타에 전화해서 금요일 7시 2명 예약해 줘 02-123-4567');
+      expect(find.byKey(const Key('chat-countdown')), findsOneWidget);
+      expect(find.textContaining('라파스타에 '), findsWidgets);
+      await sendText(tester, '취소');
+      expect(find.text('취소했어요. 전화는 걸지 않았어요'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
+      expect(app.calls.createRequests, isEmpty);
+    });
+
+    testWidgets(
+      '2. the same sentence, then "걸어" after a pause starts once at 0 s',
+      (tester) async {
+        final app = await pumpChat(
+          tester,
+          intake: pasta,
+          setup: (r) => r.serverInfoResult = practice,
+        );
+        await sendText(tester, '라파스타에 전화해서 금요일 7시 2명 예약해 줘 02-123-4567');
+        await tester.enterText(find.byKey(field), '잠깐');
+        await tester.pump();
+        expect(find.text('잠시 멈췄어요. 걸려면 [지금 걸기]를 눌러 주세요.'), findsOneWidget);
+        await sendText(tester, '걸어');
+        for (var i = 0; i < 52; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        await settle(tester);
+        expect(app.calls.createRequests, hasLength(1));
+        expect(find.byKey(const Key('chat-task-task-9')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '3. a place request lists practice places; "두 번째 거" picks one',
+      (tester) async {
+        final app = await pumpChat(
+          tester,
+          intake: gangnam,
+          setup: (r) => r.serverInfoResult = practice,
+          places: FakePlacesRepository(result: simulatedPlaces),
+        );
+        await sendText(tester, '강남역 파스타집 금요일 7시 2명 예약해 줘');
+        expect(find.byKey(const Key('chat-places')), findsOneWidget);
+        expect(find.text('연습용 장소예요. 실제 가게가 아니에요'), findsOneWidget);
+        expect(
+          find.byKey(const Key('chat-countdown')),
+          findsNothing,
+          reason: 'never auto-picked on a practice server',
+        );
+        await sendText(tester, '두 번째 거');
+        expect(find.text('장소를 골랐어요'), findsOneWidget);
+        expect(find.text('연습용 강남역 파스타집 나에 5초 뒤 전화할게요'), findsOneWidget);
+        await sendText(tester, '수정');
+        expect(find.byKey(const Key('chat-places')), findsOneWidget);
+        await settle(tester);
+        await sendText(tester, '그만');
+        expect(app.calls.createRequests, isEmpty);
+      },
+    );
   });
 }

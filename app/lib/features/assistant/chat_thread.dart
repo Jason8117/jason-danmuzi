@@ -112,20 +112,31 @@ class _ChatThreadState extends State<ChatThread> {
               ),
             ),
           ),
-          if (widget.pendingCard case final card?)
-            ConstrainedBox(
-              key: const Key('chat-pending-slot'),
-              constraints: BoxConstraints(
-                maxHeight: constraints.maxHeight * 0.7,
-              ),
-              child: ResponsiveBody(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
-                  child: card,
-                ),
-              ),
+          // The slot and the input share at most 85% of the height: the input is measured first and the
+          // card takes what is left (its body scrolls), so neither overflows at 360x640 with text x2.
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: constraints.maxHeight * 0.85,
             ),
-          widget.bottom,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.pendingCard case final card?)
+                  Flexible(
+                    key: const Key('chat-pending-slot'),
+                    child: ResponsiveBody(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpace.md,
+                        ),
+                        child: card,
+                      ),
+                    ),
+                  ),
+                widget.bottom,
+              ],
+            ),
+          ),
         ],
       ),
     );

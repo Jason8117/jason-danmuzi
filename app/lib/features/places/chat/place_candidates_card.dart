@@ -266,20 +266,46 @@ class _ChatPlacesCardState extends ConsumerState<ChatPlacesCard>
         return [
           Text(_resultSentence(state), style: theme.textTheme.titleSmall),
           const SizedBox(height: AppSpace.sm),
-          for (final (index, place) in places.indexed) ...[
-            Text(
-              '${index + 1}번',
-              key: Key('chat-place-number-${index + 1}'),
-              style: theme.textTheme.labelLarge,
+          for (final (index, place) in places.indexed)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(
+                    top: AppSpace.md,
+                    right: AppSpace.sm,
+                  ),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(AppRadius.sm),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpace.sm,
+                        vertical: AppSpace.xs,
+                      ),
+                      child: Text(
+                        '${index + 1}번',
+                        key: Key('chat-place-number-${index + 1}'),
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: theme.colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: PlaceCard(
+                    place: place,
+                    highlighted: identical(place, firstCallable),
+                    nearest: index == 0 && place.distanceM != null,
+                    onDetail: () => _openDetail(place),
+                    onCall: place.callable ? () => _choose(place) : null,
+                  ),
+                ),
+              ],
             ),
-            PlaceCard(
-              place: place,
-              highlighted: identical(place, firstCallable),
-              nearest: index == 0 && place.distanceM != null,
-              onDetail: () => _openDetail(place),
-              onCall: place.callable ? () => _choose(place) : null,
-            ),
-          ],
           if (switch (source) {
                 PlaceSearchSource.kakao => '장소 정보는 카카오 로컬 검색 결과예요',
                 PlaceSearchSource.simulated => '연습용 장소예요. 실제 가게가 아니에요',

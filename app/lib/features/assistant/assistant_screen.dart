@@ -331,8 +331,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       await _controller.finishSpeaking();
       return;
     }
+    // Listening alone does not count as acting on a place list (REQ-019 lists typing and commands): a
+    // countdown it opens starts paused instead (REQ-011).
     _handle?.pause();
-    _handle?.userActed();
     _seenGeneration ??= _handle?.generation;
     if (phase == AssistantPhase.idle) {
       await _controller.tapOrb();
