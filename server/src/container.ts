@@ -10,6 +10,8 @@ import { SimulatedPlaceSearch } from "./places/simulatedPlaceSearch.js";
 import { KatCallProvider } from "./providers/kat/katProvider.js";
 import { SimulatedCallProvider } from "./providers/simulatedProvider.js";
 import type { CallProvider, ProviderRoutes } from "./providers/types.js";
+import { InMemoryRoutineStore, type RoutineStore } from "./routines/routineStore.js";
+import { RoutineService } from "./routines/routineService.js";
 import { CallService } from "./services/callService.js";
 import type { TaskStore } from "./store/taskStore.js";
 
@@ -22,10 +24,18 @@ export interface Container {
   realCalls: boolean;
   /** Place search, or undefined when it is switched off (real calls without a Kakao key, OD-2). */
   places?: PlaceSearch;
+  /** Reminder routines (SPEC-ROUTINE-001). */
+  routines: RoutineService;
 }
 
 /** Wires concrete implementations from configuration. The only place that knows which ones exist. */
-export function createContainer(config: AppConfig, store: TaskStore, log: Logger): Container {
+/** `routineStore` is optional so three-argument callers keep working; only index.ts passes the JSON file store. */
+export function createContainer(
+  config: AppConfig,
+  store: TaskStore,
+  log: Logger,
+  routineStore: RoutineStore = new InMemoryRoutineStore(),
+): Container {
   const bus = new EventBus();
 
   const brain: CallBrain =
@@ -77,5 +87,7 @@ export function createContainer(config: AppConfig, store: TaskStore, log: Logger
     places = createPlaceSearch(new SimulatedPlaceSearch());
   }
 
-  return { calls, bus, providerRoutes: provider.routes?.(), realCalls, places };
+  const routines = new RoutineService(routineStore, bus);
+
+  return { calls, bus, providerRoutes: provider.routes?.(), realCalls, places, routines };
 }
