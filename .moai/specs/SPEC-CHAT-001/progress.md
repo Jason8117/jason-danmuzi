@@ -166,9 +166,9 @@ blockers: none
 
 ```yaml
 sync_complete_at: 2026-11-29
-sync_commit_sha: pending-backfill   # sync 커밋은 자기 SHA를 적을 수 없음. 뒤 커밋에서 채움
+sync_commit_sha: f721fe4   # sync 문서 커밋. 감사 1차 후속 커밋(a2207b7)에서 채움
 sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
-sync_audit: pending
+sync_audit: audit-1 FAIL   # 2026-11-29, 86.3(가중 84.9), 반드시 고칠 것 M1. 후속 수정 a2207b7(§E.5). 재감사 대기
 spec_version: 0.1.4
 run_start_sha: 454b630   # 계획 커밋. 코드 기준선은 부모 5a008d0(main, PR #5 병합)
 run_commit_sha: 6edb151   # M5(SCR-A02 삭제·접근성·남은 AC·run 증거). 이 sync 커밋 직전 HEAD
@@ -236,3 +236,40 @@ owner_checks_pending: ["실기기에서 입력·마이크로 카운트다운이 
 docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,entry-points,dependencies,data-flow}.md", "docs/product/{10_PRODUCT_PLAN,11_ARCHITECTURE,12_IMPLEMENTATION_PLAN}.md", "docs/planning/{03_SERVICE_FEATURE_PLAN,04_DESIGN_PLAN,06_DESIGN_DECISIONS}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", ".moai/specs/EPIC-ASSISTANT-UX/overview.md", ".moai/specs/SPEC-CHAT-002/spec.md", "README.md"]
 docs_new_ids: ["04 §17.3 CMP-40 대화 말풍선, CMP-41 대화 카드 틀(plan §G의 '새 컴포넌트 ID'를 이 sync에서 번호를 매김)", "06 DR-16(대화 안 카드로, DR-4·DR-15의 SCR-A02 개정)"]
 ```
+
+## §E.5 Sync 감사 1차 후속 (2026-11-29)
+
+감사 보고서: `.moai/reports/sync-audit/SPEC-CHAT-001-audit-1.md`(FAIL, 반드시 고칠 것 M1). 수정 커밋 `a2207b7`(코드·시험), 이 기록은 그 뒤 문서 커밋. status는 `implemented` 그대로이고, 재감사를 기다린다.
+
+| 지적 | 내용 | 고친 것 | 시험(`app/test/chat_countdown_test.dart` 「sync audit 1 follow-ups」) |
+|------|------|---------|------|
+| M1 | 접수를 기다리는 동안 마이크로 말한 문장이 두 번째 접수로 나가고, `show()`가 보내는 중 카드를 바꿔 `sending`을 풀어 만들기 요청 2건 | (1) `_submit`이 `_sending`이면 문장을 처리하지 않고 "부탁을 살펴보고 있어요. 끝나면 다시 말씀해 주세요"라고 말한 뒤 문장을 입력칸에 되돌림(보내는 중 거절과 같은 모양). (2) 대화 입력줄 마이크는 접수 중 꺼짐(이미 받아쓰는 중이면 끝내기 위해 켜 둠). (3) `ConversationController.show()`가 `sending`이면 거절하고 null을 돌려줌 | 감사 재현(접수 1 대기 중 마이크 → 접수 1개, 만들기 1개, 보내는 중 유지), 접수 중에 끝난 받아쓰기는 거절·되돌림, `show()` 보내는 중 거절 |
+| F2 | `show()`가 앞 대기 카드를 요약 없이 버림 | 보내는 중이 아닌 대기 카드를 바꿀 때 `moveOn`과 같은 "앞의 부탁은 걸지 않고 새 부탁으로 넘어갔어요" 요약을 남김 | `show()` 교체 시 `movedOn` 요약 1개 |
+| F1 | "걸어" 명령으로 뜬 신뢰 안내 중 앱을 벗어나도 돌아와 [확인했어요]를 누르면 바로 셈 | 카운트다운 카드가 안내 창이 떠 있는 동안(`_noticeUp`)이면 단계와 관계없이 앱 벗어남을 기록하고, 확인 뒤 멈춤으로 시작. 안내를 열 때마다 기록을 새로 시작 | "걸어" 안내 중 앱 벗어남 → 확인 뒤 멈춤, 10초 동안 요청 0, [지금 걸기]로 1건 |
+| F3 | 감싼 `requestIntake`를 부르는 곳이 없음 | 앱·시험에서 참조가 없음을 grep으로 확인하고 지움(쓰지 않게 된 `material_ui` import도) | — |
+| F4 | 이어진 빚 | 바꾸지 않음(§E.4 `known_limits`·`debt_carried` 그대로) | — |
+
+시험은 실패를 먼저 확인한 뒤 고쳤다(다섯 개 모두 고치기 전 실패: 마이크 켜짐, 두 번째 접수, `show()`가 ID를 돌려줌, 요약 없음, 안내 확인 뒤 바로 셈).
+
+수정 뒤 확인(`a2207b7` 트리):
+
+```
+$ cd app && flutter test
+00:21 +253: All tests passed!        (감사 기준 +248, 새 시험 5)
+$ cd app && flutter analyze
+   info • ... • test/support/fakes.dart:54:5 • use_null_aware_elements
+1 issue found.                        (기준선 info 1건뿐)
+$ cd packages/kolbi_core && dart test
+00:00 +134: All tests passed!
+$ cd packages/kolbi_ui && flutter test
+00:01 +75: All tests passed!
+$ git diff 5a008d0..HEAD --stat -- server
+(출력 없음)
+$ git diff --name-only 5a008d0 -- '*pubspec.yaml' '*pubspec.lock'
+(출력 없음)
+$ grep -rn "\.create(" app/lib/features/calls/presentation/chat
+app/lib/features/calls/presentation/chat/chat_call_start.dart:38:    final created = await calls.create(request(settings));
+```
+
+- 커버리지는 다시 재지 않았다(§E.4 `coverage` 값은 감사 전 트리 기준이고, `request_intake.dart`의 안 쓰이던 함수는 이제 없음).
+- `acceptance.md` 엣지 케이스 둘째 줄("두 번째 보내기는 첫 접수가 끝날 때까지 막힌다")은 이제 음성에서도 맞다. 본문은 바꾸지 않았다.
