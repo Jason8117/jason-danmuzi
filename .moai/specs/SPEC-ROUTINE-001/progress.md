@@ -112,3 +112,116 @@
 - GREEN: H06의 반복 칩과 요일 칩을 칩마다 하나의 의미 노드(`Semantics(container, button, selected, inMutuallyExclusiveGroup(반복 칩만), label, excludeSemantics, onTap)`)로 바꿨다. 요일 칩은 "월요일"처럼 읽힌다. 화면 동작은 같다.
 - 시험 쪽 조정: 작은 화면에서는 목록이 지연 생성되므로 `scrollUntilVisible`로 카드·버튼까지 내려가고, 글자 2.0의 시트에서는 끌기 손잡이가 위 가장자리를 덮어 칩을 가운데로 맞춘 뒤 누른다(`Scrollable.ensureVisible(alignment: 0.5)`).
 - 커버리지를 위해 `kolbi_core` 값 객체(같음 비교·`toJson`·`copyWith`·남은 JSON 거절 분기) 시험 "routine values compare by value and round-trip through json"을 GREEN 뒤에 더했다(test-after, 동작 변경 없음).
+
+### 최종 확인 (HEAD 36d8f33, 2026-11-29)
+
+증거 원문은 `.moai/state/verify/SPEC-ROUTINE-001/final/`. 앱·서버 실행은 M7 구현 커밋과 같은 트리에서 했고, 그 뒤 바뀐 것은 `kolbi_core` 시험 파일(다시 실행함)과 이 기록뿐이다.
+
+```
+npm --prefix server test                          -> Test Files  23 passed (23) / Tests  469 passed (469)   (server_test.txt, 기준 449)
+npm --prefix server run typecheck                 -> exit 0                                          (server_typecheck.txt)
+cd app && flutter --suppress-analytics test       -> 00:18 +178: All tests passed!                   (app_test.txt, --coverage, 기준 +165)
+cd app && flutter --suppress-analytics analyze    -> 1 issue found. (기존 info test/support/fakes.dart:54:5)  (app_analyze.txt)
+cd packages/kolbi_core && dart test               -> 00:00 +46: All tests passed!                    (core_test.txt, 기준 +33)
+cd packages/kolbi_core && dart analyze            -> No issues found!                                (core_analyze.txt)
+cd packages/kolbi_ui && flutter test              -> 00:01 +72: All tests passed!                    (ui_test.txt, 변경 없음)
+dart test (저장소 루트)                             -> 00:00 +2: All tests passed!                     (root_test.txt)
+cd app && flutter build ios --simulator --debug   -> ✓ Built build/ios/iphonesimulator/Runner.app   (ios_build.txt, HEAD 36d8f33)
+cd app && flutter build apk --debug               -> BUILD FAILED: ':permission_handler_android' requires compileSdk 37 (android_build.txt, M6에서 한 번)
+```
+
+#### AC 표 (모두 위 실행에 포함)
+
+| AC | 결과 | 시험 |
+|---|---|---|
+| AC-001 | PASS | `server/src/routines/routineService.test.ts` "routine input is validated and normalized" |
+| AC-002 | PASS | `server/src/http/routines.test.ts` "routine routes follow the documented contract" |
+| AC-003 | PASS | `routineService.test.ts` "version moves only on real changes" |
+| AC-004 | PASS | `routines.test.ts` "routine changes reach the stream without touching the snapshot" |
+| AC-005 | PASS-WITH-DEBT | `routineStore.test.ts` "routines are written through atomically beside the task file", "a broken file fails the start; malformed entries are skipped by count only", "a failed write logs only the path and code", "the routines file must differ from the task file"; `routines.test.ts` "a failed write leaves memory unchanged"; `routineService.test.ts` "mutations run one at a time". 빚: (1)의 "조립해서"는 `createContainer`·`buildApp` 전체가 아니라 `loadConfig` → `JsonFileRoutineStore.open(config.routinesFile)` → `RoutineService`로 시험했다(실제 기동 경로는 M3의 격리 서버 1회 실행으로 확인) |
+| AC-006 | PASS | `server/src/routines/openUrl.test.ts` "open url vectors shared with the app"; `routines.test.ts` "disallowed open urls are rejected without echo"; `packages/kolbi_core/test/routines_test.dart` "open url vectors shared with the server" |
+| AC-007 | PASS | `routineService.test.ts` "at most ten routines", "concurrent creates cannot pass the limit"; `routines.test.ts` "concurrent creates over http cannot pass the limit" |
+| AC-008 | PASS | `server/src/architecture.test.ts` "routines module stays out of providers, brain, services and places", "http layer does not know the concrete routine store", "no any for routine data"; `routines.test.ts` "routine titles and urls never reach the logs"; grep 빈 출력(`final/boundary.txt`) |
+| AC-009 | PASS | `routines.test.ts` "existing /v1 answers are unchanged by routines"; `app.test.ts`·`places/placeSearch.test.ts`(세 인자 `createContainer`) 무수정 통과 |
+| AC-010 | PASS | `routines_test.dart` "next occurrence vectors" |
+| AC-011 | PASS | `routines_test.dart` "alarm plan from routines" |
+| AC-012 | PASS | `routines_test.dart` "reminder text keeps amounts and numbers off the lock screen" |
+| AC-013 | PASS | `routines_test.dart` "routine json and events", "old clients ignore routine events" |
+| AC-014 | PASS | `kolbi_core` "reminder kind descriptor"; `app/test/routines_test.dart` "reminder tasks get their own row" |
+| AC-015 | PASS | `app/test/routines_test.dart` "the tasks tab lists routines"; `kolbi_core` "schedule label vectors", "routine group order" |
+| AC-016 | PASS | "routine sheet saves a reminder" ((3)은 "요일을 하나 이상 골라 주세요" 쪽을 골랐다) |
+| AC-017 | PASS | `packages/kolbi_core/test/reminder_intent_test.dart` "reminder request vectors"; app "the assistant opens the routine sheet for reminder requests" |
+| AC-018 | PASS | "routine detail pauses, edits and deletes" |
+| AC-019 | PASS | "notifications follow the server list"; `app/test/architecture_test.dart` "scheduling stays inexact" |
+| AC-020 | PASS | "notification permission is asked with a purpose first"; 기존 `architecture_test.dart` "speech and permission packages stay inside the assistant feature" 무수정 통과 |
+| AC-021 | PASS | "tapping a reminder opens its target" |
+| AC-022 | PASS | "devices without local notifications still manage routines"; `architecture_test.dart` "notification packages stay behind the routines ports"(`kIsWeb`·`MissingPluginException` 글자 검사) |
+| AC-023 | PASS | `architecture_test.dart` "notification packages stay behind the routines ports", "platform files declare boot rescheduling without exact alarms" |
+| AC-024 | PASS | "routine screens meet the accessibility guidelines"; 범위 diff 아래 |
+
+#### 변경 범위·경계 (원문 `final/boundary.txt`)
+
+- `git diff --stat 7ba82e1 -- server/src/store server/src/shutdown.ts server/src/services server/src/brain server/src/domain server/src/providers server/src/places packages/kolbi_ui packages/kolbi_core/lib/src/data/calls_repository.dart packages/kolbi_core/lib/src/tasks packages/kolbi_core/lib/src/kinds/task_kind.dart` → 빈 출력.
+- `git diff --stat 7ba82e1 -- app/test/ server/src/http/app.test.ts server/src/architecture.test.ts packages/kolbi_core/test/task_groups_test.dart packages/kolbi_core/test/task_kind_test.dart server/src/config.test.ts app/test/support/shell_support.dart app/test/support/fakes.dart` → 기존 파일은 `app/test/architecture_test.dart | 77 ++`, `server/src/architecture.test.ts | 53 +`뿐(둘 다 더하기만, 빼기 0, AC-024 표의 두 행). 나머지 줄은 새 파일(`routines_test.dart`, `support/fake_*.dart` 셋).
+- 서버 로그 grep `grep -rnE "(log|logger)\.(info|warn|error|debug)\(" server/src/routines server/src/http/app.ts | grep -E "title|openUrl|schedule"` → 빈 출력. 반복 모듈의 로그 호출은 `{ skipped }`와 `{ path, code }` 둘뿐.
+- `package:permission_handler` import는 `app/lib/features/assistant/speech/platform_speech_recognizer.dart` 하나뿐. `flutter_local_notifications`·`timezone`은 `platform_notification_scheduler.dart`, `url_launcher`는 `platform_url_opener.dart`에서만(`kolbi_core`·`kolbi_ui`·위젯 시험에는 없음).
+- 기능 간 import 허용 목록은 빈 채로 통과(`architecture_test.dart` "features do not import each other").
+- 권한 선언 diff: `AndroidManifest.xml`에 `RECEIVE_BOOT_COMPLETED`와 수신기 둘만 더함, `build.gradle.kts`에 디슈가링 두 줄, `AppDelegate.swift`에 위임 한 줄. `Info.plist` 무변경. SwiftPM 추적 파일(`project.pbxproj`, `Package.resolved` 둘)은 iOS 빌드 두 번 뒤에도 바뀌지 않음.
+
+#### 커버리지 (원문 `final/coverage.txt`, lcov 줄 기준)
+
+- 앱 `features/routines/**` + `shell/routine_feed.dart`: 497/603 = 82.4%. 플랫폼 어댑터 둘(`platform_notification_scheduler.dart` 0/76, `platform_url_opener.dart` 1/4)을 빼면 496/523 = 94.8%. 어댑터는 실제 플러그인이 있어야 도는 코드라 위젯 시험에서 재지 못했다(에픽 D-6: 실제 OS 알림을 띄우는 자동 시험 없음).
+- `kolbi_core` 반복 파일: 383/388 = 98.7%(`routine_models.dart` 100%, `alarm_plan.dart` 95.5%, `open_url.dart`·`reminder_intent.dart`·`reminder_text.dart`·`routines_repository.dart`·`reminder_kind.dart` 100%, `next_occurrence.dart` 96.9%).
+- 서버 `routines/` 모듈: 재지 못함. `server/node_modules/@vitest/`에 `mocker`·`spy`만 있고 coverage 공급자가 없다(새 패키지 설치는 이번 허가 밖).
+
+#### 분석 (E5)
+
+- 앱 `flutter analyze`: 기준과 같은 info 1건(`test/support/fakes.dart:54:5`). 새 경고·오류 0.
+- `kolbi_core` `dart analyze`: `No issues found!`(기준과 같음). 서버 typecheck exit 0.
+
+#### 남은 확인과 잔여 위험
+
+- Android debug 빌드 실패(기존 `permission_handler_android`가 compileSdk 37 요구, SDK 37 미설치). 이 SPEC의 새 패키지는 원인이 아니지만, 그래서 이 SPEC의 Android 동작(수신기·디슈가링·부정확 알람)은 빌드로 확인하지 못했다. 기준 커밋(`7ba82e1`)에서도 같은 실패인지는 재 보지 않았다.
+- UIScene 앱에서 앞에서 누름·알림으로 켜짐, iOS 기기 시간대가 서울이 아닐 때의 반복 시각은 소스로만 확인했다(M6 첫 작업 (3)·(5)).
+- 소유자 확인(acceptance 완료 정의): 실기기에서 2분 뒤 매일 반복을 만들어 알림이 오는지, 잠금 화면 글이 "{제목} 시간이에요"인지, 누르면 https 주소가 열리는지, 멈춘 뒤 다음 회차가 오지 않는지, Android면 몇 분 늦는지.
+- 화면 검토: H06·T07·업무 탭 반복 묶음과 사전 안내의 실제 모양(목업 대비), 비서에서 연 H06이 비서의 어두운 테마 위에 뜨는 모양.
+
+## §E.3 Run-phase Audit-Ready Signal
+
+```yaml
+run_complete_at: 2026-11-29
+run_start_sha: bb081a8
+code_base_sha: 7ba82e1
+run_commit_sha: 36d8f33          # 마지막 구현 커밋. 이 절을 담은 커밋은 증거 기록용
+milestone_commits: [5477bc9 (M1), 35f4a2e (M2), d55c9f2 (M3), 18b6ccd (M4), 4c1abfa (M5), 04d909a (M6), 36d8f33 (M7)]
+spec_version: 0.1.2
+pushed: false
+run_status: complete
+ac_pass_count: 24                # AC-005는 PASS-WITH-DEBT(조립 전체가 아닌 config→store→service로 시험)
+ac_fail_count: 0
+server_tests: "469 통과 (기준 449)"
+server_typecheck: "exit 0"
+app_tests: "+178 통과 (기준 +165)"
+app_analyze: "info 1건 (기존 fakes.dart:54)"
+kolbi_core_tests: "+46 (기준 +33)"
+kolbi_core_analyze: "No issues found!"
+kolbi_ui_tests: "+72 (변경 없음)"
+root_workspace_test: "+2"
+cross_platform_build:
+  ios_simulator: "✓ Built Runner.app (HEAD 36d8f33)"
+  android_debug: "FAILED — :permission_handler_android requires compileSdk 37; SDK 37 not installed, not installed by this run"
+coverage_app_routines: "82.4% (497/603); 94.8% (496/523) without the two platform adapters"
+coverage_core_routines: "98.7% (383/388)"
+coverage_server_routines: "not measured — no vitest coverage provider installed"
+new_dependencies: "flutter_local_notifications 22.3.3, timezone 0.11.2, url_launcher 6.3.3 (BSD licences) + 7 transitive; no existing dependency changed"
+existing_test_changes: "AC-024 표 두 행만(app/test/architecture_test.dart +77, server/src/architecture.test.ts +53, 더하기만)"
+red_evidence: ".moai/state/verify/SPEC-ROUTINE-001/red/{m1_core,m2_server,m3_server,m4_app,m5_app,m5_app2,m6_app,m7_app}_red.txt; test-after: AC-019 (1)-(3) (M4 컨트롤러), kolbi_core 값 객체 시험(M7)"
+m4_first_task: "retry API = Duration? Function(int, Object), AsyncNotifierProvider(..., retry:); 기존 +165 통과, HTTP 400 → AsyncError, 재시도·남은 타이머 없음"
+m6_first_task: "cancelAll·cancel(id)는 떠 있는 알림도 지움 → cancelAllPendingNotifications로 구현; 켜짐 API areNotificationsEnabled / checkPermissions().isEnabled; 설정 열기 API 없음; iOS 반복은 timeZoneName으로 서울 성분(소스 확인); UIScene 누름은 소스 확인만"
+title_url_log_grep: "0"
+new_warnings_or_lints_introduced: 0
+d11: "server/.env 읽지 않음, npm run dev/start 안 씀; 격리 서버 1회(CALL_PROVIDER=simulated, PORT=18791, 임시 DATA_FILE) 뒤 종료 확인"
+total_run_phase_files: "서버 16, kolbi_core 11, 앱 27 + 루트 pubspec.lock = 55 (계획 §B와 같음, SwiftPM 추적 파일 변경 0)"
+m1_to_mN_commit_strategy: "마일스톤마다 커밋 1개, pre-commit moai gate 통과, --no-verify 없음"
+owner_checks_pending: ["실기기 알림 1건(잠금 화면 글·https 열기·멈춤 뒤 안 옴·Android 지연)", "Android 빌드: SDK 37 설치 또는 permission_handler 판 결정", "UIScene 누름·시작 누름 실기기 확인", "iOS 기기 시간대 변경 시 서울 시각 확인", "H06·T07·반복 묶음 화면 검토"]
+```
