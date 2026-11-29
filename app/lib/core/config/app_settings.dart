@@ -5,8 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Overridden in `main()` once SharedPreferences has loaded.
 final sharedPreferencesProvider = Provider<SharedPreferences>(
-  (ref) =>
-      throw UnimplementedError('sharedPreferencesProvider must be overridden'),
+  (ref) => throw UnimplementedError('sharedPreferencesProvider must be overridden'),
 );
 
 @immutable
@@ -51,8 +50,7 @@ class AppSettings {
       apiToken: apiToken ?? this.apiToken,
       requesterName: requesterName ?? this.requesterName,
       callbackNumber: callbackNumber ?? this.callbackNumber,
-      trustNoticeAcknowledged:
-          trustNoticeAcknowledged ?? this.trustNoticeAcknowledged,
+      trustNoticeAcknowledged: trustNoticeAcknowledged ?? this.trustNoticeAcknowledged,
       callStartMode: callStartMode ?? this.callStartMode,
       chatRetention: chatRetention ?? this.chatRetention,
     );
@@ -85,9 +83,7 @@ class SettingsController extends Notifier<AppSettings> {
     final prefs = ref.watch(sharedPreferencesProvider);
     return AppSettings(
       serverUrl: prefs.getString(_serverUrl) ?? AppSettings.defaultServerUrl,
-      apiToken:
-          prefs.getString(_apiToken) ??
-          const String.fromEnvironment('CALLMATE_API_TOKEN'),
+      apiToken: prefs.getString(_apiToken) ?? const String.fromEnvironment('CALLMATE_API_TOKEN'),
       requesterName: prefs.getString(_requesterName) ?? '',
       callbackNumber: prefs.getString(_callbackNumber) ?? '',
       trustNoticeAcknowledged: prefs.getBool(_trustNoticeAcknowledged) ?? false,
@@ -136,6 +132,4 @@ class SettingsController extends Notifier<AppSettings> {
   }
 }
 
-final settingsProvider = NotifierProvider<SettingsController, AppSettings>(
-  SettingsController.new,
-);
+final settingsProvider = NotifierProvider<SettingsController, AppSettings>(SettingsController.new);

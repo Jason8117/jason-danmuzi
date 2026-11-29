@@ -12,6 +12,7 @@ import 'package:callmate/core/config/app_settings.dart';
 import 'package:callmate/features/assistant/conversation.dart';
 import 'package:callmate/features/assistant/speech/speech_recognizer.dart';
 import 'package:callmate/features/calls/data/calls_repository.dart';
+import 'package:callmate/features/settings/settings_screen.dart';
 import 'package:callmate/shell/chat_cards.dart';
 import 'package:callmate/shell/navigation.dart';
 import 'package:callmate/shell/place_search.dart';
@@ -280,6 +281,35 @@ class RecordingDeviceStore extends DeviceConversationStore {
     return super.importAll(archive, now: now, retention: retention);
   }
 }
+
+Future<void> openSettingsScreen(WidgetTester tester) async {
+  openSettings(appRouter(tester));
+  await settle(tester);
+}
+
+Future<void> chooseRetention(WidgetTester tester, String key) async {
+  await tapAndSettle(tester, find.byKey(Key('chat-retention-$key')));
+}
+
+Future<void> back(WidgetTester tester) async {
+  appRouter(tester).pop();
+  await settle(tester);
+}
+
+/// The record for [profile] on a device that also has [extra] values.
+Map<String, Object> deviceWith(
+  List<StoredChatEntry> entries, {
+  String profile = 'mine',
+  Map<String, Object> extra = const {},
+  Map<String, Object> base = confirmMode,
+}) => {
+  ...base,
+  localProfileIdKey: profile,
+  '$chatHistoryKeyPrefix$profile': recordOf(profile, entries),
+  ...extra,
+};
+
+DateTime daysAgo(int days) => shellNow.subtract(Duration(days: days));
 
 void main() {
   group('device adapter port suite (AC-015)', () {
@@ -673,5 +703,211 @@ void main() {
         isTrue,
       );
     });
+  });
+
+  group('retention and app start (M3)', () {
+    testWidgets(
+      'AC-007: 30 days until chosen; a choice is stored at once, not by [저장]',
+      (tester) async {
+        var app = await pumpStorage(
+          tester,
+          prefs: {...confirmMode, 'chatRetention': 'abc'},
+        );
+        await openSettingsScreen(tester);
+        expect(find.text('대화 기록'), findsOneWidget);
+        RadioListTile<ChatRetention> tile(String key) =>
+            tester.widget(find.byKey(Key('chat-retention-$key')));
+        expect(tile('30d').selected, isTrue);
+
+        app = await pumpStorage(tester, open: false);
+        await openSettingsScreen(tester);
+        expect(tile('30d').selected, isTrue);
+        expect(app.preferences.containsKey('chatRetention'), isFalse);
+        for (final label in ['7일', '30일', '90일', '지울 때까지']) {
+          expect(find.text(label), findsOneWidget, reason: label);
+        }
+        await chooseRetention(tester, '7d');
+        expect(app.preferences.getString('chatRetention'), '7d');
+        expect(tile('7d').selected, isTrue);
+        await tester.enterText(find.byType(TextFormField).first, '박지은');
+        await tapAndSettle(tester, find.text('저장'));
+        expect(app.preferences.getString('requesterName'), '박지은');
+        expect(app.preferences.getString('chatRetention'), '7d');
+      },
+    );
+
+    testWidgets(
+      'AC-008: app start keeps 29 days and drops 31 days at the default',
+      (tester) async {
+        final app = await pumpStorage(
+          tester,
+          prefs: deviceWith([
+            said('d31', daysAgo(31), '31일 전 말'),
+            said('d29', daysAgo(29), '29일 전 말'),
+          ]),
+          open: false,
+          start: true,
+        );
+        await reopen(tester);
+        expect(find.text('31일 전 말'), findsNothing);
+        expect(find.text('29일 전 말'), findsOneWidget);
+        expect(
+          [for (final e in recordEntries(app.preferences)) e['id']],
+          ['d29'],
+        );
+      },
+    );
+
+    testWidgets(
+      'AC-008: a shorter retention purges at once; "until deleted" keeps 400 days',
+      (tester) async {
+        var app = await pumpStorage(
+          tester,
+          prefs: deviceWith(
+            [said('d8', daysAgo(8), '8일 전 말'), said('d1', daysAgo(1), '어제 말')],
+            extra: {'chatRetention': '90d'},
+          ),
+          open: false,
+        );
+        await openSettingsScreen(tester);
+        await chooseRetention(tester, '7d');
+        expect(
+          [for (final e in recordEntries(app.preferences)) e['id']],
+          ['d1'],
+        );
+
+        app = await pumpStorage(
+          tester,
+          prefs: deviceWith(
+            [said('d400', daysAgo(400), '400일 전 말')],
+            extra: {'chatRetention': 'forever'},
+          ),
+          open: false,
+          start: true,
+        );
+        await reopen(tester);
+        expect(find.text('400일 전 말'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'AC-008: shortened with the assistant open, the old line goes and never comes back',
+      (tester) async {
+        final app = await pumpStorage(
+          tester,
+          prefs: deviceWith(
+            [said('d8', daysAgo(8), '8일 전 말'), said('d1', daysAgo(1), '어제 말')],
+            extra: {'chatRetention': '90d'},
+          ),
+        );
+        expect(find.text('8일 전 말'), findsOneWidget);
+        openAssistantSettings(appRouter(tester));
+        await settle(tester);
+        await chooseRetention(tester, '7d');
+        await back(tester);
+        expect(find.text('8일 전 말'), findsNothing);
+        expect(find.text('어제 말'), findsOneWidget);
+        conversation(tester).said('새 말', spoken: false);
+        await settle(tester);
+        expect(
+          [for (final e in recordEntries(app.preferences)) e['id']]
+              .contains('d8'),
+          isFalse,
+        );
+      },
+    );
+
+    testWidgets(
+      'AC-008: left running 31 days, reopening the assistant purges',
+      (tester) async {
+        final app = await pumpStorage(
+          tester,
+          prefs: deviceWith([said('d0', shellNow, '오늘 말')]),
+        );
+        expect(find.text('오늘 말'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('assistant-close')));
+        await settle(tester);
+        app.clock.now = shellNow.add(const Duration(days: 31));
+        await reopen(tester);
+        expect(find.text('오늘 말'), findsNothing);
+        expect(recordEntries(app.preferences), isEmpty);
+      },
+    );
+
+    testWidgets('AC-009: app start removes other profiles\' records only', (
+      tester,
+    ) async {
+      var app = await pumpStorage(
+        tester,
+        prefs: deviceWith(
+          [said('m', shellNow, '내 말')],
+          extra: {
+            'chatHistory.other': recordOf('other', [said('o', shellNow)]),
+          },
+        ),
+        open: false,
+        start: true,
+      );
+      expect(app.preferences.containsKey('chatHistory.other'), isFalse);
+      expect(app.preferences.getString(localProfileIdKey), 'mine');
+      expect([for (final e in recordEntries(app.preferences)) e['id']], ['m']);
+
+      app = await pumpStorage(
+        tester,
+        prefs: {
+          ...confirmMode,
+          'chatHistory.old': recordOf('old', [said('o', shellNow, '옛 말')]),
+        },
+        open: false,
+        start: true,
+      );
+      final id = app.preferences.getString(localProfileIdKey);
+      expect(id, isNotNull);
+      expect(id, isNot('old'));
+      expect(app.preferences.containsKey('chatHistory.old'), isFalse);
+      await reopen(tester);
+      expect(find.text('옛 말'), findsNothing);
+    });
+
+    testWidgets(
+      'AC-005: a newer record is hidden, kept as is, and only clearing lifts it',
+      (tester) async {
+        final newer = jsonEncode({
+          'schemaVersion': 2,
+          'profileId': 'mine',
+          'entries': [
+            {
+              'id': 'n',
+              'createdAt': daysAgo(400).toIso8601String(),
+              'kind': 'x',
+            },
+          ],
+        });
+        final app = await pumpStorage(
+          tester,
+          prefs: {
+            ...confirmMode,
+            localProfileIdKey: 'mine',
+            'chatHistory.mine': newer,
+            'chatRetention': '7d',
+          },
+          start: true,
+        );
+        expect(find.text('이런 부탁도 할 수 있어요'), findsOneWidget);
+        conversation(tester).said('메모리에만 있는 말', spoken: false);
+        await settle(tester);
+        expect(find.text('메모리에만 있는 말'), findsOneWidget);
+        expect(app.preferences.getString('chatHistory.mine'), newer);
+        openAssistantSettings(appRouter(tester));
+        await settle(tester);
+        expect(find.text(chatNewerRecordNotice), findsOneWidget);
+
+        // Restarted 400 days later with a 7-day retention: the hidden record is untouched, the message gone.
+        app.clock.now = shellNow.add(const Duration(days: 400));
+        await restart(tester, app);
+        expect(app.preferences.getString('chatHistory.mine'), newer);
+        expect(find.text('메모리에만 있는 말'), findsNothing);
+      },
+    );
   });
 }

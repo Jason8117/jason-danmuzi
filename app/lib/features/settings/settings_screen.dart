@@ -4,6 +4,7 @@ import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/chat/conversation_store.dart';
 import '../../core/config/app_settings.dart';
 import '../../core/widgets/trust_notice.dart';
 
@@ -22,6 +23,17 @@ const _modes = [
     '장소를 직접 고르고, 걸기 전에 계획을 확인한 뒤 [이대로 시작]을 눌러요.',
   ),
 ];
+
+/// SPEC-CHAT-004 REQ-007 / OD-1: the retention choices, in display order.
+const _retentions = [
+  (ChatRetention.days7, '7일'),
+  (ChatRetention.days30, '30일'),
+  (ChatRetention.days90, '90일'),
+  (ChatRetention.forever, '지울 때까지'),
+];
+
+/// OD-6: shown while a newer app version's record is hidden on this device.
+const chatNewerRecordNotice = '이 기기에 새 버전 앱의 대화 기록이 있어 지금 대화는 저장되지 않아요. 모두 지우면 다시 저장돼요';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -209,9 +221,68 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               const SizedBox(height: 24),
               FilledButton(onPressed: _save, child: const Text('저장')),
+              const SizedBox(height: 24),
+              // SPEC-CHAT-004 REQ-007: below [저장] — stored at once and never part of it.
+              const _ChatHistorySection(),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// SPEC-CHAT-004 REQ-007, REQ-010, OD-6: "대화 기록" — the retention and [대화 기록 모두 지우기].
+class _ChatHistorySection extends ConsumerWidget {
+  const _ChatHistorySection();
+
+  Future<void> _choose(WidgetRef ref, ChatRetention value) async {
+    await ref.read(settingsProvider.notifier).setChatRetention(value);
+    // REQ-008: a shorter retention removes what is now too old, at once.
+    ref.read(chatHistoryProvider).purge();
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final retention = ref.watch(settingsProvider.select((s) => s.chatRetention));
+    // Read again whenever the history changes (a clear lifts the newer-record notice).
+    ref.watch(chatStoreChangeProvider);
+    final hidden = ref.read(conversationStoreProvider).hiddenNewerRecord;
+    return SectionCard(
+      title: '대화 기록',
+      icon: Icons.history,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (hidden) ...[
+            Text(
+              chatNewerRecordNotice,
+              key: const Key('chat-history-newer-notice'),
+              style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error),
+            ),
+            const SizedBox(height: AppSpace.sm),
+          ],
+          Text('보존 기간', style: theme.textTheme.titleSmall),
+          RadioGroup<ChatRetention>(
+            groupValue: retention,
+            onChanged: (value) {
+              if (value != null) _choose(ref, value);
+            },
+            child: Column(
+              children: [
+                for (final (value, label) in _retentions)
+                  RadioListTile<ChatRetention>(
+                    key: Key('chat-retention-${value.key}'),
+                    value: value,
+                    selected: value == retention,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(label),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
