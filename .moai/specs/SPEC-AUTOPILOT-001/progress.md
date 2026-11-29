@@ -140,6 +140,7 @@
 #### 남은 확인과 잔여 위험
 
 - 소유자 화면 확인 1건(완료 정의): 연습 서버 웹 화면 검토는 아직(이 run은 서버를 띄우지 않음).
+  - (sync 감사 1차 후속 주석, 2026-11-29) 오케스트레이터가 소유자 브라우저에서 확인함: "라파스타에 전화해서 금요일 7시 2명 예약해 줘 02-123-4567"이 카운트다운에 닿아 "라파스타에 5초 뒤 전화할게요"와 출처 "말씀하신 번호"가 보였고, [취소]는 문장이 남은 채 비서로 돌아감. 연습 서버의 휴리스틱은 "<이름>에/에게/한테/께 전화·연락" 꼴에서만 대상 이름을 읽으므로(`server/src/brain/heuristicBrain.ts:8`), "라 파스타 02-123-4567 …"은 계획 카드로 가는 것이 맞음. 카운트다운을 끝까지 기다려 작업이 열리는 흐름은 아직 소유자가 보지 않음
 - 실제 카카오 결과에서 관련성 검사가 맞는 곳을 놓치는 비율, 실기기 수명 주기 전환의 종류는 위젯 시험으로 볼 수 없다(acceptance 잔여 위험 그대로).
 - 시험 하나("guarded results keep the place list")는 기능이 없던 RED에서도 통과했다(목록이 그대로 있다는 단언이라). 회귀 방지 시험으로 둔다.
 
@@ -160,10 +161,10 @@
 
 ```yaml
 sync_complete_at: 2026-11-29
-sync_commit_sha: pending-backfill   # sync 커밋은 자기 SHA를 적을 수 없음. 뒤 커밋에서 채움
+sync_commit_sha: f46eef1   # 감사 1차 후속 문서 커밋에서 채움
 sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
-sync_audit: pending
-spec_version: 0.1.4
+sync_audit: "1차 FAIL 83.6 (M1) → 후속 수정"   # .moai/reports/sync-audit/SPEC-AUTOPILOT-001-audit-1.md. 후속 커밋 32c226c(M1·S2·S3·S4 코드·시험, spec 0.1.5·plan·acceptance 주석) + 이 문서 커밋(S1). 재감사 전
+spec_version: 0.1.5   # 감사 1차 후속(REQ-013 한 문장 추가, 오케스트레이터 승인)
 run_start_sha: bf0f8f1   # bf0f8f18d4b79a501a402baa71f75db4a250329b, 계획 커밋. 코드 기준선은 부모 559af37
 run_commit_sha: 6aa880d   # M5(접근성·회귀·run 증거). 이 sync 커밋 직전 HEAD
 milestone_commits: [44c7e2b (M1), 1ebdfa4 (M2), b7c8eb3 (M3), 73a8190 (M4), 6aa880d (M5 + run 증거)]
@@ -205,6 +206,8 @@ owner_decisions:
 owner_screen_review:   # 2026-11-29, 소유자가 웹 빌드와 연습 서버로 봄
   - note: "'라 파스타 02-123-4567 금요일 7시 2명 예약해 줘'에서 연습 서버의 휴리스틱 해석이 대상 이름을 뽑지 못해 계획 카드가 열림"
     decision: "의도한 안전한 대체 동작(REQ-005, autoDialReady 규칙 2). 다만 run 보고서의 시연 문장은 자동 진행 조건을 채우지 못했음을 기록함. 코드 변경 없음"
+  - note: "(2026-11-29, 오케스트레이터가 소유자 브라우저에서 확인) '라파스타에 전화해서 금요일 7시 2명 예약해 줘 02-123-4567'"
+    decision: "카운트다운에 닿음: '라파스타에 5초 뒤 전화할게요', 출처 '말씀하신 번호'. [취소]는 입력칸에 문장이 남은 채 비서로 돌아감. 연습 서버 휴리스틱은 '<이름>에/에게/한테/께 전화·연락' 꼴에서만 이름을 읽음을 README에 적음(감사 1차 S1)"
   - note: "부탁에서 통화까지 화면을 넘기는 방식 자체를 대화 안에서 끝내고 싶음"
     decision: "다음 SPEC으로 대화 중심 방향을 정함(가칭 SPEC-CHAT-001, 아직 쓰지 않음). 확인·수정·시작, 장소 고르기, 통화 중 진행과 승인, 결과·후속·알림을 모두 비서 대화 안에서 글·음성·대화 속 입력 양식으로 처리하고 화면 이동을 없앰. 대화가 앱의 첫 화면이 되고 탭은 보조가 됨. 03 §5.1에서 고르지 않았던 'B. 대화 홈'을 다시 보는 결정이라 03에 개정 메모를 둠. 이 SPEC의 autoDialReady·autoPickFor·newCallRequestFor와 callStartMode 설정은 그대로 다시 쓰고, 별도 화면인 SCR-A02는 대화 메시지로 바뀜. 에픽 개요 §2 예정 행과 §4.6"
 known_limits:
@@ -216,7 +219,21 @@ known_limits:
   - "실제 카카오 결과에서 관련성 검사가 맞는 곳을 놓치는 비율과 실기기 수명 주기 전환의 종류는 위젯 시험으로 볼 수 없음"
 debt_carried:
   - "실제 전화 서버에서의 장소 자동 고르기 미확인(연습 서버에서는 꺼짐)"
-  - "카운트다운이 끝나 작업이 열리는 흐름의 소유자 화면 확인 미완(웹 검토 문장이 계획 카드로 감)"
-owner_checks_pending: ["휴리스틱이 대상 이름을 뽑는 문장으로 연습 서버 카운트다운·[취소] 확인", "실제 전화 서버에서 장소 자동 고르기 확인", "실기기에서 앱 벗어남(전화 수신·알림 센터) 멈춤 확인"]
+  - "카운트다운을 끝까지 기다려 작업이 열리는 흐름의 소유자 화면 확인 미완(카운트다운 도달과 [취소]는 2026-11-29 소유자 브라우저에서 확인됨)"
+owner_checks_pending: ["연습 서버에서 카운트다운을 끝까지 기다려 작업이 열리는지 확인(카운트다운 도달·[취소]는 확인됨)", "실제 전화 서버에서 장소 자동 고르기 확인", "실기기에서 앱 벗어남(전화 수신·알림 센터) 멈춤 확인"]
+sync_audit_1_followup:   # 2026-11-29, manager-develop(tdd). RED 원문은 .moai/state/verify/SPEC-AUTOPILOT-001/red/audit1_*.txt(저장소 밖 보관, gitignore)
+  fix_commit: 32c226c
+  M1: "auto_dial_screen.dart _startCall: 안내 미확인이면 ensureTrustAcknowledged를 먼저 부름. RED audit1_m1_red.txt('전화하기 전에 알려 드려요' 0개, [지금 걸기]가 바로 보냄) -> GREEN"
+  S1: "README 연습 서버 항목에 되는 시연 문장과 휴리스틱 꼴, progress 소유자 확인 갱신(이 문서 커밋)"
+  S2: "isRegionWord: 로/길 + 음식·가게 낱말(_businessStems)은 지역 아님. 표 28 -> 30줄(29 '스시로 초밥' 없음, 30 '을지로 파스타로' 고름), plan §A.3과 시험이 같은 표. RED audit1_s2_red.txt(row 29 'OO초밥 부산점') -> GREEN"
+  S3: "place_search_screen.dart _maybeAutoPick: 서버 정보가 없으면 serverInfoWithin(2초) 뒤 한 번만 판단, 그 사이 다시 검색·다른 화면이면 건너뜀. REQ-007(모름이면 고르지 않음)과 충돌 없어 구현을 택함(plan §A.3 화면 연결에 주석). RED audit1_s3_red.txt(/assistant/places) -> GREEN"
+  S4: "[수정]·[취소]가 _leave()로 paused 문장으로 바꿈(_done 유지라 이동이 실패해도 만들지 않음). RED audit1_s4_red.txt('라 파스타에 3초 뒤 전화할게요' 남음) -> GREEN"
+  server_tests: "npm --prefix server test -> Test Files 23 passed (23) / Tests 469 passed (469)"
+  server_diff: "git diff --stat 559af37 -- server/ -> 출력 없음"
+  app_tests: "flutter test -> 00:22 +201: All tests passed! (+2 새 시험, AC-013 시험은 단언 추가)"
+  app_analyze: "flutter analyze -> 1 issue found. (기준선 info test/support/fakes.dart:54:5)"
+  kolbi_core: "dart test -> +54: All tests passed! / dart analyze -> No issues found!"
+  existing_tests_changed: "없음(app/test/support·assistant_test.dart 그대로. autopilot_test.dart 두 파일은 이 SPEC의 새 시험)"
+  residual: "S4: 이동이 실패한 드문 경우 화면은 멈춘 문장을 보이지만 [지금 걸기]는 동작하지 않음(_done, 걸지 않는 안전한 쪽). [수정]·[취소]로 다시 나갈 수 있음. S2: 목록에 없는 상호형 낱말(예: 농협중앙로)은 같은 범위의 잔여 위험"
 docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,entry-points,dependencies,data-flow}.md", "docs/product/{10_PRODUCT_PLAN,11_ARCHITECTURE,12_IMPLEMENTATION_PLAN}.md", "docs/planning/{03_SERVICE_FEATURE_PLAN,04_DESIGN_PLAN,06_DESIGN_DECISIONS}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", ".moai/specs/EPIC-ASSISTANT-UX/overview.md", "README.md"]
 ```
