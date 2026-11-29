@@ -63,7 +63,7 @@
 
 - 끝말 판정: 2자 이상이고 `역`·`동`·`구`·`로`·`길` 가운데 하나로 끝나며, 아래 업종 예외 목록에 없음(예: 강남역, 망원동, 마포구, 을지로, 테헤란로, 가로수길)
   - 업종 예외 목록(지역이 아님): 가구, 문구, 공구, 완구, 도구, 야구, 농구, 축구, 탁구, 당구, 친구, 연구, 출구, 입구, 무역, 번역, 통역, 지역, 영역, 운동, 자동, 냉동, 이동, 활동, 도로, 통로, 경로, 미로, 피로, 비스트로, 레트로, 산책길
-  - 음식·가게 낱말 + `로`·`길`(0.1.5, sync 감사 1차 S2): `로`·`길`로 끝나고 그 앞부분이 다음 목록에 있으면 지역이 아님(예: 스시로, 파스타로, 고기로, 마라탕길). 스시, 초밥, 파스타, 피자, 치킨, 고기, 마라탕, 국수, 칼국수, 쌀국수, 우동, 라멘, 커피, 갈비, 곱창, 족발, 김밥, 버거, 햄버거, 떡볶이, 돈가스, 카레, 타코, 빵. 실제 길 이름이 이 꼴이면 업종으로 읽혀 지역 낱말이 모자라므로 고르지 않는다(안전한 쪽)
+  - 음식·가게 낱말 + `로`·`길`(0.1.5, sync 감사 1차 S2): `로`·`길`로 끝나고 그 앞부분이 다음 목록에 있으면 지역이 아님(예: 스시로, 파스타로, 고기로, 마라탕길). 스시, 초밥, 파스타, 피자, 치킨, 고기, 마라탕, 국수, 칼국수, 쌀국수, 우동, 라멘, 커피, 갈비, 곱창, 족발, 김밥, 버거, 햄버거, 떡볶이, 돈가스, 카레, 타코, 빵(0.1.5 sync 감사 2차 R2에 더함: 돈까스, 회전초밥, 샤브샤브, 짬뽕, 짜장, 짜장면, 순대, 순대국, 국밥, 해장국, 감자탕, 삼겹살, 닭갈비, 찜닭, 보쌈, 냉면, 막국수, 탕수육, 훠궈, 마라샹궈, 오마카세, 스테이크, 브런치, 베이글, 도넛, 와플, 빙수, 케이크, 디저트). 닫힌 목록이라 목록 밖 변형(예: 마카롱길, 쭈꾸미로)은 남는다. 실제 길 이름이 이 꼴이면 업종으로 읽혀 지역 낱말이 모자라므로 고르지 않는다(안전한 쪽)
 - 이름 목록 판정: 다음 목록에 그대로 있음. `시`·`군`·`읍`·`면`·`리`로 끝나는 낱말은 끝말로 판정하지 않고 이 목록으로만 판정한다(수리·스시·냉면·라면·택시·베이커리·갤러리 같은 업종 낱말이 많아서다)
   - 강남, 홍대, 신촌, 이태원, 여의도, 잠실, 판교, 성수, 건대, 명동, 서울, 부산, 대구, 인천, 광주, 대전, 울산, 세종, 제주, 서울시, 부산시, 대구시, 인천시, 광주시, 대전시, 울산시, 세종시, 제주시, 수원시, 성남시, 고양시, 용인시, 창원시, 청주시, 전주시, 천안시, 안양시, 안산시, 화성시, 평택시, 김해시, 포항시, 서귀포시
 
@@ -118,8 +118,10 @@
 | 28 | 파스타집(served, 근처·위치 씀) | 라 파스타 / 양식 / ok | 없음(규칙 7 (a), 분류 "양식"에 "파스타"가 없음. 목록이 보임) |
 | 29 | 스시로 초밥(served) | OO초밥 부산점 / 초밥 / ok | 없음(규칙 4, "스시로"는 업종이라 지역 낱말 없음. 0.1.5) |
 | 30 | 을지로 파스타로(served) | 파스타로 을지로점 / 양식 / ok | 파스타로 을지로점("을지로"는 지역, "파스타로"는 업종이고 이름에 맞음. 0.1.5) |
+| 31 | 돈까스길 돈까스(served) | OO돈까스 부산점 / 돈까스 / ok | 없음(규칙 4, "돈까스길"은 업종이라 지역 낱말 없음. 0.1.5, 감사 2차) |
+| 32 | 회전초밥로 초밥(served) | OO초밥 / 초밥 / ok | 없음(규칙 4, "회전초밥로"는 업종이라 지역 낱말 없음. 0.1.5, 감사 2차) |
 
-화면 연결: `PlaceSearchScreen`(`app/lib/features/places/place_search_screen.dart`)은 상태가 `PlaceResults`로 바뀔 때(`_onState`, `:72-84`) shell 다리의 `currentServerInfo(ref)`(§A.2, 없으면 모름. 0.1.5, sync 감사 1차 S3: 아직 없으면 비서처럼 `serverInfoWithin(ref, 2초)`로 기다리고, 실패·시간 초과는 모름. 기다리는 사이 다시 검색했거나 다른 화면이 위에 열렸으면 고르지 않음. 시도는 여전히 한 번)와 그 결과의 `usedPosition`을 넘겨 `autoPickFor`를 부르고, 다음을 모두 만족하면 SCR-A02를 연다: 방식이 `auto`, 이 화면에서 아직 자동 고르기를 하지 않음, 이 결과가 첫 자동 검색의 결과. "첫 자동 검색"은 컨트롤러가 표시한다: `begin()`(`place_search_controller.dart:73-83`)과 `acceptLocation()`(`:86-91`)이 부른 첫 `search` 한 번에만 `automatic`을 붙이고, `searchArea`(`:130-131`)·`retry`(`:136-137`)·[다시 찾기](`place_search_screen.dart:89-92`)는 붙이지 않는다. `PlaceResults`에 `automatic`과 `usedPosition`(그 검색이 위치를 썼는지, 지금 `_lastUsedPosition`, `:69`, `:146`) 두 칸을 더한다(`place_search_controller.dart:22-29`). 초안은 지금의 `draftFor`(`:164-177`)를 그대로 쓰고, 고른 후보의 `address`를 `placeAddress`로 넘긴다.
+화면 연결: `PlaceSearchScreen`(`app/lib/features/places/place_search_screen.dart`)은 상태가 `PlaceResults`로 바뀔 때(`_onState`, `:72-84`) shell 다리의 `currentServerInfo(ref)`(§A.2, 없으면 모름. 0.1.5, sync 감사 1차 S3: 아직 없으면 비서처럼 `serverInfoWithin(ref, 2초)`로 기다리고, 실패·시간 초과는 모름. 기다리는 사이 다시 검색했거나 다른 화면이 위에 열렸으면 고르지 않음. 시도는 여전히 한 번. 감사 2차 R1: 기다리는 동안 사용자가 화면을 한 번이라도 누르거나 후보·상세·다시 찾기를 쓰면, 돌아와도 고르지 않음)와 그 결과의 `usedPosition`을 넘겨 `autoPickFor`를 부르고, 다음을 모두 만족하면 SCR-A02를 연다: 방식이 `auto`, 이 화면에서 아직 자동 고르기를 하지 않음, 이 결과가 첫 자동 검색의 결과. "첫 자동 검색"은 컨트롤러가 표시한다: `begin()`(`place_search_controller.dart:73-83`)과 `acceptLocation()`(`:86-91`)이 부른 첫 `search` 한 번에만 `automatic`을 붙이고, `searchArea`(`:130-131`)·`retry`(`:136-137`)·[다시 찾기](`place_search_screen.dart:89-92`)는 붙이지 않는다. `PlaceResults`에 `automatic`과 `usedPosition`(그 검색이 위치를 썼는지, 지금 `_lastUsedPosition`, `:69`, `:146`) 두 칸을 더한다(`place_search_controller.dart:22-29`). 초안은 지금의 `draftFor`(`:164-177`)를 그대로 쓰고, 고른 후보의 `address`를 `placeAddress`로 넘긴다.
 
 ### A.4 카운트다운 화면 SCR-A02 (REQ-008~REQ-014)
 
@@ -179,7 +181,7 @@ SCR-A02 문구: 제목 "곧 전화할게요", 행 이름은 계획 카드와 같
 | `packages/kolbi_core/lib/src/models/place_models.dart` | 수정(더하기) | `PlaceKeywordFrom`, `PlaceSearchStart.keywordFrom`(선택 인자, 기본 `sentence`, `:97-114`) |
 | `packages/kolbi_core/lib/src/places/place_intent.dart` | 수정 | `placeSearchStartFor`가 검색어 출처를 기록(`:230-240`) |
 | `packages/kolbi_core/lib/kolbi_core.dart` | 수정 | 새 공개 이름(`:58`, `:70` 옆과 새 `export` 한 줄) |
-| `packages/kolbi_core/test/autopilot_test.dart` | 새 파일 | §A.2 표 15줄, §A.3 표 28줄(0.1.5에 30줄)과 지역 낱말 판정, `keywordFrom` 세 갈래, `ServerInfo.provider` 읽기, `newCallRequestFor` 값 |
+| `packages/kolbi_core/test/autopilot_test.dart` | 새 파일 | §A.2 표 15줄, §A.3 표 28줄(0.1.5에 32줄)과 지역 낱말 판정, `keywordFrom` 세 갈래, `ServerInfo.provider` 읽기, `newCallRequestFor` 값 |
 
 ### B.2 앱
 
@@ -210,7 +212,7 @@ SCR-A02 문구: 제목 "곧 전화할게요", 행 이름은 계획 카드와 같
 
 ### M1 — 판단 함수와 예시 표 (Priority High)
 
-`autopilot_test.dart`를 먼저 쓴다(RED): §A.2 15줄, §A.3 28줄(0.1.5에 30줄), 지역 낱말 판정 예(강남역·망원동·마포구·을지로·가로수길·강남·홍대·수원시는 지역, 파스타집·치과·스타벅스·망원·수리·베이커리·스시·냉면·가구·운동·비스트로는 아님), `ServerInfo.fromJson`의 `provider`(있음·없음), `placeSearchStartFor`의 `keywordFrom` 세 갈래(서버 검색어·대상 이름·문장), `newCallRequestFor` 값(조건 붙임, 맥락 없음 → 빈 글자, `autoStart` 참). 그다음 `autopilot.dart`, `call_models.dart`(`ServerInfo.provider`), `place_models.dart`, `place_intent.dart`, 내보내기. AC-004·AC-005·AC-007의 함수 부분, AC-008 (4)의 함수 부분.
+`autopilot_test.dart`를 먼저 쓴다(RED): §A.2 15줄, §A.3 28줄(0.1.5에 32줄), 지역 낱말 판정 예(강남역·망원동·마포구·을지로·가로수길·강남·홍대·수원시는 지역, 파스타집·치과·스타벅스·망원·수리·베이커리·스시·냉면·가구·운동·비스트로는 아님), `ServerInfo.fromJson`의 `provider`(있음·없음), `placeSearchStartFor`의 `keywordFrom` 세 갈래(서버 검색어·대상 이름·문장), `newCallRequestFor` 값(조건 붙임, 맥락 없음 → 빈 글자, `autoStart` 참). 그다음 `autopilot.dart`, `call_models.dart`(`ServerInfo.provider`), `place_models.dart`, `place_intent.dart`, 내보내기. AC-004·AC-005·AC-007의 함수 부분, AC-008 (4)의 함수 부분.
 
 ### M2 — 방식 값과 설정 칸 (Priority High)
 

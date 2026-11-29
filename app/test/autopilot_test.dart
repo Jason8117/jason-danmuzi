@@ -1249,6 +1249,43 @@ void main() {
       expect(app.places.queries, ['강남역 파스타집']);
     });
 
+    testWidgets(
+      'touching the list during the wait keeps it, even after coming back',
+      (tester) async {
+        // Sync audit 2 (R1): a sheet or plan card opened and closed while `/v1/config` is still out.
+        final opens = <(String, Finder)>[
+          ('detail sheet', find.text('상세')),
+          ('plan card', find.text('여기로 전화')),
+        ];
+        for (final (name, button) in opens) {
+          final hold = Completer<void>();
+          final app = await pumpAutopilotApp(
+            tester,
+            intake: needsPlace,
+            setup: (r) => r.serverHold = hold,
+          );
+          await sendText(tester, placeRequest);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(placeList, findsOneWidget, reason: name);
+          // Open and close well inside the 2 s wait.
+          await tester.tap(button.first);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.binding.handlePopRoute();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(currentPath(tester), '/assistant/places', reason: name);
+          hold.complete();
+          await settle(tester);
+          await wait(tester, 10);
+          expect(currentPath(tester), '/assistant/places', reason: name);
+          expect(dialScreen, findsNothing, reason: name);
+          expect(app.calls.createRequests, isEmpty, reason: name);
+        }
+      },
+    );
+
     testWidgets('guarded results keep the place list', (tester) async {
       final cases =
           <(String, IntakeResult, PlaceSearchResult, String, LocationAccess)>[

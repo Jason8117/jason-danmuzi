@@ -44,6 +44,10 @@ class _PlaceSearchScreenState extends ConsumerState<PlaceSearchScreen> {
   /// SPEC-AUTOPILOT-001 REQ-006: at most one auto-pick per screen, so [수정] and back show the list.
   bool _autoPicked = false;
 
+  /// Counts touches and choices on this screen (sync audit 2, R1): any while the auto-pick waits for
+  /// `/v1/config` means the list is the user's, even if they came back to it.
+  int _userActs = 0;
+
   @override
   void initState() {
     super.initState();
@@ -96,13 +100,16 @@ class _PlaceSearchScreenState extends ConsumerState<PlaceSearchScreen> {
     if (_autoPicked || !state.automatic) return;
     if (ref.read(settingsProvider).callStartMode != CallStartMode.auto) return;
     _autoPicked = true;
+    final acts = _userActs;
     // Sync audit 1 (S3): a result that beats `/v1/config` waits for it like the assistant does (2 s at
     // most, unknown afterwards), so the same request does not depend on which answer came first.
     final server =
         currentServerInfo(ref) ??
         await serverInfoWithin(ref, const Duration(seconds: 2));
-    // Meanwhile the user may have searched again or chosen a place: then the list is theirs.
+    // Meanwhile the user may have touched the list, searched again or chosen a place (and come back):
+    // then the list is theirs.
     if (!mounted ||
+        _userActs != acts ||
         !identical(_controller.value, state) ||
         !(ModalRoute.of(context)?.isCurrent ?? false)) {
       return;
@@ -129,16 +136,19 @@ class _PlaceSearchScreenState extends ConsumerState<PlaceSearchScreen> {
       '${state.keyword} ${state.places.length}곳을 찾았어요';
 
   void _searchAgain() {
+    _userActs++;
     FocusScope.of(context).unfocus();
     _controller.search(_keyword.text);
   }
 
   void _choose(Place place) {
+    _userActs++;
     final draft = _controller.draftFor(place);
     if (draft != null) openAssistantPlan(GoRouter.of(context), draft);
   }
 
   Future<void> _openDetail(Place place) async {
+    _userActs++;
     final ask = await PlaceDetailSheet.show(context, place);
     if (!mounted) return;
     if (ask) {
@@ -265,71 +275,77 @@ class _PlaceSearchScreenState extends ConsumerState<PlaceSearchScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final router = GoRouter.of(context);
-    return Scaffold(
-      appBar: AppBar(title: const Text('장소 선택')),
-      body: ResponsiveBody(
-        child: ValueListenableBuilder<PlaceSearchState>(
-          valueListenable: _controller,
-          builder: (context, state, _) => ListView(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.xl,
-              AppSpace.sm,
-              AppSpace.xl,
-              AppSpace.xxl,
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => _userActs++,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('장소 선택')),
+        body: ResponsiveBody(
+          child: ValueListenableBuilder<PlaceSearchState>(
+            valueListenable: _controller,
+            builder: (context, state, _) => ListView(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpace.xl,
+                AppSpace.sm,
+                AppSpace.xl,
+                AppSpace.xxl,
+              ),
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '✦ ${widget.start.requestText}',
+                        key: const Key('place-request-line'),
+                        style: theme.textTheme.bodyLarge,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => router.pop(),
+                      child: const Text('고치기'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpace.sm),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const Key('place-search-field'),
+                        controller: _keyword,
+                        focusNode: _keywordFocus,
+                        textInputAction: TextInputAction.search,
+                        decoration: const InputDecoration(
+                          hintText: '어디에 전화할까요?',
+                        ),
+                        onSubmitted: (_) => _searchAgain(),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpace.sm),
+                    FilledButton.tonal(
+                      key: const Key('place-search-again'),
+                      onPressed: _searchAgain,
+                      child: const Text('다시 찾기'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpace.lg),
+                ..._content(theme, state),
+                const SizedBox(height: AppSpace.lg),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('찾는 곳이 없나요?', style: theme.textTheme.bodyMedium),
+                    TextButton(
+                      key: const Key('place-manual'),
+                      onPressed: () =>
+                          openAssistantPlan(router, widget.start.draft),
+                      child: const Text('번호 직접 입력'),
+                    ),
+                  ],
+                ),
+              ],
             ),
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '✦ ${widget.start.requestText}',
-                      key: const Key('place-request-line'),
-                      style: theme.textTheme.bodyLarge,
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => router.pop(),
-                    child: const Text('고치기'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpace.sm),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const Key('place-search-field'),
-                      controller: _keyword,
-                      focusNode: _keywordFocus,
-                      textInputAction: TextInputAction.search,
-                      decoration: const InputDecoration(hintText: '어디에 전화할까요?'),
-                      onSubmitted: (_) => _searchAgain(),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpace.sm),
-                  FilledButton.tonal(
-                    key: const Key('place-search-again'),
-                    onPressed: _searchAgain,
-                    child: const Text('다시 찾기'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpace.lg),
-              ..._content(theme, state),
-              const SizedBox(height: AppSpace.lg),
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text('찾는 곳이 없나요?', style: theme.textTheme.bodyMedium),
-                  TextButton(
-                    key: const Key('place-manual'),
-                    onPressed: () =>
-                        openAssistantPlan(router, widget.start.draft),
-                    child: const Text('번호 직접 입력'),
-                  ),
-                ],
-              ),
-            ],
           ),
         ),
       ),

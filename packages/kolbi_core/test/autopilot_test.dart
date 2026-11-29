@@ -197,12 +197,14 @@ void main() {
       '가구', '문구', '무역', '운동', '비스트로', '역', '라면', '택시',
       // Sync audit 1 (S2): a food word with 로/길 is a business, not a road.
       '스시로', '파스타로', '고기로', '마라탕길', '치킨로', '피자길',
+      // Sync audit 2 (R2): spelling variants and other common foods.
+      '돈까스길', '회전초밥로', '샤브샤브로', '짬뽕로', '순대국길', '삼겹살로',
     ]) {
       expect(isRegionWord(word), isFalse, reason: word);
     }
   });
 
-  // AC-007 (plan.md §A.3, thirty rows)
+  // AC-007 (plan.md §A.3, thirty-two rows)
   test('autoPickFor follows the example table', () {
     final pasta = kakao([place('라 파스타 강남점', '양식')]);
     final rows =
@@ -433,6 +435,22 @@ void main() {
             realServer,
             false,
             '파스타로 을지로점',
+          ),
+          (
+            31,
+            start('돈까스길 돈까스'),
+            kakao([place('OO돈까스 부산점', '돈까스')]),
+            realServer,
+            false,
+            null,
+          ),
+          (
+            32,
+            start('회전초밥로 초밥'),
+            kakao([place('OO초밥', '초밥')]),
+            realServer,
+            false,
+            null,
           ),
         ];
     for (final (row, s, r, server, usedPosition, expected) in rows) {
