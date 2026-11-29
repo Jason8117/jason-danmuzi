@@ -47,6 +47,14 @@ committed: false    # 계획 산출물은 아직 커밋하지 않음
 - 이름 차이(설계와 다른 점): 진행 상태 저장 항목의 Dart 클래스 이름은 `ChatTaskStatus`다. `kolbi_core`에 작업 상태 열거형 `TaskStatus`가 이미 있어 같은 이름을 쓸 수 없다. JSON의 `kind`는 설계대로 `taskStatus`이고 필드(`taskId`, `targetName`)도 같다. `Summary`의 틀 종류 필드는 `template`이다(부모의 `kind` 문자열과 겹치지 않게). 생성자 인자 이름은 `kind`로 그대로 둔다.
 - 이름으로 고르기: 설계 §4.3 예시 11("라 파스타로" → 두 곳 되묻기)을 맞추려고, 후보 이름 전체와 같으면 고르고, 짧은 낱말이 둘 이상의 이름에 들어 있으면 되묻고, 한 이름에만 들어 있으면 새 부탁으로 둔다(넓게 고르지 않는 쪽).
 
+### M2 — 출입구, 대화 제어기, 카운트다운 카드, kolbi_ui 대화 틀
+
+- 만든 파일: `app/lib/core/chat/conversation_store.dart`, `app/lib/shell/chat_cards.dart`(등록부·손잡이·콜백·결과 타입), `app/lib/features/assistant/conversation.dart`(`ConversationController`, 자동 해제 안 함, `beginStart`/`finishStart`/`claimFirstPresentation`), `app/lib/features/calls/presentation/chat/chat_call_start.dart`(단일 출입구 `startCallFromChat`), `.../chat/countdown_card.dart`, `packages/kolbi_ui/lib/src/widgets/chat_bubble.dart`·`chat_card.dart`(계획상 M3이던 kolbi_ui 틀을 카운트다운 카드가 쓰므로 M2로 당김; `KolbiChatNote`는 같은 `chat_bubble.dart` 안에 둠, 파일 수 그대로).
+- kolbi_ui: RED `flutter test test/chat_widgets_test.dart` → `Method not found: 'KolbiChatCard'`(`red/m2_kolbi_ui_red.txt`), GREEN `+3`, 전체 `+75`.
+- 정직하게 적음 — 카운트다운 카드 시험은 test-after였다: `chat_countdown_test.dart`의 카드 단위 시험(14개)은 구현 파일을 먼저 쓴 뒤 작성했다. 대신 안전 규칙마다 돌연변이 시험으로 "시험이 그 규칙을 실제로 잡는지"를 확인했다(구현의 한 줄을 지우고 시험이 실패하는지 본 뒤 되돌림). 출력: `red/m2_mutation_covered.txt`(가려짐 판정 삭제 → "a sheet or dialog over the card" 실패), `m2_mutation_gate_notice.txt`(출입구 안내 검사 삭제 → "the first call waits for the trust notice" 실패), `m2_mutation_begin_start.txt`(보내는 중 검사 삭제 → "the sending mark lets one request through" 실패), `m2_mutation_reader_transition.txt`(꺼짐→켜짐 조건 삭제 → 화면 낭독기 시험 실패). 처음 돌연변이 두 개(보내는 중, 낭독기)는 시험이 잡지 못해 시험을 보강한 뒤 다시 확인했다.
+- M2 시점 검증: `flutter test` 전체 `+216: All tests passed!`, `flutter analyze` 기준선과 같은 1건.
+- 계획과 다른 점: M2 시험은 비서 화면을 거치지 않는 카드 단위 시험(시험 안의 작은 호스트 위젯)이다. 비서 화면을 거치는 흐름 시험(이식 표 2)은 비서 화면 연결(M3) 뒤 같은 파일에 더한다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 _<run-phase 대기>_
