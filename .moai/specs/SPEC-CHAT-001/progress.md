@@ -168,7 +168,7 @@ blockers: none
 sync_complete_at: 2026-11-29
 sync_commit_sha: f721fe4   # sync 문서 커밋. 감사 1차 후속 커밋(a2207b7)에서 채움
 sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
-sync_audit: audit-1 FAIL   # 2026-11-29, 86.3(가중 84.9), 반드시 고칠 것 M1. 후속 수정 a2207b7(§E.5). 재감사 대기
+sync_audit: audit-2 PASS-with-debt   # 2026-11-29, 1차 FAIL 86.3(M1) → a2207b7·4f36de5 수정 → 2차 91.2(Functionality 92·Security 92·Craft 90·Consistency 91). 후속 N1은 f0930e7에서 고침
 spec_version: 0.1.4
 run_start_sha: 454b630   # 계획 커밋. 코드 기준선은 부모 5a008d0(main, PR #5 병합)
 run_commit_sha: 6edb151   # M5(SCR-A02 삭제·접근성·남은 AC·run 증거). 이 sync 커밋 직전 HEAD
@@ -273,3 +273,11 @@ app/lib/features/calls/presentation/chat/chat_call_start.dart:38:    final creat
 
 - 커버리지는 다시 재지 않았다(§E.4 `coverage` 값은 감사 전 트리 기준이고, `request_intake.dart`의 안 쓰이던 함수는 이제 없음).
 - `acceptance.md` 엣지 케이스 둘째 줄("두 번째 보내기는 첫 접수가 끝날 때까지 막힌다")은 이제 음성에서도 맞다. 본문은 바꾸지 않았다.
+
+### E.6 sync 감사 2차와 후속 (2026-11-29)
+
+- 감사 2차: PASS-with-debt, 조화 평균 91.2(가중 91.4). 반드시 고칠 것 없음. 보고서: 기본 체크아웃 `.moai/reports/sync-audit/SPEC-CHAT-001-audit-2.md`.
+- 후속 N1(낮음): 받아쓰기가 요청을 살펴보는 중에 끝나 거절되면, 그 문장을 입력칸에 되돌리면서 사용자가 그사이 입력한 글을 덮었다. f0930e7에서 거절 경로가 입력칸을 비우지 않고, `_finish`는 입력칸이 비었을 때만 문장을 되돌리게 고쳤다. 회귀 시험 1건 추가(먼저 실패를 확인함: 기대 "내일 2시", 실제 "다른 곳 예약해 줘").
+- 검증(f0930e7): 앱 `flutter test` `00:21 +254: All tests passed!`, `flutter analyze` 기준선 1건(`test/support/fakes.dart:54:5`)만.
+- 남긴 것(정보): `show()`가 null을 돌려줄 때 호출하는 쪽의 대비(N2, 지금은 도달할 수 없음), `chat_cards.dart` 빈 카드 대체 시험(F3'), 감사 1차의 이월 부채(F4)는 그대로.
+- 상태: completed.

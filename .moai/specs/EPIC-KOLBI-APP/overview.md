@@ -1,6 +1,6 @@
 # 에픽 EPIC-KOLBI-APP — 콜비 앱의 모듈화와 확장 기반
 
-작성: 2026-11-26, jason (manager-spec). 상태: 계획 단계(SPEC-MODULE-001 `completed`(2026-11-27), DESIGN-001 `completed`(2026-11-27), SHELL-001 `completed`(2026-11-27), ASSIST-001 `completed`(2026-11-28), PLACE-001 `completed`(2026-11-28), ROUTINE-001 `completed`(2026-11-29), AUTOPILOT-001 `completed`(2026-11-29), CHAT-001 `implemented`(2026-11-29, sync 감사 대기), 나머지 두 SPEC은 요약만 있음, CHAT-004는 전체 문서 draft, CHAT-002·003은 요약 문서. MODULE·DESIGN·SHELL은 각 spec frontmatter가 이미 `completed`인데 이 줄과 §2 표가 늦게 갱신되어 2026-11-29 ROUTINE-001 sync에서 맞춤). plan-audit 1차(2026-11-26): MODULE 0.77·SHELL 0.70·ASSIST 0.71 모두 FAIL → 반영 후 2차 대기, DESIGN-001은 SHELL에서 나뉘어 새로 씀.
+작성: 2026-11-26, jason (manager-spec). 상태: 계획 단계(SPEC-MODULE-001 `completed`(2026-11-27), DESIGN-001 `completed`(2026-11-27), SHELL-001 `completed`(2026-11-27), ASSIST-001 `completed`(2026-11-28), PLACE-001 `completed`(2026-11-28), ROUTINE-001 `completed`(2026-11-29), AUTOPILOT-001 `completed`(2026-11-29), CHAT-001 `completed`(2026-11-29), 나머지 두 SPEC은 요약만 있음, CHAT-004는 전체 문서 draft, CHAT-002·003은 요약 문서. MODULE·DESIGN·SHELL은 각 spec frontmatter가 이미 `completed`인데 이 줄과 §2 표가 늦게 갱신되어 2026-11-29 ROUTINE-001 sync에서 맞춤). plan-audit 1차(2026-11-26): MODULE 0.77·SHELL 0.70·ASSIST 0.71 모두 FAIL → 반영 후 2차 대기, DESIGN-001은 SHELL에서 나뉘어 새로 씀.
 
 개정: 2026-11-26 디자인 검토 반영(`docs/planning/06_DESIGN_DECISIONS.md`). 3탭 → 5칸 셸, Midnight Indigo 토큰, SPEC-ASSIST-001 추가(SPEC 6개 → 7개), 공통 결정 D-13~D-15.
 
@@ -44,7 +44,7 @@ SPEC-MODULE-001 ──► SPEC-DESIGN-001 ──► SPEC-SHELL-001 ──► SPE
 | 7 | SPEC-HUB-001 허브·A2A 포트와 인증 경계 | 요약(§4.3) | Medium | SPEC-PLACE-001 | 이 문서 | L |
 | 8 | SPEC-SDK-001 SDK 최소 범위 | 요약(§4.4) | Medium | SPEC-HUB-001 | 이 문서 | L |
 | 6.5 | SPEC-AUTOPILOT-001 부탁에서 통화까지 단계 줄이기(자동 진행·직접 확인 두 방식) | completed(0.1.5, 2026-11-29) | High | SPEC-PLACE-001, SPEC-ASSIST-001(실행은 ROUTINE-001 다음, HUB-001보다 앞) | spec·plan·acceptance·progress | M(서버 변경 없음. `kolbi_core` 판단 함수 셋·값 타입·`ServerInfo.provider` + 앱 새 화면 하나·경로 하나·설정 칸 하나·서버 정보 shell 다리, 18개 파일. 파일 수가 M 안내를 셋 넘지만 그 셋이 한 줄 더하기 둘과 얇은 다리 하나라 M 유지) |
-| 6.6 | SPEC-CHAT-001 대화 중심 비서 1단계(대화 화면, 대화 속 확인·카운트다운·장소 고르기) | implemented(0.1.4, 2026-11-29) | High | SPEC-AUTOPILOT-001, SPEC-PLACE-001, SPEC-ASSIST-001 | spec·plan·acceptance·design·research·progress | L |
+| 6.6 | SPEC-CHAT-001 대화 중심 비서 1단계(대화 화면, 대화 속 확인·카운트다운·장소 고르기) | completed(0.1.5, 2026-11-29) | High | SPEC-AUTOPILOT-001, SPEC-PLACE-001, SPEC-ASSIST-001 | spec·plan·acceptance·design·research·progress | L |
 | — | SPEC-CHAT-004 대화 기록 기기 저장(지우기·보존 기간·계정 확장 자리) | draft(0.1.3) | — | SPEC-CHAT-001 | spec·plan·acceptance·progress | — |
 | — | SPEC-CHAT-002 대화 중심 비서 2단계(통화 중 진행과 승인을 대화 안에서) | 요약(0.0.3, §4.6) | High | SPEC-CHAT-001, SPEC-CHAT-004 | spec(요약) | L |
 | — | SPEC-CHAT-003 대화 중심 비서 3단계(결과·후속·알림, 대화를 첫 화면으로) | 요약(0.0.2, §4.6) | High | SPEC-CHAT-002 | spec(요약) | L |
