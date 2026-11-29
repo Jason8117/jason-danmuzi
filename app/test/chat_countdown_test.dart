@@ -5,6 +5,8 @@ import 'dart:async';
 
 import 'package:callmate/app.dart';
 import 'package:callmate/features/assistant/speech/speech_recognizer.dart';
+import 'package:callmate/features/places/location/location_reader.dart';
+import 'package:callmate/features/places/place_search_screen.dart';
 import 'package:callmate/shell/navigation.dart';
 import 'package:callmate/shell/place_search.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -1506,6 +1508,428 @@ void main() {
         expect(currentPath(tester), '/assistant');
         expect(app.calls.intakeCalls, isEmpty);
         expect(countdown, findsNothing);
+      },
+    );
+  });
+
+  group('place path (M4, moved from autopilot_test.dart)', () {
+    String countdownText(WidgetTester tester) => statusText(tester);
+
+    testWidgets(
+      'the first search result is picked once, only from the automatic search',
+      (tester) async {
+        // (1) The first callable place of the first search.
+        var app = await pumpFlow(tester, intake: needsPlace);
+        final before = storedKeys(app.preferences);
+        await sendText(tester, placeRequest);
+        await settle(tester);
+        expect(countdown, findsOneWidget);
+        expect(countdownText(tester), '라 파스타에 5초 뒤 전화할게요');
+        expect(find.text('02-111-0000'), findsOneWidget);
+        expect(find.text(PhoneSource.search.label), findsOneWidget);
+        expect(find.text('서울 강남구 테헤란로 12'), findsOneWidget);
+        expect(find.text('장소를 골랐어요'), findsOneWidget);
+        expect(app.places.queries, ['강남역 파스타집']);
+        expect(app.calls.createRequests, isEmpty);
+
+        // (2) [수정]: the same search again, no second auto-pick.
+        await tapNow(tester, dialEdit);
+        await settle(tester);
+        await wait(tester, 10);
+        expect(find.byKey(placesCard), findsOneWidget);
+        expect(app.places.queries, ['강남역 파스타집', '강남역 파스타집']);
+        for (final name in ['라 파스타', '파스타 하우스', '봉골레 키친', '응급 파스타']) {
+          expect(find.text(name), findsOneWidget, reason: name);
+        }
+        expect(countdown, findsNothing);
+        expect(app.calls.createRequests, isEmpty);
+        expect(storedKeys(app.preferences), before, reason: 'no place stored');
+
+        // (3) The search term edited before the first result: the edited search never auto-picks.
+        final hold = Completer<void>();
+        app = await pumpFlow(
+          tester,
+          intake: needsPlace,
+          places: FakePlacesRepository()..hold = hold,
+        );
+        await sendText(tester, placeRequest);
+        await settle(tester);
+        await tester.enterText(
+          find.byKey(const Key('place-search-field')),
+          '망원동 파스타',
+        );
+        await tester.tap(find.byKey(const Key('place-search-again')));
+        await tester.pump();
+        hold.complete();
+        await settle(tester);
+        await wait(tester, 10);
+        expect(app.places.queries, ['강남역 파스타집', '망원동 파스타']);
+        expect(countdown, findsNothing);
+
+        // (4) A "근처" request: the notice in the card, no reading before [계속], then the first search picks.
+        app = await pumpFlow(
+          tester,
+          intake: needs(placeQuery: '치과'),
+          places: FakePlacesRepository(result: misoDental),
+        );
+        await sendText(tester, nearRequest);
+        await settle(tester);
+        expect(
+          find.descendant(
+            of: find.byKey(placesCard),
+            matching: find.byKey(const Key('location-consent-continue')),
+          ),
+          findsOneWidget,
+        );
+        expect(app.location.readCalls, 0);
+        await tester.tap(find.byKey(const Key('location-consent-continue')));
+        await settle(tester);
+        expect(countdown, findsOneWidget);
+        expect(countdownText(tester), '미소치과에 5초 뒤 전화할게요');
+        expect(app.places.searchCalls.single.near, isNotNull);
+        await tapNow(tester, dialCancel);
+
+        // (5) Denied: the neighbourhood search never auto-picks.
+        app = await pumpFlow(
+          tester,
+          intake: needs(placeQuery: '치과'),
+          places: FakePlacesRepository(result: misoDental),
+          location: FakeLocationReader(answer: LocationAccess.denied),
+        );
+        await sendText(tester, nearRequest);
+        await settle(tester);
+        await tester.tap(find.byKey(const Key('location-consent-continue')));
+        await settle(tester);
+        await tester.enterText(
+          find.byKey(const Key('place-area-field')),
+          '망원동',
+        );
+        await tester.tap(find.byKey(const Key('place-area-search')));
+        await settle(tester);
+        await wait(tester, 10);
+        expect(app.places.queries, ['망원동 치과']);
+        expect(countdown, findsNothing);
+
+        // (6) Practice or unknown server; (7) no region word; (8) a name outside "근처": the list only.
+        for (final (name, result, server)
+            in <(String, IntakeResult, ServerInfo)>[
+              ('practice', needsPlace, practiceServer),
+              ('unknown', needsPlace, unknownServer),
+              ('파스타집', needs(placeQuery: '파스타집'), realServer),
+              ('name', needs(targetName: '라 파스타'), realServer),
+            ]) {
+          app = await pumpFlow(
+            tester,
+            intake: result,
+            setup: (r) => r.server = server,
+          );
+          await sendText(tester, placeRequest);
+          await settle(tester);
+          await wait(tester, 10);
+          expect(find.byKey(placesCard), findsOneWidget, reason: name);
+          expect(countdown, findsNothing, reason: name);
+          expect(app.calls.createRequests, isEmpty, reason: name);
+          expect(storedKeys(app.preferences), before, reason: name);
+        }
+      },
+    );
+
+    testWidgets('a late server answer is waited for, at most 2 s and once', (
+      tester,
+    ) async {
+      var hold = Completer<void>();
+      var app = await pumpFlow(
+        tester,
+        intake: needsPlace,
+        setup: (r) => r.serverHold = hold,
+      );
+      await sendText(tester, placeRequest);
+      await settle(tester);
+      expect(find.byKey(placesCard), findsOneWidget);
+      expect(countdown, findsNothing);
+      await tester.pump(const Duration(milliseconds: 200));
+      hold.complete();
+      await settle(tester);
+      expect(countdown, findsOneWidget);
+      expect(
+        find.descendant(of: countdown, matching: find.text('서울 강남구 테헤란로 12')),
+        findsOneWidget,
+      );
+      await tapNow(tester, dialCancel);
+
+      hold = Completer<void>();
+      app = await pumpFlow(
+        tester,
+        intake: needsPlace,
+        setup: (r) => r.serverHold = hold,
+      );
+      await sendText(tester, placeRequest);
+      await settle(tester);
+      await wait(tester, 2.5);
+      hold.complete();
+      await settle(tester);
+      await wait(tester, 10);
+      expect(find.byKey(placesCard), findsOneWidget);
+      expect(countdown, findsNothing);
+      expect(app.calls.createRequests, isEmpty);
+      expect(app.places.queries, ['강남역 파스타집']);
+    });
+
+    testWidgets(
+      'acting during the wait keeps the list (card, input, command)',
+      (tester) async {
+        final acts = <(String, Future<void> Function())>[
+          (
+            'detail sheet',
+            () async {
+              await tester.tap(find.text('상세').first);
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 400));
+              await tester.binding.handlePopRoute();
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 400));
+            },
+          ),
+          (
+            'one letter in the input',
+            () async {
+              await tester.enterText(find.byKey(field), '아');
+              await tester.pump();
+            },
+          ),
+        ];
+        for (final (name, act) in acts) {
+          final hold = Completer<void>();
+          final app = await pumpFlow(
+            tester,
+            intake: needsPlace,
+            setup: (r) => r.serverHold = hold,
+          );
+          await sendText(tester, placeRequest);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(find.byKey(placesCard), findsOneWidget, reason: name);
+          await act();
+          hold.complete();
+          await settle(tester);
+          await wait(tester, 10);
+          expect(find.byKey(placesCard), findsOneWidget, reason: name);
+          expect(countdown, findsNothing, reason: name);
+          expect(app.calls.createRequests, isEmpty, reason: name);
+        }
+        // "2번" during the wait: the user's choice, never the auto-pick of the first.
+        final hold = Completer<void>();
+        final app = await pumpFlow(
+          tester,
+          intake: needsPlace,
+          setup: (r) => r.serverHold = hold,
+        );
+        await sendText(tester, placeRequest);
+        await tester.pump(const Duration(milliseconds: 200));
+        await sendText(tester, '2번');
+        hold.complete();
+        await settle(tester);
+        expect(countdownText(tester), '파스타 하우스에 5초 뒤 전화할게요');
+        await tapNow(tester, dialCancel);
+        await wait(tester, 10);
+        expect(app.calls.createRequests, isEmpty);
+      },
+    );
+
+    testWidgets('guarded results keep the place list', (tester) async {
+      final cases =
+          <(String, IntakeResult, PlaceSearchResult, String, LocationAccess)>[
+            (
+              'nearby, unrelated first place',
+              needs(placeQuery: '치과'),
+              kakao([
+                place('b1', '바른의원', '의원', '02-444-0000'),
+                place('m1', '미소치과', '치과', '02-333-0000'),
+              ]),
+              nearRequest,
+              LocationAccess.granted,
+            ),
+            (
+              'region word does not count',
+              needs(placeQuery: '강남역 치과'),
+              kakao([place('p1', 'OO약국 강남역점', '약국', '02-555-0000')]),
+              '강남역 치과 예약해 줘',
+              LocationAccess.notDetermined,
+            ),
+            (
+              'heuristic',
+              needs(placeQuery: '강남역 파스타집', source: IntakeSource.heuristic),
+              kakaoFour,
+              placeRequest,
+              LocationAccess.notDetermined,
+            ),
+            (
+              'sentence rule',
+              needs(),
+              kakaoFour,
+              placeRequest,
+              LocationAccess.notDetermined,
+            ),
+          ];
+      for (final (name, result, places, text, access) in cases) {
+        final app = await pumpFlow(
+          tester,
+          intake: result,
+          places: FakePlacesRepository(result: places),
+          location: FakeLocationReader(state: access),
+        );
+        await sendText(tester, text);
+        await settle(tester);
+        await wait(tester, 10);
+        expect(app.places.queries, hasLength(1), reason: name);
+        expect(find.byKey(placesCard), findsOneWidget, reason: name);
+        expect(countdown, findsNothing, reason: name);
+        expect(app.calls.createRequests, isEmpty, reason: name);
+      }
+    });
+
+    testWidgets('cancel and back from an auto-picked place', (tester) async {
+      var app = await pumpFlow(tester, intake: needsPlace);
+      await sendText(tester, placeRequest);
+      await settle(tester);
+      await tapNow(tester, dialCancel);
+      await settle(tester);
+      await wait(tester, 10);
+      expect(find.text('취소했어요. 전화는 걸지 않았어요'), findsOneWidget);
+      expect(currentPath(tester), '/assistant');
+      expect(app.calls.createRequests, isEmpty);
+      // AC-003: no place name in what is stored after a cancel.
+      final stored = chatState(tester).entries
+          .map((e) => e.toJson().toString())
+          .join();
+      expect(stored, isNot(contains('라 파스타')));
+
+      app = await pumpFlow(tester, intake: needsPlace);
+      await sendText(tester, placeRequest);
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      await wait(tester, 10);
+      expect(find.byKey(const Key('assistant-screen')), findsNothing);
+      expect(app.calls.createRequests, isEmpty);
+      expect(app.places.queries, ['강남역 파스타집']);
+    });
+
+    testWidgets(
+      'edit from an auto-picked place, then a hand pick counts down (OD-11)',
+      (tester) async {
+        final app = await pumpFlow(tester, intake: needsPlace);
+        await sendText(tester, placeRequest);
+        await settle(tester);
+        await tapNow(tester, dialEdit);
+        await settle(tester);
+        await wait(tester, 10);
+        expect(find.byKey(placesCard), findsOneWidget);
+        expect(countdown, findsNothing);
+        await tester.tap(find.byKey(const Key('place-call-k2')));
+        await settle(tester);
+        expect(countdownText(tester), '파스타 하우스에 5초 뒤 전화할게요');
+        await wait(tester, 5);
+        await tester.pump();
+        expect(app.calls.createRequests.single.targetName, '파스타 하우스');
+        expect(
+          find.text('라 파스타에 전화를 시작했어요'),
+          findsOneWidget,
+          reason: "the created task's name",
+        );
+        expect(
+          chatState(tester).entries
+              .whereType<ChatTaskStatus>()
+              .single
+              .targetName,
+          '라 파스타',
+        );
+      },
+    );
+
+    testWidgets('place selection opened directly never auto-picks', (
+      tester,
+    ) async {
+      final app = await pumpFlow(tester, intake: needsPlace);
+      await pushLocation(
+        tester,
+        '/assistant/places',
+        extra: placeSearchStartFor(placeRequest, needsPlace),
+      );
+      await wait(tester, 10);
+      await settle(tester);
+      expect(currentPath(tester), '/assistant/places');
+      expect(find.byType(PlaceSearchScreen), findsOneWidget);
+      expect(app.calls.createRequests, isEmpty);
+      expect(find.textContaining('초 뒤 전화할게요'), findsNothing);
+    });
+  });
+
+  group('place card (M4, AC-018)', () {
+    testWidgets(
+      'numbered candidates, commands, uncallable ones, the full list',
+      (tester) async {
+        var app = await pumpFlow(
+          tester,
+          prefs: confirmProfile,
+          intake: needsPlace,
+        );
+        await sendText(tester, placeRequest);
+        await settle(tester);
+        for (final n in [1, 2, 3, 4]) {
+          expect(
+            find.byKey(Key('chat-place-number-$n')),
+            findsOneWidget,
+            reason: '$n',
+          );
+        }
+        expect(
+          tester
+              .widget<ButtonStyleButton>(find.byKey(const Key('place-call-k3')))
+              .onPressed,
+          isNull,
+        );
+        await sendText(tester, '세 번째');
+        expect(find.text('그곳은 번호가 없거나 걸 수 없어요. 다른 곳을 골라 주세요'), findsOneWidget);
+        await sendText(tester, '다섯 번째');
+        expect(find.text('후보는 4곳이에요. 몇 번째인지 다시 말해 주세요'), findsOneWidget);
+        expect(find.byKey(placesCard), findsOneWidget);
+        await sendText(tester, '두 번째 거');
+        expect(
+          find.byKey(confirmCard),
+          findsOneWidget,
+          reason: 'confirm mode opens the confirm card',
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(confirmCard),
+            matching: find.text('파스타 하우스'),
+          ),
+          findsOneWidget,
+        );
+        expect(app.calls.intakeCalls, [placeRequest]);
+
+        // Drawn again after closing: no results, [다시 찾기] only.
+        app = await pumpFlow(tester, prefs: confirmProfile, intake: needsPlace);
+        await sendText(tester, placeRequest);
+        await settle(tester);
+        await closeAssistant(tester);
+        await reopen(tester);
+        expect(find.byKey(placesCard), findsOneWidget);
+        expect(find.byKey(const Key('place-card-k1')), findsNothing);
+        expect(find.byKey(const Key('place-search-again')), findsOneWidget);
+        expect(app.places.queries, ['강남역 파스타집']);
+
+        // [목록 크게 보기]: the card closes, SCR-H02 opens over the assistant.
+        await tester.tap(find.byKey(const Key('chat-places-full')));
+        await settle(tester);
+        expect(currentPath(tester), '/assistant/places');
+        expect(find.byType(PlaceSearchScreen), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await settle(tester);
+        expect(find.byKey(placesCard), findsNothing);
+        expect(find.text('장소 목록 화면에서 이어 가요'), findsOneWidget);
       },
     );
   });

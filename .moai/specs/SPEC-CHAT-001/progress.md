@@ -66,6 +66,12 @@ committed: false    # 계획 산출물은 아직 커밋하지 않음
 - M3 시점 검증: `flutter test` → `00:19 +229: All tests passed!`(`.moai/state/verify/SPEC-CHAT-001/m3_app_test.txt`), `flutter analyze` → 기준선 1건만.
 - 서식: 새 파일과, 기준 커밋에서 서식이 맞던 고친 파일만 `dart format`. `intake_flow_test.dart`는 기준 커밋에서 이미 서식이 맞지 않아(`--set-exit-if-changed` 1) 서식을 적용하지 않음(D-5).
 
+### M4 — 장소 선택 화면의 자동 고르기 삭제, 장소 경로 이식
+
+- RED: 장소 경로 시험 9개를 `chat_countdown_test.dart`에 더한 뒤 실행 → "place selection opened directly never auto-picks" 1개 실패(장소 선택 화면이 아직 스스로 골라 SCR-A02를 엶), `red/m4_place_path_red.txt`. 나머지 8개는 M3에서 만든 장소 카드에 대한 시험이라 처음부터 통과(test-after, 이식한 단언).
+- GREEN: `place_search_screen.dart`에서 `_autoPicked`, `_userActs`와 그 증가·비교, `onPointerDown` 감싸기, `_maybeAutoPick`, `currentServerInfo` 호출, 쓰지 않게 된 import 둘(`app_settings.dart`, `server_info.dart`)을 지움. `Listener`를 벗기면서 들여쓰기가 바뀌어 줄 수가 크게 보인다(동작 변경은 자동 고르기 삭제뿐).
+- 검증: `flutter test` → `00:20 +237: All tests passed!`(`m4_app_test.txt`), `flutter analyze` 기준선 1건만.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 _<run-phase 대기>_
