@@ -2,7 +2,7 @@
 id: SPEC-CHAT-004
 title: "대화 기록 기기 저장 — 지우기, 보존 기간, 계정 확장 자리"
 version: "0.1.3"
-status: draft
+status: in-progress
 created: 2026-11-29
 updated: 2026-11-29
 author: jason
