@@ -163,7 +163,7 @@
 sync_complete_at: 2026-11-29
 sync_commit_sha: f46eef1   # 감사 1차 후속 문서 커밋에서 채움
 sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
-sync_audit: "1차 FAIL 83.6 (M1) → 후속 수정"   # .moai/reports/sync-audit/SPEC-AUTOPILOT-001-audit-1.md. 후속 커밋 32c226c(M1·S2·S3·S4 코드·시험, spec 0.1.5·plan·acceptance 주석) + 이 문서 커밋(S1). 재감사 전
+sync_audit: "1차 FAIL 83.6 → 2차 PASS-with-debt 89.0, R1·R2 후속 수정"   # .moai/reports/sync-audit/SPEC-AUTOPILOT-001-audit-{1,2}.md. 1차 후속 32c226c(코드)·d267c63(문서), 2차 후속 ea8a843(R1·R2 코드·시험, spec·plan·acceptance 주석) + 이 문서 커밋
 spec_version: 0.1.5   # 감사 1차 후속(REQ-013 한 문장 추가, 오케스트레이터 승인)
 run_start_sha: bf0f8f1   # bf0f8f18d4b79a501a402baa71f75db4a250329b, 계획 커밋. 코드 기준선은 부모 559af37
 run_commit_sha: 6aa880d   # M5(접근성·회귀·run 증거). 이 sync 커밋 직전 HEAD
@@ -234,6 +234,15 @@ sync_audit_1_followup:   # 2026-11-29, manager-develop(tdd). RED 원문은 .moai
   app_analyze: "flutter analyze -> 1 issue found. (기준선 info test/support/fakes.dart:54:5)"
   kolbi_core: "dart test -> +54: All tests passed! / dart analyze -> No issues found!"
   existing_tests_changed: "없음(app/test/support·assistant_test.dart 그대로. autopilot_test.dart 두 파일은 이 SPEC의 새 시험)"
-  residual: "S4: 이동이 실패한 드문 경우 화면은 멈춘 문장을 보이지만 [지금 걸기]는 동작하지 않음(_done, 걸지 않는 안전한 쪽). [수정]·[취소]로 다시 나갈 수 있음. S2: 목록에 없는 상호형 낱말(예: 농협중앙로)은 같은 범위의 잔여 위험"
+  residual: "S4: 이동이 실패한 드문 경우 화면은 멈춘 문장을 보이지만 [지금 걸기]는 동작하지 않음(_done, 걸지 않는 안전한 쪽). [수정]·[취소]로 다시 나갈 수 있음. S2: 닫힌 낱말 목록이라 목록 밖 음식·가게 낱말(예: 마카롱길, 쭈꾸미로)은 같은 범위의 잔여 위험(2차 감사가 농협중앙로는 실제 길 이름이라 예로 맞지 않다고 지적해 바꿈)"
+sync_audit_2_followup:   # 2026-11-29, manager-develop(tdd). RED 원문 .moai/state/verify/SPEC-AUTOPILOT-001/red/audit2_*.txt
+  fix_commit: ea8a843
+  R1: "place_search_screen.dart: _userActs(화면 누름 Listener, 후보·상세·다시 찾기에서 증가)를 기다리기 전에 기억하고, 기다린 뒤 달라졌으면 고르지 않음. 시험 'touching the list during the wait keeps it, even after coming back'(상세 시트, 계획 카드). RED audit2_r1_red.txt: 열었다 닫고 돌아온 뒤 자동 고르기가 열려 카운트다운 끝에 /calls/task-9로 감(가설이 실행으로 확인됨) -> GREEN"
+  R2: "_businessStems에 돈까스·회전초밥·샤브샤브·짬뽕·순대국·삼겹살 등 29개 더함. 표 30 -> 32줄(31 '돈까스길 돈까스', 32 '회전초밥로 초밥' 모두 고르지 않음), plan §A.3과 시험이 같은 표. RED audit2_r2_red.txt(row 31 'OO돈까스 부산점') -> GREEN"
+  server_tests: "npm --prefix server test -> Test Files 23 passed (23) / Tests 469 passed (469)"
+  server_diff: "git diff --stat 559af37 -- server/ -> 출력 없음"
+  app_tests: "flutter test -> 00:23 +202: All tests passed!"
+  app_analyze: "flutter analyze -> 1 issue found. (기준선 info test/support/fakes.dart:54:5)"
+  kolbi_core: "dart test -> +54: All tests passed! / dart analyze -> No issues found!"
 docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,entry-points,dependencies,data-flow}.md", "docs/product/{10_PRODUCT_PLAN,11_ARCHITECTURE,12_IMPLEMENTATION_PLAN}.md", "docs/planning/{03_SERVICE_FEATURE_PLAN,04_DESIGN_PLAN,06_DESIGN_DECISIONS}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", ".moai/specs/EPIC-ASSISTANT-UX/overview.md", "README.md"]
 ```
