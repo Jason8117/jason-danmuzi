@@ -12,6 +12,7 @@ import 'package:callmate/features/calls/presentation/auto_dial_screen.dart';
 import 'package:callmate/features/calls/presentation/plan_card_screen.dart';
 import 'package:callmate/features/places/location/location_reader.dart';
 import 'package:callmate/features/places/place_search_screen.dart';
+import 'package:callmate/features/settings/settings_screen.dart';
 import 'package:callmate/shell/navigation.dart';
 import 'package:callmate/shell/place_search.dart';
 import 'package:flutter/semantics.dart';
@@ -197,6 +198,8 @@ const dialCancel = Key('auto-dial-cancel');
 /// starts at t = 0 of the next pump with a duration).
 Future<void> sendText(WidgetTester tester, String text) async {
   await tester.enterText(find.byKey(field), text);
+  await tester.pump();
+  await tester.ensureVisible(find.byKey(send));
   await tester.pump();
   await tester.tap(find.byKey(send));
   for (var i = 0; i < 6; i++) {
@@ -1251,6 +1254,150 @@ void main() {
       expect(currentPath(tester), '/assistant/plan');
       expect(planCard, findsOneWidget);
       expect(dialScreen, findsNothing);
+    });
+  });
+
+  group('accessibility and scope (M5)', () {
+    Future<void> guidelines(WidgetTester tester, String name) async {
+      for (final guideline in [
+        androidTapTargetGuideline,
+        iOSTapTargetGuideline,
+        labeledTapTargetGuideline,
+        textContrastGuideline,
+      ]) {
+        await expectLater(
+          tester,
+          meetsGuideline(guideline),
+          reason: '$name ${guideline.description}',
+        );
+      }
+      expect(tester.takeException(), isNull, reason: '$name: no overflow');
+    }
+
+    testWidgets('autopilot screens meet the accessibility guidelines', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      for (final (size, scale) in [
+        (const Size(800, 2400), 1.0),
+        (const Size(360, 640), 2.0),
+      ]) {
+        final label = '${size.width.toInt()}x${size.height.toInt()} @$scale';
+        // Counting: one filled button, all three reachable and tappable with big text.
+        var app = await pumpAutopilotApp(
+          tester,
+          intake: ready,
+          size: size,
+          textScale: scale,
+        );
+        await sendText(tester, request);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('라 파스타에 5초 뒤 전화할게요'), findsOneWidget, reason: label);
+        await guidelines(tester, 'counting $label');
+        // The list builds lazily: bring the buttons into view before counting them.
+        await tester.ensureVisible(find.byKey(dialCancel));
+        await tester.pump();
+        expect(
+          find.descendant(of: dialScreen, matching: find.byType(FilledButton)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: dialScreen,
+            matching: find.widgetWithText(FilledButton, '지금 걸기'),
+          ),
+          findsOneWidget,
+        );
+        for (final key in [dialNow, dialEdit]) {
+          await tester.ensureVisible(find.byKey(key));
+          await tester.pump();
+          expect(
+            find.byKey(key).hitTestable(),
+            findsOneWidget,
+            reason: '$key $label',
+          );
+        }
+        await tapNow(tester, dialCancel);
+        await settle(tester);
+        expect(currentPath(tester), '/assistant', reason: label);
+        expect(app.calls.createRequests, isEmpty);
+
+        // Paused (left the app), then [수정].
+        app = await pumpAutopilotApp(
+          tester,
+          intake: ready,
+          size: size,
+          textScale: scale,
+        );
+        await sendText(tester, request);
+        await tester.pump(const Duration(seconds: 1));
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        expect(
+          find.text('잠시 멈췄어요. 걸려면 [지금 걸기]를 눌러 주세요.'),
+          findsOneWidget,
+          reason: label,
+        );
+        await guidelines(tester, 'paused $label');
+        await tapNow(tester, dialEdit);
+        await settle(tester);
+        expect(currentPath(tester), '/assistant/plan', reason: label);
+
+        // Ready (screen reader), then [지금 걸기].
+        app = await pumpAutopilotApp(
+          tester,
+          intake: ready,
+          size: size,
+          textScale: scale,
+        );
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(accessibleNavigation: true);
+        await sendText(tester, request);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('라 파스타에 전화할 준비가 됐어요'), findsOneWidget, reason: label);
+        await guidelines(tester, 'ready $label');
+        await tapNow(tester, dialNow);
+        expect(app.calls.createRequests, hasLength(1), reason: label);
+        await settle(tester);
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+
+        // The settings section.
+        await pumpAutopilotApp(
+          tester,
+          size: size,
+          textScale: scale,
+          openAssistantFirst: false,
+        );
+        await pushLocation(tester, '/settings');
+        // The settings list builds lazily (settings_screen.dart ListView): scroll the section in.
+        const footnote = '어느 방식이든 돈이 들거나 약속을 정하는 일은 통화 중에 먼저 물어봐요.';
+        await tester.scrollUntilVisible(
+          find.text(footnote),
+          200,
+          scrollable: find
+              .descendant(
+                of: find.byType(SettingsScreen),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.pump();
+        expect(find.text(footnote), findsOneWidget);
+        await guidelines(tester, 'settings $label');
+        await tester.ensureVisible(find.byKey(modeConfirm));
+        await tester.pump();
+        await tester.tap(find.byKey(modeConfirm));
+        await tester.pump();
+        expect(
+          settingsValue(tester).callStartMode,
+          CallStartMode.confirm,
+          reason: label,
+        );
+      }
+      handle.dispose();
     });
   });
 }

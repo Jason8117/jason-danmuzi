@@ -244,37 +244,56 @@ class _AutoDialScreenState extends ConsumerState<AutoDialScreen>
             ),
             const SizedBox(height: AppSpace.md),
             Text('통화 첫마디에 AI 비서라고 밝혀요 · 돈이 드는 일은 먼저 물어요', style: muted),
-            const SizedBox(height: AppSpace.xl),
-            FilledButton(
-              key: const Key('auto-dial-now'),
-              onPressed: busy ? null : _startCall,
-              child: const Text('지금 걸기'),
-            ),
-            const SizedBox(height: AppSpace.sm),
-            OutlinedButton(
-              key: const Key('auto-dial-edit'),
-              onPressed: busy
-                  ? null
-                  : () {
-                      _done = true;
-                      _timer?.cancel();
-                      editAutoDial(router, widget.start);
-                    },
-              child: const Text('수정'),
-            ),
-            const SizedBox(height: AppSpace.xs),
-            TextButton(
-              key: const Key('auto-dial-cancel'),
-              onPressed: busy
-                  ? null
-                  : () {
-                      _done = true;
-                      _timer?.cancel();
-                      cancelAutoDial(router);
-                    },
-              child: const Text('취소'),
-            ),
           ],
+        ),
+      ),
+      // Always on screen, even with large text: [취소] must never need a scroll during the countdown.
+      bottomNavigationBar: SafeArea(
+        child: ResponsiveBody(
+          shrinkHeight: true,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpace.xl,
+              AppSpace.sm,
+              AppSpace.xl,
+              AppSpace.md,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FilledButton(
+                  key: const Key('auto-dial-now'),
+                  onPressed: busy ? null : _startCall,
+                  child: const Text('지금 걸기'),
+                ),
+                const SizedBox(height: AppSpace.sm),
+                OutlinedButton(
+                  key: const Key('auto-dial-edit'),
+                  onPressed: busy
+                      ? null
+                      : () {
+                          _done = true;
+                          _timer?.cancel();
+                          editAutoDial(router, widget.start);
+                        },
+                  child: const Text('수정'),
+                ),
+                const SizedBox(height: AppSpace.xs),
+                TextButton(
+                  key: const Key('auto-dial-cancel'),
+                  onPressed: busy
+                      ? null
+                      : () {
+                          _done = true;
+                          _timer?.cancel();
+                          cancelAutoDial(router);
+                        },
+                  child: const Text('취소'),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

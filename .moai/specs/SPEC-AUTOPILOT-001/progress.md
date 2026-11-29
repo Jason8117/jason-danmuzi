@@ -81,9 +81,80 @@
 - 결과: `flutter --suppress-analytics test test/autopilot_test.dart` → `00:13 +19: All tests passed!`, 앱 전체 `00:25 +198: All tests passed!`(원문 `preflight/m4_full.txt`), `flutter analyze` → 기준과 같은 info 1건.
 - 서식: 고친 두 파일은 기준 커밋에서 서식 상태였으므로 `dart format` 적용, 시험 파일도.
 
+### M5 — 접근성·회귀·범위
+
+- 시험: "accessibility and scope (M5)" 블록 "autopilot screens meet the accessibility guidelines"(800×2400·글자 1.0과 360×640·글자 2.0 두 크기에서 SCR-A02 세는 중·멈춤·준비와 설정의 "전화 거는 방식" 칸에 지침 넷(`androidTapTargetGuideline`, `iOSTapTargetGuideline`, `labeledTapTargetGuideline`, `textContrastGuideline`)과 넘침 없음(`takeException() == null`), SCR-A02의 `FilledButton`은 [지금 걸기] 하나, 세 버튼을 보이게 한 뒤 누름).
+- 정직하게 밝힘(시험 뒤 구현 변경): 이 블록은 시험 먼저 썼고, 첫 실행(원문 `red/m5_app_first_run.txt`)에서 360×640·글자 2.0일 때 SCR-A02의 버튼이 목록 아래로 밀려 아예 만들어지지 않았다(`Bad state: No element`). 5초 안에 [취소]를 찾으려고 화면을 내려야 하는 것은 안전 문제라고 보아, 세 버튼을 계획 카드의 [이대로 시작]처럼 화면 아래 고정 칸(`bottomNavigationBar`)으로 옮겼다. 계획 문서의 상태·문구·버튼 구성은 그대로다. 설정 화면은 `ListView`가 화면 밖 칸을 만들지 않으므로 시험에서 `scrollUntilVisible`로 칸을 끌어온다(시험 쪽).
+- 결과: `flutter --suppress-analytics test test/autopilot_test.dart` → `00:14 +20: All tests passed!`.
+
+### 최종 확인 (2026-11-29, M5 커밋 직전 작업 트리. M1~M4 커밋 `44c7e2b`·`1ebdfa4`·`b7c8eb3`·`73a8190` 위)
+
+원문: `.moai/state/verify/SPEC-AUTOPILOT-001/final/`.
+
+- 서버 `npm --prefix server test` → `Test Files  23 passed (23)` / `Tests  469 passed (469)`(기준선과 같음, `final/server.txt`)
+- 앱 `flutter --suppress-analytics test --coverage` → `00:31 +199: All tests passed!`(기준 +179 + 새 20, `final/app_test.txt`)
+- 앱 `flutter --suppress-analytics analyze` → `1 issue found.`, 기준과 같은 info `test/support/fakes.dart:54:5 • use_null_aware_elements` 하나(새 문제 0, `final/app_analyze.txt`)
+- kolbi_core `dart test --coverage-path=…` → `00:00 +54: All tests passed!`(기준 +46 + 새 8), `dart analyze` → `No issues found!`
+- kolbi_ui `flutter --suppress-analytics test` → `00:01 +72: All tests passed!`(기준과 같음)
+- `flutter --suppress-analytics build ios --simulator --debug` → `✓ Built build/ios/iphonesimulator/Runner.app`(`final/ios_build.txt`)
+- 구조 시험 `flutter test test/architecture_test.dart` → `00:00 +13: All tests passed!`("features do not import each other", "router and tab switching live in the shell", "core does not import features" 포함, `final/architecture.txt`). `kolbi_core`의 "lib/ imports no Flutter, state management, UI or app code"도 통과(`final/core_test.txt`)
+
+#### AC 표 (모두 위 실행에 포함)
+
+| AC | 결과 | 시험 |
+|---|---|---|
+| AC-001 | PASS | 앱 "everyone starts in auto mode until they choose", "the stored mode is read without saving a default" |
+| AC-002 | PASS | 앱 "settings switch between the two modes at once" |
+| AC-003 | PASS | 앱 "confirm mode keeps the plan card and the place list" |
+| AC-004 | PASS | 앱 "a settled request counts down instead of opening the plan card"; core "autoDialReady follows the example table", "ServerInfo reads the provider" |
+| AC-005 | PASS | 앱 "unsettled requests open the same screens as before"; core "autoDialReady follows the example table" |
+| AC-006 | PASS | 앱 "the first search result is picked once, only from the automatic search" |
+| AC-007 | PASS | core "autoPickFor follows the example table", "placeSearchStartFor records where the keyword came from", "region words are suffixes or the fixed list, minus business words"; 앱 "guarded results keep the place list" |
+| AC-008 | PASS | 앱 "the countdown starts the same call as the plan card"; core "newCallRequestFor matches an untouched plan card" |
+| AC-009 | PASS | 앱 "nothing is created before the countdown ends, and cancel creates nothing"((1)(2)(3)(5)(6)), "cancel and back from an auto-picked place"((4), (5) 장소 출처) |
+| AC-010 | PASS | 앱 "edit goes back to the plan card or the place list"((1)), "edit from an auto-picked place keeps the confirm flow"((2)) |
+| AC-011 | PASS | 앱 "screen readers wait for a tap; reduced motion still counts" |
+| AC-012 | PASS | 앱 "leaving the app stops the countdown for good" |
+| AC-013 | PASS | 앱 "the first call waits for the trust notice" |
+| AC-014 | PASS | 앱 "a failed start falls back to the plan card" |
+| AC-015 | PASS | 앱 "reminders and the name step come first; the server is untouched" + 아래 변경 범위 명령 + 서버 469, 승인 시험(`approval_card_test.dart`, `approval_flow_test.dart`)은 수정 없이 앱 전체 실행에서 통과 |
+| AC-016 | PASS | 앱 "autopilot screens meet the accessibility guidelines" + 전체 회귀 + 아래 기존 시험 변경 확인 |
+
+#### 변경 범위·경계 (원문 `final/boundary.txt`)
+
+- `git diff --stat 559af37 -- server/` → (빈 출력)
+- `git diff --stat bf0f8f1 -- server packages/kolbi_ui app/pubspec.yaml app/lib/features/calls/presentation/plan_card_screen.dart app/lib/core/widgets/trust_notice.dart app/lib/features/routines app/test/support` → (빈 출력)
+- `git diff --stat bf0f8f1 -- app/test packages/kolbi_core/test` → `app/test/assistant_test.dart | 1 +`, `app/test/autopilot_test.dart | 1413 +`, `packages/kolbi_core/test/autopilot_test.dart | 524 +`
+- `git diff bf0f8f1 -- app/test/assistant_test.dart` → `+  'callStartMode': 'confirm',` 한 줄뿐
+- 코드 파일 18개(`kolbi_core` 6 + 앱 12), plan §B 목록과 같음. `server/.env`를 읽지 않았고 서버를 띄우거나 멈추지 않았다
+
+#### 커버리지 (원문 `final/coverage.txt`, lcov 줄 기준)
+
+- 새 파일: `autopilot.dart` 60/60 = 100.0%, `auto_dial_screen.dart` 162/164 = 98.8%, `server_info.dart` 4/4 = 100.0%
+- 고친 파일: `assistant_screen.dart` 98.4%, `place_search_controller.dart` 98.7%, `place_search_screen.dart` 98.1%, `app_settings.dart` 97.8%, `settings_screen.dart` 95.7%, `navigation.dart` 94.8%, `place_models.dart` 100.0%, `place_intent.dart` 100.0%, `call_models.dart` 79.4%(기존 파일 전체 값, 이번에 더한 `provider` 줄은 시험됨)
+
+#### 서식
+
+`dart format`을 적용한 파일: 새 파일 전부(`autopilot.dart`, `auto_dial_screen.dart`, `server_info.dart`, 시험 둘)와 기준 커밋에서 이미 서식 상태였던 고친 파일(`assistant_screen.dart`, `navigation.dart`, `routes.dart`, `app_router.dart`, `place_search_controller.dart`, `place_search_screen.dart`). 서식 상태가 아니던 기존 파일(`app_settings.dart`, `settings_screen.dart`, `call_models.dart`, `place_models.dart`, `place_intent.dart`, `kolbi_core.dart`)은 손으로 더하기만 했다.
+
+#### 남은 확인과 잔여 위험
+
+- 소유자 화면 확인 1건(완료 정의): 연습 서버 웹 화면 검토는 아직(이 run은 서버를 띄우지 않음).
+- 실제 카카오 결과에서 관련성 검사가 맞는 곳을 놓치는 비율, 실기기 수명 주기 전환의 종류는 위젯 시험으로 볼 수 없다(acceptance 잔여 위험 그대로).
+- 시험 하나("guarded results keep the place list")는 기능이 없던 RED에서도 통과했다(목록이 그대로 있다는 단언이라). 회귀 방지 시험으로 둔다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
-_<pending run-phase>_
+- run_status: audit-ready
+- run_complete_at: 2026-11-29
+- run_start_sha: bf0f8f18d4b79a501a402baa71f75db4a250329b
+- commits: M1 `44c7e2b`, M2 `1ebdfa4`, M3 `b7c8eb3`, M4 `73a8190`, M5 = 이 기록을 담은 커밋(자기 SHA는 커밋 안에 적을 수 없음, 보고서에 적음)
+- AC: 16/16 PASS(§E.2 AC 표)
+- tests: 앱 +199(기준 +179), kolbi_core +54(기준 +46), kolbi_ui +72, 서버 469(그대로)
+- analyze: 앱 기준과 같은 info 1건, kolbi_core 문제 없음
+- deviations: (1) `navigation.dart`에 `replaceAutoDialWithPlan` 하나 더함 (2) 휴리스틱 해석의 서버 정보 대기 2초 동안 보내기 상태 유지 (3) SCR-A02의 세 버튼을 화면 아래 고정 칸에 둠(큰 글자에서도 [취소]가 늘 보이게) (4) AC-005 (9)의 시험은 장소 검색을 붙잡아 "접수 뒤 장소 목록"을 봄
+- blockers: 없음
+- sync 인계: `plan.md` §G 문서 항목 전부(manager-docs)
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
