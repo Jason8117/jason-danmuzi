@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../shell/kind_registration.dart';
 import '../../shell/navigation.dart';
+import '../../shell/routine_feed.dart';
 import '../../shell/routes.dart';
 import '../../shell/tab_scaffold.dart';
 import '../../shell/task_feed.dart';
@@ -17,6 +18,8 @@ class InboxScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tasks = ref.watch(taskListProvider);
+    // SPEC-ROUTINE-001 design.md D8.3: routines without tasks still show the groups.
+    final hasRoutines = ref.watch(hasRoutinesProvider);
     return Scaffold(
       key: const Key('tasks-screen'),
       appBar: AppBar(title: const Text('나의 업무')),
@@ -24,17 +27,18 @@ class InboxScreen extends ConsumerWidget {
         child: switch (tasks) {
           // Riverpod retries a failed load by itself, so an error can arrive while loading: show it
           // whenever there is no list yet.
-          AsyncValue(:final value?) when value.isEmpty => MessageView(
-            icon: Icons.assignment_outlined,
-            title: '아직 맡긴 일이 없어요',
-            message: '부탁할 일을 비서에게 말해 보세요.',
-            actions: [
-              FilledButton(
-                onPressed: () => openAssistant(GoRouter.of(context)),
-                child: const Text('비서에게 맡기기'),
-              ),
-            ],
-          ),
+          AsyncValue(:final value?) when value.isEmpty && !hasRoutines =>
+            MessageView(
+              icon: Icons.assignment_outlined,
+              title: '아직 맡긴 일이 없어요',
+              message: '부탁할 일을 비서에게 말해 보세요.',
+              actions: [
+                FilledButton(
+                  onPressed: () => openAssistant(GoRouter.of(context)),
+                  child: const Text('비서에게 맡기기'),
+                ),
+              ],
+            ),
           AsyncValue(hasValue: true) => const _TaskGroupsView(),
           AsyncValue(:final error?) => MessageView(
             icon: Icons.cloud_off_rounded,
@@ -64,7 +68,6 @@ class _TaskGroupsView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final groups = ref.watch(taskGroupsProvider);
-    final theme = Theme.of(context);
     Widget row(CallTask task) => presenterForTask(ref, task).buildRow(
       context,
       task,
@@ -118,12 +121,7 @@ class _TaskGroupsView extends ConsumerWidget {
             for (final task in groups.ongoing) row(task),
           ],
           const _GroupHeader('반복', key: Key('tasks-group-routines')),
-          Text(
-            '반복할 일을 만들면 여기에 모여요',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
+          const RoutineGroup(),
           const SizedBox(height: AppSpace.xl),
           Center(
             child: TextButton(

@@ -5,6 +5,9 @@ abstract final class RouteNames {
   static const plan = 'plan';
   static const inbox = 'inbox';
   static const task = 'task';
+
+  /// SPEC-ROUTINE-001 REQ-018: the routine detail (SCR-T07) on the tasks branch.
+  static const routine = 'routine';
   static const history = 'history';
   static const me = 'me';
   static const settings = 'settings';

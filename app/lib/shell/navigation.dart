@@ -26,6 +26,15 @@ void openTask(GoRouter router, String taskId) {
   router.pushNamed(RouteNames.task, pathParameters: {'id': taskId});
 }
 
+/// SPEC-ROUTINE-001: the routine detail on the tasks tab, the same way as [openTask] (cards and reminder taps).
+void openRoutine(GoRouter router, String routineId) {
+  for (var i = 0; i < 32 && router.canPop(); i++) {
+    router.pop();
+  }
+  router.goNamed(RouteNames.inbox);
+  router.pushNamed(RouteNames.routine, pathParameters: {'id': routineId});
+}
+
 /// Selects [tab] keeping the screens stacked on it, like tapping it in the tab bar.
 void openTab(GoRouter router, AppTab tab) {
   final shell = _shells[router];
