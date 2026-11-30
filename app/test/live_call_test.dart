@@ -182,13 +182,15 @@ void main() {
       'approvals': [pendingApproval(id: 'approval-c')],
     });
     expect(find.byType(SnackBar), findsOneWidget);
+    // SPEC-CHAT-002 AC-010: [답하기] opens the assistant on that approval, not the task screen.
     await tester.tap(find.text('답하기'));
     await settle(tester);
-    expect(detailOf('c'), findsOneWidget);
-    expect(isSelected(tester, tabTasks), isTrue);
+    expect(find.byKey(const Key('assistant-screen')), findsOneWidget);
+    expect(find.byKey(const Key('chat-approval')), findsOneWidget);
+    expect(detailOf('c'), findsNothing);
     expect(tester.takeException(), isNull);
 
-    // (5) the same alert while the assistant is open: the assistant closes first.
+    // (5) the same alert while the assistant is open: it stays and shows the approval (SPEC-CHAT-002 AC-011).
     repo = await pumpShell(
       tester,
       tasks: [CallTask.fromJson(callJson()), CallTask.fromJson(salon)],
@@ -200,11 +202,12 @@ void main() {
       'version': 2,
       'approvals': [pendingApproval(id: 'approval-c')],
     });
+    expect(find.byType(SnackBar), findsOneWidget);
     await tester.tap(find.text('답하기'));
     await settle(tester);
-    expect(find.byKey(const Key('assistant-screen')), findsNothing);
-    expect(detailOf('c'), findsOneWidget);
-    expect(isSelected(tester, tabTasks), isTrue);
+    expect(find.byKey(const Key('assistant-screen')), findsOneWidget);
+    expect(find.byKey(const Key('chat-approval')), findsOneWidget);
+    expect(detailOf('c'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

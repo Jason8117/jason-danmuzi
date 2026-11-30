@@ -278,6 +278,24 @@ int assistantSaid(WidgetTester tester, String text) =>
 bool userSaid(WidgetTester tester, String text) =>
     chatEntries(tester).whereType<UserSaid>().any((e) => e.text == text);
 
+/// Types and sends with the keyboard's send action (a banner may cover the send button).
+Future<void> submitText(WidgetTester tester, String text) async {
+  await tester.enterText(find.byKey(field), text);
+  await tester.pump();
+  await tester.testTextInput.receiveAction(TextInputAction.send);
+  for (var i = 0; i < 6; i++) {
+    await tester.pump();
+  }
+}
+
+Future<void> answerBanner(WidgetTester tester) async {
+  await tester.tap(find.text('답하기'));
+  await settle(tester);
+}
+
+bool get assistantOpen =>
+    find.byKey(const Key('assistant-screen')).evaluate().isNotEmpty;
+
 void main() {
   group('the approval card in the slot (AC-001, AC-002)', () {
     testWidgets('AC-001: a chat task\'s approval shows the whole card', (
@@ -1188,6 +1206,318 @@ void main() {
         handle.dispose();
       },
     );
+  });
+  group('banner and tasks tab bring the approval to the conversation (AC-010 .. AC-013)', () {
+    testWidgets('AC-010: [답하기] on today opens the assistant on that approval', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpApprovals(
+        tester,
+        tasks: mixedTasks(),
+        chatTasks: const [],
+        open: false,
+      );
+      expect(find.byType(SnackBar), findsOneWidget);
+      tester.takeAnnouncements();
+      await answerBanner(tester);
+      expect(assistantOpen, isTrue);
+      expect(inCard(find.text('라 파스타 통화')), findsOneWidget);
+      expect(detailOf('a'), findsNothing);
+      // AC-017: the focused approval is announced once.
+      final assertive = [
+        for (final a in tester.takeAnnouncements())
+          if (a.assertiveness == Assertiveness.assertive) a.message,
+      ];
+      expect(assertive, ['승인 요청: 라 파스타 — $question']);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(SnackBar), findsNothing);
+      handle.dispose();
+    });
+
+    testWidgets('AC-010: from another task\'s screen, it closes first', (
+      tester,
+    ) async {
+      final app = await pumpApprovals(
+        tester,
+        tasks: [shellTask('c', '헤어살롱 봄'), shellTask('d', '관리사무소')],
+        chatTasks: const [],
+        open: false,
+      );
+      openTask(appRouter(tester), 'd');
+      await settle(tester);
+      expect(detailOf('d'), findsOneWidget);
+      await emit(
+        app,
+        tester,
+        shellTaskJson('c', '헤어살롱 봄', approvals: [approval('approval-c')]),
+      );
+      await settle(tester);
+      await answerBanner(tester);
+      expect(detailOf('d'), findsNothing);
+      expect(assistantOpen, isTrue);
+      expect(inCard(find.text('헤어살롱 봄 통화')), findsOneWidget);
+    });
+
+    testWidgets('AC-010: the opened one goes first, the chat one waits', (
+      tester,
+    ) async {
+      final app = await pumpApprovals(
+        tester,
+        tasks: [shellTask('task-1', '라 파스타'), shellTask('c', '헤어살롱 봄')],
+        open: false,
+      );
+      await emit(
+        app,
+        tester,
+        taskWith('task-1', approvals: [approval('approval-1')]),
+      );
+      // A banner with an action stays until it is dismissed; the user swipes this one away.
+      await settle(tester);
+      scaffoldMessengerKey.currentState!.hideCurrentSnackBar();
+      await settle(tester);
+      expect(find.byType(SnackBar), findsNothing);
+      await emit(
+        app,
+        tester,
+        shellTaskJson(
+          'c',
+          '헤어살롱 봄',
+          approvals: [approval('approval-c', requestedSecond: 5)],
+        ),
+      );
+      await settle(tester);
+      await answerBanner(tester);
+      expect(inCard(find.text('헤어살롱 봄 통화')), findsOneWidget);
+      expect(find.text('다른 승인 요청 1개가 기다려요'), findsOneWidget);
+    });
+
+    testWidgets('AC-010: an approval that ended before [답하기]', (tester) async {
+      final app = await pumpApprovals(
+        tester,
+        tasks: mixedTasks(),
+        chatTasks: const [],
+        open: false,
+      );
+      expect(find.byType(SnackBar), findsOneWidget);
+      await emit(
+        app,
+        tester,
+        shellTaskJson(
+          'a',
+          '라 파스타',
+          approvals: [approval('approval-1', status: 'approved')],
+        ),
+      );
+      await answerBanner(tester);
+      expect(assistantOpen, isTrue);
+      expect(assistantSaid(tester, '그 승인 요청은 이미 끝났어요'), 1);
+      expect(find.byKey(approvalCard), findsNothing);
+    });
+
+    testWidgets(
+      'AC-010: the focus is the pair: B on the same task is not the focus',
+      (tester) async {
+        final app = await pumpApprovals(
+          tester,
+          tasks: mixedTasks(),
+          chatTasks: const [],
+          open: false,
+        );
+        await answerBanner(tester);
+        expect(inCard(find.text('라 파스타 통화')), findsOneWidget);
+        await emit(
+          app,
+          tester,
+          shellTaskJson(
+            'a',
+            '라 파스타',
+            approvals: [
+              approval('approval-1', status: 'expired'),
+              approval('approval-b', requestedSecond: 1),
+            ],
+          ),
+        );
+        await settle(tester);
+        expect(find.byKey(approvalCard), findsNothing);
+        expect(find.byType(SnackBar), findsOneWidget);
+        await submitText(tester, '승인');
+        expect(app.calls.decisions, isEmpty);
+        expect(assistantSaid(tester, '지금 기다리는 승인 요청이 없어요'), 1);
+        await answerBanner(tester);
+        expect(find.byKey(approvalCard), findsOneWidget);
+        await submitText(tester, '승인');
+        expect(app.calls.decisions, isEmpty);
+        expect(assistantSaid(tester, tooSoon), 1);
+      },
+    );
+
+    testWidgets(
+      'AC-011: open assistant: no banner for a chat approval, one for another task',
+      (tester) async {
+        final app = await pumpApprovals(
+          tester,
+          tasks: [shellTask('task-1', '라 파스타'), shellTask('c', '헤어살롱 봄')],
+        );
+        await emit(
+          app,
+          tester,
+          taskWith('task-1', approvals: [approval('approval-1')]),
+        );
+        await settle(tester);
+        expect(find.byType(SnackBar), findsNothing);
+        expect(find.byKey(approvalCard), findsOneWidget);
+        await tapNow(tester, rejectButton);
+        await settle(tester);
+        await emit(
+          app,
+          tester,
+          shellTaskJson('c', '헤어살롱 봄', approvals: [approval('approval-c')]),
+        );
+        await settle(tester);
+        expect(find.byType(SnackBar), findsOneWidget);
+        await answerBanner(tester);
+        expect(assistantOpen, isTrue);
+        expect(inCard(find.text('헤어살롱 봄 통화')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'AC-011: with the plan card over the assistant, [답하기] closes it',
+      (tester) async {
+        final app = await pumpApprovals(
+          tester,
+          tasks: [shellTask('task-1', '라 파스타')],
+        );
+        openAssistantPlan(
+          appRouter(tester),
+          const PlanDraft(goal: '예약', source: IntakeSource.llm),
+        );
+        await settle(tester);
+        await emit(
+          app,
+          tester,
+          taskWith('task-1', approvals: [approval('approval-1')]),
+        );
+        await settle(tester);
+        expect(find.byType(SnackBar), findsOneWidget);
+        await answerBanner(tester);
+        expect(appRouter(tester).state.uri.path, '/assistant');
+        expect(find.byKey(approvalCard), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'AC-011: opened by its button, the head\'s banner closes; another stays',
+      (tester) async {
+        var app = await pumpApprovals(
+          tester,
+          tasks: [shellTask('task-1', '라 파스타')],
+          open: false,
+        );
+        await emit(
+          app,
+          tester,
+          taskWith('task-1', approvals: [approval('approval-1')]),
+        );
+        await settle(tester);
+        expect(find.byType(SnackBar), findsOneWidget);
+        await tapAndSettle(tester, find.byKey(assistantButton));
+        await settle(tester);
+        expect(find.byKey(approvalCard), findsOneWidget);
+        expect(find.byType(SnackBar), findsNothing);
+
+        app = await pumpApprovals(
+          tester,
+          tasks: [shellTask('task-1', '라 파스타'), shellTask('task-2', '봉골레 키친')],
+          chatTasks: const ['task-1', 'task-2'],
+          open: false,
+        );
+        await emit(
+          app,
+          tester,
+          taskWith('task-1', approvals: [approval('approval-1')]),
+        );
+        await emit(
+          app,
+          tester,
+          taskWith(
+            'task-2',
+            approvals: [approval('approval-2', requestedSecond: 3)],
+          ),
+        );
+        await settle(tester);
+        expect(find.text('라 파스타 통화: $question'), findsOneWidget);
+        await tapAndSettle(tester, find.byKey(assistantButton));
+        await settle(tester);
+        expect(inCard(find.text('라 파스타 통화')), findsOneWidget);
+        expect(find.text('봉골레 키친 통화: $question'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 2));
+        expect(find.text('봉골레 키친 통화: $question'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'AC-011: skipped while open, the banner comes once the assistant closes',
+      (tester) async {
+        final app = await pumpApprovals(
+          tester,
+          tasks: [shellTask('task-1', '라 파스타')],
+        );
+        await emit(
+          app,
+          tester,
+          taskWith('task-1', approvals: [approval('approval-1')]),
+        );
+        await settle(tester);
+        expect(find.byType(SnackBar), findsNothing);
+        await closeChat(tester);
+        await settle(tester);
+        expect(find.byType(SnackBar), findsOneWidget);
+        await openChat(tester);
+        await settle(tester);
+        expect(find.byType(SnackBar), findsNothing);
+        await closeChat(tester);
+        await settle(tester);
+        expect(find.byType(SnackBar), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'AC-012: the tasks tab\'s in-call approval row opens the conversation',
+      (tester) async {
+        await pumpApprovals(
+          tester,
+          tasks: mixedTasks(),
+          chatTasks: const [],
+          open: false,
+        );
+        await tapAndSettle(tester, find.byKey(tabTasks));
+        await tapAndSettle(tester, find.text('라 파스타'));
+        expect(assistantOpen, isTrue);
+        expect(inCard(find.text('라 파스타 통화')), findsOneWidget);
+        expect(detailOf('a'), findsNothing);
+
+        await pumpApprovals(
+          tester,
+          tasks: mixedTasks(),
+          chatTasks: const [],
+          open: false,
+        );
+        await tapAndSettle(tester, find.byKey(tabTasks));
+        await tapAndSettle(tester, find.text('우리동네 치과'));
+        expect(detailOf('b'), findsOneWidget);
+        expect(assistantOpen, isFalse);
+      },
+    );
+
+    testWidgets('AC-013: [자세히 보기] on the approval card opens the task screen', (
+      tester,
+    ) async {
+      await pumpWithApproval(tester);
+      await tapAndSettle(tester, find.byKey(const Key('chat-approval-detail')));
+      expect(detailOf('task-1'), findsOneWidget);
+    });
   });
 }
 

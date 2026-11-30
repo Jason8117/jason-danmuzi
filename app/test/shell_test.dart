@@ -276,11 +276,22 @@ void main() {
     expect(find.byKey(todayScreen), findsOneWidget);
     expect(find.byType(PlanCardScreen), findsNothing);
 
-    // (5) the approval snack bar's [답하기], received on today.
+    // (5) the approval snack bar's [답하기], received on today: the assistant on that approval (SPEC-CHAT-002
+    // AC-010).
     await pumpShell(tester, tasks: mixedTasks());
     await tester.tap(find.text('답하기'));
     await settle(tester);
-    await expectOnTask('a', '(5)');
+    expect(
+      find.byKey(const Key('assistant-screen')),
+      findsOneWidget,
+      reason: '(5)',
+    );
+    expect(
+      find.byKey(const Key('chat-approval')),
+      findsOneWidget,
+      reason: '(5)',
+    );
+    expect(detailOf('a'), findsNothing, reason: '(5)');
 
     // (6) plan card, settings on top of it, back, then [이대로 시작].
     repo = await pumpShell(tester, tasks: quiet());

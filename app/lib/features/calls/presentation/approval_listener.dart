@@ -88,7 +88,11 @@ class _ApprovalListenerState extends ConsumerState<ApprovalListener> {
           duration: const Duration(seconds: 12),
           behavior: SnackBarBehavior.floating,
           content: Text('${task.targetName} 통화: ${approval.question}'),
-          action: SnackBarAction(label: '답하기', onPressed: () => openTask(router, task.id)),
+          // SPEC-CHAT-002 REQ-010 (OD-3): the conversation's approval card, not the task screen.
+          action: SnackBarAction(
+            label: '답하기',
+            onPressed: () => openApprovalInChat(ref, router, task.id, approval.id),
+          ),
           onVisible: () {
             _visibleBanner = id;
             _closeHeadBanner();

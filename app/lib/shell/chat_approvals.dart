@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 
 import '../features/assistant/conversation.dart';
 import '../features/calls/application/calls_controller.dart';
+import 'navigation.dart';
 
 // SPEC-CHAT-002 plan.md §A.1, design.md §2.1: which in-call approvals the conversation shows, in which order,
 // and how the approval banner and the tasks tab bring one there. In the shell, so the calls, inbox and
@@ -71,6 +73,31 @@ final chatLiveCallProvider = Provider<bool>((ref) {
   final tasks = ref.watch(callsControllerProvider).value ?? const {};
   return ids.split('\n').any((id) => tasks[id]?.status.isLiveCall ?? false);
 });
+
+// @MX:ANCHOR: [AUTO] The one way the approval banner and the tasks tab bring an approval to the conversation.
+// @MX:REASON: OD-3 / REQ-010 / REQ-012 — the focus pair, the "이미 끝났어요" line and the move to the assistant
+// must stay together; features call only this (they never import each other).
+// @MX:SPEC: SPEC-CHAT-002 REQ-010
+/// REQ-010 / REQ-012: answer [approvalId] of [taskId] in the conversation instead of the task screen. When it
+/// already ended, the assistant opens and says so once.
+void openApprovalInChat(
+  WidgetRef ref,
+  GoRouter router,
+  String taskId,
+  String approvalId,
+) {
+  final pending = ref
+      .read(pendingApprovalsProvider)
+      .any((p) => p.task.id == taskId && p.approval.id == approvalId);
+  ref.read(chatApprovalFocusProvider.notifier).set((
+    taskId: taskId,
+    approvalId: approvalId,
+  ));
+  if (!pending) {
+    ref.read(conversationProvider.notifier).say('그 승인 요청은 이미 끝났어요');
+  }
+  openAssistantForApproval(router);
+}
 
 /// Whether the conversation shows [approvalId] of [taskId] (a chat task's, or the focus pair).
 bool isChatApproval(WidgetRef ref, String taskId, String approvalId) => ref
