@@ -105,6 +105,10 @@ void closeLiveCall(GoRouter router, String taskId) {
   }
 }
 
+/// The assistant's own location (SPEC-CHAT-002: "the assistant is on top" when the path equals it).
+String assistantLocation(GoRouter router) =>
+    router.namedLocation(RouteNames.assistant);
+
 /// The live call location of [taskId] (the approval alert stays quiet there too).
 String liveCallLocation(GoRouter router, String taskId) =>
     router.namedLocation(RouteNames.liveCall, pathParameters: {'id': taskId});

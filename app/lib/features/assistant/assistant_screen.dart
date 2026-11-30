@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/semantics.dart';
@@ -11,6 +13,7 @@ import '../../core/chat/chat_delete_dialog.dart';
 import '../../core/chat/conversation_store.dart';
 import '../../core/clock.dart';
 import '../../core/config/app_settings.dart';
+import '../../shell/chat_approvals.dart';
 import '../../shell/chat_cards.dart';
 import '../../shell/navigation.dart';
 import '../../shell/request_intake.dart';
@@ -57,6 +60,34 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   final _announcedEntries = <String>{};
   String? _announcedPending;
 
+  // SPEC-CHAT-002: the in-call approval card in the slot.
+
+  /// What spoken "승인"/"거절" and other sentences reach while an approval card holds the slot.
+  final _approvalLink = ChatApprovalLink();
+
+  /// The head approval ID drawn in the slot now (design.md §5.2).
+  String? _headId;
+
+  /// The head approval whose 2-second timer runs or ran ([_settledApprovalId] once it ran).
+  String? _settleFor;
+  String? _settledApprovalId;
+  Timer? _settleTimer;
+
+  /// The assistant route is on top (no child route or sheet over it) and the app is in front.
+  bool _routeCurrent = true;
+  bool _foreground = true;
+
+  /// The head approval ID when the user started typing or listening (`changed`, design.md §5.2).
+  bool _seenApprovalSet = false;
+  String? _seenApprovalId;
+
+  /// The read-back line of a spoken approval being sent.
+  ({String approvalId, String text})? _spokenEcho;
+
+  /// Approvals already announced, and the heads shown (approval ID → task ID) for the expiry summary.
+  final _announcedApprovals = <String>{};
+  final _shownApprovals = <String, String>{};
+
   bool get _canSend => !_sending && _input.text.trim().length >= 2;
 
   static const _interpretingText = '부탁을 살펴보고 있어요. 끝나면 다시 말씀해 주세요';
@@ -84,15 +115,205 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     _announcedEntries.addAll(chat.entries.map((e) => e.id));
     _announcedPending = chat.pending?.id;
     ref.listenManual(conversationProvider, (_, next) => _announceChat(next));
+    // SPEC-CHAT-002 REQ-017: approvals already in the queue were announced before, except a focus the user
+    // just opened (N6); REQ-005: the app starts in front unless the binding says otherwise.
+    final queue = ref.read(chatApprovalQueueProvider);
+    final focus = ref.read(chatApprovalFocusProvider);
+    final announceFocus = ref
+        .read(chatApprovalFocusProvider.notifier)
+        .takeAnnounce();
+    for (final (i, item) in queue.indexed) {
+      final focused =
+          i == 0 &&
+          announceFocus &&
+          focus?.taskId == item.taskId &&
+          focus?.approvalId == item.approval.id;
+      if (!focused) _announcedApprovals.add(item.approval.id);
+    }
+    _foreground = _inFront(WidgetsBinding.instance.lifecycleState);
+    ref.listenManual(chatApprovalQueueProvider, (_, next) => _onQueue(next));
     // SPEC-CHAT-004 REQ-002 / REQ-008: opening the assistant purges what is past the retention. After the
     // frame, because providers may not change while the tree builds.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _chat.load();
+      if (!mounted) return;
+      _chat.load();
+      _onQueue(ref.read(chatApprovalQueueProvider));
     });
-    // REQ-002: reopened on a conversation, the assistant waits for the microphone button.
+    // REQ-002: reopened on a conversation (or an approval card), the assistant waits for the microphone button.
     _controller.start(
-      textMode: widget.textMode || widget.fill != null || !chat.isEmpty,
+      textMode:
+          widget.textMode ||
+          widget.fill != null ||
+          !chat.isEmpty ||
+          queue.isNotEmpty,
     );
+  }
+
+  /// SPEC-CHAT-002 design.md §5.2: `paused`, `hidden` and `detached` are "not in front"; the first value (null in
+  /// widget tests), `resumed` and `inactive` (the microphone permission dialog) are.
+  static bool _inFront(AppLifecycleState? state) =>
+      state != AppLifecycleState.paused &&
+      state != AppLifecycleState.hidden &&
+      state != AppLifecycleState.detached;
+
+  // @MX:WARN: [AUTO] A spoken "승인" may press [승인] only after this timer ran for the head approval.
+  // @MX:REASON: OD-1 (C) / REQ-005 (b): the timer runs only while the head is actually visible (assistant on top,
+  // app in front) and restarts from zero after any cover, so an approval never seen cannot be approved by voice.
+  void _syncSettle() {
+    final id = _headId;
+    if (id == null || !_routeCurrent || !_foreground) {
+      _settleTimer?.cancel();
+      _settleTimer = null;
+      _settleFor = null;
+      _settledApprovalId = null;
+      return;
+    }
+    if (_settleFor == id) return;
+    _settleTimer?.cancel();
+    _settledApprovalId = null;
+    _settleFor = id;
+    _settleTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted && _settleFor == id) {
+        setState(() => _settledApprovalId = id);
+      }
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final current = ModalRoute.of(context)?.isCurrent ?? true;
+    if (current != _routeCurrent) {
+      _routeCurrent = current;
+      _syncSettle();
+    }
+  }
+
+  /// SPEC-CHAT-002: the queue changed — a new head is announced once (REQ-017), and a shown head that ended by
+  /// expiry leaves one summary (REQ-004).
+  void _onQueue(List<ChatApprovalItem> queue) {
+    if (!mounted) return;
+    ref.read(chatApprovalFocusProvider.notifier).takeAnnounce();
+    final head = queue.firstOrNull;
+    final ended = [
+      for (final MapEntry(key: id, value: taskId) in _shownApprovals.entries)
+        if (!queue.any((i) => i.approval.id == id)) (id, taskId),
+    ];
+    for (final (id, _) in ended) {
+      _shownApprovals.remove(id);
+    }
+    if (ended.isNotEmpty) {
+      // After the notification: the conversation may not change while providers rebuild.
+      Future.microtask(() {
+        if (!mounted) return;
+        for (final (id, taskId) in ended) {
+          if (approvalStatusOf(ref, taskId, id) == ApprovalStatus.expired) {
+            _chat.approvalExpired(id);
+          }
+        }
+      });
+    }
+    if (head == null) return;
+    _shownApprovals[head.approval.id] = head.taskId;
+    if (_announcedApprovals.add(head.approval.id)) {
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        '승인 요청: ${head.targetName} — ${head.approval.question}',
+        TextDirection.ltr,
+        assertiveness: Assertiveness.assertive,
+      );
+    }
+  }
+
+  /// The head approval when the user starts a sentence (typing or listening), once per sentence.
+  void _markSeenApproval() {
+    if (_seenApprovalSet) return;
+    _seenApprovalSet = true;
+    _seenApprovalId = ref
+        .read(chatApprovalQueueProvider)
+        .firstOrNull
+        ?.approval
+        .id;
+  }
+
+  /// A decision on the slot's approval was accepted: its summary, and the read-back for a spoken approval.
+  void _onApprovalDecided(String approvalId, bool approve) {
+    final echo = _spokenEcho;
+    _spokenEcho = null;
+    final line = approve && echo != null && echo.approvalId == approvalId
+        ? echo.text
+        : null;
+    _chat.approvalAnswered(approve, spokenEcho: line);
+    if (line != null && mounted) {
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        line,
+        TextDirection.ltr,
+        assertiveness: Assertiveness.assertive,
+      );
+    }
+  }
+
+  Future<void> _approveBySpeech() async {
+    if (!await _approvalLink.approve()) _spokenEcho = null;
+  }
+
+  // @MX:ANCHOR: [AUTO] Every sentence sent while an approval card holds the slot.
+  // @MX:REASON: OD-1 (C) / OD-7 — only the spoken approval rule plus every gate condition presses [승인]; other
+  // sentences go to the condition field and are never stored or sent to intake (REQ-005 .. REQ-007, REQ-014).
+  // @MX:SPEC: SPEC-CHAT-002 REQ-005
+  void _approvalSentence(
+    String text, {
+    required bool spoken,
+    required ChatApprovalItem head,
+    required int queueLength,
+  }) {
+    final chat = _chat;
+    final sameAsSeen = _seenApprovalSet && _seenApprovalId == head.approval.id;
+    String? restore;
+    switch (chatApprovalCommandFor(text)) {
+      case ApprovalApprove():
+        chat.said(text, spoken: spoken);
+        final gate = spokenApproveGate(
+          queueLength: queueLength,
+          settled: _settledApprovalId == head.approval.id,
+          sameAsSeen: sameAsSeen,
+          busy: _approvalLink.busy,
+        );
+        if (gate == SpokenApproveGate.allowed) {
+          final condition = _approvalLink.condition;
+          _spokenEcho = (
+            approvalId: head.approval.id,
+            text:
+                '말로 승인했어요: ${head.targetName} — ${head.approval.question}'
+                '${condition.isEmpty ? '' : ' · 조건: $condition'}',
+          );
+          unawaited(_approveBySpeech());
+        } else {
+          chat.say(gate.text!);
+        }
+      case ApprovalReject():
+        chat.said(text, spoken: spoken);
+        if (_approvalLink.busy) {
+          chat.say(SpokenApproveGate.busy.text!);
+        } else {
+          unawaited(_approvalLink.reject());
+        }
+      case ApprovalNeedsButton(text: final answer) ||
+          ApprovalAskBack(text: final answer) ||
+          ApprovalHangUpAsk(text: final answer):
+        chat.said(text, spoken: spoken);
+        chat.say(answer);
+      case NotApprovalCommand():
+        if (_approvalLink.appendCondition(text)) {
+          chat.say('조건 칸에 옮겼어요. [승인]이나 [거절]을 눌러 주세요');
+        } else {
+          chat.say('조건 칸이 가득 찼어요');
+          restore = text;
+        }
+    }
+    _clearInput();
+    _finish(spoken: spoken, restore: restore);
   }
 
   /// REQ-022: each new assistant line and summary once, and each new pending card's header once.
@@ -137,6 +358,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
 
   @override
   void dispose() {
+    _settleTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     _input.dispose();
@@ -146,6 +368,11 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   /// REQ-007: the background (`paused`, `hidden`) ends dictation; `inactive` (the OS permission dialog) does not.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final front = _inFront(state);
+    if (front != _foreground) {
+      _foreground = front;
+      _syncSettle();
+    }
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
@@ -160,6 +387,10 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     final next = _controller.value;
     _announce(next);
     final entering = next.isText && _phase != AssistantPhase.text;
+    if (next.phase == AssistantPhase.listening &&
+        _phase != AssistantPhase.listening) {
+      _markSeenApproval();
+    }
     _phase = next.phase;
     if (entering && next.words.isNotEmpty) _fill(next.words);
     setState(() {});
@@ -191,6 +422,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   void _clearInput() {
     _input.clear();
     _seenGeneration = null;
+    _seenApprovalSet = false;
+    _seenApprovalId = null;
   }
 
   /// After a sentence was handled: a spoken one returns to text mode with an empty input (REQ-004); [restore]
@@ -209,6 +442,17 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   // @MX:SPEC: SPEC-INTAKE-001 REQ-017, SPEC-CHAT-001 REQ-004
   Future<void> _submit(String text) async {
     final spoken = !_controller.value.isText;
+    // SPEC-CHAT-002 REQ-005 .. REQ-007: an approval card in the slot comes first, before the user line.
+    final queue = ref.read(chatApprovalQueueProvider);
+    if (queue.firstOrNull case final head?) {
+      _approvalSentence(
+        text,
+        spoken: spoken,
+        head: head,
+        queueLength: queue.length,
+      );
+      return;
+    }
     final chat = _chat;
     final state = ref.read(conversationProvider);
     final seen = _seenGeneration;
@@ -338,8 +582,15 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   void _inputChanged() {
     _handle?.pause();
     _handle?.userActed();
-    if (_input.text.isNotEmpty) _seenGeneration ??= _handle?.generation;
-    if (_input.text.isEmpty) _seenGeneration = null;
+    if (_input.text.isNotEmpty) {
+      _seenGeneration ??= _handle?.generation;
+      _markSeenApproval();
+    }
+    if (_input.text.isEmpty) {
+      _seenGeneration = null;
+      _seenApprovalSet = false;
+      _seenApprovalId = null;
+    }
     setState(() {});
   }
 
@@ -354,6 +605,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     // countdown it opens starts paused instead (REQ-011).
     _handle?.pause();
     _seenGeneration ??= _handle?.generation;
+    _markSeenApproval();
     if (phase == AssistantPhase.idle) {
       await _controller.tapOrb();
       return;
@@ -419,6 +671,14 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   Widget build(BuildContext context) {
     final state = _controller.value;
     final chat = ref.watch(conversationProvider);
+    final queue = ref.watch(chatApprovalQueueProvider);
+    final headId = queue.firstOrNull?.approval.id;
+    if (headId != _headId) {
+      _headId = headId;
+      _syncSettle();
+    }
+    // SPEC-CHAT-002 REQ-002: an approval alone is enough for the conversation layout.
+    final conversation = !chat.isEmpty || queue.isNotEmpty;
     return Theme(
       data: KolbiTheme.immersive(),
       child: Builder(
@@ -432,7 +692,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
             title: const Text('AI 비서'),
             actions: [
               // SPEC-CHAT-004 REQ-010: the conversation's menu, once there is a conversation.
-              if (!chat.isEmpty)
+              if (conversation)
                 IconButton(
                   key: const Key('chat-menu'),
                   tooltip: '대화 메뉴',
@@ -442,8 +702,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
             ],
           ),
           body: SafeArea(
-            child: !chat.isEmpty
-                ? _chatMode(context, state, chat)
+            child: conversation
+                ? _chatMode(context, state, chat, queue)
                 : state.isText
                 ? _textMode(context, state)
                 : _voiceMode(context, state),
@@ -469,11 +729,28 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     BuildContext context,
     AssistantState state,
     ConversationState chat,
+    List<ChatApprovalItem> queue,
   ) {
     final registry = ref.watch(chatCardRegistryProvider);
     final view = chat.pendingView;
     Widget? card;
-    if (view != null) {
+    if (queue.firstOrNull case final head?) {
+      // SPEC-CHAT-002 REQ-002: the approval card holds the slot; the pending card stays in the controller, and
+      // one that was never drawn spends its first presentation now, so it later starts paused / without a
+      // search (design.md §2).
+      if (chat.pending case final pending?) {
+        _chat.claimFirstPresentation(pending.id);
+      }
+      card = registry.approval?.call(
+        context,
+        ChatApprovalView(
+          item: head,
+          waiting: queue.length - 1,
+          link: _approvalLink,
+          onDecided: (approve) => _onApprovalDecided(head.approval.id, approve),
+        ),
+      );
+    } else if (view != null) {
       final callbacks = _chat.callbacksFor(
         view.entry.id,
         inputBusy: _inputBusy,
@@ -500,6 +777,14 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       pendingCard: card,
       taskStatus: (context, entry) =>
           registry.taskStatus?.call(context, entry) ?? const SizedBox.shrink(),
+      // SPEC-CHAT-002 REQ-005: the read-back under a spoken approval's summary (memory only).
+      afterEntry: (entry) => switch (chat.spokenEchoes[entry.id]) {
+        final line? => KolbiChatNote(
+          line,
+          key: ValueKey('chat-spoken-echo-${entry.id}'),
+        ),
+        null => null,
+      },
       bottom: ChatInputArea(
         input: _input,
         statusLabel: state.statusLabel,

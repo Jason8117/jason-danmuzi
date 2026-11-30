@@ -27,6 +27,7 @@ class ChatThread extends StatefulWidget {
     required this.now,
     required this.onDelete,
     required this.onDeleteDay,
+    this.afterEntry,
   });
 
   final ConversationState state;
@@ -42,6 +43,10 @@ class ChatThread extends StatefulWidget {
 
   /// SPEC-CHAT-004 REQ-012: [이 날짜 지우기] on a day header; [day] is a Seoul day ([chatDayOf]).
   final void Function(DateTime day) onDeleteDay;
+
+  /// SPEC-CHAT-002 REQ-005: a line drawn right under a history entry (a spoken approval's read-back); null
+  /// draws nothing extra.
+  final Widget? Function(StoredChatEntry entry)? afterEntry;
 
   @override
   State<ChatThread> createState() => _ChatThreadState();
@@ -133,6 +138,7 @@ class _ChatThreadState extends State<ChatThread> {
                         ChatTaskStatus() => widget.taskStatus(context, entry),
                       },
                     ),
+                    ?widget.afterEntry?.call(entry),
                   ],
                   if (state.working case final working?)
                     KolbiChatBubble.working(working.text),

@@ -17,6 +17,7 @@ class ConversationState {
     this.pending,
     this.sending = false,
     this.phoneError,
+    this.spokenEchoes = const {},
   });
 
   final List<StoredChatEntry> entries;
@@ -24,6 +25,10 @@ class ConversationState {
   final PendingEntry? pending;
   final bool sending;
   final String? phoneError;
+
+  /// SPEC-CHAT-002 REQ-005: the read-back line under a spoken approval's summary (summary ID → line). Memory
+  /// only: it holds the question, so it never reaches the store (REQ-014).
+  final Map<String, String> spokenEchoes;
 
   /// REQ-002: nothing said and nothing waiting — the assistant shows its first screen.
   bool get isEmpty => entries.isEmpty && pending == null && working == null;
@@ -49,6 +54,9 @@ class ConversationController extends Notifier<ConversationState> {
 
   /// Pending entries a widget has already drawn once (design.md §3.2).
   final _presented = <String>{};
+
+  /// SPEC-CHAT-002 REQ-004: approvals whose expiry already left its summary.
+  final _expiredSummaries = <String>{};
 
   // @MX:NOTE: [AUTO] The change signal is listened to, never watched: a rebuild would drop the pending card
   // and the sending mark. Only "모두 지우기" (cleared) closes the pending card (SPEC-CHAT-004 MF-1).
@@ -91,6 +99,7 @@ class ConversationController extends Notifier<ConversationState> {
     bool? sending,
     String? phoneError,
     bool keepPhoneError = true,
+    Map<String, String>? spokenEchoes,
   }) {
     state = ConversationState(
       entries: _store.entries,
@@ -98,6 +107,7 @@ class ConversationController extends Notifier<ConversationState> {
       pending: keepPending ? state.pending : pending,
       sending: sending ?? state.sending,
       phoneError: keepPhoneError ? state.phoneError : phoneError,
+      spokenEchoes: spokenEchoes ?? state.spokenEchoes,
     );
   }
 
@@ -118,6 +128,32 @@ class ConversationController extends Notifier<ConversationState> {
   void summary(SummaryKind kind) {
     _add(Summary(id: _newId(), createdAt: _now, kind: kind));
     _emit();
+  }
+
+  /// SPEC-CHAT-002 REQ-003 / REQ-005: an approval was answered; a spoken approval also gets [spokenEcho]
+  /// under its summary, in memory only.
+  void approvalAnswered(bool approve, {String? spokenEcho}) {
+    final id = _newId();
+    _add(
+      Summary(
+        id: id,
+        createdAt: _now,
+        kind: approve
+            ? SummaryKind.approvalApproved
+            : SummaryKind.approvalRejected,
+      ),
+    );
+    _emit(
+      spokenEchoes: spokenEcho == null
+          ? null
+          : {...state.spokenEchoes, id: spokenEcho},
+    );
+  }
+
+  /// SPEC-CHAT-002 REQ-004: [approvalId] expired while it was shown; once per approval.
+  void approvalExpired(String approvalId) {
+    if (!_expiredSummaries.add(approvalId)) return;
+    summary(SummaryKind.approvalExpired);
   }
 
   void working() => _emit(

@@ -7,11 +7,21 @@ import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../shell/chat_cards.dart' show ChatApprovalLink, ChatApprovalTarget;
 import '../../application/calls_controller.dart';
 
 /// Shown while the AI has put the other party on hold and is waiting for the user's decision.
 class ApprovalCard extends ConsumerStatefulWidget {
-  const ApprovalCard({super.key, required this.taskId, required this.approval, this.now = DateTime.now});
+  const ApprovalCard({
+    super.key,
+    required this.taskId,
+    required this.approval,
+    this.now = DateTime.now,
+    this.liveRegion = true,
+    this.link,
+    this.onDecided,
+    this.leadingQuickReply,
+  });
 
   final String taskId;
   final ApprovalRequest approval;
@@ -19,11 +29,26 @@ class ApprovalCard extends ConsumerStatefulWidget {
   /// Clock for the remaining seconds; tests pass a fake one (SPEC-UX-001 REQ-012).
   final DateTime Function() now;
 
+  // SPEC-CHAT-002: optional, for the conversation's card only; the defaults keep the task and live call screens
+  // exactly as they were.
+
+  /// False in the conversation, which announces the card itself once (REQ-017).
+  final bool liveRegion;
+
+  /// Lets the conversation press [승인]/[거절] and fill the field for spoken sentences (REQ-005 .. REQ-007).
+  final ChatApprovalLink? link;
+
+  /// Called after a decision was accepted (for the conversation's summary, REQ-003).
+  final void Function(bool approve)? onDecided;
+
+  /// One more chip before the quick replies: its label and the text it adds (the amount chip, REQ-019).
+  final ({Key? key, String label, String text})? leadingQuickReply;
+
   @override
   ConsumerState<ApprovalCard> createState() => _ApprovalCardState();
 }
 
-class _ApprovalCardState extends ConsumerState<ApprovalCard> {
+class _ApprovalCardState extends ConsumerState<ApprovalCard> implements ChatApprovalTarget {
   final _commentController = TextEditingController();
   Timer? _ticker;
 
@@ -66,17 +91,50 @@ class _ApprovalCardState extends ConsumerState<ApprovalCard> {
     HapticFeedback.heavyImpact();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
     _commentController.addListener(() => setState(() {}));
+    widget.link?.attach(this);
+  }
+
+  @override
+  void didUpdateWidget(ApprovalCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.link, widget.link)) {
+      oldWidget.link?.detach(this);
+      widget.link?.attach(this);
+    }
   }
 
   @override
   void dispose() {
+    widget.link?.detach(this);
     _ticker?.cancel();
     _commentController.dispose();
     super.dispose();
   }
 
-  Future<void> _decide(bool approve) async {
-    if (_busy) return;
+  @override
+  String get approvalId => widget.approval.id;
+
+  @override
+  bool get busy => _busy;
+
+  @override
+  String get condition => _commentController.text.trim();
+
+  @override
+  Future<bool> decide(bool approve) => _decide(approve);
+
+  /// The quick-reply rule for a whole sentence: true when it is in the field (added or already there).
+  @override
+  bool appendCondition(String text) {
+    if (_busy) return false;
+    final next = withQuickReply(_commentController.text, text);
+    if (!next.contains(text)) return false;
+    _addQuickReply(text);
+    return true;
+  }
+
+  Future<bool> _decide(bool approve) async {
+    if (_busy) return false;
     setState(() => _submittingApprove = approve);
     final comment = truncateToCodePoints(_commentController.text.trim(), kMaxApprovalCommentCodePoints);
     final ok = await runWithFeedback(
@@ -85,9 +143,13 @@ class _ApprovalCardState extends ConsumerState<ApprovalCard> {
           .read(callsControllerProvider.notifier)
           .decide(widget.taskId, widget.approval.id, approve: approve, comment: comment.isEmpty ? null : comment),
     );
-    if (ok) HapticFeedback.lightImpact();
+    if (ok) {
+      HapticFeedback.lightImpact();
+      widget.onDecided?.call(approve);
+    }
     // Keep the comment on failure (e.g. 409 approval_closed) so the user can retry.
     if (mounted) setState(() => _submittingApprove = null);
+    return ok;
   }
 
   /// Only fills the field; the decision is still sent with 승인 / 거절 (SPEC-APPROVAL-001 REQ-011).
@@ -114,7 +176,7 @@ class _ApprovalCardState extends ConsumerState<ApprovalCard> {
     // The card announces itself once as a live region; its label never carries the ticking seconds (REQ-012).
     return Semantics(
       container: true,
-      liveRegion: true,
+      liveRegion: widget.liveRegion,
       label: '승인 요청: ${widget.approval.question}',
       child: AppCard(
         tone: CardTone.attention,
@@ -163,6 +225,14 @@ class _ApprovalCardState extends ConsumerState<ApprovalCard> {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
+                  if (widget.leadingQuickReply case final lead?) ...[
+                    ActionChip(
+                      key: lead.key,
+                      label: Text(lead.label),
+                      onPressed: _busy ? null : () => _addQuickReply(lead.text),
+                    ),
+                    const SizedBox(width: AppSpace.sm),
+                  ],
                   for (final (index, reply) in kApprovalQuickReplies.indexed) ...[
                     if (index > 0) const SizedBox(width: AppSpace.sm),
                     ActionChip(label: Text(reply), onPressed: _busy ? null : () => _addQuickReply(reply)),
