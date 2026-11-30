@@ -600,7 +600,7 @@ void main() {
         await sendText(tester, '좋아');
         expect(find.text("시작하려면 [이대로 시작]을 누르거나 '걸어'라고 말해 주세요"), findsOneWidget);
         await sendText(tester, '승인');
-        expect(find.text('승인 요청은 업무 화면에서 답할 수 있어요'), findsOneWidget);
+        expect(find.text('지금 기다리는 승인 요청이 없어요'), findsOneWidget);
         await sendText(tester, '확인했어요');
         expect(find.text('안내 창의 [확인했어요]를 눌러 주세요'), findsOneWidget);
         expect(app.calls.intakeCalls, ['라 파스타 예약해 줘']);

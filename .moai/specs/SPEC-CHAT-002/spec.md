@@ -2,7 +2,7 @@
 id: SPEC-CHAT-002
 title: "대화 중심 비서 2단계 — 통화 중 진행과 승인을 대화 안에서"
 version: "0.1.4"
-status: draft
+status: in-progress
 created: 2026-11-29
 updated: 2026-11-30
 author: jason

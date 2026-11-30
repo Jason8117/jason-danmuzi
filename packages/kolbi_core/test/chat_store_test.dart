@@ -30,6 +30,8 @@ void main() {
       ('2026.11.29 - 2026.12.01', masked),
       ('010-1234-5678, 010-9876-5432', '010-1234-5678, 010-9876-5432'),
       ('15000 20000 30000', masked),
+      // SPEC-CHAT-002 AC-016 (OD-10 (B)): underscores join too.
+      ('4111_1111_1111_1111', masked),
     ];
     for (final (input, expected) in rows) {
       test(input, () => expect(maskForStorage(input), expected));
@@ -231,6 +233,30 @@ void main() {
 
     test('the memory adapter never hides a newer record', () {
       expect(MemoryConversationStore().hiddenNewerRecord, false);
+    });
+  });
+
+  // SPEC-CHAT-002 AC-015 (OD-9 (A), design.md §3.4): only card-number-like runs are hidden on the cards.
+  group('maskCardNumbersForDisplay (SPEC-CHAT-002 AC-015)', () {
+    const rows = <(String, String)>[
+      ('카드 4111 1111 1111 1111로 결제', '카드 ••••로 결제'),
+      ('카드 4111-1111-1111-1111 결제', '카드 •••• 결제'),
+      ('4111_1111_1111_1111', '••••'),
+      ('4111 1111 1111 1111 1228', '••••'),
+      ('４１１１ １１１１ １１１１ １１１１', '••••'),
+      ('2026.11.29 - 2026.12.01 예약', '2026.11.29 - 2026.12.01 예약'),
+      ('010-1234-5678 02-123-4567로 연락', '010-1234-5678 02-123-4567로 연락'),
+      ('7시에 2명, 010-1234-5678로 연락', '7시에 2명, 010-1234-5678로 연락'),
+      ('2026.11.29 4111111111111111', '2026.11.29 ••••'),
+      ('2026.11.29 19:00', '2026.11.29 19:00'),
+      ('123456789012', '123456789012'),
+      ('15000 20000 30000', '••••'),
+    ];
+    for (final (input, expected) in rows) {
+      test(input, () => expect(maskCardNumbersForDisplay(input), expected));
+    }
+    test('the table has the 12 rows of design.md §3.4', () {
+      expect(rows.length, 12);
     });
   });
 }

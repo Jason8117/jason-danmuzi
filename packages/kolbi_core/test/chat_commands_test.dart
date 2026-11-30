@@ -137,7 +137,7 @@ void main() {
       expect(ask.text, '후보는 3곳이에요. 몇 번째인지 다시 말해 주세요');
       expect(
         (chatCommandFor('승인', confirm) as ChatAsk).text,
-        '승인 요청은 업무 화면에서 답할 수 있어요',
+        '지금 기다리는 승인 요청이 없어요',
       );
       expect(
         (chatCommandFor('확인했어요', countdown()) as ChatAsk).text,
@@ -352,6 +352,57 @@ void main() {
       store.remove('missing');
       expect(store.entries, [b]);
       expect(() => (store.entries as List).add(a), throwsUnsupportedError);
+    });
+  });
+
+  // SPEC-CHAT-002 AC-009 (OD-11): "끊어" never hangs up; the answer depends on a live chat call.
+  group('hang-up words (SPEC-CHAT-002 AC-009)', () {
+    for (final sentence in ['끊어', '통화 끊어', '전화 끊어 줘']) {
+      for (final liveCall in [true, false]) {
+        for (final prompt in <ChatPrompt?>[null, confirm]) {
+          test(
+            '"$sentence" liveCall=$liveCall ${prompt?.kind.name ?? 'none'}',
+            () {
+              final command = chatCommandFor(
+                sentence,
+                prompt,
+                liveCall: liveCall,
+              );
+              expect(describe(command), 'ask:hangUp');
+              expect(
+                (command as ChatAsk).text,
+                liveCall ? '통화를 끊으려면 [통화 끊기]를 눌러 주세요' : '지금 진행 중인 통화가 없어요',
+              );
+            },
+          );
+        }
+      }
+    }
+  });
+
+  // SPEC-CHAT-002 AC-003, AC-004, AC-009, AC-014: the four new fixed templates carry no name.
+  group('approval and hang-up summaries (SPEC-CHAT-002)', () {
+    test('texts, round trip and storage', () {
+      final at = DateTime.utc(2026, 11, 30);
+      const texts = {
+        SummaryKind.approvalApproved: '승인 요청에 답했어요(승인)',
+        SummaryKind.approvalRejected: '승인 요청에 답했어요(거절)',
+        SummaryKind.approvalExpired: '승인 요청에 답하지 않아 거절됐어요',
+        SummaryKind.hungUp: '통화를 끊었어요',
+      };
+      for (final MapEntry(key: kind, value: text) in texts.entries) {
+        final summary = Summary(
+          id: 's-${kind.name}',
+          createdAt: at,
+          kind: kind,
+        );
+        expect(summary.text, text);
+        expect(summary.toJson()['payload'], {'template': kind.name});
+        final back = StoredChatEntry.fromJson(summary.toJson())! as Summary;
+        expect(back.template, kind);
+        expect(back.toJson(), summary.toJson());
+        expect(sanitizeForStorage(summary).toJson(), summary.toJson());
+      }
     });
   });
 }
