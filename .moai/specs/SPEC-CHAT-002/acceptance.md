@@ -1,4 +1,4 @@
-# SPEC-CHAT-002 인수 기준 (0.1.2)
+# SPEC-CHAT-002 인수 기준 (0.1.3)
 
 ## 공통 검증 명령
 
@@ -12,7 +12,7 @@ git diff --name-only ef52458 -- app/pubspec.yaml packages/*/pubspec.yaml package
 git diff --name-only ef52458                               # plan.md §B의 파일과 이 SPEC 문서만
 ```
 
-시험은 가짜 저장소와 가짜 실시간 채널, `tester.pump(Duration)`만 쓴다. 카운트다운이 끼는 시험은 `pumpAndSettle`을 쓰지 않는다. "응답 N개"는 `FakeCallsRepository.decisions`(`app/test/support/fakes.dart:81`), "끊기 N개"는 `cancelCalls`(`:176`), "요청 N개"는 `createRequests`(`:89`), "접수 문장"은 `intakeCalls`(`:104`)다. "대화 작업"은 대화에서 시작해 진행 상태 카드가 생긴 작업이고, "다른 작업"은 처음부터 작업 목록에만 있는 작업(`mixedTasks()`의 `a` 등, `shell_support.dart:98-127`)이다. "승인을 보냄"은 `app.calls.live.emit({'type': 'task.updated', 'task': …'approvals': [pendingApproval(id: …)]})`이다. "저장 값"은 모든 `chatHistory.*` 값을 이은 문자열이다(SPEC-CHAT-004 시험과 같음). OD는 모두 정해졌다(`spec.md` §5, 2026-11-30). 각 AC는 결정된 값으로 적었다. "카드가 머리로 N초 보임"은 그 승인 카드가 자리의 머리로 처음 그려진 뒤 `tester.pump(Duration)`으로 지난 가짜 시간이다. 2초 조건은 비서 화면이 머리 승인 ID가 바뀔 때 거는 2초 `Timer`로 재므로(`design.md` §5.2) 가짜 시간으로 진행된다. 실제 `sleep`이나 `DateTime.now()` 차이를 쓰지 않는다. "입력을 시작함"은 입력칸에 첫 글자를 넣거나(`tester.enterText`) 듣기를 시작한 것이고, `SpeechFinal`로 보내는 문장은 듣기 시작(마이크 단추) 뒤에 보낸다. 보내기 단추는 두 글자부터라(`assistant_screen.dart:60`) 한 글자 문장("네", "응")은 `SpeechFinal`로만 보낸다.
+시험은 가짜 저장소와 가짜 실시간 채널, `tester.pump(Duration)`만 쓴다. 카운트다운이 끼는 시험은 `pumpAndSettle`을 쓰지 않는다. "응답 N개"는 `FakeCallsRepository.decisions`(`app/test/support/fakes.dart:81`), "끊기 N개"는 `cancelCalls`(`:176`), "요청 N개"는 `createRequests`(`:89`), "접수 문장"은 `intakeCalls`(`:104`)다. "대화 작업"은 대화에서 시작해 진행 상태 카드가 생긴 작업이고, "다른 작업"은 처음부터 작업 목록에만 있는 작업(`mixedTasks()`의 `a` 등, `shell_support.dart:98-127`)이다. "승인을 보냄"은 `app.calls.live.emit({'type': 'task.updated', 'task': …'approvals': [pendingApproval(id: …)]})`이다. "저장 값"은 모든 `chatHistory.*` 값을 이은 문자열이다(SPEC-CHAT-004 시험과 같음). OD는 모두 정해졌다(`spec.md` §5, 2026-11-30). 각 AC는 결정된 값으로 적었다. "카드가 머리로 N초 보임"은 그 승인 카드가 자리의 머리로 처음 그려진 뒤, 비서가 지금 화면(위에 다른 경로·시트 없음)이고 앱이 `resumed`인 동안 끊김 없이 지난 가짜 시간이다. 가려지면 셈이 처음부터 다시 시작된다(`design.md` §5.2). 시험 도우미가 흘린 시간도 셈에 든다: `settle`은 한 번에 0.8초를 흘린다(`app/test/support/shell_support.dart:193-197`). 그래서 2초 경계를 재는 시험은 승인을 보낸 뒤 `tester.pump()` 한 번(카드가 처음 그려지는 프레임)과 명시한 `tester.pump(Duration)`만 쓰고 `settle`·`tapAndSettle`을 끼우지 않는다. 2초 조건은 비서 화면이 머리 승인 ID가 바뀔 때 거는 2초 `Timer`로 재므로(`design.md` §5.2) 가짜 시간으로 진행된다. 실제 `sleep`이나 `DateTime.now()` 차이를 쓰지 않는다. "입력을 시작함"은 입력칸에 첫 글자를 넣거나(`tester.enterText`) 듣기를 시작한 것이고, `SpeechFinal`로 보내는 문장은 듣기 시작(마이크 단추) 뒤에 보낸다. 보내기 단추는 두 글자부터라(`assistant_screen.dart:60`) 한 글자 문장("네", "응")은 `SpeechFinal`로만 보낸다.
 
 ## AC-001 — 승인 카드가 자리에, 순서대로 (REQ-001)
 
@@ -29,6 +29,7 @@ git diff --name-only ef52458                               # plan.md §B의 파�
 - Given 같은 상태, When [거절]을 눌러 승인이 끝나면, Then 카운트다운 카드가 "잠시 멈췄어요. 걸려면 [지금 걸기]를 눌러 주세요."로 돌아오고, 10초 더 지나도 요청은 0개이며, [지금 걸기]를 누르면 요청이 정확히 하나다.
 - Given 확인 카드에서 [이대로 시작]을 눌러 보내는 중(만들기 응답을 붙잡아 둠), When 승인이 오고 그다음 만들기 응답을 보내면, Then 요청은 하나, 진행 상태 카드가 하나 더해지고 승인 카드는 그대로 자리에 있다.
 - Given 자동 진행 사전 값, 대화 작업 T가 통화 중, 새 부탁의 접수 응답을 붙잡아 둠(보내는 중), When T에 승인을 보낸 뒤 접수 응답을 보내 카운트다운 대기 카드가 생기고(승인 카드가 자리에 있어 그려지지 않음), 20초 뒤 [거절]로 승인이 끝나면, Then 카운트다운 카드가 처음 그려지면서 "잠시 멈췄어요. 걸려면 [지금 걸기]를 눌러 주세요."로 시작하고, 10초 더 지나도 요청은 0개이며, [지금 걸기]를 누르면 요청이 정확히 하나다.
+- Given 자동 진행 사전 값, 대화 작업 T가 통화 중, 번호 없는 새 부탁("근처 파스타집 예약해 줘"류, 장소 후보 카드로 가는 부탁)의 접수 응답을 붙잡아 둠(보내는 중), When T에 승인을 보낸 뒤 접수 응답을 보내 자동 선택 장소 후보 카드(`PlacesPrompt(autoPick: true)`)가 생기고(승인 카드가 자리에 있어 그려지지 않음), 20초 뒤 [거절]로 승인이 끝나면, Then 장소 후보 카드가 결과 없이 [다시 찾기]로 처음 그려지고, 10초 더 지나도 장소 검색(`FakePlacesRepository.searchCalls`)은 0개, 카운트다운 카드는 없으며 요청은 0개다.
 - Given 대화 기록·대기 카드가 모두 빔(앱을 새로 켬), 대화 작업 T가 저장된 진행 상태 항목으로 남아 있고 T에 승인이 있음, When 비서를 열면, Then 빈 화면(Orb) 대신 대화 배치와 승인 카드가 보인다.
 
 ## AC-003 — 버튼으로 답함 (REQ-003)
@@ -41,7 +42,7 @@ git diff --name-only ef52458                               # plan.md §B의 파�
 ## AC-004 — 만료는 서버, 요약은 한 번 (REQ-004)
 
 - Given 승인 카드가 자리에 있음, When 그 승인의 상태가 `expired`인 스냅숏을 보내면, Then 카드가 사라지고 "승인 요청에 답하지 않아 거절됐어요"가 하나 더해지며 응답은 0개다. 같은 스냅숏을 한 번 더 보내도 요약은 하나다.
-- Given 만료 31초 전의 승인 카드(가짜 시계), When 시간이 지나 30초·10초를 지나면, Then "30초 남았어요"·"10초 남았어요"를 각각 한 번 알린다(기존 승인 카드 규칙, `approval_card.dart:46-61`).
+- Given `ChatApprovalCard`를 직접 그리고(`ProviderScope`와 밝은 테마, `accessibility_test.dart:528`과 같은 방식) 가짜 시계 `now`를 주입, 만료 31초 전, When 가짜 시계와 `tester.pump(const Duration(seconds: 1))`을 함께 1초씩 옮겨 30초·10초를 지나면, Then "30초 남았어요"·"10초 남았어요"를 각각 한 번 알린다(기존 승인 카드 규칙 `approval_card.dart:46-61`, 대화 카드는 `liveRegion: false`여도 같음). `ChatApprovalCard`의 `now`는 안의 `ApprovalCard(now:)`로 넘어간다(`approval_card.dart:14`, `:41-44`).
 - Given 비서가 닫혀 있음, When 대화 작업의 승인이 만료되고 비서를 다시 열면, Then 만료 요약은 없다(비서가 보인 적 없는 승인).
 
 ## AC-005 — 말 승인은 승인 말 규칙과 조건에서만 (REQ-005, OD-1 (C))
@@ -51,8 +52,9 @@ git diff --name-only ef52458                               # plan.md §B의 파�
 - Given 대화 승인 하나, 카드가 머리로 3초 보임, When "좋아", "진행해", "그래", "오케이", "승인?", "승인?!", "승인？", "승인하자"를 글과 `SpeechFinal`로, "네"·"응"을 `SpeechFinal`로 하나씩 보내면, Then 응답은 0개이고 문장마다 "승인하려면 '승인'이라고 말하거나 카드의 [승인]을 눌러 주세요"가 하나씩이며 카드는 그대로다.
 - Given 같은 상태, When "승인 안 해", "승인하지 마", "승인하되 1만 원까지만", "1만 원까지만 승인해 줘"를 보내면, Then 응답은 0개이고 각 문장은 조건 칸으로 옮겨진다(AC-007 규칙, 대화 기록에 사용자 말 없음).
 - Given 대화 승인이 둘(대기열 줄 "다른 승인 요청 1개가 기다려요"), When "승인"을 보내면, Then 응답 0개, "승인 요청이 여러 개예요. 카드의 [승인]을 눌러 주세요".
-- Given 승인 카드가 머리로 처음 그려진 뒤 `tester.pump(const Duration(milliseconds: 1500))`, When "승인"을 보내면, Then 응답 0개, "방금 온 승인 요청이에요. 카드를 확인하고 다시 말해 주세요". When `tester.pump(const Duration(milliseconds: 600))` 뒤 "승인"을 다시 보내면, Then 응답이 정확히 하나다.
+- Given 승인을 보낸 뒤 `tester.pump()` 한 번으로 카드가 머리로 처음 그려지고 이어 `tester.pump(const Duration(milliseconds: 1500))`만 흘림(그사이 `settle` 없음, 공통 문단), When "승인"을 보내면, Then 응답 0개, "방금 온 승인 요청이에요. 카드를 확인하고 다시 말해 주세요". When `tester.pump(const Duration(milliseconds: 600))` 뒤 "승인"을 다시 보내면, Then 응답이 정확히 하나다.
 - Given 대화 승인 A가 머리로 3초 보임, When 입력칸에 "승"을 적어 입력을 시작한 뒤 A가 `expired`이고 같은 대화 작업에 새 승인 B가 `pending`인 스냅숏이 오고, 3초 뒤(B가 머리로 3초) 입력칸을 "승인"으로 마저 적어 보내면, Then 응답 0개, "새 승인 요청이 왔어요. 카드를 확인하고 다시 말해 주세요". 같은 일을 듣기 시작 → 스냅숏 → 3초 → `SpeechFinal('승인')`으로 해도 같다. When 그 뒤 입력칸에 "승인"을 새로 적어 보내면, Then B에 대한 응답이 정확히 하나다.
+- Given 비서 위에 계획 카드(`/assistant/plan`)가 열려 있고 대화 승인 A가 머리, When A가 `expired`이고 같은 대화 작업에 새 승인 B가 `pending`인 스냅숏이 오고, 3초 뒤 계획 카드를 닫고 `tester.pump()` 뒤 곧바로 "승인"을 보내면, Then 응답 0개, "방금 온 승인 요청이에요. 카드를 확인하고 다시 말해 주세요"(B는 덮인 동안 보이지 않았으므로 `tooSoon`). When 계획 카드를 닫은 뒤 2.1초가 지나 "승인"을 새로 적어 보내면, Then B에 대한 응답이 정확히 하나다. 대화 메뉴 시트를 연 채 3초를 보내고 닫은 직후, 앱을 `paused`로 3초 두었다가 `resumed`로 돌린 직후도 같다(`tooSoon`).
 - Given 응답을 붙잡아 둔 가짜 저장소, When "승인"을 두 번 보내면, Then 응답은 하나이고 둘째에 "이미 답을 보내고 있어요".
 - Given 응답이 409(`approval_closed`)로 실패, When "승인"을 보내면, Then 조건 칸 값과 카드가 그대로이고 요약·되읽기 줄은 없다.
 - Given 말로 승인한 뒤 앱을 다시 켬, Then 저장 값에 질문·조건·"말로 승인했어요"가 없고 "승인 요청에 답했어요(승인)"과 사용자 말 "승인"은 있으며, 되읽기 줄은 화면에 없다.
@@ -76,7 +78,7 @@ git diff --name-only ef52458                               # plan.md §B의 파�
 
 - Given 대화 작업 T, When T가 `planning`이면, Then `chat-live-T`가 없다. When `in_progress`이고 통화 글 5줄이면, Then `chat-live-T`에 마지막 3줄만 보이고 [전체 보기]를 누르면 5줄, [접기]로 3줄.
 - Given 통화 중, When 통화 글 한 줄이 더해진 스냅숏이 오면, Then 그 줄이 보이고 화면 낭독기 알림은 0개다.
-- Given 통화 중, When 상태가 `summarizing`이 되면, Then 묶음은 "통화 글 보기 (N줄)" 한 줄로 접히고 누르면 펼쳐진다.
+- Given 통화 중, When 상태가 `summarizing`이 되면, Then 묶음은 "통화 글 보기 (N줄)" 한 줄로 접히고 누르면 펼쳐진다. Given 통화 글 없이 `dialing`에서 `canceled`가 된 작업, Then `chat-live-T`가 없다("(0줄)" 단추 없음).
 - Given 통화 중, When 진행 상태 카드(`chat-task-T`) 안에서 상태 문구 "통화 중"을 찾으면, Then 하나다(묶음이 상태 문구를 다시 쓰지 않음, `chat_test.dart:698-704`와 같은 조건).
 - 저장 값에 통화 글 문장("네, 라 파스타입니다." 등)이 없다.
 
@@ -86,7 +88,7 @@ git diff --name-only ef52458                               # plan.md §B의 파�
 - Given 통화가 끝난 작업, Then `chat-hangup-T`가 없다.
 - Given 통화 중, When "끊어"·"통화 끊어"를 글·음성으로 보내면, Then 끊기 0개, "통화를 끊으려면 [통화 끊기]를 눌러 주세요"(승인 카드가 있으면 승인 카드 갈래, 없으면 `chatCommandFor(..., liveCall: true)`).
 - Given 통화 중인 대화 작업이 없음(대화 작업이 `planning`이거나 끝남), 승인 카드 없음, When "끊어"를 보내면, Then 끊기 0개, 접수 문장 0개, "지금 진행 중인 통화가 없어요". 확인 카드가 열려 있어도 같고 확인 카드는 그대로다.
-- (`kolbi_core`) `chat_commands_test.dart` 예시 표에 "끊어"·"통화 끊어"·"전화 끊어 줘" × (`liveCall` 참·거짓) × (대기 카드 없음·확인 카드) 줄이 있고, 모두 `ask:hangUp`이며 문장은 `liveCall`에 따라 위 둘 가운데 하나다.
+- (`kolbi_core`) `chat_commands_test.dart`에 새 묶음을 더해(기존 예시 표의 튜플 `(번호, prompt, 문장, 기대)` `:120-128`에는 `liveCall` 칸이 없으므로 그 표는 건드리지 않음) "끊어"·"통화 끊어"·"전화 끊어 줘" × (`liveCall` 참·거짓) × (대기 카드 없음·확인 카드) 줄을 두고, 모두 `ask:hangUp`이며 문장은 `liveCall`에 따라 위 둘 가운데 하나다.
 
 ## AC-010 — 알림 띠 [답하기]는 대화로 (REQ-010, OD-3)
 
@@ -102,7 +104,7 @@ git diff --name-only ef52458                               # plan.md §B의 파�
 - Given 비서가 열려 있음, When 다른 작업에 승인이 오면, Then `SnackBar`가 하나이고, [답하기]를 누르면 비서가 닫히지 않고 그 승인 카드가 자리에 온다.
 - Given 비서 위에 계획 카드(`/assistant/plan`)가 열려 있음, When 대화 작업에 승인이 오면, Then `SnackBar`가 하나이고 [답하기]는 계획 카드를 닫고 비서의 승인 카드로 간다.
 - 업무 상세·통화 중 화면에서 그 업무의 승인은 지금처럼 띠가 없다(`live_call_test.dart:171-177` 그대로).
-- Given 오늘 화면에서 대화 작업 T의 승인 띠가 떠 있음, When [답하기] 대신 비서 단추로 비서를 열면, Then 자리에 T의 승인 카드가 있고 `SnackBar`가 0개다(띠가 닫힘).
+- Given 오늘 화면에서 대화 작업 T의 승인 띠가 떠 있음, When [답하기] 대신 비서 단추로 비서를 열면, Then 자리에 T의 승인 카드가 있고 `SnackBar`가 0개다(그 띠의 컨트롤러로 닫힘). Given 대화 작업 T1·T2의 승인 띠가 차례로 떠 있음(T1 띠가 보이고 T2 띠는 줄에서 기다림), When 비서 단추로 비서를 열어 T1이 머리이면, Then T1 띠가 닫히고 T2 띠가 보이며(T2는 머리가 아님) 그 띠는 닫히지 않는다.
 - Given 비서가 열려 있어 대화 작업 T의 승인에 띠가 생략됨, When 답하지 않은 채 비서를 닫으면, Then `SnackBar`가 하나 뜬다(그 승인으로 한 번). 비서를 다시 열고 닫아도 같은 승인으로는 더 뜨지 않는다.
 
 ## AC-012 — 업무 탭 승인 행 (REQ-012, OD-6)
@@ -155,12 +157,12 @@ git diff --name-only ef52458                               # plan.md §B의 파�
 | 같은 시험 | (5)(`:191-208`) | 비서가 열린 채 다른 작업 `c`의 승인: 띠는 지금처럼 하나(OD-4 (A): `c`는 대화 작업이 아님). [답하기] 뒤 "assistant closes first"(`:205`) 대신 비서가 그대로이고 `c`의 승인 카드가 자리에 옴, `detailOf('c')` 없음 |
 | `app/test/shell_test.dart` | "opening a task switches to the tasks tab"(`:229`)의 (5)(`:279-283`) | 오늘 화면에서 받은 띠의 [답하기]: `expectOnTask('a')` 대신 비서와 `a`의 승인 카드. 이 단락만 바뀌고 (1)~(4)·(6)·(7)은 그대로 |
 | `app/test/chat_test.dart` | "fillers and approvals are asked back; nothing goes to intake or decide"(`:591-610`)의 `:603` | 기대 문장 "승인 요청은 업무 화면에서 답할 수 있어요" → "지금 기다리는 승인 요청이 없어요". 나머지 단언(접수 하나, 응답 0개, 확인 카드) 그대로 |
-| `packages/kolbi_core/test/chat_commands_test.dart` | "every ask carries one sentence for the assistant"(`:135`)의 `:139-141` | 같은 문장 바꿈. 예시 표의 `ask:approval` 줄(`:62`, `:109`, `:111`)은 그대로. 예시 표에 "끊어"류 줄을 더함(AC-009, 기존 줄은 그대로. 기존 호출은 `liveCall` 기본값 `false`) |
+| `packages/kolbi_core/test/chat_commands_test.dart` | "every ask carries one sentence for the assistant"(`:135`)의 `:139-141` | 같은 문장 바꿈. 예시 표의 `ask:approval` 줄(`:62`, `:109`, `:111`)은 그대로. "끊어"류는 새 묶음을 더함(AC-009, 기존 예시 표 `:120-128`의 모양과 줄은 그대로. 기존 호출은 `liveCall` 기본값 `false`) |
 | `packages/kolbi_core/test/chat_store_test.dart` (OD-10 (B), OD-9 (A)) | "maskForStorage (AC-004)" 예시 표(`:13-33`) | 밑줄 줄을 더함(기존 줄은 그대로). `maskCardNumbersForDisplay` 새 묶음을 더함(기존 시험은 그대로) |
 
 소유자 결정(OD-1 (C), OD-8 (B), OD-9 (A))은 이 표에 줄을 더하지 않는다: 말 승인은 승인 카드가 있을 때만의 새 동작이고(승인 카드가 없을 때의 "승인" 문장 바꿈은 위 `chat_test.dart:603`·`chat_commands_test.dart:139-141` 그대로), 금액 칩은 대화 승인 카드에만 있으며(`approval_card_test.dart:67-90`의 칩 셋 단언과 `unit_test.dart:139`의 `kApprovalQuickReplies` 셋 그대로), 서버로 가는 값은 원문이라 `chat_storage_test.dart:631`이 그대로다.
 
-그 밖의 시험 파일(`approval_card_test`, `approval_flow_test`, `accessibility_test`, `assistant_test`, `today_test`, `inbox_test`, `intake_flow_test`, `places_test`, `autopilot_test`, `chat_countdown_test`, `routines_test`, `follow_up_test`, `plan_card_test`, `history_test`, `font_overflow_test`, `architecture_test`, `trust_notice_test`, `calls_controller_test`, `outcome_card_test`, `theme_test`, `design_contrast_test`, `unit_test`, `platform_speech_recognizer_test`, `kolbi_ui`의 모든 시험, `kolbi_core`의 나머지 시험)은 수정하지 않는다. 다음 둘은 읽기로 "그대로 통과"라고 판정했고 run M1에서 실행으로 확인한다: `chat_storage_test.dart:599-621`(대화 작업에 승인이 있어 다시 켠 뒤 승인 카드가 자리에 뜨지만 단언은 진행 상태 카드와 저장 값뿐), `chat_test.dart:657-709`(통화 중 상태에서 카드 안 상태 문구를 하나만 찾음, 묶음은 상태 문구를 쓰지 않음). 다르면 blocker로 보고한다.
+그 밖의 시험 파일(`approval_card_test`, `approval_flow_test`, `accessibility_test`, `assistant_test`, `today_test`, `inbox_test`, `intake_flow_test`, `places_test`, `autopilot_test`, `chat_countdown_test`, `routines_test`, `follow_up_test`, `plan_card_test`, `history_test`, `font_overflow_test`, `architecture_test`, `trust_notice_test`, `calls_controller_test`, `outcome_card_test`, `theme_test`, `design_contrast_test`, `unit_test`, `platform_speech_recognizer_test`, `kolbi_ui`의 모든 시험, `kolbi_core`의 나머지 시험)은 수정하지 않는다. 다음 둘은 읽기로 "그대로 통과"라고 판정했고 run M1에서 실행으로 확인한다: `chat_storage_test.dart:599-621`(대화 작업에 승인이 있어 다시 켠 뒤 승인 카드가 자리에 뜨지만 단언은 진행 상태 카드와 저장 값뿐), `chat_test.dart:657-709`(통화 중 상태에서 카드 안 상태 문구를 하나만 찾음, 묶음은 상태 문구를 쓰지 않음). 셋째로, 이제 `ApprovalListener`(`app.dart:23`)가 대화 승인 대기열을 들어 대화 제어기가 앱 시작 때 만들어지므로, CHAT-004 보존 시험 `chat_storage_test.dart:786-881`도 run M1 기준선에서 그대로 통과하는지 실행으로 확인한다(읽기로는 영향 없음, `plan.md` §A.7). 다르면 blocker로 보고한다.
 
 ## AC-019 — 금액 칩 (REQ-019, OD-8 (B))
 
@@ -176,6 +178,9 @@ git diff --name-only ef52458                               # plan.md §B의 파�
 - 같은 작업에 승인이 연달아 옴(앞 승인 끝, 새 승인 시작): 새 승인 ID로 카드가 바뀌고 단호한 알림이 한 번 더.
 - 초점 승인이 끝난 뒤 같은 작업에 새 승인(다른 스냅숏이든 같은 스냅숏이든): 초점은 (작업 ID, 승인 ID) 쌍이라 새 승인은 초점이 아니다. 그 작업이 대화 작업이 아니면 저절로 오지 않고 띠가 뜬다. 대화 작업이면 대화 작업 규칙으로 오되, 머리로 2초가 지나기 전과 앞 승인을 보며 시작한 말로는 승인되지 않는다(AC-005, AC-010).
 - 승인 카드가 자리를 가진 동안 카운트다운이 새로 생김: 승인 카드가 사라진 뒤 "잠시 멈췄어요"로 처음 그려짐(AC-002).
+- 승인 카드가 자리를 가진 동안 자동 선택 장소 후보 카드가 새로 생김: 승인 카드가 사라진 뒤 [다시 찾기]로 처음 그려지고 검색·자동 선택을 하지 않음(AC-002).
+- 비서 위에 자식 경로·시트가 덮인 동안, 또는 앱이 백그라운드에 있는 동안 머리가 된 승인: 말 승인의 2초는 덮임이 걷히고 앱이 돌아온 뒤부터 셈(AC-005).
+- 띠 여럿이 줄 서 있음: 비서가 열리면 머리 승인의 띠만 닫히고, 다른 승인의 띠·반복 알림 띠·오류 띠는 닫히지 않음(AC-011).
 - 띠가 떠 있는 채 비서를 엶: 그 승인이 자리의 머리면 띠가 닫힘(AC-011).
 - 진행 상태 항목을 사용자가 지운 대화 작업(SPEC-CHAT-004 REQ-011): 대화 작업이 아니게 되어 그 뒤 승인은 띠로 옴.
 - 통화가 끊긴 직후 늦게 온 승인 스냅숏(끝난 작업): 대기열에서 빠짐.
@@ -188,7 +193,7 @@ git diff --name-only ef52458                               # plan.md §B의 파�
 - 금액 칩(OD-8 (B)): 질문 문장이 표에 없는 꼴로 금액을 말하면 칩이 없거나(안전한 쪽), 드물게 다른 숫자를 금액으로 읽을 수 있다. 칩은 조건 칸에 글을 넣을 뿐 보내지 않으므로 사용자가 보고 고칠 수 있다.
 - 카드 번호(OD-9 (A)): 접수 문장과 통화 목표는 원문으로 서버·통화 AI에 가므로, 통화 AI가 통화 목표에 든 카드 번호를 상대에게 말할 수 있다(`server/src/brain/prompts.ts:25`). 앱은 카드에 "화면에서만 가렸어요" 안내를 보일 뿐이다.
 - 옛 앱으로 내렸을 때 새 요약 틀 항목은 읽지 못해 버려지고(SPEC-CHAT-004 REQ-005 동작, `conversation_store.dart:141`), 옛 앱이 그 뒤 기록을 다시 쓰면 그 항목은 영영 사라진다.
-- 표시 가림(OD-9 (A)): "15000 20000 30000"처럼 "원" 없이 숫자를 늘어놓은 드문 꼴은 카드 번호와 구별하지 못해 화면에서 가려진다(안전한 쪽). 전화번호를 줄표 없이 붙여 둘 적은 꼴("01012345678 0212345678")도 가려진다.
+- 표시 가림(OD-9 (A)): "15000 20000 30000"처럼 "원" 없이 숫자를 늘어놓은 드문 꼴은 카드 번호와 구별하지 못해 화면에서 가려진다(안전한 쪽). 전화번호를 줄표 없이 붙여 둘 적은 꼴("01012345678 0212345678")도 가려진다. 조각을 공백으로만 나누므로 공백 없이 이은 날짜 범위("2026.11.29-2026.12.01", "2026/11/29-2026/12/01 예약"), 빗금으로 이은 전화번호 둘("010-1234-5678/02-123-4567"), 공백으로 띄운 전화번호 둘("010 1234 5678 010 9876 5432")도 가려지고, 전각 숫자로 쓴 날짜·전화번호는 그 꼴로 빠지지 않는다(`design.md` §3.4). REQ-015의 "날짜 범위·전화번호 둘은 가리지 않는다"는 공백을 둔 반각 꼴에만 해당한다.
 - 승인 카드는 밝은 테마라 어두운 대화 위에서 눈에 띄게 다르다(통화 중 화면과 같은 선택). 소유자 웹 검토에서 볼 것.
 - 실기기(iOS·Android)의 단호한 알림 동작은 위젯 시험이 지나지 않는다.
 

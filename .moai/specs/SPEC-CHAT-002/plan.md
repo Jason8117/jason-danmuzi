@@ -1,4 +1,6 @@
-# SPEC-CHAT-002 구현 계획 (0.1.2)
+# SPEC-CHAT-002 구현 계획 (0.1.3)
+
+0.1.3: plan-audit 2(`.moai/reports/plan-audit/SPEC-CHAT-002-review-2.md`)를 반영했다. 금액 읽기의 "원" 뒤 경계에 "공백"을 되돌렸고(M1, 예시 표 26줄 실측 일치), 말 승인의 2초 타이머는 머리 승인 카드가 실제로 보이는 동안만 흐르며(S1), 승인 카드에 가려진 동안 생긴 장소 후보 카드도 첫 표시를 미리 소비하고(S2), 대화 승인 카드가 시계를 주입받는다(S3). 알림 띠는 승인 ID별 컨트롤러로 그 띠만 닫는다(N2). 파일은 27개 그대로다.
 
 0.1.2: plan-audit 1(`.moai/reports/plan-audit/SPEC-CHAT-002-review-1.md`)을 반영했다. 되읽기 줄을 그리려고 `chat_thread.dart`를 고칠 파일에 더했고(선택 인자 하나, 나머지는 PRESERVE), 초점을 (작업 ID, 승인 ID) 쌍으로, 2초 조건을 `Timer`로, 승인 말을 규칙으로, 대화 카드 표시 가림을 카드 번호 꼴로 바꿨다. 파일은 27개다.
 
@@ -35,7 +37,7 @@
 
 - 비서 화면 `_chatMode`(`app/lib/features/assistant/assistant_screen.dart:468-536`)에서 `chatApprovalQueueProvider`의 머리가 있으면 그 승인 카드를, 없으면 지금처럼 대기 카드를 `ChatThread.pendingCard`로 넘긴다. `ChatThread`의 자리 배치(`chat_thread.dart:143-167`)는 바꾸지 않는다(자리는 하나, 무엇을 그릴지는 화면이 정함). `ChatThread`의 유일한 고침은 §A.3의 `afterEntry` 선택 인자다.
 - 대기 카드는 제어기에 그대로 있고 위젯만 그리지 않으므로 카운트다운 위젯은 `dispose`되어 타이머가 멈추고(`countdown_card.dart:84-90`), 승인 카드가 사라져 다시 그려지면 `claimFirstPresentation()`이 거짓이라 멈춘 상태로 시작한다(`countdown_card.dart:63-73`). 이 SPEC은 카운트다운 코드를 바꾸지 않고 이 기존 규칙에 기댄다.
-- 승인 카드가 자리를 가진 동안 생긴 카운트다운(한 번도 그려지지 않음, S4): `_chatMode`가 승인 카드를 자리에 넘길 때 `chat.pending`이 `CountdownPrompt`이면 `_chat.claimFirstPresentation(pending.id)`(`conversation.dart:241`, 집합에 더하기라 여러 번 불러도 같음)를 먼저 불러 "처음 표시"를 소비한다. 그 카드는 나중에 처음 그려질 때 멈춘 상태로 시작한다(REQ-002). 대기 카드의 보내는 중 표시(`conversation.dart:170-174`)와 늦은 결과 반영(`:178-234`)도 그대로다.
+- 승인 카드가 자리를 가진 동안 생긴 대기 카드(한 번도 그려지지 않음, 1차 S4·2차 S2): `_chatMode`가 승인 카드를 자리에 넘길 때 `chat.pending`이 있으면 종류와 상관없이 `_chat.claimFirstPresentation(pending.id)`(`conversation.dart:241`, 집합에 더하기라 여러 번 불러도 같음)를 먼저 불러 "처음 표시"를 소비한다. 카운트다운은 나중에 처음 그려질 때 멈춘 상태로 시작하고(`countdown_card.dart:65-66`), 자동 진행의 장소 후보 카드(`PlacesPrompt(autoPick: true)`, `assistant_screen.dart:316-323`)는 검색을 시작하지 않고 결과 없는 [다시 찾기]로 시작하며 자동 선택을 하지 않는다(`place_candidates_card.dart:63-69`: 처음 표시가 아니면 `begin()` 대신 `_autoPicked = true`. 이 처리가 없으면 `:104-123`의 자동 선택이 `:129` `_choose`로 카운트다운을 바로 연다). 확인 카드·이름 양식은 반환값을 쓰지 않는다(`confirm_card.dart:82`, `profile_card.dart:39`). 대기 카드의 보내는 중 표시(`conversation.dart:170-174`)와 늦은 결과 반영(`:178-234`)도 그대로다(REQ-002).
 - 대화가 비어 있을 때의 판정: `build`(`assistant_screen.dart:445`)의 `!chat.isEmpty`를 `!chat.isEmpty || approvalHead != null`로 넓힌다. 대화 메뉴(`:435`)도 같은 조건. `ConversationState.isEmpty`(`conversation.dart:29`)는 바꾸지 않는다.
 - 대기 카드 손잡이(`_handle`)는 승인 카드가 자리에 있을 때 대기 카드가 그려지지 않으므로 비어 있다. 승인 카드는 별도 손잡이(`ChatApprovalHandle`: `approve()`, `reject()`, `appendCondition(String)`, `busy`)를 `attach`/`detach`한다.
 
@@ -70,6 +72,7 @@ approvalHead != null 이면:
 ```
 
 - 2초 조건(M2): 비서 화면은 자리에 그리는 머리 승인 ID가 바뀔 때마다(비서를 열어 처음 그릴 때 포함) 앞 `Timer`를 끊고 `_settledApprovalId = null`, `Timer(const Duration(seconds: 2), () => setState(() => _settledApprovalId = id))`를 건다. 머리가 없어지거나 `dispose`되면 끊는다. 위젯 시험의 가짜 시간은 `Timer`를 `tester.pump(Duration)`으로 움직이므로 AC-005가 그대로 재현된다. `DateTime.now()` 차이나 `clockProvider`로 재지 않는다(`design.md` §5.2).
+- 2초 타이머는 보일 때만(2차 S1): 타이머는 비서 경로가 지금 화면(`ModalRoute.of(context)?.isCurrent`, 카운트다운의 `_covered` `countdown_card.dart:92`와 같은 판정)이고 앱이 `resumed`일 때만 흐른다. 자식 경로(`navigation.dart:67-84`)·시트가 덮거나 앱이 `resumed`가 아니게 되면 타이머를 끊고 `_settledApprovalId = null`, 다시 보이면 그때의 머리에 새로 2초를 건다(이어 세지 않음). 덮임 변화는 `didChangeDependencies`에서 `isCurrent`를 앞 값과 비교해 알고, 앱 수명은 기존 `didChangeAppLifecycleState`(`assistant_screen.dart:44-45`, `:148`)에서 본다. 규칙은 `design.md` §5.2.
 - 입력 시작 때의 머리(S2): `_inputChanged`(`assistant_screen.dart:338-344`)에서 입력칸이 빈 칸에서 글자가 생길 때, `_mic`(`:347-366`)와 `_onState`(`:159`)에서 phase가 `listening`이 될 때, 그때의 머리 승인 ID(없으면 "없음")를 `_seenApprovalId`에 한 번 적는다(`_seenGeneration`과 같은 방식, `:341`, `:356`). `_clearInput`(`:191-194`)에서 지운다. 적힌 것이 없으면 같지 않은 것으로 본다(안전한 쪽).
 - 되읽기 줄(M1): 승인 카드의 `onDecided(approve)`는 비서 화면의 한 곳으로 온다. 비서 화면은 말 승인 직전에 적어 둔 `_spokenEcho`("말로 승인했어요: {곳} — {질문}( · 조건: …)", 조건은 그때의 조건 칸 값)를 꺼내 대화 제어기의 `approvalAnswered(approve, spokenEcho: echo)`를 부르고 비운다. 버튼으로 답하면 `_spokenEcho`가 없어 요약만 남고, 실패하면(`onDecided`가 불리지 않음) 비운다. 제어기는 요약 항목을 더하는 같은 `_emit`에서 `ConversationState.spokenEchoes[요약 ID] = 문장`을 메모리에 둔다(저장소에 쓰지 않음). 대화 목록은 `ChatThread`의 새 선택 인자 `afterEntry`(`Widget? Function(StoredChatEntry entry)?`, 기본 `null`)로 그 요약 항목 바로 아래에 이 줄(`KolbiChatNote`, 키 `chat-spoken-echo-<요약 ID>`)을 그린다. `ChatThread`의 고침은 이 인자 하나와 항목 그리기 줄(`chat_thread.dart:122-135`) 뒤에 `afterEntry?.call(entry)`를 두는 것뿐이다. 인자를 주지 않으면 지금과 같다. 요약 항목을 지우면(`onDelete`) 항목이 목록에서 빠지므로 되읽기 줄도 함께 사라진다. 알림은 `Assertiveness.assertive`로 한 번.
   - 다른 안(되읽기 줄을 입력줄 위 `bottom` 쪽에 몇 초 보임)은 `chat_thread.dart`를 고치지 않지만 REQ-005의 "요약 바로 아래"를 바꾸고, 몇 초 뒤 사라지는 타이머와 그 시험이 더 든다. 선택 인자 하나가 더 작은 변경이고 기존 동작을 그대로 두므로 이쪽을 골랐다.
@@ -80,6 +83,7 @@ approvalHead != null 이면:
 ### A.4 대화 승인 카드 (REQ-001, REQ-003, REQ-004, REQ-017)
 
 - 통화 기능 `app/lib/features/calls/presentation/chat/chat_approval_card.dart`(새 파일) `ChatApprovalCard`: 비서 화면이 `ValueKey('chat-approval-${approval.id}')`로 만들고, 안의 `ApprovalCard`는 기존 두 화면처럼 `ValueKey(approval.id)`를 받는다(`call_detail_screen.dart:176`, `live_call_screen.dart:179`). 머리가 바뀌면 상태 객체가 새로 만들어져 앞 승인의 조건 칸 값·`_lastSeconds`가 넘어가지 않는다(S1). 시험이 찾는 `chat-approval` 키는 카드 안 첫 위젯에 둔다. 머리줄("{곳} 통화", [자세히 보기] → `openTask`), 대기열 줄("다른 승인 요청 N개가 기다려요"), 그 아래 기존 `ApprovalCard`를 통화 중 화면처럼 밝은 테마로 감싸 넣는다(`live_call_screen.dart:265-303`의 `_PinnedApproval`과 같은 이유: 승인 카드는 밝은 테마에서 설계·시험됨). 카드 몸통은 자리 안에서 스크롤된다.
+- 시계(2차 S3): `ChatApprovalCard`는 선택 인자 `DateTime Function() now`(기본 `DateTime.now`)를 받아 `ApprovalCard(now:)`로 넘긴다. `ApprovalCard`는 이미 이 인자를 받는다(`approval_card.dart:14`, `:19-20`, 남은 초 `:41-44`). 비서 화면은 넘기지 않는다. AC-004 (2)는 대화 승인 카드를 직접 그려 가짜 시계를 옮긴다(`accessibility_test.dart:528`, `:536-539`와 같은 방식).
 - 기존 `ApprovalCard`(`widgets/approval_card.dart`)에는 **선택 인자만** 더한다. 기본값이면 지금과 같다.
   - `liveRegion`(기본 `true`) — 대화에서는 `false`로 주어 살아 있는 영역 알림을 끄고 대화 카드가 단호한 알림을 한 번 낸다(`:115-118`).
   - `handle`(기본 `null`) — 상태 객체가 붙이는 `approve()`·`reject()`(지금 `_decide(true/false)`와 같은 길, `:78-91`)와 `appendCondition()`(지금 `_addQuickReply`와 같은 규칙, `:94-101`), `busy`.
@@ -97,7 +101,7 @@ approvalHead != null 이면:
 
 ### A.6 통화 글 묶음과 [통화 끊기] (REQ-008, REQ-009, OD-2·OD-11)
 
-- 통화 기능 `chat/chat_call_transcript.dart`(새 파일) `ChatCallTranscript(task)`: 통화 중이면 기존 `TranscriptView`(`kolbi_ui`)로 마지막 3줄 또는 전체, [전체 보기]/[접기]. 통화가 끝났으면 "통화 글 보기 (N줄)" 접힘 단추. 계획 중이면 그리지 않음. 새 줄이 와도 알리지 않는다. 키: `chat-live-<taskId>`, `chat-live-toggle-<taskId>`.
+- 통화 기능 `chat/chat_call_transcript.dart`(새 파일) `ChatCallTranscript(task)`: 통화 중이면 기존 `TranscriptView`(`kolbi_ui`)로 마지막 3줄 또는 전체, [전체 보기]/[접기]. 통화가 끝났으면 "통화 글 보기 (N줄)" 접힘 단추(0줄이면 그리지 않음). 계획 중이면 그리지 않음. 새 줄이 와도 알리지 않는다. 키: `chat-live-<taskId>`, `chat-live-toggle-<taskId>`.
 - `task_status_card.dart`(`:58-83`)는 카드 아래에 `ChatCallTranscript`를 붙이고, 통화 중이면 [통화 끊기](`chat-hangup-<taskId>`, `CallsController.cancel`, 보내는 중 비활성, `runWithFeedback`)를 둔다. 카드 안의 기존 문구(곳·상태 칩·지금 단계)는 그대로이고 새 묶음에 상태 칩 문구를 다시 쓰지 않는다(`chat_test.dart:698-704`가 카드 안에서 상태 문구를 하나만 찾음).
 - 끊기 성공 요약: 등록부의 `taskStatus` 빌더(`chat_cards.dart:133`, `:171-172`)에 콜백 하나(`onHungUp`)를 더해 대화 제어기의 `hungUp()`으로 잇는다. 시험은 이 빌더를 직접 부르지 않는다(확인함).
 
@@ -105,7 +109,8 @@ approvalHead != null 이면:
 
 - `navigation.dart`: `assistantLocation(router)`(비교용, `:108-114`와 같은 꼴)와 `openAssistantForApproval(router)` — 지금 위치가 비서의 자식 경로면 비서까지 `pop`, 비서 자체면 아무것도 안 함, 그 밖이면 `openTask`(`:20-27`)처럼 열린 화면을 모두 닫은 뒤 글 방식으로 비서를 `pushNamed`(`:50-55`).
 - `approval_listener.dart`(`:25-44`): 건너뛰기 조건에 "지금 위치가 비서(`assistantLocation`)이고 `isChatApproval(ref, task.id, approval.id)`"를 더한다. 이 건너뛰기는 `_announced`에 넣지 않는다(지금의 `:27`은 경로 검사 전에 넣으므로 순서를 바꿔, 대화 승인 건너뛰기만 넣기 전에 판정). 업무 상세·통화 중 화면 건너뛰기는 지금처럼 알린 것으로 친다. [답하기]는 `openTask` 대신 `openApprovalInChat(ref, router, task.id, approval.id)`.
-- 띠 수명(S6): 띠를 띄울 때 `_bannerApprovalId`를 기억한다. `initState`에서 `router.routerDelegate.addListener`(`dispose`에서 뗌)로 위치 변화를 지켜보고, `ref.listen(chatApprovalQueueProvider)`로 머리 변화를 지켜본다. 둘 중 하나가 바뀌면 (1) 지금 위치가 비서이고 `_bannerApprovalId`가 머리 승인 ID이면 `scaffoldMessengerKey.currentState?.hideCurrentSnackBar()`, (2) 지금의 `pendingApprovalsProvider` 목록으로 `_onPendingChanged`를 다시 돌린다(이미 알린 ID는 건너뛰므로 겹치지 않음). 그래서 비서가 닫힐 때 생략했던 대화 승인의 띠가 한 번 뜬다.
+- 띠 수명(1차 S6, 2차 N2): 띠를 띄울 때 `showSnackBar`가 돌려주는 컨트롤러를 승인 ID별로 `_banners`에 두고(`closed`가 끝나면 지움), 띠의 `onVisible`에서 `_visibleBanner`를 적는다. `initState`에서 `router.routerDelegate.addListener`(`dispose`에서 뗌)로 위치 변화를 지켜보고, `ref.listen(chatApprovalQueueProvider)`로 머리 변화를 지켜본다. 둘 중 하나가 바뀌면 (1) 지금 위치가 비서이고 `_visibleBanner`가 머리 승인 ID이면 그 컨트롤러의 `close()`, (2) 지금의 `pendingApprovalsProvider` 목록으로 `_onPendingChanged`를 다시 돌린다(이미 알린 ID는 건너뛰므로 겹치지 않음). 줄에서 기다리던 띠는 보이게 될 때(`onVisible`) 같은 판정으로 닫는다(Flutter의 `close()`는 지금 띠에만 쓸 수 있음). `hideCurrentSnackBar()`는 쓰지 않는다(다른 띠를 닫을 수 있음). 그래서 비서가 닫힐 때 생략했던 대화 승인의 띠가 한 번 뜬다. 규칙은 `design.md` §6.
+- 앱 시작 때의 대화 제어기(2차 N3): `ApprovalListener`는 앱 맨 위에 있고(`app.dart:23`) 이제 `chatApprovalQueueProvider`를 들으므로, 자동 해제하지 않는 `conversationProvider`(`conversation.dart:264-268`)가 비서를 열기 전 앱 시작 때 만들어지고 그때 보존 기간 지우기(`conversation.dart:59-60`)가 돈다. 실제 앱은 `main()`의 `startChatHistory`가 이미 앱 시작 때 지우므로 동작 차이는 작지만, 위젯 시험에서는 모든 앱 시험에서 대화 제어기 생성이 앞당겨진다. run M1 기준선에서 CHAT-004 보존 시험(`chat_storage_test.dart:786-881`)이 그대로 통과하는지 확인한다.
 - `inbox_screen.dart`(`:71-75`, `:115-118`): "승인 요청" 묶음의 행만 `task.pendingApproval != null && !task.status.isTerminal`이면 `openApprovalInChat(ref, router, task.id, task.pendingApproval!.id)`, 아니면 지금처럼 `openTask`. 다른 묶음은 그대로. 오늘 화면(`home_screen.dart:325-326`)은 바꾸지 않는다(OD-6).
 - 초점 승인이 그사이 끝났으면 비서 화면이 `takeEndedNotice()`로 표시를 받아 "그 승인 요청은 이미 끝났어요"를 한 번 말한다(초점 정할 때 `pendingApprovalsProvider`에 그 승인 ID가 없음을 셸이 기록). 초점 쌍은 그대로 두어도 아무것에도 맞지 않는다.
 
@@ -148,11 +153,11 @@ approvalHead != null 이면:
 
 | 파일 | 변경 |
 |---|---|
-| `app/lib/features/calls/presentation/chat/chat_approval_card.dart` | 새 파일. 대화 승인 카드, 금액 칩 넘김 |
+| `app/lib/features/calls/presentation/chat/chat_approval_card.dart` | 새 파일. 대화 승인 카드, 금액 칩 넘김, 시계 주입(`now`)을 `ApprovalCard`로 넘김 |
 | `app/lib/features/calls/presentation/chat/chat_call_transcript.dart` | 새 파일. 통화 글 묶음 |
 | `app/lib/features/calls/presentation/chat/task_status_card.dart` | 통화 글 묶음, [통화 끊기] |
 | `app/lib/features/calls/presentation/widgets/approval_card.dart` | 선택 인자 `liveRegion`·`handle`·`onDecided`·`leadingQuickReply`(기본값이면 지금과 같음) |
-| `app/lib/features/calls/presentation/approval_listener.dart` | 대화에서 띠 끄기(생략은 알린 것으로 치지 않음), 비서가 열리면 자리 승인의 띠 닫기, [답하기] → 대화 |
+| `app/lib/features/calls/presentation/approval_listener.dart` | 대화에서 띠 끄기(생략은 알린 것으로 치지 않음), 비서가 열리면 자리 승인의 띠만 닫기(승인 ID별 컨트롤러), [답하기] → 대화, 앱 시작 때 대화 승인 대기열을 들음 |
 | `app/lib/features/calls/presentation/chat/countdown_card.dart` | (OD-9 (A)) "부탁할 일" 표시 가림과 안내 줄 |
 | `app/lib/features/calls/presentation/chat/confirm_card.dart` | (OD-9 (A)) 읽기 표시 가림과 안내 줄 |
 
@@ -161,7 +166,7 @@ approvalHead != null 이면:
 | 파일 | 변경 |
 |---|---|
 | `app/lib/features/inbox/inbox_screen.dart` | 승인 요청 행 → 대화 |
-| `app/lib/features/assistant/assistant_screen.dart` | 자리 우선, 가려진 카운트다운의 첫 표시 소비, 승인 갈래(말 승인 포함), 머리 승인 2초 `Timer`, 입력 시작 때의 머리 승인 ID, `liveCall` 넘김, 단호한 알림, 만료 요약, `afterEntry`로 되읽기 줄 넘김 |
+| `app/lib/features/assistant/assistant_screen.dart` | 자리 우선, 가려진 대기 카드(카운트다운·장소 후보)의 첫 표시 소비, 승인 갈래(말 승인 포함), 머리 승인 2초 `Timer`(보일 때만 흐름), 입력 시작 때의 머리 승인 ID, `liveCall` 넘김, 단호한 알림, 만료 요약, `afterEntry`로 되읽기 줄 넘김 |
 | `app/lib/features/assistant/conversation.dart` | `approvalAnswered(approve, {spokenEcho})`·`approvalExpired`·`hungUp`, `ConversationState.spokenEchoes`(메모리) |
 | `app/lib/features/assistant/chat_thread.dart` | 선택 인자 `afterEntry` 하나와 항목 뒤 한 줄(`:122-135` 뒤). 기본 `null`이면 지금과 같음. 나머지(날짜 머리, 항목 `switch`, 자리·입력줄 85% 배치 `:143-167`, 스크롤 `:59-92`)는 그대로 |
 
@@ -185,7 +190,7 @@ approvalHead != null 이면:
 
 ### M1 — 기준선과 규칙(`kolbi_core`) (Priority High)
 
-run 시작 전 `cd app && flutter --suppress-analytics test`, `cd packages/kolbi_core && dart test`, `cd packages/kolbi_ui && flutter --suppress-analytics test`, `cd app && flutter --suppress-analytics analyze`의 기준선을 `progress.md` §E.2에 적는다. AC-018 표의 "바뀜" 시험과 "그대로 통과 예상" 시험(`chat_storage_test.dart:599`, `chat_test.dart:657`)을 실행으로 확인한다. 그다음 `chat_approval.dart`(대기열, 명령 규칙과 승인 말 규칙, `spokenApproveGate`, 금액 읽기), `SummaryKind`, 승인 답 문장과 "끊어"류(`liveCall`), 밑줄 정규식, `maskCardNumbersForDisplay`를 예시 표 시험으로 RED → GREEN.
+run 시작 전 `cd app && flutter --suppress-analytics test`, `cd packages/kolbi_core && dart test`, `cd packages/kolbi_ui && flutter --suppress-analytics test`, `cd app && flutter --suppress-analytics analyze`의 기준선을 `progress.md` §E.2에 적는다. AC-018 표의 "바뀜" 시험과 "그대로 통과 예상" 시험(`chat_storage_test.dart:599`, `chat_test.dart:657`, `chat_storage_test.dart:786-881`)을 실행으로 확인한다. 그다음 `chat_approval.dart`(대기열, 명령 규칙과 승인 말 규칙, `spokenApproveGate`, 금액 읽기), `SummaryKind`, 승인 답 문장과 "끊어"류(`liveCall`), 밑줄 정규식, `maskCardNumbersForDisplay`를 예시 표 시험으로 RED → GREEN.
 
 ### M2 — 대화 승인 카드와 자리 우선 (Priority High)
 
@@ -217,6 +222,8 @@ OD-9 (A) 표시 가림(카운트다운·확인 카드, 카드 번호 꼴만, 서
   8. 업무 상세·통화 중 화면의 승인 카드에는 금액 칩이 없음.
   9. 머리가 A에서 B로 바뀌면 B의 조건 칸은 비어 있고, B는 머리로 2초가 지나기 전과 A를 보며 시작한 말로는 승인되지 않음.
   10. 승인 카드가 자리를 가진 동안 생긴 카운트다운은 승인 카드가 사라진 뒤 10초가 지나도 요청 0개.
+  11. 승인 카드가 자리를 가진 동안 생긴 자동 진행의 장소 후보 카드는 승인 카드가 사라진 뒤 [다시 찾기]로 시작하고 10초가 지나도 장소 검색(`FakePlacesRepository.searchCalls`, `app/test/support/fake_places_repository.dart:64`) 0개·요청 0개.
+  12. 비서 위에 자식 경로가 덮인 동안 머리가 된 승인은 덮임이 걷힌 뒤 2초가 지나기 전 "승인"으로 응답 0개.
 - 접근성: 네 지침 + 360×640·2.0 넘침 없음 + 승인 카드 단호한 알림 횟수(승인마다 1, `SemanticsService` 알림 기록) + 통화 글 새 줄 알림 0.
 
 ## E. 위험 요소
@@ -228,6 +235,8 @@ OD-9 (A) 표시 가림(카운트다운·확인 카드, 카드 번호 꼴만, 서
 | 사용자가 고르지 않은 새 승인이 초점으로 대화에 옴(감사 M3) | 열지 않은 승인이 말로 확정 | 초점을 (작업 ID, 승인 ID) 쌍으로 비교, 같은 스냅숏에서 A 만료·B 도착 시험(AC-010), B는 2초 타이머를 새로 셈 |
 | 앞 승인의 조건 칸 값이 다음 승인으로 넘어감(감사 S1) | 다른 승인에 엉뚱한 조건 전달 | 승인 ID로 키를 줌, AC-001 시험 |
 | 승인 카드에 가려진 동안 생긴 카운트다운이 나중에 저절로 셈(감사 S4) | 몇십 초 전 부탁이 보지 못한 채 발신 | 첫 표시를 미리 소비, AC-002 시험, 시험 D 10 |
+| 승인 카드에 가려진 동안 생긴 장소 후보 카드가 저절로 골라 카운트다운으로 감(2차 S2) | 몇십 초 전 부탁이 보지 못한 채 발신 | 대기 카드 종류와 상관없이 첫 표시를 미리 소비, 장소 카드는 [다시 찾기]로 시작, AC-002 시험, 시험 D 11 |
+| 비서가 덮인 동안 2초 타이머가 흐름(2차 S1) | 한 번도 보지 않은 승인이 말로 확정 | 보일 때(`isCurrent`·`resumed`)만 흐르고 가려지면 다시 셈, AC-005 시험, 시험 D 12 |
 | 금액을 잘못 읽음(OD-8 (B)) | 틀린 금액 칩 | 둘 이상·범위·대략·단위당·억·꼴 밖이면 `null`(칩 없음), 칩은 조건 칸에 넣기만 하고 보내지 않음, 예시 표 26줄 |
 | 서버로 원문 카드 번호가 감(OD-9 (A)) | 통화 AI가 상대에게 카드 번호를 말할 수 있음 | 소유자 결정으로 서버 값은 원문, 카드에 "화면에서만 가렸어요" 안내. 잔여 위험으로 적음 |
 | 조건으로 쓴 문장이 대화 기록에 저장 | 승인 내용 저장 금지 위반 | 승인 갈래를 `said`보다 앞에 둠(OD-7), 시험 D 4 |
