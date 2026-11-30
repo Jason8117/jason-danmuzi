@@ -1,13 +1,13 @@
-# SPEC-CHAT-005 조사 (0.1.1)
+# SPEC-CHAT-005 조사 (0.1.2)
 
-줄 번호는 모두 `f5c997b`(`feat/SPEC-CHAT-002` 머리) 작업 트리 `wt-chat-005`에서 직접 읽어 맞췄다. 시험은 돌리지 않았다(읽기로 판정). 0.1.1에서 첨부·연결 시트를 위한 조사(R8)를 더했다(작업 트리 머리 `60bf1f7`, 코드는 `f5c997b`와 같음).
+줄 번호는 모두 병합 커밋 `a5f3e15`(`feat/SPEC-CHAT-005`에 `feat/SPEC-CHAT-002` 후속 `6c1ba05`·`d80b255`·`478303c`를 병합한 커밋) 작업 트리 `wt-chat-005`에서 직접 읽어 맞췄다. 시험은 돌리지 않았다(읽기로 판정). 0.1.1에서 첨부·연결 시트를 위한 조사(R8)를 더했다. 0.1.2에서 병합으로 밀린 줄(`assistant_screen.dart`의 240행 뒤 6~11줄, `chat_approval_test.dart`의 659행 뒤 90줄)을 다시 읽어 고쳤다. 처음 조사의 기준은 `f5c997b`였다.
 
 ## R1. 지금의 대화 화면(코드 사실)
 
 | 무엇 | 위치 | 사실 |
 |---|---|---|
-| 비서 화면 틀 | `app/lib/features/assistant/assistant_screen.dart:673-713` | 몰입형 어두운 테마(`KolbiTheme.immersive()`), `Scaffold` + `AppBar`(닫기 `assistant-close`, 제목 "AI 비서", 대화가 있으면 ⋮ `chat-menu`). 대화 모드 판정은 `!chat.isEmpty || queue.isNotEmpty`(`:683`) |
-| 상태 칩 문구 | `assistant_screen.dart:721-727` | 듣는 중·처리 중·보내는 중에만 문구, 기다리는 중에는 `null`(CHAT-002 웹 검토 2026-11-30) |
+| 비서 화면 틀 | `app/lib/features/assistant/assistant_screen.dart:682-725` | 몰입형 어두운 테마(`KolbiTheme.immersive()`), `Scaffold` + `AppBar`(닫기 `assistant-close`, 제목 "AI 비서", 대화가 있으면 ⋮ `chat-menu`). 대화 모드 판정은 `!chat.isEmpty || queue.isNotEmpty`(`:692`) |
+| 상태 칩 문구 | `assistant_screen.dart:730-736` | 듣는 중·처리 중·보내는 중에만 문구, 기다리는 중에는 `null`(CHAT-002 웹 검토 2026-11-30) |
 | 해석 중 문장 | `assistant_screen.dart:93`, `chat_entries.dart:233-237` | 두 번째 문장은 "부탁을 살펴보고 있어요. 끝나면 다시 말씀해 주세요"를 비서 말로, 작업 줄 자체는 "부탁을 살펴보고 있어요" |
 | 대화 배치 | `app/lib/features/assistant/chat_thread.dart:99-181` | `Column(key: chat-thread)` = `Expanded(ResponsiveBody(ListView))` + `ConstrainedBox(maxHeight: 85%)`(자리 `chat-pending-slot` + 입력) |
 | 맨 아래로 | `chat_thread.dart:64-97` | 항목 수·작업 줄·대기 카드가 바뀌면 언제나 맨 아래로. 동작 줄이기면 `jumpTo` |
@@ -37,7 +37,7 @@
 | 카운트다운이 가려지면 | `countdown_card.dart:94`, `:123` | 다른 경로(시트 포함)가 위에 있으면 멈춤 |
 | 복사 | `follow_up_actions.dart:25`, `app/lib/features/places/place_detail_sheet.dart:86` | Flutter `Clipboard` 사용 중(새 의존 없음) |
 | `url_launcher` | `app/lib/features/routines/alarms/platform_url_opener.dart:1-5` | 반복 알림 기능 파일 하나만 가져옴(SPEC-ROUTINE-001 REQ-023) |
-| 반복 알림 시트 | `app/lib/features/routines/routine_sheet.dart:31-35`, 셸 내보내기 `app/lib/shell/routine_feed.dart:21` | `showRoutineSheet(context, {draft, editing})` |
+| 반복 알림 시트 | `app/lib/features/routines/routine_sheet.dart:31-35`, 셸 내보내기 `app/lib/shell/routine_feed.dart:21` | `showRoutineSheet(context, {draft, editing})`. 0.1.2에서 [+]의 [반복 알림 만들기]를 빼서(감사 Q1) 이 SPEC은 쓰지 않음 |
 | 토큰 | `packages/kolbi_ui/lib/src/theme/tokens.dart:9-57` | 간격 4~32, 모서리 12·16·20·pill, 움직임 150·250·400·1100ms, Midnight Indigo 색 |
 | 넓은 화면 | `packages/kolbi_ui/lib/src/widgets/common.dart:8-28` | `ResponsiveBody` 기본 최대 너비 720 |
 | 흐림·그림 비교 | 저장소 전체 검색 | `BackdropFilter`·`ImageFilter`·`matchesGoldenFile`를 쓰는 곳 없음 |
@@ -90,7 +90,7 @@
 | 승인 도착 진동·알림 | **더하지 않음** | 승인 카드가 그려질 때 이미 진동(`approval_card.dart:91`)하고 단호 알림이 있음(`assistant_screen.dart:218-224`). 두 번 울리지 않게 |
 | (새로 더함) 통화 끝 공손 알림 | 채택(REQ-017) | 화면 낭독기 사용자가 통화가 끝난 것을 알 길이 없었음(새 줄은 알리지 않으므로) |
 | (새로 더함) 끝 단추가 상황에 따라 전화/보내기 | 채택 | 참고 화면의 단추 수를 늘리지 않으면서 기존 보내기 키를 지킴 |
-| (새로 더함) [+]의 부탁 예시 | 채택(OD-3), 0.1.1에서 첨부·연결 아래에 둠 | 대화 모드에서는 예시 칩을 다시 볼 길이 없었음 |
+| (새로 더함) [+]의 부탁 예시 | 0.1.2에서 뺌(감사 Q1, 오케스트레이터 결정) | [+]는 소유자 목록 넷(첨부 셋 + 앱·서비스 연결)만 두어 "첨부 입구"라는 메신저 관례를 지킴. 예시는 지금처럼 빈 대화 첫 화면의 예시 칩에만 있음 |
 | (소유자 결정, 0.1.1) [+]의 첨부·앱·서비스 연결 | 채택(OD-3, OD-11): 첨부는 기기 안 단계까지, 연결은 시트와 상태까지 | 참고 화면의 [+]가 메신저 관례대로 첨부 입구라는 소유자 판단. AI 읽기·서버는 SRV-002, 실제 연결은 INTG-001 |
 | (새로 더함) 넓은 화면 말풍선 너비 상한 560 | 채택(REQ-022) | 지금은 화면 너비 기준이라 웹 1456에서 말풍선이 지나치게 넓어질 수 있음(`chat_bubble.dart:41`) |
 
@@ -102,7 +102,7 @@
 
 1. `app/test/chat_storage_test.dart:319-322` `deleteEntry` 도우미 — ⋮(`chat-entry-menu-{ID}`)를 누름 → 항목 길게 누르기. 이 도우미를 부르는 시험은 모두 이 한 곳을 거치므로 도우미만 바꾼다.
 2. `chat_storage_test.dart:324-327` `openDayDelete` 도우미 — `chat-day-menu-{날}` → 하루 머리줄 길게 누르기.
-3. `app/test/chat_approval_test.dart:788-791` — 되읽기 줄을 지우려고 `chat-entry-menu-{ID}`를 누름 → 길게 누르기.
+3. `app/test/chat_approval_test.dart:878-881` — 되읽기 줄을 지우려고 `chat-entry-menu-{ID}`를 누름 → 길게 누르기.
 4. `app/test/chat_test.dart:277`, `:286` — 작업 줄 문장 `find.text('부탁을 살펴보고 있어요')` → `find.byKey(Key('chat-typing'))`.
 
 **그대로 통과해야 하는 것**(이 SPEC이 지키는 이유):
@@ -162,7 +162,7 @@
 
 | 패키지 | 웹 | iOS | Android |
 |---|---|---|---|
-| `image_picker` | 갤러리 고르기는 파일 입력으로 됨. 카메라는 브라우저마다 다름(휴대폰 브라우저는 카메라, 데스크톱은 파일 창) → 웹에서 [카메라] 숨김 | `NSPhotoLibraryUsageDescription`, `NSCameraUsageDescription`, 동영상 녹음은 `NSMicrophoneUsageDescription`(이미 있음) | Android 13+ 사진 선택기, 카메라는 인텐트. 앱이 `CAMERA`를 선언하면 카메라 인텐트도 권한을 요구하므로 선언하지 않음 |
+| `image_picker` | 갤러리 고르기는 파일 입력으로 됨. 카메라는 브라우저마다 다름(휴대폰 브라우저는 카메라, 데스크톱은 파일 창) → 웹에서 [카메라] 숨김 | `NSPhotoLibraryUsageDescription`, `NSCameraUsageDescription`, 동영상 녹음은 `NSMicrophoneUsageDescription`(이미 있으나 문구가 받아쓰기용이라, 0.1.2에서 [카메라]는 사진만 찍기로 함) | Android 13+ 사진 선택기, 카메라는 인텐트. 앱이 `CAMERA`를 선언하면 카메라 인텐트도 권한을 요구하므로, 0.1.2에서 `tools:node="remove"`로 병합 매니페스트에서도 빼기로 함 |
 | `file_picker` | 바이트로만 받음(`withData: true`), 경로 없음 | 문서 선택기, 일반 파일은 문구 불필요(미디어 모드를 쓰면 사진 문구 필요) | 저장소 접근 프레임워크(SAF), 권한 불필요. 옛 버전이 병합 매니페스트에 저장소 권한을 더한 예가 있어 확인 필요 |
 | `path_provider` | 앱 캐시 폴더 없음 → 웹은 메모리 어댑터 | 캐시 폴더는 iCloud 백업 대상 아님 | 캐시 폴더는 자동 백업 대상 아님 |
 

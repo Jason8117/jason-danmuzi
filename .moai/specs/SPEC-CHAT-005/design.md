@@ -1,6 +1,6 @@
-# SPEC-CHAT-005 설계 (0.1.1)
+# SPEC-CHAT-005 설계 (0.1.2)
 
-모든 값은 `packages/kolbi_ui/lib/src/theme/tokens.dart`의 토큰 이름으로 적는다. 비서 화면은 언제나 몰입형 어두운 테마다(`KolbiTheme.immersive()` = `AppTheme.dark()`, `packages/kolbi_ui/lib/src/theme/immersive_theme.dart:9`). 아래 그림의 글자는 실제 문구다. OD는 2026-11-30 결정값으로 그렸다(`spec.md` §5). 첨부는 §11, 연결 시트는 §12.
+모든 값은 `packages/kolbi_ui/lib/src/theme/tokens.dart`의 토큰 이름으로 적는다. 비서 화면은 언제나 몰입형 어두운 테마다(`KolbiTheme.immersive()` = `AppTheme.dark()`, `packages/kolbi_ui/lib/src/theme/immersive_theme.dart:9`). 아래 그림의 글자는 실제 문구다. OD는 2026-11-30 결정값으로 그렸다(`spec.md` §5). 첨부는 §11, 연결 시트는 §12. 줄 번호는 병합 커밋 `a5f3e15` 기준이다.
 
 ## 1. 구조
 
@@ -18,7 +18,7 @@
 | `kolbi_ui` | `src/widgets/transcript_view.dart`(고침) | 선택 인자 `lineBuilder` 하나(없으면 지금과 같음) |
 | 앱 셸 | `app/lib/shell/chat_cards.dart`(고침) | 업무 카드 빌더에 `ChatTaskActions`(다시 걸기, 승인으로 가기, 칩 누름) 손잡이 |
 | 앱 비서 | `assistant_screen.dart`, `chat_thread.dart`, `conversation.dart`(고침), `chat_menus.dart`(새) | 틀, 스크롤, 메뉴, [+]·칩 시트, 통화 끝 알림, `openConfirm(PlanDraft)` |
-| 앱 통화 | `task_status_card.dart`, `chat_call_transcript.dart`, `chat_approval_card.dart`(고침) | 업무 카드 생애, 카드 안 창, 승인 카드 머리줄 누름 |
+| 앱 통화 | `task_status_card.dart`, `chat_call_transcript.dart`, `chat_approval_card.dart`, `confirm_card.dart`(고침) | 업무 카드 생애, 카드 안 창, 승인 카드 머리줄 누름과 초점 노드, 확인 카드의 빈 부탁할 일 칸을 편집 상태로(한 줄) |
 | 앱 코어 | `app/lib/core/chat/attachment_files.dart`(새), `conversation_store.dart`(고침) | 첨부 파일 저장소 포트·어댑터, 기록 변화 뒤 파일 정리 |
 | 앱 비서 | `attachments/attachment_picker.dart`(새) | 고르기 포트와 플러그인 어댑터 |
 
@@ -33,8 +33,10 @@
 | 끝을 알린 업무 ID | `_AssistantScreenState`(열 때 이미 끝난 업무를 미리 넣음) | 화면 |
 | 승인 카드 강조 한 번 | `ChatApprovalLink`에 `highlight()` 신호(새 메서드, 기존 메서드 그대로) | 화면 |
 | 기록·대기 카드·보내는 중 | 대화 제어기(바꾸지 않음) | 앱 |
-| 고른 첨부(보내기 전) | `_AssistantScreenState` | 화면(닫으면 버림, 파일은 아직 복사하지 않음) |
-| 첨부 파일 | 앱 캐시 폴더 `chat_attachments/`(웹은 세션 메모리) | 가리키는 기록 항목과 같음 |
+| 고른 첨부(보내기 전) | `_AssistantScreenState` | 화면(닫으면 버리고 플러그인 임시 사본도 지움, 파일은 아직 복사하지 않음) |
+| 첨부 파일 | 앱 캐시 폴더 `chat_attachments/`(웹은 같은 파일 이름을 열쇠로 세션 메모리) | 가리키는 기록 항목과 같음 |
+| 정리 보호 집합 | 파일 저장소(복사 중이거나 기록에 아직 쓰이지 않은 항목 ID) | 보내기 한 번 |
+| 연결 시트 묶음 펼침 | 시트 위젯 상태(처음엔 접힘) | 시트 |
 | 위치 상태(연결 시트) | 시트 위젯 상태, 열 때 `access()` 한 번 | 시트 |
 
 ## 2. 화면 배치
@@ -43,9 +45,8 @@
 
 ```
 ┌──────────────────────────────────────┐
-│ (✕)            ◉ Orb          (⋯ 메뉴)│ ← 떠 있는 상단 막대, 반투명 흐림
-│               [ 콜비 ]               │   (뒤로 기록이 흐리게 지나감)
-│                                      │
+│ (✕)          ◉ [ 콜비 ]       (⋯ 메뉴)│ ← 떠 있는 한 줄 상단 막대(높이 56), 반투명
+│                                      │   흐림(뒤로 기록이 흐리게 지나감)
 │          11월 30일 월요일             │ ← 하루 머리줄(⋮ 없음)
 │                                      │
 │        ┌──────────────────────────┐  │
@@ -81,8 +82,7 @@
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
-│ (✕)                                ◉ Orb                          (⋯ 메뉴)  │
-│                                   [ 콜비 ]                                  │
+│ (✕)                              ◉ [ 콜비 ]                       (⋯ 메뉴)  │
 ├──────────────────────┬──────────────────────────────┬──────────────────────┤
 │                      │        11월 30일 월요일       │                      │
 │                      │          ┌───────────────┐ ⋯ │ ← 마우스를 올렸을 때  │
@@ -103,7 +103,7 @@ Column(key: chat-thread)
  ├─ Expanded
  │   └─ Stack
  │       ├─ ListView(기록)          ← 첫 Scrollable이어야 함(chat_test.dart:752-757)
- │       ├─ 위 막대(Positioned top)  ← 목록 위쪽 여백 = 막대 높이 + 위 안전 영역
+ │       ├─ 위 막대(Positioned top)  ← 목록 위쪽 여백 = 56 + 위 안전 영역, 바탕은 IgnorePointer
  │       ├─ 아래 흐림 띠(16, 입력 막대 쪽)
  │       └─ 맨 아래 단추(Positioned bottom-right)
  └─ ConstrainedBox(maxHeight: 85%)  ← 지금 그대로(chat_thread.dart:149-176)
@@ -113,7 +113,8 @@ Column(key: chat-thread)
 
 - 입력 막대는 겹쳐 띄우지 않고 지금처럼 열의 맨 아래에 둔다. 그래야 "자리와 입력이 높이 85% 이하", "자리 = 카드 높이", "카드와 입력 사이 틈 1 미만" 시험(`chat_approval_test.dart:540-563`)이 그대로 성립한다. 참고 화면의 "떠 있는" 느낌은 알약 모양, 그 바깥 투명 배경, 목록 끝의 16 높이 흐림 띠로 낸다.
 - 상단 막대는 목록 위에 겹친다. 흐림은 `BackdropFilter`(시그마 16) + `surface` 72% 불투명. `MediaQuery.highContrastOf`가 참이면 흐림 없이 `surface` 100%.
-- 첫 화면(음성·글 모드)은 지금의 `Scaffold.appBar`를 쓰고, 대화 모드에서만 `appBar`를 비우고 위 막대를 그린다(`assistant_screen.dart:687-711`).
+- 첫 화면(음성·글 모드)은 지금의 `Scaffold.appBar`를 쓰고, 대화 모드에서만 `appBar`를 비우고 위 막대를 그린다(`assistant_screen.dart:696-714`).
+- 위 막대의 흐림 바탕은 `IgnorePointer`로 감싸 누름·끌기가 목록으로 지나가게 하고, 닫기·메뉴 단추와 알약만 누름을 받는다. 그래서 막대 아래로 지나가는 기록도 끌어서 스크롤할 수 있다.
 
 ## 3. 부품
 
@@ -122,10 +123,19 @@ Column(key: chat-thread)
 | 자리 | 내용 | 키 | 이름(화면 낭독기) | 크기 |
 |---|---|---|---|---|
 | 왼쪽 | 둥근 닫기(✕), `surfaceContainerHigh` 원 | `assistant-close` | "닫기"(`CloseButton` 기본) | 48 |
-| 가운데 | Orb 40 + 그 아래 알약 | `assistant-orb`, 알약 `chat-topbar-name` 또는 `assistant-status-chip` | 알약 글자(Orb는 장식, `ExcludeSemantics` 그대로) | 알약 높이 28 이상, 글자 `labelLarge` |
-| 오른쪽 | 알약 단추 "⋯" | `chat-menu` | "대화 메뉴" | 48 |
+| 가운데 | Orb 32 + 그 오른쪽 알약(한 줄) | `assistant-orb`, 알약 `chat-topbar-name` 또는 `assistant-status-chip` | 알약 글자(Orb는 장식, `ExcludeSemantics` 그대로) | 알약 높이 28 이상, 글자 `labelLarge` 한 줄 말줄임 |
+| 오른쪽 | 알약 단추(`Icons.more_horiz`) | `chat-menu` | "대화 메뉴" | 48 |
 
-오른쪽 메뉴 시트: [비서 설정](경로 `assistant-settings`, 키 `chat-open-settings`) + [대화 모두 지우기](키 `chat-clear-all`, 지금 동작 그대로, `assistant_screen.dart:622-641`). 알약은 `_chipLabel`이 `null`이면 "콜비", 아니면 그 문구를 `Chip`(키 `assistant-status-chip`)으로 그린다. 그래서 "기다리는 중에는 칩 없음"(`chat_approval_test.dart:567-600`)이 그대로다. 글자 2배에서 알약은 한 줄 말줄임.
+오른쪽 메뉴 시트: [비서 설정](경로 `assistant-settings`, 키 `chat-open-settings`) + [대화 모두 지우기](키 `chat-clear-all`, 지금 동작 그대로, `assistant_screen.dart:631-650`). 알약은 `_chipLabel`이 `null`이면 "콜비", 아니면 그 문구를 `Chip`(키 `assistant-status-chip`)으로 그린다. 그래서 "기다리는 중에는 칩 없음"(`chat_approval_test.dart:567-600`)이 그대로다.
+
+높이 예산(감사 S1): 막대는 한 줄이고 위 안전 영역을 뺀 높이가 56으로 고정이다(단추 48 + 위아래 4). 글자가 커져도 늘지 않는다: 알약은 한 줄 말줄임이고 `labelLarge` 14 × 2 = 28에 위아래 여백 4를 더해도 36이라 56 안에 든다. 알약 최대 너비는 막대 너비 − 2 × (48 + `AppSpace.sm`) − Orb 32 − `AppSpace.xs`. 자리와 입력이 화면 높이의 85%까지 차지하므로 기록 영역(`Expanded`)은 가장 작을 때 화면의 15%(360×640에서 약 96)다. 이때를 위해:
+
+| 기록 영역 높이 | 막대 꼴 | 막대 아래로 보이는 기록 |
+|---|---|---|
+| 160 이상 | 보통: 닫기 · Orb 32 + 알약 · 메뉴 | 104 이상 |
+| 160 미만 | 좁은 꼴: Orb를 숨기고 알약만(상태 칩이면 칩만) | 기록 영역 − 56, 가장 작을 때 40 |
+
+막대는 언제나 기록 영역 안에 다 들어가고(`Positioned(top: 0)`, 높이 56 + 위 안전 영역은 기록 영역의 위 여백으로만 씀), 잘리지 않는다. 360×640 글자 2배에서 승인 카드가 자리에 있는 경우(`chat_approval_test.dart:1918` 근처 시험과 같은 크기)가 가장 작은 경우다.
 
 ### 3.2 입력 막대 `ChatInputArea`(고침)
 
@@ -135,7 +145,7 @@ Column(key: chat-thread)
 ```
 
 - 바탕: `surfaceContainerHigh`, 모서리 `AppRadius.pill`, 바깥 여백 `AppSpace.md`. 입력칸은 테두리 없음(`InputBorder.none`).
-- 미리보기 줄: 고른 첨부가 있으면 입력 막대 바로 위(받아쓰는 말·알림 줄 아래)에 `KolbiAttachmentStrip`(§11.2).
+- 미리보기 줄: 고른 첨부가 있으면 입력 막대 바로 위(받아쓰는 말·알림 줄 아래)에 `KolbiAttachmentStrip`(§11.2). 한 줄 가로 스크롤이라 10개를 골라도 높이가 늘지 않는다.
 - 끝 단추: 글이 있거나 고른 첨부가 있거나 보내는 중이면 `IconButton.filled`(키 `assistant-intake-send` 감싼 `home-intake-send`, 툴팁 "보내기", 지금 회전 표시 그대로), 아니면 흰 원(`AppColors.white` 바탕, `AppColors.midnight` 아이콘, 키 `chat-call`, 툴팁 "전화 부탁하기"). 흰 원 위 Midnight 아이콘 대비 약 17:1.
 - Orb·상태 칩 줄(`chat_thread.dart:362-374`)은 없앤다(상단 막대로 옮김). 받아쓰는 말과 알림 줄은 막대 위에 그대로.
 
@@ -238,6 +248,8 @@ SRV-001이 오면 같은 모델에 `approvalKind`·`approvalAmount`(승인 칩 �
 - 위쪽 24 높이에 `ShaderMask` 흐림(바탕색 → 투명). 3줄 이하면 흐림 없음.
 - 안의 규칙·키·문구는 CHAT-002 그대로(`chat_call_transcript.dart:20-93`). [전체 보기]로 펼치면 창은 늘어나고 따로 스크롤하지 않는다(목록 하나만 스크롤).
 - 줄 글자는 `TranscriptView(lineBuilder:)`로 `KolbiLinkedText`를 써서 칩을 보인다. 업무 상세·통화 중 화면은 `lineBuilder`를 넘기지 않으므로 지금과 같다.
+- 같은 `lineBuilder`가 줄 앞에 작은 파형 표지(`Icons.graphic_eq` 12, `onSurfaceVariant`, `ExcludeSemantics`)를 둔다(참고 화면, 감사 N7). 말한 쪽 이름 줄("콜비"·곳 이름)은 지금 그대로이고 AI 쪽 얼굴은 두지 않는다(줄마다 Orb를 그리면 창이 어수선하고 이름 시험 `chat_call_test.dart:176-179`가 셈).
+- 카드 안 통화 글은 CHAT-002 규칙 그대로 둔다. 결과 요약 말풍선은 `maskCardNumbersForDisplay`로 표시만 가리고, 칩은 가린 글에서 찾으므로 가린 자리에는 칩이 없다(감사 N3).
 
 ### 4.4 파형 `KolbiCallWave`
 
@@ -245,8 +257,9 @@ SRV-001이 오면 같은 모델에 `approvalKind`·`approvalAmount`(승인 칩 �
 
 ### 4.5 승인 연결
 
-- [승인하러 가기]: `ref.read(chatApprovalFocusProvider.notifier).set((taskId, approvalId))` → 대기열이 그 승인을 머리로(OD-5 (A), `chat_approvals.dart`). 그 뒤 `ChatApprovalLink.highlight()` → 자리의 승인 카드가 `AppMotion.slow` 동안 attention 테두리를 한 번 밝혔다 돌아옴(동작 줄이기면 생략), 그리고 `SemanticsService`가 아닌 `FocusNode.requestFocus`로 카드 첫 단추([거절])에 초점. `set`은 단호한 알림 한 번을 다시 부를 수 있다(`takeAnnounce`, `assistant_screen.dart:118-132`): 이미 알린 승인은 `_announcedApprovals`에 있어 다시 알리지 않는다.
-- 승인 카드 머리줄 "{곳} 통화"를 `InkWell`(키 `chat-approval-task`)로: 누르면 `Scrollable.ensureVisible(업무 카드 context, alignment: 0.3)`. 대화 기록에 그 업무 카드가 없으면(다른 업무) 누름 없음.
+- [승인하러 가기]: `ref.read(chatApprovalFocusProvider.notifier).set((taskId, approvalId))` → 대기열이 그 승인을 머리로(OD-5 (A), `chat_approvals.dart:15-38`). 머리가 바뀌므로 `build`가 `_syncSettle()`을 다시 걸어(`assistant_screen.dart:686-690`) 말 승인 2초 문이 새 머리로 처음부터 다시 돈다. 그 뒤 `ChatApprovalLink.highlight()` → 자리의 승인 카드가 `AppMotion.slow` 동안 attention 테두리를 한 번 밝혔다 돌아옴(동작 줄이기면 생략).
+- 초점(감사 S9): `ChatApprovalCard`가 자기 바깥 묶음(키 `chat-approval`)을 `Focus(key: chat-approval-focus, focusNode: …)`로 감싸고, `highlight()`가 그 노드에 `requestFocus()`를 부른다. 키보드 초점만 옮기며, 지키는 파일 `approval_card.dart` 안의 [거절]·[승인] 단추에는 초점을 주지 않는다. 화면 낭독기에는 지금의 단호 알림 경로를 쓴다: 머리가 바뀌면 `_onQueue`(`assistant_screen.dart:194-226`)가 아직 알리지 않은 머리를 "승인 요청: {곳} — {질문}"으로 한 번 알린다. 머리가 아니던 승인은 알린 적이 없으므로 보통 이 단추로 처음 알려지고, 이미 알린 승인은 `_announcedApprovals`에 있어 다시 알리지 않는다(`takeAnnounce`, `assistant_screen.dart:118-132`). 화면 낭독기 커서를 옮긴다고 약속하지 않는다(Flutter의 `requestFocus`는 키보드 초점).
+- 승인 카드 머리줄 "{곳} 통화"를 `InkWell`(키 `chat-approval-task`)로: 누르면 그 업무 카드를 화면에 보인다. `ChatThread`가 업무 ID → `GlobalKey` 지도를 들고(같은 문자열을 새로 만들어도 찾도록 `GlobalObjectKey`를 쓰지 않음), 그 키의 `currentContext`가 있으면 `Scrollable.ensureVisible(context, alignment: 0.3)`, 없으면(목록이 지연 생성이라 화면 밖 카드는 아직 없음) 그 항목의 표시 순번 비율로 대략 위치에 `jumpTo`한 뒤 다음 프레임에 `ensureVisible`을 한 번 더 한다(감사 N4). 대화 기록에 그 업무 카드가 없으면(다른 업무) 누름 없음.
 
 ## 5. 스크롤
 
@@ -254,9 +267,9 @@ SRV-001이 오면 같은 모델에 `approvalKind`·`approvalAmount`(승인 칩 �
 상태: atBottom(끝에서 48 안), unread(int)
 
 새 항목 들어옴:
-  마지막 새 항목이 UserSaid      → 맨 아래로, unread = 0
+  새 항목에 사용자 쪽(UserSaid 또는 UserAttachment)이 있음 → 맨 아래로, unread = 0
   atBottom                      → 맨 아래로(다음 프레임)
-  그 밖                          → unread += 새 항목 중 UserSaid가 아닌 수
+  그 밖                          → unread += 새 항목 중 비서 쪽(AssistantSaid·Summary·ChatTaskStatus) 수
 작업 줄·대기 카드가 바뀜:
   atBottom → 맨 아래로 / 그 밖 → 그대로
 목록 내용 높이 변화(통화 글 늘어남 등, ScrollMetricsNotification):
@@ -265,7 +278,7 @@ SRV-001이 오면 같은 모델에 `approvalKind`·`approvalAmount`(승인 칩 �
 맨 아래 단추: !atBottom && (끝에서 viewport/2 이상 || unread > 0) 일 때 보임
 ```
 
-움직임: `AppMotion.medium`, `Curves.easeOut`, 동작 줄이기면 `jumpTo`(지금 `_toBottom`과 같음, `chat_thread.dart:83-97`). 처음 열 때는 맨 아래(지금 그대로).
+움직임: `AppMotion.medium`, `Curves.easeOut`, 동작 줄이기면 `jumpTo`(지금 `_toBottom`과 같음, `chat_thread.dart:83-97`). 처음 열 때는 맨 아래(지금 그대로). 보내기는 글만, 첨부만, 둘을 함께 보낸 경우 모두 맨 아래로 간다(REQ-009, 감사 S4).
 
 ## 6. 칩 `chatTokensFor`
 
@@ -308,7 +321,9 @@ SRV-001이 오면 같은 모델에 `approvalKind`·`approvalAmount`(승인 칩 �
 | 전화번호 | [복사](키 `chat-token-copy`) · [콜비에게 이 번호로 전화 부탁](키 `chat-token-call`) |
 | 시각·금액 | [복사] |
 
-[콜비에게 이 번호로 전화 부탁]: `PlanDraft(goal: '', phoneNumber: <보인 번호 그대로>)`로 확인 카드를 연다. `phoneNumber`가 `+82`로 시작하지 않으면 `formatPhone`은 그대로 보이고(`formatters.dart:13`), 서버가 접수할 때 정규화한다(확인 카드가 사용자가 친 번호를 다루는 방식과 같음, `confirm_card.dart:61-63`). 곳·부탁할 일은 비어 있어 카드가 편집 상태로 열리고 [이대로 시작]은 채우기 전까지 꺼져 있다(`confirm_card.dart:68-74`).
+[콜비에게 이 번호로 전화 부탁]: `PlanDraft(goal: '', phoneNumber: <보인 번호 그대로>)`로 확인 카드를 연다. `phoneNumber`가 `+82`로 시작하지 않으면 `formatPhone`은 그대로 보이고(`formatters.dart:13`), 서버가 접수할 때 정규화한다(확인 카드가 사용자가 친 번호를 다루는 방식과 같음, `confirm_card.dart:62-64`). 곳은 지금 규칙(`confirm_card.dart:51-53`)으로, 부탁할 일은 이 SPEC이 더하는 한 줄로 편집 상태로 열리고 [이대로 시작]은 채우기 전까지 꺼져 있다(`confirm_card.dart:70-76`).
+
+확인 카드 한 줄(감사 S8): `_editing` 초기값(`confirm_card.dart:51-53`)에 `if (_draft.goal.isEmpty) _Field.goal`을 더한다. 접수에서 온 카드는 부탁할 일이 있으므로 지금과 같고, 전화 단추·칩으로 연 빈 카드만 부탁할 일 입력칸이 바로 보인다. 다른 줄은 고치지 않는다.
 
 ## 7. 색과 대비
 
@@ -340,8 +355,8 @@ SRV-001이 오면 같은 모델에 `approvalKind`·`approvalAmount`(승인 칩 �
 
 - 읽는 순서: 위 막대(닫기 → 이름 알약 → 메뉴) → 기록 → 맨 아래 단추 → 자리 → 입력 막대([+] → 입력칸 → 마이크 → 끝 단추). `Semantics(sortKey: OrdinalSortKey)`로 고정한다(위 막대가 `Stack`에서 목록 뒤에 그려져도).
 - 기록 항목: 사용자 동작 "복사"(말풍선·요약), "이 메시지 지우기"(그대로). 하루 머리줄: "이 날짜 지우기"(그대로), `header: true` 그대로.
-- 알림: 통화 끝 공손 알림(REQ-017) 하나를 더한다. 새 비서 말·요약·대기 카드 머리말 알림(`assistant_screen.dart:320-344`)과 승인 단호 알림은 그대로. 통화 글 새 줄, 지난 시간, 안 읽은 수는 알리지 않는다.
-- 글자 2배(360×640): 위 막대 알약 한 줄 말줄임, 입력 막대 아이콘 그대로, 업무 카드 머리줄은 상태 칩이 다음 줄로 내려감(`Wrap`), 넘침 없음.
+- 알림: 통화 끝 공손 알림(REQ-017) 하나를 더한다. 새 비서 말·요약·대기 카드 머리말 알림(`assistant_screen.dart:329-353`)과 승인 단호 알림은 그대로. 통화 글 새 줄, 지난 시간, 안 읽은 수는 알리지 않는다.
+- 글자 2배(360×640): 위 막대 높이 56 그대로·알약 한 줄 말줄임·기록 영역이 160 미만이면 Orb 숨김(§3.1), 입력 막대 아이콘 그대로, 업무 카드 머리줄은 상태 칩이 다음 줄로 내려감(`Wrap`), 넘침 없음.
 - 고대비: 위 막대 불투명, 흐림 띠 없음.
 
 ## 10. 문구
@@ -351,14 +366,14 @@ SRV-001이 오면 같은 모델에 `approvalKind`·`approvalAmount`(승인 칩 �
 | 이름 알약 | 콜비 |
 | 입력 안내 | 콜비에게 부탁하기 |
 | 전화 단추 툴팁 | 전화 부탁하기 |
-| [+] 툴팁 / 시트 | 더 보기 / 사진·동영상, 카메라, 파일, 앱·서비스 연결, 부탁 예시, 반복 알림 만들기 |
+| [+] 툴팁 / 시트 | 더 보기 / 사진·동영상, 카메라, 파일, 앱·서비스 연결 |
 | 첨부 안내 | AI는 아직 첨부를 읽지 못해요 |
 | 첨부 [빼기] 이름 | {이름} 빼기 |
-| 첨부 너무 큼 / 개수 | {이름}은 너무 커서 붙이지 못했어요 (최대 N MB) / 한 번에 10개까지 붙일 수 있어요 |
+| 첨부 너무 큼 / 개수 / 합계 | {이름}은 너무 커서 붙이지 못했어요 (최대 N MB) / 한 번에 10개까지 붙일 수 있어요 / 한 번에 200MB까지 붙일 수 있어요 |
 | 첨부 접근 거절 | 설정 앱에서 콜비의 사진 접근을 켜 주세요 / 설정 앱에서 콜비의 카메라 접근을 켜 주세요 |
 | 파일 없음 / 웹 | 파일이 이 기기에 없어요 |
-| 연결 시트 제목 / 묶음 | 앱·서비스 연결 / 기기, Google |
-| 연결 상태 | 준비 중 / 켜짐 · 근처 가게 찾기에 써요 / 근처 가게를 찾을 때 물어봐요 / 꺼짐 [설정 열기] / 이 기기에서 쓸 수 없어요 |
+| 연결 시트 제목 / 접힌 묶음 / 묶음 | 앱·서비스 연결 / 곧 연결할 수 있어요 (7) / 기기, Google |
+| 연결 상태 | 준비 중 / 켜짐 · 근처 가게 찾기에 써요 / 근처 가게를 찾을 때 물어봐요 / 꺼짐 [설정 열기] / 지금은 쓸 수 없어요 |
 | 연결 시트 아래 | 연결하지 않은 앱의 정보는 읽지 않아요 |
 | 메뉴 알약 툴팁 / 시트 | 대화 메뉴 / 비서 설정, 대화 모두 지우기 |
 | 보내는 중에 전화 단추·다시 걸기 | 지금은 다른 전화를 거는 중이에요 |
@@ -376,22 +391,26 @@ SRV-001이 오면 같은 모델에 `approvalKind`·`approvalAmount`(승인 칩 �
 
 ```
 [+] ─► [사진·동영상] ─┐
-       [카메라](웹 없음)├─► AttachmentPicker ─► 고른 첨부(화면 상태, 최대 10)
-       [파일] ─────────┘          │ 거절 → 안내 문구, 취소 → 그대로, 너무 큼 → 그 항목만 빼고 안내
+       [카메라](사진만, 웹 없음)├─► AttachmentPicker ─► 고른 첨부(화면 상태, 최대 10개·합계 200MB)
+       [파일] ─────────┘          │ 거절 → 안내 문구, 취소 → 그대로, 너무 큼·한도 넘음 → 그 항목만 빼고 안내 + 임시 사본 지움
                                    ▼
                      입력 막대 위 미리보기 줄 + "AI는 아직 첨부를 읽지 못해요"
                                    │ [빼기]로 하나씩 뺌
                                    ▼ [보내기]
-  addAttachments: 항목 ID → AttachmentFileStore.save(복사) → store.add(UserAttachment) → sweep
+  addAttachments: 항목 ID → 보호 집합에 넣음 → save(복사, 저장소 줄에서 차례로) → 임시 사본 지움
+                 → store.add(UserAttachment)가 끝남 → 보호 집합에서 뺌 → sweep(줄 끝에)
                                    │ 글이 있으면 그 뒤 지금의 _submit(사용자 말 + 접수, 첨부는 넣지 않음)
                                    ▼
                      오른쪽 첨부 말풍선 + 아래 안내 한 줄
 ```
 
+- [카메라]는 `ImagePicker.pickImage(source: camera)`로 사진만 찍는다. 동영상 촬영은 iOS 마이크 사용 문구(`Info.plist`의 `NSMicrophoneUsageDescription`, "말로 부탁하면 … 음성을 저장하지 않아요")와 맞지 않아 이 SPEC 밖이다(감사 S10). [사진·동영상]은 앨범에서 고르므로 마이크를 쓰지 않는다.
+- 플러그인 임시 사본(감사 S7): Android의 `image_picker`·`file_picker`는 고른 것을 앱 캐시에, iOS는 임시 폴더에 사본으로 둔다. 고르기 포트의 `PickedAttachment`는 그 경로를 들고, 파일 저장소의 `discardPicked(picked)`가 경로가 앱 임시 폴더나 캐시 폴더 안(그리고 `chat_attachments/` 밖)일 때만 지운다(사용자 원본은 지우지 않음, 판정에 `path_provider`가 필요해 그 한 파일에 둠). 부르는 때: 보내기에서 복사한 뒤, [빼기], 너무 큼·한도 넘음, 비서 화면을 닫을 때(남은 미리보기 모두). 화면을 닫을 때 고르기 포트의 `clearTemporaryFiles()`(어댑터는 `FilePicker.platform.clearTemporaryFiles()`, 휴대폰만, M5에서 README로 확인)도 한 번 부른다. 웹은 경로가 없어 할 일이 없다.
+
 ### 11.2 모양
 
 ```
-입력 막대 위 미리보기 줄(가로 스크롤 없음, 넘치면 줄바꿈 Wrap)
+입력 막대 위 미리보기 줄(한 줄 가로 스크롤, 높이 고정, 감사 N6)
 ┌──────┐ ┌──────┐ ┌─────────────────────┐
 │ 그림 ⓧ│ │ ▶  ⓧ │ │ 📄 견적서.pdf 3.4MB ⓧ│     ⓧ = [빼기] 48×48 누를 곳, 이름 "{이름} 빼기"
 └──────┘ └──────┘ └─────────────────────┘
@@ -418,19 +437,20 @@ AI는 아직 첨부를 읽지 못해요                       ← labelSmall, on
 ```json
 {
   "schemaVersion": 1,
-  "id": "e-…",
+  "id": "c-…",
   "createdAt": "2026-11-30T05:23:00Z",
   "kind": "userAttachment",
   "payload": {
     "items": [
-      {"kind": "image", "name": "IMG_0412.jpg", "size": 1250000, "mime": "image/jpeg", "file": "e-…-0.jpg"},
-      {"kind": "file", "name": "견적서.pdf", "size": 3400000, "mime": "application/pdf", "file": "e-…-1.pdf"}
+      {"kind": "image", "name": "IMG_0412.jpg", "size": 1250000, "mime": "image/jpeg", "file": "c-…-0.jpg"},
+      {"kind": "file", "name": "견적서.pdf", "size": 3400000, "mime": "application/pdf", "file": "c-…-1.pdf"}
     ]
   }
 }
 ```
 
-- `file`은 웹이면 `null`. 파일 내용·작은 그림·경로 전체는 넣지 않는다(폴더는 어댑터가 앎).
+- `file`은 어디서나 `{항목 ID}-{순번}.{확장자}`다(항목 ID는 대화 제어기의 `c-{마이크로초}-{순번}`, `conversation.dart:91-92`). 웹의 메모리 어댑터도 같은 이름을 열쇠로 바이트를 들어, 같은 세션에서는 말풍선이 그림을 보이고 새로 고치면 메모리가 비어 "파일이 이 기기에 없어요"가 된다(감사 S6). 파일 내용·작은 그림·경로 전체는 넣지 않는다(폴더는 어댑터가 앎).
+- 읽을 때 검사(감사 S11): `UserAttachment.fromJson`은 `items`의 각 값에서 `file`이 `^[A-Za-z0-9_-]{1,80}\.[A-Za-z0-9]{1,8}$`(경로 구분자·`..`·빈 글 없음)가 아니거나, `kind`가 `image`·`video`·`file` 밖이거나, `size`가 0 이상 정수가 아니면 그 항목 전체를 버린다(`null`, 다른 모르는 종류와 같게 건너뜀). 받아들이기(`importForStorage`, `packages/kolbi_core/lib/src/chat/conversation_store.dart:189-212`)와 기기 읽기 모두 `fromJson`을 지나므로 한 곳에서 지킨다. 파일 저장소도 이름에 경로 구분자가 있으면 열지 않는다.
 - `sanitizeForStorage`가 `name`에 기존 13자리 숫자 가리기와 2,000자 자르기를 건다. 레코드 256KB·1,000개 한도와 보존 기간은 다른 항목과 같다.
 - 지금 버전의 읽기는 모르는 종류를 건너뛰므로, 이 종류를 모르는 빌드는 첨부 항목만 안 보이고 나머지는 그대로 읽는다(그 빌드가 다시 쓰면 첨부 항목이 빠지고, 다음 정리에서 파일도 지워짐).
 
@@ -450,8 +470,13 @@ AI는 아직 첨부를 읽지 못해요                       ← labelSmall, on
 | 10 | 기록이 가리키는 파일 {a, b}, 폴더 {a, b, c} | 지울 것 {c} |
 | 11 | 가리키는 파일 {a(1월 1일, 300MB), b(1월 2일, 300MB)}, 한도 500MB | 지울 것 {a}(오래된 것부터, 남은 합계가 한도 이하가 될 때까지) |
 | 12 | 숨겨진 새 버전 레코드 | 정리하지 않음(모두 지우기 밖) |
+| 13 | 가리키는 파일 {a}, 폴더 {a, n}, 보호 집합 {n의 항목 ID}(복사·기록 쓰기 중) | 지울 것 없음(n 남음) |
+| 14 | 가리키는 파일 {a(1월 1일, 350MB), n(가장 새 항목, 190MB)}, 한도 500MB | 지울 것 {a}(가장 새 항목은 빼고 오래된 것부터) |
+| 15 | 미리보기 합계 199MB에 2MB 더함 | 붙이지 않음("한 번에 200MB까지 붙일 수 있어요") |
+| 16 | 읽은 첨부 항목의 `file` = `../x.jpg` / `a/b.jpg` / `""` | 항목 버림 |
+| 17 | 읽은 첨부 항목의 `kind` = `audio` 또는 `size` = -1 | 항목 버림 |
 
-한도: 한 번 10개, 동영상 100MB, 파일 20MB, 그림은 줄여 받은 뒤 20MB, 폴더 합계 500MB. MB는 1,048,576바이트.
+한도: 한 번 10개·합계 200MB, 동영상 100MB, 파일 20MB, 그림은 줄여 받은 뒤 20MB, 폴더 합계 500MB. 한 번 보내기 상한(200MB)이 폴더 상한(500MB)보다 작으므로 방금 보낸 항목이 바로 밀려나는 일은 없다. MB는 1,048,576바이트. 500MB 정리는 항목의 `createdAt`이 이른 순, 같은 항목 안에서는 순번 순으로 지우며, 가장 새 항목의 파일은 지우지 않는다.
 
 ### 11.5 지우기 길과 파일
 
@@ -466,21 +491,25 @@ AI는 아직 첨부를 읽지 못해요                       ← labelSmall, on
 | 합계 500MB 넘음 | 그대로(말풍선은 "파일이 이 기기에 없어요") | 오래된 파일부터 |
 | 운영체제의 캐시 비우기 | 그대로 | 운영체제가 지움 |
 
+순서 규칙(감사 S5): 파일 저장소는 `save`·`sweep`·`clearAll`을 하나의 비동기 줄(앞 일이 끝나야 다음 일)로 세운다. `addAttachments`는 항목 ID를 보호 집합에 넣은 뒤 `save`하고, `_store.add`가 끝난 뒤에 보호를 풀고 `sweep`을 줄에 넣는다. 그래서 다른 길(항목 지우기, 앱 시작 정리)의 `sweep`이 복사 직후·기록 쓰기 전에 돌아도 새 파일을 지우지 않는다. 기록 쓰기가 실패하면 보호가 풀린 뒤 다음 `sweep`에서 그 파일이 지워진다. 웹(`persistent: false`)에서는 `sweep`을 부르지 않고 `clearAll`만 메모리를 비운다.
+
 ## 12. 연결 시트 (OD-3)
 
 ```
 ┌──────────────────────────────────────┐
 │ 앱·서비스 연결                         │
-│ 기기                                  │
-│  👤 연락처                     준비 중 │
-│  📅 캘린더                     준비 중 │
-│  ✉ 메일                       준비 중 │
-│  📍 위치        켜짐 · 근처 가게 찾기에 써요 │ ← 실제 상태(access())
-│  🗺 지도                       준비 중 │
-│ Google                                │
-│  📅 구글 캘린더                 준비 중 │
-│  ✉ Gmail                      준비 중 │
-│  🗺 구글 지도                   준비 중 │
+│  📍 위치        켜짐 · 근처 가게 찾기에 써요 │ ← 맨 위, 실제 상태(access())
+│  곧 연결할 수 있어요 (7)            ⌄  │ ← 접힌 묶음 머리 chat-connections-soon
+│ ┄┄┄┄ 펼치면 ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄ │
+│   기기                                │
+│    👤 연락처                   준비 중 │
+│    📅 캘린더                   준비 중 │
+│    ✉ 메일                     준비 중 │
+│    🗺 지도                     준비 중 │
+│   Google                              │
+│    📅 구글 캘린더               준비 중 │
+│    ✉ Gmail                    준비 중 │
+│    🗺 구글 지도                 준비 중 │
 │ 연결하지 않은 앱의 정보는 읽지 않아요     │
 └──────────────────────────────────────┘
 ```
@@ -503,8 +532,9 @@ AI는 아직 첨부를 읽지 못해요                       ← labelSmall, on
 | `granted` | 켜짐 · 근처 가게 찾기에 써요 | 없음 |
 | `notDetermined`, `denied` | 근처 가게를 찾을 때 물어봐요 | 없음(묻기는 장소 찾기의 목적 안내 뒤에만) |
 | `deniedForever` | 꺼짐 | [설정 열기](`openSettings`) |
-| `unavailable`(웹·데스크톱·위치 서비스 꺼짐) | 이 기기에서 쓸 수 없어요 | 없음 |
+| `unavailable`(웹·데스크톱·위치 서비스 꺼짐) | 지금은 쓸 수 없어요(포트가 까닭을 나누지 않으므로 휴대폰에서도 틀리지 않는 말, 감사 N10) | 없음 |
 | 읽는 중 | (글 없음, 작은 회전 표시) | 없음 |
 
-- "준비 중" 줄은 꺼진 `ListTile`(`enabled: false`)이고 이름은 "{이름}, 준비 중"이다. 누를 곳이 아니므로 48 지침은 켜진 줄과 [설정 열기]에만 걸린다.
+- 접힌 묶음(감사 Q2, 오케스트레이터 결정): "준비 중" 일곱 줄은 처음에 접혀 있고, 머리 "곧 연결할 수 있어요 (7)"(키 `chat-connections-soon`, 48 이상, `ExpansionTile`과 같은 펼침 상태를 화면 낭독기에 알림)를 누르면 펼쳐진다. 위치 줄이 유일한 실제 상태라 맨 위에 둔다. 모양은 소유자 웹 검토에서 확인한다.
+- "준비 중" 줄은 꺼진 `ListTile`(`enabled: false`)이고 이름은 "{이름}, 준비 중"이다. 누를 곳이 아니므로 48 지침은 켜진 줄, 묶음 머리, [설정 열기]에만 걸린다.
 - 이 시트는 저장하지 않으며 네트워크·권한 요청을 하지 않는다.
