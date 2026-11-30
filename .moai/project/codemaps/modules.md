@@ -313,7 +313,7 @@ SPEC-CHAT-001 추가분(`kolbi_core` `chat/`, Flutter 의존 없음):
 | `ChatTaskStatus` | 같은 파일 | 대화에서 만든 작업의 진행 상태 항목(`taskId`, `targetName`; JSON `kind`는 `taskStatus`). 작업 상태 열거형 `TaskStatus`와 이름이 겹쳐 설계의 `TaskStatus` 대신 이 이름을 씀 |
 | `Working`, `PendingEntry`(봉인: `ProfilePrompt`·`ConfirmPrompt`·`CountdownPrompt`·`PlacesPrompt`), `ChatPromptKind`, `ChatCandidate`, `ChatPrompt` | 같은 파일 | 처리 중 줄과 대기 카드 넷. JSON 변환이 없어 저장소에 들어갈 수 없음 |
 | `ChatCommand`(봉인: `ChatCancel`·`ChatEdit`·`ChatStart`·`ChatSave`·`ChatPick`·`ChatAsk`·`NotACommand`), `ChatAskReason`, `chatCommandFor(sentence, prompt)` | `chat/chat_commands.dart` | 대기 카드에 대한 글·음성 명령을 기기 안 고정 규칙표로 읽음(OD-5). `ChatStart`는 새 5초 카운트다운일 뿐 작업을 만들지 않음. 이름으로 고르기는 후보 이름 전체가 같을 때만, 짧은 낱말이 둘 이상의 이름에 들어 있으면 되묻기 |
-| `ConversationStore`(`entries`, `add`, `remove`), `MemoryConversationStore` | `chat/conversation_store.dart` | 대화 기록 포트. `StoredChatEntry`만 받음. 여럿 지우기·모두 지우기·보존 기간·내보내기와 기기 어댑터는 SPEC-CHAT-004 |
+| `ConversationStore`(`entries`, `add`, `remove`), `MemoryConversationStore` | `chat/conversation_store.dart` | 대화 기록 포트. `StoredChatEntry`만 받음. SPEC-CHAT-004에서 여럿 지우기·모두 지우기·보존 기간·내보내기·받아들이기와 기기 어댑터(`DeviceConversationStore`)로 넓힘(아래 표) |
 
 SPEC-CHAT-004 추가분(`kolbi_core` `chat/`, Flutter 의존 없음; `chat_entries.dart`는 바꾸지 않음):
 

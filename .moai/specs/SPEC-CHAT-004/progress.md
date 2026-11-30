@@ -191,7 +191,7 @@ pushed: false
 sync_complete_at: 2026-11-30
 sync_commit_sha: 0963bc7   # 뒤이은 문서 보강 커밋 포함
 sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
-sync_audit: pending
+sync_audit: audit-1 PASS-with-debt 0.895
 spec_version: 0.1.4
 run_start_sha: 0cb8e13   # 코드 기준선(main, PR #6 SPEC-CHAT-001 병합). 계획 문서는 이미 main에 있음
 run_commit_sha: 1d0e01f   # run 증거와 run 신호(문서만). 코드는 0d01053(M4)에서 끝남. 이 sync 커밋 직전 HEAD
@@ -269,3 +269,14 @@ debt_carried:
 owner_checks_pending: ["실기기에서 앱을 다시 켜면 대화가 돌아오는지", "실기기에서 보존 기간을 줄였을 때 바로 지워지는지", "실기기 화면 낭독기로 [이 메시지 지우기]·[이 날짜 지우기] 맞춤 동작", "카운트다운 카드 '부탁할 일' 칸의 카드 번호 처리 방향(SPEC-CHAT-002 계획 때 결정)"]
 docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,dependencies,data-flow,entry-points}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", ".moai/specs/SPEC-CHAT-002/spec.md", "README.md"]
 ```
+
+## §E.5 Sync 감사
+
+- 감사 1차: PASS-with-debt, 조화 평균 0.895(Functionality 0.92, Security 0.88, Craft 0.88, Consistency 0.90). 반드시 고칠 것 없음. 보고서: 기본 체크아웃 `.moai/reports/sync-audit/SPEC-CHAT-004-audit-1.md`. 감사자가 HEAD `75bc8bc`에서 다시 돌린 출력은 `.moai/state/verify/SPEC-CHAT-004/audit/`.
+- S1 고침: `codemaps/modules.md`의 CHAT-001 포트 행 문구.
+- 알려진 한계로 둔 것:
+  - N1: 가리기 정규식은 밑줄 구분 기호(`4111_1111_1111_1111`)와 다른 숫자 체계를 가리지 않는다. 사양 정규식 그대로이며 다음 SPEC에서 소유자에게 묻는다.
+  - N2: 날짜 지우기는 확인 창을 띄우기 전에 지울 목록을 정한다. 창이 떠 있는 동안 늦은 응답으로 생긴 같은 날 항목은 남는다(추론, 재현 안 함).
+  - N3: 항목을 더할 때마다 레코드 전체(최대 256KB)를 다시 인코딩한다(측정 안 함).
+  - N4: 저장소 쓰기 Future를 기다리지 않아 쓰기 실패가 드러나지 않을 수 있다(가설).
+- 상태 `completed`(0.1.5).
