@@ -71,6 +71,21 @@ export 'src/chat/chat_entries.dart'
         PlacesPrompt,
         ChatCandidate,
         ChatPrompt;
+export 'src/chat/chat_layout.dart'
+    show
+        ChatSide,
+        ChatGroupPosition,
+        ChatThreadItem,
+        ChatDayItem,
+        ChatTimeDivider,
+        ChatEntryItem,
+        chatClockLabel,
+        chatThreadItems,
+        ChatTaskPhase,
+        ChatResultTone,
+        ChatTaskCard,
+        chatElapsedLabel,
+        chatTaskCardOf;
 export 'src/chat/chat_retention.dart'
     show
         ChatRetention,
@@ -85,6 +100,7 @@ export 'src/chat/chat_retention.dart'
         entriesOnDay,
         chatDayLabel,
         chatDayShortLabel;
+export 'src/chat/chat_tokens.dart' show ChatTokenKind, ChatToken, chatTokensFor;
 export 'src/chat/conversation_store.dart'
     show
         ConversationStore,

@@ -2,7 +2,7 @@
 id: SPEC-CHAT-005
 title: "대화 화면 디자인 — 참고 화면 기준의 대화와 업무 카드"
 version: "0.1.4"
-status: draft
+status: in-progress
 created: 2026-11-30
 updated: 2026-12-01
 author: jason
