@@ -241,6 +241,97 @@ evidence: .moai/state/verify/SPEC-CHAT-002/{baseline,red,final,web-review}/
 deviations: 12      # §E.2 "계획과 다른 점"
 ```
 
+## §E.4 Sync-phase Audit-Ready Signal
+
+```yaml
+sync_complete_at: 2026-11-30
+sync_commit_sha: pending-backfill   # sync 커밋은 자기 SHA를 적을 수 없음. 뒤 커밋에서 채움
+sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
+sync_audit: pending
+spec_version: 0.1.5
+run_start_sha: ef52458   # 코드 기준선(main, PR #7 SPEC-CHAT-004 병합). 계획 커밋 940532f~ffb5d35는 이 위
+run_commit_sha: 8026b9e   # 웹 검토 기록(문서만). 코드는 421ef79(웹 검토 수정)에서 끝남. 이 sync 커밋 직전 HEAD
+milestone_commits: [135a87a (M1), 697a176 (M2), 1ceb8b9 (M3), 514abd7 (M4), d5022be (M5), 39dfe92 (run 증거), 421ef79 (웹 검토 수정), 8026b9e (웹 검토 기록)]
+route: B   # 작업 폴더 /Users/jason/Documents/Jason-Danmuzi/wt-chat-002의 feat/SPEC-CHAT-002, PR은 아직(병합은 소유자)
+pushed_state: not-pushed
+measured_by: "run 단계 기록에서 옮김(§E.2 최종 확인 d5022be, 웹 검토 수정 뒤 421ef79). manager-docs는 시험을 다시 돌리지 않았고 .moai/state/verify/SPEC-CHAT-002/{final,web-review}/의 출력 끝줄과 git diff만 직접 읽음. sync는 문서만 바꿈"
+server_tests_at_sync: "npm --prefix server test -> Tests 469 passed (469), Test Files 23 (final/server_test.txt, 기준선과 같음)"
+server_diff_at_sync: "git diff --stat ef52458..8026b9e -- server '*pubspec.yaml' '*package.json' packages/kolbi_ui -> 출력 없음(서버·의존·kolbi_ui 변경 0)"
+app_tests_at_sync: "flutter --suppress-analytics test -> 00:29 +353: All tests passed! (web-review/app-test.txt, 421ef79 뒤. d5022be에서는 +350(final/app_test.txt), 기준 +294)"
+app_analyze_at_sync: "flutter analyze -> 1 issue found. (기존 info test/support/fakes.dart:54:5 use_null_aware_elements, 새 문제 0; final/app_analyze.txt, web-review/app-analyze.txt)"
+kolbi_core_tests_at_sync: "dart test -> +286: All tests passed! (final/core_test.txt, web-review/core-test.txt, 기준 +174). dart analyze -> No issues found!"
+kolbi_ui_tests_at_sync: "flutter test -> +75: All tests passed! (final/ui_test.txt, 기준 +75, 바뀐 파일 없음)"
+web_build_at_sync: "run 단계는 웹 빌드를 하지 않음. 소유자 웹 검토는 오케스트레이터가 띄운 웹 빌드와 연습 서버로 함(빌드 출력은 verify 폴더에 없음)"
+ios_simulator_build_at_sync: "하지 않음(run·sync 모두). 실기기 확인은 owner_checks_pending"
+create_call_sites: "grep -rn '\\.create(' app/lib/features/calls/presentation/chat -> chat_call_start.dart:38 하나뿐(final/create_grep.txt, 대화의 단일 출입구 그대로)"
+acceptance_distinct_ac_ids: 19   # AC-001~AC-019, REQ/AC 19/19
+ac_result: "19 / 19 PASS (§E.2 AC 결과표)"
+coverage: "새·고친 lib 파일 줄 커버리지(final/coverage.txt, d5022be): chat_approval.dart 100.0%, chat_commands.dart 100.0%, chat_entries.dart 93.9%, chat_retention.dart 100.0%, chat_approvals.dart 100.0%, chat_cards.dart 88.2%, navigation.dart 94.5%, chat_approval_card.dart 100.0%, chat_call_transcript.dart 100.0%, task_status_card.dart 100.0%, approval_card.dart 96.6%, approval_listener.dart 100.0%, countdown_card.dart 100.0%, confirm_card.dart 92.6%, inbox_screen.dart 97.4%, assistant_screen.dart 96.8%, conversation.dart 97.3%, chat_thread.dart 98.7%(앱 파일은 파일 전체). 421ef79 뒤에는 다시 재지 않음"
+frontmatter_status_transitions:
+  spec.md: in-progress -> implemented   # version 0.1.4 -> 0.1.5, updated 2026-11-30, HISTORY 0.1.5 행
+spec_body_annotation:   # 본문 요구사항·인수 기준은 바꾸지 않음
+  spec.md: "HISTORY 0.1.5 행만(sync 기록, AC 결과, 커밋, 계획과 다른 점 12개 요약, 소유자 웹 검토와 넘긴 일, 알려진 한계)"
+  acceptance.md: "완료 정의 뒤 sync 주석 8줄(AC 결과, RED 증거, OD 결정, 웹 검토로 본 AC, 웹 검토 수정, 범위 밖 발견과 넘긴 일, 알려진 한계, 실기기 미확인)"
+changelog_entry_position: not-applicable   # 저장소에 CHANGELOG.md 없음. 사용자에게 보이는 변화는 README「대화로 부탁하기」에 적음
+mx_scan: skipped   # 문서만 바꾼 sync. run이 단 @MX 표지는 그대로
+divergence:
+  planned_vs_changed_files: "git diff --name-status ef52458..8026b9e (.moai 제외) -> 28개(추가 7, 고침 21) = plan §B 27개(final/run_files.txt와 같음) + 웹 검토 수정의 app/test/assistant_test.dart(PRESERVE 시험, 기다림 칩 단언 둘). 그 밖의 계획 밖 파일 0. git diff --stat ef52458..8026b9e 전체는 35개(.moai/specs 7개 포함, 5536 더함, 114 뺌)"
+  protected_paths: "server 변경 0, pubspec.yaml·package.json 변경 0, packages/kolbi_ui 변경 0(final/diff_forbidden.txt 빈 출력, sync 때 git diff로 다시 확인)"
+  plan_deviations:   # 전문은 §E.2 "계획과 다른 점" 1~12
+    - "1 chat_test.dart:603(AC-018 표)을 M2 대신 M1에서 고침(M1 문장 바꿈이 그 시험을 깨므로)"
+    - "2 알림 띠 규칙 일부(비서가 지금 화면이면 띠 없음, 승인 ID별 컨트롤러, 머리 승인의 띠 닫기, 다시 판정)와 assistantLocation을 M4에서 M2로 앞당김"
+    - "3 '그 승인 요청은 이미 끝났어요'는 openApprovalInChat이 대화 제어기 say로 바로 남김. 초점 승인 알림은 takeAnnounce() 한 번 쓰는 표시"
+    - "4 손잡이: 셸 chat_cards.dart의 ChatApprovalLink·ChatApprovalTarget, ApprovalCard 선택 인자 이름 link(계획은 handle), leadingQuickReply는 (label, text, key) 레코드"
+    - "5 대화 승인 카드 [자세히 보기]는 셸 등록부가 넘기는 onDetail로 엶(chat_test.dart:818 openTask 단언 때문)"
+    - "6 만료 요약은 Future.microtask로 미룸(provider 재계산 중 제어기를 바꾸지 않으려고)"
+    - "7 대화 승인이 있으면 대화 기록이 없어도 비서를 글 방식으로 엶"
+    - "8 AC-015 (2)는 접수 응답의 부탁 문장으로 읽기 표시를 만들어 단언"
+    - "9 셸 chat_cards.dart·chat_approvals.dart가 conversation.dart를 가져옴(순환 import, architecture_test.dart 통과)"
+    - "10 시험 보정: 비서 말은 제어기 상태로 셈, 동작 단추가 있는 SnackBar는 저절로 닫히지 않아 두 시험에서 직접 닫음"
+    - "11 approval_card.dart·approval_listener.dart는 손으로 서식을 맞춤(기준 커밋이 dart format 결과와 다름)"
+    - "12 웹 검토: chat_thread.dart(PRESERVE) 자리의 ResponsiveBody에 shrinkHeight: true, ChatInputArea.statusLabel null 허용, assistant_test.dart 단언 둘"
+  test_notes:
+    - "M1은 시험 먼저(red/m1_core_red.txt). M2~M5는 red/m*_app_red.txt에 실패 수를 적었고, 앞 마일스톤 코드로 이미 통과한 시험은 §E.2 'RED 증거'에 적음. 웹 검토 수정은 red/web-review-approval-slot.txt(간격 140.55, 기대 < 1)와 red/web-review-status-chip.txt(기다림에서 칩 1개)"
+owner_decisions:
+  - "OD-3 2026-11-29, OD-1 (C) 말로도 확정·OD-8 (B) 금액 칩·OD-9 (A) 화면만 가림·OD-10 (B) 밑줄 구분 기호, 나머지 권장 기본값(2026-11-30 소유자, spec HISTORY 0.1.1)"
+  - "plan-audit: review-1 FAIL 0.84 -> 0.1.2, review-2 FAIL 0.87 -> 0.1.3, review-3 PASS-with-debt 0.90 -> 0.1.4"
+  - "웹 검토(2026-11-30): 기다리는 상태의 상태 칩을 숨김(소유자 요청, 421ef79)"
+  - "웹 검토(2026-11-30): 예약·사람 대상 부탁이 바로 걸리는 동작은 지금 그대로 두고, 이 SPEC 바로 뒤 새 SPEC으로 예약 통화와 사람 대상(기기 연락처, 없으면 번호를 물음)을 다룸. 서버 변경 허용"
+  - "웹 검토(2026-11-30): 참고 이미지에 따른 대화 화면 시각 재설계를 다음 SPEC으로 요청(넘김만)"
+  - "서버 다루기: run·sync는 server/.env를 읽지 않음. sync는 서버를 띄우거나 멈추지 않음. 소유자 웹 검토의 연습 서버는 오케스트레이터가 다룸"
+owner_screen_review:   # 2026-11-30, 소유자가 웹 빌드와 연습 서버로 봄, 브라우저 1456x839
+  - note: "대화 속 확인 카드에서 통화가 시작됨. 통화 글이 [통화 끊기]와 함께 대화 안에 보임. 승인 카드가 '지금 할 일' 자리에 옴"
+    decision: "동작 확인(REQ-001, REQ-008, AC-001, AC-008)"
+  - note: "글로 보낸 '승인'으로 승인됨. 요약 '승인 요청에 답했어요(승인)'과 되읽기 줄이 남음. 통화가 끝나면 '통화 글 보기 (14줄)'로 접힘. 기기 저장에는 요약 approvalApproved만 있고 질문·통화 글이 없음"
+    decision: "동작 확인(REQ-005, REQ-008, REQ-014, AC-005, AC-008, AC-014)"
+  - note: "입력줄 위 '기다리고 있어요' 칩이 기다리는 상태에도 보임"
+    decision: "소유자 요청으로 숨김. 듣는 중·처리 중·글로 보낸 부탁을 보내는 중에만 칩(assistant_screen.dart _chipLabel, chat_thread.dart ChatInputArea.statusLabel null 허용). 상태 알림은 그대로. 421ef79"
+  - note: "승인 카드가 대화 영역 위쪽에 그려져 진행 상태 카드를 덮고 입력줄과 사이가 크게 빔(오케스트레이터 발견)"
+    decision: "'지금 할 일' 자리의 ResponsiveBody에 shrinkHeight: true(chat_thread.dart). 브라우저에서 다시 확인: 카운트다운 카드와 승인 카드가 입력줄 바로 위에 붙음. 421ef79"
+  - note: "'내일 오전 10시에 단무지에게 모닝콜해줘'가 바로 걸림: 장소 검색 '단무지' -> 사용자가 연습 장소를 고름 -> 자동 진행 5초 카운트다운"
+    decision: "이 SPEC 범위 밖. 지금 동작 유지(알려진 한계). 이 SPEC 바로 뒤 새 SPEC: 예약 통화와 사람 대상(기기 연락처, 없으면 번호를 물음), 서버 변경 허용"
+  - note: "참고 이미지에 따른 대화 화면 시각 재설계 요청"
+    decision: "다음 SPEC으로 넘김(이 SPEC에서는 기록만)"
+known_limits:
+  - "브라우저에서 한글 입력기 상태로 Enter를 누르면 '승인'이 보내지지 않음(보내기 단추는 됨). 원인 미확인(입력기 조합 상태와 Enter 처리로 짐작만 함)"
+  - "동작 단추가 있는 띠(SnackBar)는 현재 Flutter에서 저절로 닫히지 않음(§E.2 다른 점 10, 남은 위험 첫 줄)"
+  - "말 승인 오인식으로 결제가 승인될 수 있음(OD-1 (C), acceptance 잔여 위험)"
+  - "카드 번호는 화면에서만 가림. 접수 문장과 통화 목표는 원문으로 서버·통화 AI에 감(OD-9 (A))"
+  - "옛 앱으로 내리면 새 요약 틀 넷(approvalApproved·approvalRejected·approvalExpired·hungUp)을 읽지 못해 버림"
+  - "예약·사람 대상 부탁('내일 오전 10시에 단무지에게 모닝콜해줘')은 예약 없이 장소 검색과 자동 진행으로 바로 걸림(다음 SPEC)"
+  - "밝은 승인 카드가 어두운 대화 위에 놓임(통화 중 화면과 같은 선택)"
+debt_carried:
+  - "실기기(iOS·Android)의 단호한 알림, 화면 낭독기 동작 미확인(위젯 시험과 웹 검토만)"
+  - "AC-014의 '다시 켠 뒤'는 저장소 값으로 단언(앱을 실제로 다시 띄우는 시험 없음)"
+  - "421ef79 뒤 커버리지는 다시 재지 않음"
+handoff:
+  - "다음 SPEC(이 SPEC 바로 뒤, 소유자 결정 2026-11-30): 예약 통화와 사람 대상(기기 연락처, 없으면 번호를 물음), 서버 변경 허용"
+  - "다음 SPEC: 참고 이미지에 따른 대화 화면 시각 재설계"
+  - "한글 입력기 Enter 보내기 원인 조사"
+owner_checks_pending: ["실기기에서 승인 카드의 단호한 알림과 화면 낭독기 동작", "[거절]·말 거절·금액 칩·[통화 끊기]를 웹이나 실기기에서 직접 눌러 보기(이번 웹 검토 기록에 없음)", "알림 띠 [답하기]와 업무 탭 승인 행이 대화로 가는 이동을 화면으로 보기"]
+docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,dependencies,data-flow,entry-points}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", "docs/product/11_ARCHITECTURE.md", "docs/product/12_IMPLEMENTATION_PLAN.md", "README.md"]
+```
+
 ## §F Phase 4 Mode Selection
 
 - 입력: Tier L, 파일 27개, 도메인 셋(`kolbi_core` 순수 함수, 앱 기능 넷), Dart 코드 중심, 파일 사이 의존이 큼(셸 provider ↔ 비서 화면 ↔ 통화 카드), 병렬 이득 낮음(코드 작업).
