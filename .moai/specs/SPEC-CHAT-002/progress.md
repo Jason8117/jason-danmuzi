@@ -45,3 +45,185 @@ committed: true
   - 반영한 N: N1(공백 없는 날짜 범위·빗금 전화번호 둘·공백 띄운 전화번호 둘·전각 꼴을 잔여 위험과 design §3.4에 적음, 규칙은 그대로), N2(띠를 승인 ID별 컨트롤러와 `onVisible` 판정으로 그 띠만 닫음, `hideCurrentSnackBar()` 안 씀), N3(앱 시작 때 대화 제어기가 만들어짐을 plan §A.7에 적고 `chat_storage_test.dart:786-881`을 run M1 확인 목록에), N4(AC 공통 문단에 `settle` 0.8초, AC-005 (6)은 `tester.pump()`만), N5(0줄이면 묶음 없음, AC-008), N8(AC-009·AC-018 표에 "새 묶음").
   - 두고 간 N: N6(조건 칸이 가득 차 입력칸에 되돌린 문장은 `_seenApprovalId`를 적지 않음) — 그 문장은 조건 칸 갈래라 승인 말일 수 없어 안전 영향이 없고 기록만 함. N7("승인 없음" 문장을 비대화 승인이 띠로 떠 있을 때 달리 말하기) — 동작 변화가 없는 문구 개선인데 `chatCommandFor`에 승인 대기 정보를 더 넘겨야 하고 기존 시험 문장(`chat_test.dart:603`)도 갈래가 생겨, 띠가 바로 보이는 상황이라 이번에는 넣지 않음.
   - 요구사항 19개, 인수 기준 19개, 파일 27개 그대로. plan_status는 audit-ready.
+
+## §E.2 Run-phase Evidence
+
+### 사전 확인과 기준선(2026-11-30)
+
+- 작업 트리 `wt-chat-002`, 가지 `feat/SPEC-CHAT-002`, 시작 커밋 `ffb5d35`(계획 커밋 다섯 개, 기준 `ef52458` 위). 방법론은 TDD(manager-develop, cycle_type=tdd). `git status --short` 빈 출력.
+- 기준선(출력 전문은 `.moai/state/verify/SPEC-CHAT-002/baseline/`):
+  - `cd app && flutter --suppress-analytics test` → `00:36 +294: All tests passed!`, exit 0
+  - `cd app && flutter --suppress-analytics analyze` → `1 issue found`(info `use_null_aware_elements`, `test/support/fakes.dart:54:5`)
+  - `cd packages/kolbi_core && dart test` → `00:01 +174: All tests passed!`
+  - `cd packages/kolbi_ui && flutter --suppress-analytics test` → `00:08 +75: All tests passed!`
+  - `npm --prefix server test` → `Test Files 23 passed (23)`, `Tests 469 passed (469)`, exit 0
+- AC-018의 "그대로 통과 예상" 시험을 실행으로 확인했다(`baseline/m1_confirmation.txt`, `+8: All tests passed!`): `chat_storage_test.dart`의 "AC-003: a task's transcript and approval are never stored"(`:599-621`), "AC-004: the bubble shows the masked value at once; the server got the original"(`:623-636`), "AC-008" 보존 시험 넷(`:786-881`), `chat_test.dart`의 "follows its own task over the live channel and opens the detail"(`:657-709`). `ApprovalListener`가 대화 승인 대기열을 듣게 된 M4 뒤에도 같은 묶음이 `+8: All tests passed!`(`red/m4_confirmation_after.txt`)라 blocker는 없었다.
+
+### 마일스톤과 커밋
+
+| 마일스톤 | 커밋 | 내용 |
+|---|---|---|
+| M1 | `135a87a` | `kolbi_core` `chat_approval.dart`(대기열, 승인 명령 규칙과 승인 말 규칙, `spokenApproveGate`, 금액 읽기와 칩 문구), `SummaryKind` 넷, 승인 없음 문장과 `liveCall`·`ChatAskReason.hangUp`, 밑줄 구분 기호, `maskCardNumbersForDisplay`. `chat_test.dart:603` 문장. spec.md `status: draft → in-progress` |
+| M2 | `697a176` | 셸 대기열·초점·`chatLiveCallProvider`, 등록부 승인 카드 자리(`ChatApprovalLink`), `ChatApprovalCard`, `ApprovalCard` 선택 인자, 비서 화면의 자리 우선·첫 표시 소비·승인 갈래·2초 타이머·입력 시작 머리·단호한 알림·만료 요약·되읽기 줄, 대화 제어기 요약과 `spokenEchoes`, `ChatThread.afterEntry`, 알림 띠의 대화 승인 생략과 띠 수명 |
+| M3 | `1ceb8b9` | `ChatCallTranscript`, 진행 상태 카드의 묶음과 [통화 끊기], 등록부 `onHungUp`, 비서 화면의 `liveCall` 넘김 |
+| M4 | `514abd7` | `openAssistantForApproval`, `openApprovalInChat`, 띠 [답하기]와 업무 탭 승인 행 → 대화, AC-018 표의 `live_call_test.dart` (4)(5)와 `shell_test.dart` (5) |
+| M5 | `d5022be` | 카운트다운·확인 카드의 카드 번호 표시 가림과 안내 줄, AC-015·AC-016·AC-017 시험 |
+
+### RED 증거(정직하게 적음)
+
+모든 마일스톤에서 시험을 먼저 쓰고 구현 전에 돌렸다. 출력 전문은 `.moai/state/verify/SPEC-CHAT-002/red/`.
+
+- M1 `red/m1_core_red.txt`: 컴파일 실패(`Type 'ChatApprovalItem' not found` 등, `+0 -3`). 처음 실행에서 시험 도우미의 `CallTask(isSimulated:)` 누락도 함께 드러나 시험 쪽을 고쳤다. 구현 뒤 `red/m1_core_green.txt` `+286`.
+- M2 `red/m2_app_red.txt`: 컴파일 실패(`chat_approval_card.dart` 없음). 구현 뒤 두 가지 돌연변이로 시험이 실제로 잡는지 확인했다.
+  - `red/m2_mutation_gate_off.txt`: `settled`·`sameAsSeen`을 늘 참으로 바꾸면 AC-005 시험 넷이 실패(`+9 -4`).
+  - `red/m2_mutation_no_claim.txt`: 승인 카드가 자리를 가진 동안의 첫 표시 소비를 빼면 AC-002 시험 둘이 실패(`+5 -2`).
+- M3 `red/m3_app_red.txt`: `+3 -5`. 미리 통과한 셋은 "끝난 통화에는 단추 없음", "통화 글은 저장하지 않음", "대화 통화가 없으면 '지금 진행 중인 통화가 없어요'"로, 앞의 둘은 고치기 전 코드에도 해당 화면 요소가 없어서이고 셋째는 M1의 `liveCall` 기본값(`false`)이 이미 그 답을 내서다.
+- M4 `red/m4_app_red.txt`: `+45 -10`. 띠 생략·띠 수명 시험(AC-011 넷)과 AC-013 [자세히 보기]는 M2에서 이미 구현되어 통과했다(아래 "계획과 다른 점" 2, 5).
+- M5 `red/m5_app_red.txt`: `+4 -2`. 실패한 것은 AC-015 표시 가림 둘. AC-015의 날짜·전화번호 시험, AC-016(밑줄은 M1), AC-017 지침·360×640 시험은 앞 마일스톤 코드로 이미 통과했다.
+
+### AC 결과표
+
+시험 파일: 앱 `app/test/chat_approval_test.dart`(이하 A), `app/test/chat_call_test.dart`(이하 C), core `packages/kolbi_core/test/chat_approval_rules_test.dart`(이하 R), `chat_commands_test.dart`(이하 CC), `chat_store_test.dart`(이하 S).
+
+| AC | 결과 | 시험 |
+|---|---|---|
+| AC-001 | PASS | A "AC-001: a chat task's approval shows the whole card", "AC-001: oldest first, one waiting line; the next comes when it ends"(조건 칸이 다음 승인으로 넘어가지 않음 포함), "AC-001: another task's approval does not come by itself (OD-4 (A))", "AC-001: answered elsewhere, the card goes", R "chatApprovalQueue (AC-001)" 5개 |
+| AC-002 | PASS | A "AC-002: a counting countdown stops; it comes back paused and never counts by itself", "AC-002: a countdown made under the approval card starts paused", "AC-002: a place card made under the approval card never searches or picks", "AC-002: a create request out when the approval comes still lands". 빈 대화에서 승인만 있을 때의 대화 배치는 A "AC-010: [답하기] on today opens the assistant on that approval"(대화 기록 없음) |
+| AC-003 | PASS | A "AC-003: a chip, then [승인]; [거절] with nothing", "AC-003: everything is disabled while sending; a second tap sends nothing", "AC-003: a 409 keeps the card and the condition; no summary" |
+| AC-004 | PASS | A "AC-004: expiry leaves one summary and sends nothing", "AC-004: expired while the assistant was closed: no summary", "AC-004: the chat card passes its clock; 30 s and 10 s are read once each" |
+| AC-005 | PASS | A "AC-005: \"승인\" after 3 s presses [승인] with the condition; the echo shows once, not stored", "AC-005: each spoken-rule sentence approves exactly once", "AC-005: agreement, question marks and \"승인하자\" never approve", "AC-005: conditions and negations go to the field", "AC-005: two approvals, too soon, sending: nothing; 2 s pass, then one", "AC-005: a sentence begun on A never approves B", "AC-005: spoken: listening began on A, the final words come on B", "AC-005: covered by the plan card, the menu sheet or the background: the 2 s start again", "AC-005: a 409 leaves no summary and no echo", R "spoken approval rule (AC-005, design.md §5.1)", "chatApprovalCommandFor" 40줄 표, "spokenApproveGate" 6줄 |
+| AC-006 | PASS | A "AC-006: \"거절\" by text and voice; sending; asked back", "AC-006: without an approval card \"승인\"/\"거절\" have nothing to answer", R 표의 거절·되묻기 줄과 "거절하고 다른 데 찾아 줘" |
+| AC-007 | PASS | A "AC-007: another sentence goes to the field, never to intake or the record", "AC-007: a full field sends the sentence back to the input" |
+| AC-008 | PASS | C "planning: none; on a call: the last 3, all, then 3 again", "a new line shows and is not announced; the status text stays single", "after the call: one folded line that opens; no \"(0줄)\" button", "the transcript is never stored" |
+| AC-009 | PASS | C "one cancel, no dialog, disabled while sending, one summary", "an ended call has no button", "\"끊어\" by text and voice only answers"(승인 카드 갈래 포함), "no chat call: \"지금 진행 중인 통화가 없어요\"; the confirm card stays", CC "hang-up words (SPEC-CHAT-002 AC-009)" 12줄 |
+| AC-010 | PASS | A "AC-010: [답하기] on today opens the assistant on that approval", "AC-010: from another task's screen, it closes first", "AC-010: the opened one goes first, the chat one waits", "AC-010: an approval that ended before [답하기]", "AC-010: the focus is the pair: B on the same task is not the focus", `live_call_test.dart` "approval alerts from the live and assistant screens" (4), `shell_test.dart` "opening a task switches to the tasks tab" (5) |
+| AC-011 | PASS | A "AC-011: open assistant: no banner for a chat approval, one for another task", "AC-011: with the plan card over the assistant, [답하기] closes it", "AC-011: opened by its button, the head's banner closes; another stays", "AC-011: skipped while open, the banner comes once the assistant closes", `live_call_test.dart` (5)와 같은 시험의 같은 업무 띠 없음 단언(그대로) |
+| AC-012 | PASS | A "AC-012: the tasks tab's in-call approval row opens the conversation"(통화 중 승인 행 → 대화, `awaiting_approval` 행 → 업무 상세). 오늘 화면 행은 `shell_test.dart`·`approval_flow_test.dart` 수정 없이 통과 |
+| AC-013 | PASS | A "AC-013: [자세히 보기] on the approval card opens the task screen", 수정하지 않은 `chat_test.dart`(진행 상태 카드 [자세히 보기]), `live_call_test.dart` AC-011 (1)~(3)·AC-012, `approval_card_test.dart`, `approval_flow_test.dart` 통과 |
+| AC-014 | PASS | A "AC-014: what stays after a restart is the fixed summary only"(저장 값에 질문·금액·조건·통화 글·칩 문구·승인 ID 없음, `{"template":"approvalApproved"}`만), A AC-005 첫 시험의 저장 단언(되읽기 줄·질문 없음, 요약과 사용자 말 "승인" 있음), C "the transcript is never stored"와 끊기 요약(`hungUp`), CC "approval and hang-up summaries (SPEC-CHAT-002)"(왕복과 `sanitizeForStorage` 불변, `targetName` 없음) |
+| AC-015 | PASS | A "AC-015: the countdown hides the card number; the server gets the original", "AC-015: the confirm card hides it when read, shows it when edited, sends it as is", "AC-015: dates and phone numbers stay readable, without the notice", S "maskCardNumbersForDisplay (SPEC-CHAT-002 AC-015)" 12줄, 수정하지 않은 `chat_storage_test.dart` "AC-004: …the server got the original" 통과 |
+| AC-016 | PASS | S "maskForStorage (AC-004)"의 밑줄 줄과 기존 19줄, A "AC-016: a stored underscore number is not masked again; new lines are" |
+| AC-017 | PASS | A "AC-017: one assertive line per approval; reopening does not repeat it"(카드는 살아 있는 영역 아님), "AC-010: [답하기] on today…"의 초점 알림 하나, "AC-017: the approval card and the call bundle meet the four guidelines", "AC-017: 360x640 at x2: no overflow, both buttons reachable, the input on screen", C "a new line shows and is not announced…" |
+| AC-018 | PASS | 서버·의존·`kolbi_ui` diff 빈 출력, 전체 회귀 통과(아래). 바뀐 기존 시험 파일은 AC-018 표의 다섯(`chat_test.dart`, `live_call_test.dart`, `shell_test.dart`, `chat_commands_test.dart`, `chat_store_test.dart`)뿐 |
+| AC-019 | PASS | A "AC-019: the amount chip comes first and only fills the field", "AC-019: no amount, or two: no chip", R "approvalAmountFor and approvalAmountLabel (AC-019, design.md §3.3)" 26줄과 문구. 업무 상세·통화 중 화면은 `ApprovalCard`의 `leadingQuickReply` 기본값(`null`)이라 칩이 없고 그 화면 시험은 수정 없이 통과 |
+
+합계 19/19 PASS.
+
+### 계획과 다른 점
+
+1. `chat_test.dart:603`(AC-018 표)을 M2 대신 M1에서 고쳤다. M1의 core 문장 바꿈이 그 시험을 깨므로, 커밋마다 전체 시험이 통과하도록 같은 커밋에 넣었다.
+2. 알림 띠 규칙 일부를 M4에서 M2로 앞당겼다: 비서가 지금 화면일 때 대화 승인의 띠를 띄우지 않음(알린 것으로 치지 않음), 승인 ID별 컨트롤러, 비서가 지금 화면이 되면 머리 승인의 띠를 닫음, 위치·대기열이 바뀌면 다시 판정. M2 위젯 시험에서 떠 있는 띠가 보내기 단추를 덮어 누름이 [답하기]로 가는 일이 생겼기 때문이다. 그래서 `navigation.dart`의 `assistantLocation`도 M2에 들어갔다. [답하기]·업무 탭 이동과 `openAssistantForApproval`은 계획대로 M4.
+3. "그 승인 요청은 이미 끝났어요"는 셸의 `takeEndedNotice()` 표시 대신 `openApprovalInChat`이 대화 제어기의 `say`로 바로 남긴다. 비서가 이미 열려 있든 닫혀 있든 한 번만 남고 정해진 비서 말이라 저장해도 된다. 초점 승인의 단호한 알림은 초점 제어기의 `takeAnnounce()` 한 번 쓰는 표시로 처리했다.
+4. 승인 카드 손잡이의 이름과 모양: 셸 `chat_cards.dart`에 `ChatApprovalLink`(비서가 가짐)와 `ChatApprovalTarget`(카드 상태가 구현)을 두고, `ApprovalCard`의 선택 인자 이름은 `link`다(계획은 `handle`). 기능끼리 가져오지 않으려면 손잡이 형식이 셸에 있어야 해서다. `leadingQuickReply`는 `(label, text)`에 `key`를 더한 레코드다(`chat-approval-amount` 키를 위해).
+5. 대화 승인 카드의 [자세히 보기]는 카드가 `openTask`를 직접 부르지 않고 셸 등록부가 넘기는 `onDetail`로 연다. 기존 시험 `chat_test.dart:818`("chat 폴더에서 `openTask`는 `task_status_card.dart`만")이 AC-018 표 밖이라 고칠 수 없어서다.
+6. 만료 요약은 대기열 알림 안에서 바로 쓰지 않고 `Future.microtask`로 미룬다. provider가 다시 계산되는 중에 대화 제어기를 바꾸지 않기 위해서다.
+7. 비서를 열 때 대화 승인이 있으면 대화 기록이 없어도 글 방식으로 시작한다(듣기를 저절로 시작하지 않음). 계획에 적히지 않은 세부다.
+8. AC-015 (2): 확인 카드는 한 번 연 고치기 칸을 닫는 동작이 없어서 "사용자가 적은 뒤 읽기 표시로 돌아옴"을 그대로 재현할 수 없다. 접수 응답의 부탁 문장으로 읽기 표시를 만들고, 읽기 표시는 가려지고, 고치기 칸은 원문이며, [이대로 시작]의 `goal`은 원문임을 단언했다.
+9. 셸의 `chat_cards.dart`와 `chat_approvals.dart`가 비서 기능의 `conversation.dart`를 가져온다(`conversation.dart`도 `chat_cards.dart`를 가져오는 순환 import). 셸이 기능을 가져오는 것은 이미 있는 구조이고 `architecture_test.dart`는 통과한다.
+10. 시험 보정: 대화 목록은 게으르게 그려지므로 비서 말 문장은 화면 찾기 대신 대화 제어기 상태로 셌다. 현재 Flutter의 `SnackBar`는 동작 단추가 있으면 저절로 사라지지 않아(`persist`), 시험 두 곳에서 사용자가 띠를 치우는 것처럼 직접 닫았다(타이머 시험 하나, 초점 순서 시험 하나).
+11. 서식: `approval_card.dart`와 `approval_listener.dart`는 기준 커밋에서 `dart format` 결과와 달라(줄 폭 120) 서식을 돌리지 않고 손으로 맞췄다. 나머지 고친 파일과 새 파일은 `dart format`으로 맞췄고 무관한 줄은 바뀌지 않았다.
+
+### 최종 검증(HEAD `d5022be`, 출력 전문 `.moai/state/verify/SPEC-CHAT-002/final/`)
+
+```
+$ cd app && flutter --suppress-analytics test
+00:32 +350: All tests passed!
+exit=0
+
+$ cd app && flutter --suppress-analytics analyze
+   info • Use the null-aware marker '?' rather than a null check via an 'if'. Try using '?' • test/support/fakes.dart:54:5 • use_null_aware_elements
+1 issue found. (ran in 1.8s)
+
+$ cd packages/kolbi_core && dart test
+00:01 +286: All tests passed!
+exit=0
+
+$ cd packages/kolbi_core && dart analyze
+No issues found!
+
+$ cd packages/kolbi_ui && flutter --suppress-analytics test
+00:03 +75: All tests passed!
+exit=0
+
+$ npm --prefix server test
+ Test Files  23 passed (23)
+      Tests  469 passed (469)
+exit=0
+
+$ git diff --stat ef52458..HEAD -- server '*pubspec.yaml' '*package.json' packages/kolbi_ui
+(빈 출력)
+
+$ grep -rn "\.create(" app/lib/features/calls/presentation/chat
+app/lib/features/calls/presentation/chat/chat_call_start.dart:38:    final created = await calls.create(request(settings));
+```
+
+- 앱 시험 294 → 350(+56: `chat_approval_test.dart` 48, `chat_call_test.dart` 8), core 174 → 286(+112), kolbi_ui·서버 그대로. analyze는 기준선의 1건뿐(새 경고 없음).
+- 실행 단계에서 바뀐 파일은 27개로 `plan.md` §B 목록과 같다(`final/run_files.txt`).
+- 범위(coverage, 줄 기준): `cd app && flutter test --coverage`(전체), `cd packages/kolbi_core && flutter test --coverage test/chat_approval_rules_test.dart test/chat_commands_test.dart test/chat_store_test.dart`의 `lcov.info`를 파일별로 셈(`final/coverage.txt`).
+
+| 파일 | 줄 범위 |
+|---|---|
+| `packages/kolbi_core/lib/src/chat/chat_approval.dart` | 121/121 = 100.0% |
+| `packages/kolbi_core/lib/src/chat/chat_commands.dart` | 89/89 = 100.0% |
+| `packages/kolbi_core/lib/src/chat/chat_entries.dart` | 92/98 = 93.9% |
+| `packages/kolbi_core/lib/src/chat/chat_retention.dart` | 67/67 = 100.0% |
+| `app/lib/shell/chat_approvals.dart` | 42/42 = 100.0% |
+| `app/lib/shell/chat_cards.dart` | 45/51 = 88.2%(파일 전체) |
+| `app/lib/shell/navigation.dart` | 52/55 = 94.5%(파일 전체) |
+| `app/lib/features/calls/presentation/chat/chat_approval_card.dart` | 38/38 = 100.0% |
+| `app/lib/features/calls/presentation/chat/chat_call_transcript.dart` | 37/37 = 100.0% |
+| `app/lib/features/calls/presentation/chat/task_status_card.dart` | 61/61 = 100.0% |
+| `app/lib/features/calls/presentation/widgets/approval_card.dart` | 114/118 = 96.6%(파일 전체) |
+| `app/lib/features/calls/presentation/approval_listener.dart` | 51/51 = 100.0% |
+| `app/lib/features/calls/presentation/chat/countdown_card.dart` | 189/189 = 100.0% |
+| `app/lib/features/calls/presentation/chat/confirm_card.dart` | 187/202 = 92.6%(파일 전체) |
+| `app/lib/features/inbox/inbox_screen.dart` | 76/78 = 97.4%(파일 전체) |
+| `app/lib/features/assistant/assistant_screen.dart` | 488/504 = 96.8%(파일 전체) |
+| `app/lib/features/assistant/conversation.dart` | 110/113 = 97.3%(파일 전체) |
+| `app/lib/features/assistant/chat_thread.dart` | 149/151 = 98.7%(파일 전체) |
+
+### 확인하지 못한 것
+
+- AC-014의 "다시 켠 뒤"는 저장소 값(다시 켤 때 읽는 값)으로 단언했고, 승인·통화 글·끊기를 한 시험에서 모두 거친 뒤 앱을 실제로 다시 띄우는 시험은 쓰지 않았다. 다시 켠 뒤 승인 카드가 스냅숏에서 그려지는 것은 저장된 진행 상태 항목과 스냅숏으로 시작하는 모든 A 시험이 같은 경로를 지난다.
+- 웹 빌드와 실기기(iOS·Android)는 돌리지 않았다. 개발 서버는 띄우지 않았고 `server/.env`는 읽지 않았다.
+
+### 남은 위험(웹 검토 때 볼 것)
+
+- 띠가 사라지지 않음: 동작 단추가 있는 `SnackBar`는 현재 Flutter에서 저절로 닫히지 않는다. 비서 위에 계획 카드가 덮인 동안 뜬 대화 승인의 띠는, 그 승인이 머리가 아니게 되면(만료 등) 비서로 돌아와도 닫히지 않고 입력줄을 덮을 수 있다(REQ-011은 머리 승인의 띠만 닫음).
+- 앱 시작 때 대화 제어기 생성: `ApprovalListener`가 대화 승인 대기열을 들으므로 대화 기록을 앱 시작 때 읽는다(보존 기간 지우기 포함). 시험상 차이는 없었다.
+- 말 승인(OD-1 (C)): 받아쓰기 오인식으로 승인 말 규칙의 문장이 나오면 결제가 승인될 수 있다. 앱은 정해진 말·물음표 없음·대화 승인 하나·머리로 2초·입력 시작 때의 머리와 같음·되읽기로 줄일 뿐이다.
+- 밝은 승인 카드가 어두운 대화 위에 놓인다(통화 중 화면과 같은 선택). 360×640·2.0에서 카드 몸통 스크롤로 버튼에 닿는 것은 시험했지만 실제 모양은 웹에서 볼 것.
+- 표시 가림의 한계(공백 없는 날짜 범위, 빗금·공백으로 이은 전화번호 둘, 전각 날짜)와 서버로 가는 원문 카드 번호(OD-9 (A))는 `acceptance.md` 잔여 위험 그대로다.
+- 옛 앱으로 내리면 새 요약 틀 넷은 읽지 못해 버려진다.
+- 실기기의 단호한 알림 동작은 위젯 시험이 지나지 않는다.
+
+## §E.3 Run-phase Audit-Ready Signal
+
+```yaml
+run_status: audit-ready
+run_complete_at: 2026-11-30
+base_sha: ef52458
+plan_head_sha: ffb5d35
+head_sha: d5022be   # 이 문서 커밋 직전의 마지막 코드 커밋
+commits: [135a87a, 697a176, 1ceb8b9, 514abd7, d5022be]
+ac_pass: 19/19
+app_tests: "+350 All tests passed"     # 기준 +294
+core_tests: "+286 All tests passed"    # 기준 +174
+kolbi_ui_tests: "+75 All tests passed"
+server_tests: "469 passed (23 files)"
+analyze: "1 issue (baseline info, test/support/fakes.dart:54:5); kolbi_core no issues"
+server_diff: empty
+dependency_change: none
+kolbi_ui_diff: empty
+create_gate: "app/lib/features/calls/presentation/chat/chat_call_start.dart:38 only"
+files_changed: 27   # plan.md §B와 같음 (새 파일 7, 고침 20)
+evidence: .moai/state/verify/SPEC-CHAT-002/{baseline,red,final}/
+deviations: 11      # §E.2 "계획과 다른 점"
+```
+
+## §F Phase 4 Mode Selection
+
+- 입력: Tier L, 파일 27개, 도메인 셋(`kolbi_core` 순수 함수, 앱 기능 넷), Dart 코드 중심, 파일 사이 의존이 큼(셸 provider ↔ 비서 화면 ↔ 통화 카드), 병렬 이득 낮음(코드 작업).
+- 평가: `direct` 아님(여러 파일의 의미 있는 변경), `fanout` 아님(연구가 아닌 코드 작업), `sweep` 아님(한 가지 기계적 변환이 아님), `serial` 선택.
+- Decision: serial (Tier L, coding-heavy, single manager-develop)
+- 까닭: 마일스톤이 앞 마일스톤의 provider와 손잡이에 기대고, 같은 파일(`assistant_screen.dart`, `approval_listener.dart`, `chat_approval_test.dart`)을 여러 마일스톤이 고치므로 하나씩 순서대로 진행했다.
