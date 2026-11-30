@@ -237,13 +237,19 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   }
 
   /// A decision on the slot's approval was accepted: its summary, and the read-back for a spoken approval.
-  void _onApprovalDecided(String approvalId, bool approve) {
+  /// [chat] is captured while the card is built, so the summary still lands when the assistant closed while
+  /// the answer was being sent (sync audit 1 S1); only the announcement needs the screen.
+  void _onApprovalDecided(
+    ConversationController chat,
+    String approvalId,
+    bool approve,
+  ) {
     final echo = _spokenEcho;
     _spokenEcho = null;
     final line = approve && echo != null && echo.approvalId == approvalId
         ? echo.text
         : null;
-    _chat.approvalAnswered(approve, spokenEcho: line);
+    chat.approvalAnswered(approve, spokenEcho: line);
     if (line != null && mounted) {
       SemanticsService.sendAnnouncement(
         View.of(context),
@@ -305,7 +311,10 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         chat.said(text, spoken: spoken);
         chat.say(answer);
       case NotApprovalCommand():
-        if (_approvalLink.appendCondition(text)) {
+        if (_approvalLink.busy) {
+          chat.say(SpokenApproveGate.busy.text!);
+          restore = text;
+        } else if (_approvalLink.appendCondition(text)) {
           chat.say('조건 칸에 옮겼어요. [승인]이나 [거절]을 눌러 주세요');
         } else {
           chat.say('조건 칸이 가득 찼어요');
@@ -748,6 +757,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     final view = chat.pendingView;
     Widget? card;
     if (queue.firstOrNull case final head?) {
+      final controller = _chat;
       // SPEC-CHAT-002 REQ-002: the approval card holds the slot; the pending card stays in the controller, and
       // one that was never drawn spends its first presentation now, so it later starts paused / without a
       // search (design.md §2).
@@ -760,7 +770,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
           item: head,
           waiting: queue.length - 1,
           link: _approvalLink,
-          onDecided: (approve) => _onApprovalDecided(head.approval.id, approve),
+          onDecided: (approve) =>
+              _onApprovalDecided(controller, head.approval.id, approve),
         ),
       );
     } else if (view != null) {
