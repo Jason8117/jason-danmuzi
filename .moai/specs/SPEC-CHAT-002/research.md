@@ -1,4 +1,4 @@
-# SPEC-CHAT-002 조사 (0.1.0)
+# SPEC-CHAT-002 조사 (0.1.1)
 
 모든 줄 번호는 `ef52458`(SPEC-CHAT-004 병합 직후 main) 작업 트리에서 직접 읽어 맞췄다. 서버 코드는 참고로만 읽었고 바꾸지 않는다. `server/.env`는 읽지 않았다.
 
@@ -14,7 +14,8 @@
 
 ## R2. 쓸 수 있는 자료와 경로
 
-- 승인 모델: `ApprovalRequest`는 `id`·`question`·`status`·`requestedAt`·`expiresAt`·`userComment`뿐이다(`packages/kolbi_core/lib/src/models/call_models.dart:115-144`). 서버 타입도 같다(`server/src/domain/types.ts:43-52`). 승인 종류(돈·약정·확정·개인 정보)나 금액 필드는 없다 → OD-1은 모든 승인에 같게, OD-8 (B)는 질문 문장 해석이 필요.
+- 승인 모델: `ApprovalRequest`는 `id`·`question`·`status`·`requestedAt`·`expiresAt`·`userComment`뿐이다(`packages/kolbi_core/lib/src/models/call_models.dart:115-144`). 서버 타입도 같다(`server/src/domain/types.ts:43-52`). 승인 종류(돈·약정·확정·개인 정보)나 금액 필드는 없다 → OD-1은 모든 승인에 같게, OD-8 (B)는 질문 문장 해석이 필요. 2026-11-30 소유자가 OD-1 (C)·OD-8 (B)를 골라, 말 승인 규칙과 금액 읽기를 `kolbi_core` 순수 함수로 둔다(`design.md` §3.3, §5).
+- 시험 작업의 승인 질문은 "예약금 1만 원 결제가 필요합니다. 진행할까요?"이다(`app/test/support/fakes.dart:50`). 금액이 있으므로 금액 칩을 모든 승인 카드에 넣으면 업무 상세·통화 중 화면 시험에도 칩이 생긴다. 칩을 세는 기존 단언은 `approval_card_test.dart:67-90`(칩 셋을 글로 찾음)과 `unit_test.dart:139`(`kApprovalQuickReplies` 셋)이다.
 - 기다리는 승인: `CallTask.pendingApproval`(`call_models.dart:289-294`), 앱 전체 목록 `pendingApprovalsProvider`(`app/lib/features/calls/application/calls_controller.dart:124-132`, 작업 지도 순서 그대로 — 먼저 온 순서가 아님).
 - 승인 응답 `decide`(`calls_controller.dart:97-103`), 끊기 `cancel`(`:95`), 작업 하나 `taskProvider`(`:120-122`).
 - 통화 글: `CallTask.transcript`(`call_models.dart:245-247`, `TranscriptEntry` `:73-88`, 화자 `agent`·`callee`·`system`).
@@ -50,8 +51,9 @@
 | `live_call_test.dart:166-209` (4)(5) | 바뀜 | [답하기]가 상세 대신 대화로 |
 | `shell_test.dart:279-283` (5) | 바뀜 | 같음 |
 | `chat_test.dart:603`, `chat_commands_test.dart:139-141` | 바뀜 | 승인 답 문장 |
-| `chat_storage_test.dart:631` | OD-9 (B)·(C)이면 바뀜 | 접수 문장이 가려짐 |
-| `chat_store_test.dart:13-33` | OD-10 (B)이면 줄 추가 | 밑줄 |
+| `chat_storage_test.dart:631` | 그대로 | OD-9 (A) 결정: 서버로는 원문 |
+| `chat_store_test.dart:13-33` | 줄 추가 | OD-10 (B) 결정: 밑줄 |
+| `approval_card_test.dart:67-90`, `unit_test.dart:139` | 그대로 | OD-8 (B)의 금액 칩은 대화 승인 카드에만, `kApprovalQuickReplies`는 셋 그대로 |
 | `shell_test.dart:310-345` | 그대로 | `mixedTasks`의 `a`는 대화 작업이 아님(OD-4 (A)), 비서를 열어도 승인 카드 없음 |
 | `assistant_test.dart`의 `withRecentPlace` 시험(`:564`, `:792`, `:867`, `:890`) | 그대로 | 같은 이유. OD-4 (B)면 바뀜 |
 | `shell_test.dart:238-241` (1), `approval_flow_test.dart:45-74` | 그대로 | 오늘 화면 행은 그대로(OD-6 (A)). (B)면 바뀜 |
@@ -68,11 +70,16 @@
 - 새 대화 전용 승인 카드를 처음부터 만들기: 30초·10초 알림, 코멘트 상한, 숫자 경고, 실패 시 유지 같은 승인 규칙을 두 벌로 갖게 된다. → 기존 카드를 감싸고 선택 인자만 더함.
 - 모든 업무의 승인을 대화에(OD-4 (B)): 기존 비서·셸 시험 여러 개가 바뀌고 대화와 상관없는 승인이 끼어듦. → 권장은 (A).
 - 말 "승인"을 돈과 상관없는 승인에서만 허용(OD-1 (B)): 서버가 종류를 보내지 않아 판정할 근거가 없음.
-- 저장 가리기 정규식으로 접수 문장도 가리기: "2026.11.29 - 2026.12.01", "010-1234-5678 02-123-4567"까지 가려져(`packages/kolbi_core/test/chat_store_test.dart:22`, `:30`) 접수가 날짜·번호를 잃는다. → 서버로 가는 값은 승인 코멘트 규칙(좁음)으로.
+- OD-1 (C) 안에서 동의 말("네"·"좋아")까지 승인으로 받기: 받아쓰기에서 짧은 동의 말은 맞장구나 잘못 들은 소리로 나오기 쉬워 뺐다. 승인 말 표는 "승인"이 든 짧은 형태 여덟뿐이다.
+- OD-1 (C) 안에서 부정 낱말("안"·"말고")이 든 문장을 되묻기로 보내기: "1만 원 넘으면 승인하지 마" 같은 조건 문장까지 되묻게 되어, 전체 일치만 승인하고 나머지는 조건 칸으로 보내는 쪽을 골랐다.
+- 금액 칩을 모든 승인 카드에(OD-8 (B) 넓게): 기존 시험 결과를 다시 확인해야 해서(R2) 대화 카드에만 둠.
+- (0.1.0에서 검토, OD-9 (A) 결정으로 쓰지 않음) 저장 가리기 정규식으로 접수 문장도 가리기: "2026.11.29 - 2026.12.01", "010-1234-5678 02-123-4567"까지 가려져(`packages/kolbi_core/test/chat_store_test.dart:22`, `:30`) 접수가 날짜·번호를 잃는다. → 서버로 가는 값은 승인 코멘트 규칙(좁음)으로.
 
 ## R7. 확인하지 못한 것
 
 - 기존 시험 판정의 실행 확인(계획 단계라 시험을 돌리지 않음, run M1에서 확인).
-- 통화 AI가 통화 목표 안 "[민감정보 삭제]"를 실제로 어떻게 말하는지(연습 서버 시연 필요).
+- 통화 AI가 통화 목표에 든 카드 번호를 통화 상대에게 실제로 말하는지(OD-9 (A) 잔여 위험, 연습 서버 시연 필요).
+- 서버 통화 AI가 만드는 실제 승인 질문의 금액 표현 꼴(금액 읽기 표는 예상 꼴로 만들었음, 시연에서 확인).
+- 실기기 받아쓰기가 "승인"류를 다른 말로, 다른 말을 "승인"으로 알아듣는 빈도.
 - 밝은 승인 카드가 어두운 대화 위에서 보이는 모양(소유자 웹 검토 필요).
 - 실기기의 단호한 알림 동작.
