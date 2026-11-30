@@ -16,7 +16,7 @@ new_dependency: none
 open_decisions: 0   # OD-3 2026-11-29, 나머지 2026-11-30 소유자 결정. OD-1 (C), OD-8 (B), OD-9 (A), 나머지 권장 기본값
 owner_decisions_applied: 2026-11-30
 version: 0.1.3
-plan_audit: review-1 FAIL 0.84 → 0.1.2; review-2 FAIL 0.87 (M1 only) → 0.1.3 applied   # .moai/reports/plan-audit/SPEC-CHAT-002-review-{1,2}.md
+plan_audit: review-1 FAIL 0.84 → 0.1.2; review-2 FAIL 0.87 (M1 only) → 0.1.3; review-3 PASS-with-debt 0.90 → 0.1.4 S1·N1~N5 반영(4차 감사 불요, 감사자 의견)   # .moai/reports/plan-audit/SPEC-CHAT-002-review-{1,2}.md
 committed: true
 ```
 
@@ -39,7 +39,7 @@ committed: true
   - 요구사항 19개, 인수 기준 19개 그대로. plan_status는 audit-ready 유지.
 - 2026-11-30 plan-audit 2 반영(0.1.3, manager-spec): 감사 결과 FAIL 0.87(must-pass 일곱 모두 통과, must-fix M1 하나, `.moai/reports/plan-audit/SPEC-CHAT-002-review-2.md`). 고치기 전 코드에서 다시 확인한 사실은 `research.md` R3.2.
   - M1: design §3.3의 "원" 바로 뒤 경계를 "끝·공백·문장부호·조사"로 되돌림. 공백 0~1개 건너뛰기는 대략·한계 표지에만. 규칙을 Dart로 옮겨 예시 표 26줄을 돌림: `0.1.3 rule (space allowed): 26/26 match`(0.1.2 문구는 22/26, 감사와 같은 네 줄이 어긋남).
-  - S1: 2초 타이머는 비서가 지금 화면(`isCurrent`, 카운트다운 `_covered`와 같은 판정)이고 앱이 `resumed`일 때만 흐르고, 가려지면 끊고 다시 보일 때 새로 2초(REQ-005 (b), design §5.2, plan §A.3, AC-005 새 줄, 시험 D 12).
+  - S1: 2초 타이머는 비서가 지금 화면(`isCurrent`, 카운트다운 `_covered`와 같은 판정)이고 앱이 앞에 있을 때(0.1.4: 처음 값·`resumed`·`inactive`)만 흐르고, 가려지면 끊고 다시 보일 때 새로 2초(REQ-005 (b), design §5.2, plan §A.3, AC-005 새 줄, 시험 D 12).
   - S2: 승인 카드가 자리에 있는 동안의 첫 표시 미리 소비를 대기 카드 전부로 넓힘. 장소 후보 카드는 [다시 찾기]로 시작하고 자동 선택하지 않음(`place_candidates_card.dart:63-69`, REQ-002, AC-002 새 줄, 시험 D 11).
   - S3: `ChatApprovalCard`의 선택 인자 `now`를 `ApprovalCard(now:)`(`approval_card.dart:14`)로 넘기고, AC-004 (2)를 카드를 직접 그려 시계를 옮기는 시험으로 고침.
   - 반영한 N: N1(공백 없는 날짜 범위·빗금 전화번호 둘·공백 띄운 전화번호 둘·전각 꼴을 잔여 위험과 design §3.4에 적음, 규칙은 그대로), N2(띠를 승인 ID별 컨트롤러와 `onVisible` 판정으로 그 띠만 닫음, `hideCurrentSnackBar()` 안 씀), N3(앱 시작 때 대화 제어기가 만들어짐을 plan §A.7에 적고 `chat_storage_test.dart:786-881`을 run M1 확인 목록에), N4(AC 공통 문단에 `settle` 0.8초, AC-005 (6)은 `tester.pump()`만), N5(0줄이면 묶음 없음, AC-008), N8(AC-009·AC-018 표에 "새 묶음").

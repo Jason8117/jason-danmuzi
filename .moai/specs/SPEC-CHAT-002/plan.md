@@ -37,7 +37,7 @@
 
 - 비서 화면 `_chatMode`(`app/lib/features/assistant/assistant_screen.dart:468-536`)에서 `chatApprovalQueueProvider`의 머리가 있으면 그 승인 카드를, 없으면 지금처럼 대기 카드를 `ChatThread.pendingCard`로 넘긴다. `ChatThread`의 자리 배치(`chat_thread.dart:143-167`)는 바꾸지 않는다(자리는 하나, 무엇을 그릴지는 화면이 정함). `ChatThread`의 유일한 고침은 §A.3의 `afterEntry` 선택 인자다.
 - 대기 카드는 제어기에 그대로 있고 위젯만 그리지 않으므로 카운트다운 위젯은 `dispose`되어 타이머가 멈추고(`countdown_card.dart:84-90`), 승인 카드가 사라져 다시 그려지면 `claimFirstPresentation()`이 거짓이라 멈춘 상태로 시작한다(`countdown_card.dart:63-73`). 이 SPEC은 카운트다운 코드를 바꾸지 않고 이 기존 규칙에 기댄다.
-- 승인 카드가 자리를 가진 동안 생긴 대기 카드(한 번도 그려지지 않음, 1차 S4·2차 S2): `_chatMode`가 승인 카드를 자리에 넘길 때 `chat.pending`이 있으면 종류와 상관없이 `_chat.claimFirstPresentation(pending.id)`(`conversation.dart:241`, 집합에 더하기라 여러 번 불러도 같음)를 먼저 불러 "처음 표시"를 소비한다. 카운트다운은 나중에 처음 그려질 때 멈춘 상태로 시작하고(`countdown_card.dart:65-66`), 자동 진행의 장소 후보 카드(`PlacesPrompt(autoPick: true)`, `assistant_screen.dart:316-323`)는 검색을 시작하지 않고 결과 없는 [다시 찾기]로 시작하며 자동 선택을 하지 않는다(`place_candidates_card.dart:63-69`: 처음 표시가 아니면 `begin()` 대신 `_autoPicked = true`. 이 처리가 없으면 `:104-123`의 자동 선택이 `:129` `_choose`로 카운트다운을 바로 연다). 확인 카드·이름 양식은 반환값을 쓰지 않는다(`confirm_card.dart:82`, `profile_card.dart:39`). 대기 카드의 보내는 중 표시(`conversation.dart:170-174`)와 늦은 결과 반영(`:178-234`)도 그대로다(REQ-002).
+- 승인 카드가 자리를 가진 동안 생긴 대기 카드(한 번도 그려지지 않음, 1차 S4·2차 S2): `_chatMode`가 승인 카드를 자리에 넘길 때 `chat.pending`이 있으면 종류와 상관없이 `_chat.claimFirstPresentation(pending.id)`(`conversation.dart:241`, 집합에 더하기라 여러 번 불러도 같음)를 먼저 불러 "처음 표시"를 소비한다. 카운트다운은 나중에 처음 그려질 때 멈춘 상태로 시작하고(`countdown_card.dart:65-66`), 자동 진행의 장소 후보 카드(`PlacesPrompt(autoPick: true)`, `assistant_screen.dart:316-323`)는 검색을 시작하지 않고 결과 없는 [다시 찾기]로 시작하며 자동 선택을 하지 않는다(`place_candidates_card.dart:63-69`: 처음 표시가 아니면 `begin()` 대신 `_autoPicked = true`. 이 처리가 없으면 `:105-126`의 자동 선택이 `:129` `_choose`로 카운트다운을 바로 연다). 확인 카드·이름 양식은 반환값을 쓰지 않는다(`confirm_card.dart:82`, `profile_card.dart:39`). 대기 카드의 보내는 중 표시(`conversation.dart:170-174`)와 늦은 결과 반영(`:178-234`)도 그대로다(REQ-002).
 - 대화가 비어 있을 때의 판정: `build`(`assistant_screen.dart:445`)의 `!chat.isEmpty`를 `!chat.isEmpty || approvalHead != null`로 넓힌다. 대화 메뉴(`:435`)도 같은 조건. `ConversationState.isEmpty`(`conversation.dart:29`)는 바꾸지 않는다.
 - 대기 카드 손잡이(`_handle`)는 승인 카드가 자리에 있을 때 대기 카드가 그려지지 않으므로 비어 있다. 승인 카드는 별도 손잡이(`ChatApprovalHandle`: `approve()`, `reject()`, `appendCondition(String)`, `busy`)를 `attach`/`detach`한다.
 
@@ -236,7 +236,7 @@ OD-9 (A) 표시 가림(카운트다운·확인 카드, 카드 번호 꼴만, 서
 | 앞 승인의 조건 칸 값이 다음 승인으로 넘어감(감사 S1) | 다른 승인에 엉뚱한 조건 전달 | 승인 ID로 키를 줌, AC-001 시험 |
 | 승인 카드에 가려진 동안 생긴 카운트다운이 나중에 저절로 셈(감사 S4) | 몇십 초 전 부탁이 보지 못한 채 발신 | 첫 표시를 미리 소비, AC-002 시험, 시험 D 10 |
 | 승인 카드에 가려진 동안 생긴 장소 후보 카드가 저절로 골라 카운트다운으로 감(2차 S2) | 몇십 초 전 부탁이 보지 못한 채 발신 | 대기 카드 종류와 상관없이 첫 표시를 미리 소비, 장소 카드는 [다시 찾기]로 시작, AC-002 시험, 시험 D 11 |
-| 비서가 덮인 동안 2초 타이머가 흐름(2차 S1) | 한 번도 보지 않은 승인이 말로 확정 | 보일 때(`isCurrent`·`resumed`)만 흐르고 가려지면 다시 셈, AC-005 시험, 시험 D 12 |
+| 비서가 덮인 동안 2초 타이머가 흐름(2차 S1) | 한 번도 보지 않은 승인이 말로 확정 | 보일 때(`isCurrent`, 앱이 앞에 있음: 처음 값·`resumed`·`inactive`)만 흐르고 가려지면 다시 셈, AC-005 시험, 시험 D 12 |
 | 금액을 잘못 읽음(OD-8 (B)) | 틀린 금액 칩 | 둘 이상·범위·대략·단위당·억·꼴 밖이면 `null`(칩 없음), 칩은 조건 칸에 넣기만 하고 보내지 않음, 예시 표 26줄 |
 | 서버로 원문 카드 번호가 감(OD-9 (A)) | 통화 AI가 상대에게 카드 번호를 말할 수 있음 | 소유자 결정으로 서버 값은 원문, 카드에 "화면에서만 가렸어요" 안내. 잔여 위험으로 적음 |
 | 조건으로 쓴 문장이 대화 기록에 저장 | 승인 내용 저장 금지 위반 | 승인 갈래를 `said`보다 앞에 둠(OD-7), 시험 D 4 |

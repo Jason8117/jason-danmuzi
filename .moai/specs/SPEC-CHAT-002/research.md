@@ -55,7 +55,7 @@
 
 - 금액 읽기 규칙을 design §3.3 문구 그대로 Dart로 옮겨 예시 표 26줄을 돌렸다. 0.1.2 문구("원" 뒤 공백을 건너뛴 다음 글자)는 22/26, 0.1.3 문구("원" 바로 뒤가 끝·공백·문장부호·조사)는 26/26이다(감사 M1).
 - 카운트다운의 덮임 판정은 `_covered => !(ModalRoute.of(context)?.isCurrent ?? true)`다(`countdown_card.dart:92`). 비서 화면은 이미 `WidgetsBindingObserver`이고(`assistant_screen.dart:44-45`) `didChangeAppLifecycleState`가 있다(`:148`). 대화 목록도 `build`에서 `isCurrent`를 읽는다(`chat_thread.dart:330`) → 2초 타이머의 "보임" 판정(감사 S1).
-- 장소 후보 카드는 `initState`에서 `claimFirstPresentation()`이 참이면 검색을 시작하고, 거짓이면 `_autoPicked = true`로 자동 선택을 끈다(`place_candidates_card.dart:63-69`). 자동 선택(`:104-123`)의 덮임 검사(`:116`)는 경로만 보고, 고르면 `_choose`(`:129`)가 자동 진행에서 카운트다운을 연다. 자동 선택 카드는 번호 없는 부탁의 접수 뒤 생긴다(`assistant_screen.dart:316-323`) → 미리 소비를 대기 카드 전부로(감사 S2).
+- 장소 후보 카드는 `initState`에서 `claimFirstPresentation()`이 참이면 검색을 시작하고, 거짓이면 `_autoPicked = true`로 자동 선택을 끈다(`place_candidates_card.dart:63-69`). 자동 선택(`:105-126`)의 덮임 검사(`:116`)는 경로만 보고, 고르면 `_choose`(`:129`)가 자동 진행에서 카운트다운을 연다. 자동 선택 카드는 번호 없는 부탁의 접수 뒤 생긴다(`assistant_screen.dart:316-323`) → 미리 소비를 대기 카드 전부로(감사 S2).
 - `ApprovalCard`는 이미 `now`를 받는다(`approval_card.dart:14`, `:19-20`, 남은 초 `:41-44`). 기존 접근성 시험이 이를 주입해 1초씩 옮긴다(`accessibility_test.dart:528`, `:536-539`) → 대화 카드는 넘기기만(감사 S3).
 - 알림 띠는 `showSnackBar`의 반환값을 버린다(`approval_listener.dart:35-41`). Flutter의 `ScaffoldFeatureController.close()`는 지금 보이는 띠에만 쓸 수 있고(`scaffold.dart`의 `assert(_snackBars.first == controller)`), `SnackBar.onVisible`이 띠가 보이게 될 때 한 번 불린다 → 승인 ID별 컨트롤러와 `onVisible` 판정(감사 N2). 같은 메신저를 쓰는 다른 띠가 있다(`routine_feed.dart:114`).
 - 시험 도우미 `settle`은 0.8초를 흘린다(`shell_support.dart:193-197`) → AC-005의 2초 경계 시험은 `settle`을 끼우지 않음(감사 N4). 가짜 장소 저장소는 검색을 `searchCalls`로 센다(`app/test/support/fake_places_repository.dart:64`).
