@@ -1519,6 +1519,244 @@ void main() {
       expect(detailOf('task-1'), findsOneWidget);
     });
   });
+  group('card numbers on the cards, underscores, accessibility (AC-015 .. AC-017)', () {
+    const notice = '카드 번호처럼 보이는 숫자는 화면에서만 가렸어요. 전화로는 그대로 전해질 수 있어요';
+
+    IntakeResult intakeWith(
+      String goal, {
+      List<String> conditions = const [],
+    }) => IntakeResult.fromJson({
+      'draft': {
+        'targetName': '라 파스타',
+        'phoneNumber': '+8221234567',
+        'goal': goal,
+        'conditions': conditions,
+        'language': 'ko',
+      },
+      'missing': <String>[],
+      'phoneSource': 'history',
+      'source': 'llm',
+    });
+
+    testWidgets(
+      'AC-015: the countdown hides the card number; the server gets the original',
+      (tester) async {
+        const goal = '카드 4111 1111 1111 1111로 예약금 결제';
+        final app = await pumpApprovals(
+          tester,
+          tasks: const [],
+          chatTasks: const [],
+          base: autoMode,
+          intake: intakeWith(goal),
+        );
+        await sendText(tester, '카드 4111 1111 1111 1111로 예약금 결제해 줘');
+        await tester.pump();
+        expect(app.calls.intakeCalls, ['카드 4111 1111 1111 1111로 예약금 결제해 줘']);
+        expect(find.text('카드 ••••로 예약금 결제해 줘'), findsOneWidget);
+        expect(countdownCard, findsOneWidget);
+        expect(
+          find.descendant(
+            of: countdownCard,
+            matching: find.textContaining('4111'),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: countdownCard,
+            matching: find.text('카드 ••••로 예약금 결제'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: countdownCard, matching: find.text(notice)),
+          findsOneWidget,
+        );
+        await wait(tester, 6);
+        expect(
+          app.calls.createRequests.single.goal,
+          contains('4111 1111 1111 1111'),
+        );
+      },
+    );
+
+    testWidgets(
+      'AC-015: the confirm card hides it when read, shows it when edited, sends it as is',
+      (tester) async {
+        const goal = '카드 4111-1111-1111-1111 결제';
+        final app = await pumpApprovals(
+          tester,
+          tasks: const [],
+          chatTasks: const [],
+          intake: intakeWith(goal, conditions: ['4111_1111_1111_1111로']),
+        );
+        await sendText(tester, '라 파스타 예약해 줘');
+        await settle(tester);
+        final card = find.byKey(const Key('chat-confirm'));
+        expect(
+          find.descendant(of: card, matching: find.textContaining('4111')),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: card, matching: find.text('카드 •••• 결제')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: card, matching: find.text('••••로')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: card, matching: find.text(notice)),
+          findsOneWidget,
+        );
+        await tapAndSettle(
+          tester,
+          find.descendant(of: card, matching: find.text('카드 •••• 결제')),
+        );
+        expect(
+          tester
+              .widget<TextField>(find.byKey(const Key('plan-goal-field')))
+              .controller!
+              .text,
+          goal,
+        );
+        await tapAndSettle(tester, find.byKey(const Key('chat-confirm-start')));
+        expect(app.calls.createRequests.single.goal, contains(goal));
+      },
+    );
+
+    testWidgets(
+      'AC-015: dates and phone numbers stay readable, without the notice',
+      (tester) async {
+        for (final goal in [
+          '2026.11.29 - 2026.12.01 예약',
+          '010-1234-5678 02-123-4567로 연락',
+          '7시에 2명, 010-1234-5678로 연락',
+        ]) {
+          await pumpApprovals(
+            tester,
+            tasks: const [],
+            chatTasks: const [],
+            intake: intakeWith(goal),
+          );
+          await sendText(tester, '라 파스타 예약해 줘');
+          await settle(tester);
+          final card = find.byKey(const Key('chat-confirm'));
+          expect(
+            find.descendant(of: card, matching: find.text(goal)),
+            findsOneWidget,
+            reason: goal,
+          );
+          expect(find.text(notice), findsNothing, reason: goal);
+        }
+      },
+    );
+
+    testWidgets(
+      'AC-016: a stored underscore number is not masked again; new lines are',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          ...confirmMode,
+          localProfileIdKey: 'mine',
+          '${chatHistoryKeyPrefix}mine': encodeChatRecord('mine', [
+            UserSaid(
+              id: 'old',
+              createdAt: shellNow,
+              text: '예전 4111_1111_1111_1111',
+              spoken: false,
+            ),
+          ]),
+        });
+        final preferences = await SharedPreferences.getInstance();
+        final before = preferences.getString('${chatHistoryKeyPrefix}mine');
+        expect(before, contains('4111_1111_1111_1111'));
+        await tester.pumpWidget(
+          ProviderScope(
+            retry: (retryCount, error) => null,
+            overrides: [
+              sharedPreferencesProvider.overrideWithValue(preferences),
+              callsRepositoryProvider.overrideWithValue(
+                ApprovalCalls(const []),
+              ),
+              clockProvider.overrideWithValue(() => shellNow),
+              speechRecognizerProvider.overrideWithValue(
+                FakeSpeechRecognizer(),
+              ),
+            ],
+            child: const CallMateApp(),
+          ),
+        );
+        await settle(tester);
+        await openChat(tester);
+        expect(find.text('예전 4111_1111_1111_1111'), findsOneWidget);
+        expect(chatValues(preferences), contains('예전 4111_1111_1111_1111'));
+        await sendText(tester, '새로 5111_1111_1111_1111 결제');
+        await settle(tester);
+        final stored = chatValues(preferences);
+        expect(stored, contains('예전 4111_1111_1111_1111'));
+        expect(stored.contains('5111_1111'), isFalse);
+        expect(stored, contains('새로 •••• 결제'));
+      },
+    );
+
+    testWidgets(
+      'AC-017: the approval card and the call bundle meet the four guidelines',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        final app = await pumpApprovals(
+          tester,
+          tasks: [shellTask('task-1', '라 파스타')],
+        );
+        await emit(
+          app,
+          tester,
+          taskWith('task-1', approvals: [approval('approval-1')]),
+        );
+        await settle(tester);
+        expect(find.byKey(approvalCard), findsOneWidget);
+        expect(find.byKey(const Key('chat-approval-amount')), findsOneWidget);
+        expect(find.byKey(const Key('chat-live-task-1')), findsOneWidget);
+        expect(find.byKey(const Key('chat-hangup-task-1')), findsOneWidget);
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        handle.dispose();
+      },
+    );
+
+    testWidgets(
+      'AC-017: 360x640 at x2: no overflow, both buttons reachable, the input on screen',
+      (tester) async {
+        final app = await pumpApprovals(
+          tester,
+          tasks: [shellTask('task-1', '라 파스타')],
+          size: const Size(360, 640),
+          textScale: 2,
+        );
+        await emit(
+          app,
+          tester,
+          taskWith('task-1', approvals: [approval('approval-1')]),
+        );
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+        await tester.ensureVisible(rejectButton);
+        await tester.pump();
+        await tester.ensureVisible(approveButton);
+        await tester.pump();
+        await tester.tap(approveButton);
+        await settle(tester);
+        expect(app.calls.decisions, hasLength(1));
+        final input = tester.getRect(
+          find.byKey(const Key('assistant-intake-field')),
+        );
+        expect(input.bottom, lessThanOrEqualTo(640));
+        expect(input.top, greaterThanOrEqualTo(0));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
 }
 
 IntakeResult readyIntake() => IntakeResult.fromJson({

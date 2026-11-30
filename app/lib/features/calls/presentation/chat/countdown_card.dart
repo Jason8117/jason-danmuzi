@@ -18,6 +18,8 @@ const pausedLine = '잠시 멈췄어요. 걸려면 [지금 걸기]를 눌러 주
 
 /// SPEC-CHAT-001 REQ-009 .. REQ-012: SCR-A02's countdown as a chat card. Counts five seconds and then sends
 /// what an untouched plan card's [이대로 시작] sends, through the one gate; nothing is sent before that.
+const _maskedNotice = '카드 번호처럼 보이는 숫자는 화면에서만 가렸어요. 전화로는 그대로 전해질 수 있어요';
+
 class ChatCountdownCard extends ConsumerStatefulWidget {
   const ChatCountdownCard({
     super.key,
@@ -259,6 +261,12 @@ class _ChatCountdownCardState extends ConsumerState<ChatCountdownCard>
     final busy = widget.sending;
     final phone = _draft.phoneNumber;
     final ring = _phase == _Phase.counting || busy;
+    // SPEC-CHAT-002 REQ-015 (OD-9 (A)): card-number-like runs are hidden on screen only; the request sent
+    // keeps the original.
+    final goal = maskCardNumbersForDisplay(_draft.goal.trim());
+    final rawConditions = _draft.conditions.join(' / ');
+    final conditions = maskCardNumbersForDisplay(rawConditions);
+    final masked = goal != _draft.goal.trim() || conditions != rawConditions;
     return KolbiChatCard(
       key: const Key('chat-countdown'),
       title: '곧 전화할게요',
@@ -301,9 +309,15 @@ class _ChatCountdownCardState extends ConsumerState<ChatCountdownCard>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(_draft.goal.trim()),
+                Text(goal),
                 if (_draft.conditions.isNotEmpty)
-                  Text('조건: ${_draft.conditions.join(' / ')}', style: muted),
+                  Text('조건: $conditions', style: muted),
+                if (masked)
+                  Text(
+                    _maskedNotice,
+                    key: const Key('chat-masked-notice'),
+                    style: muted,
+                  ),
               ],
             ),
           ),
