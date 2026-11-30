@@ -183,6 +183,16 @@ class ConversationController extends Notifier<ConversationState> {
     return id;
   }
 
+  /// SPEC-CHAT-005 REQ-003, REQ-015, REQ-019: the call button, [다시 걸기] and a number chip open a confirm card
+  /// for [draft]. Nothing is said for the user (a button was pressed, not a sentence); while another card is
+  /// sending, only a line says so.
+  void openConfirm(PlanDraft draft) {
+    final id = show(
+      (id, at) => ConfirmPrompt(id: id, createdAt: at, draft: draft),
+    );
+    if (id == null) say('지금은 다른 전화를 거는 중이에요');
+  }
+
   /// A new request closes the waiting card (OD-4): the countdown stops, nothing is created.
   void moveOn() {
     if (state.pending == null || state.sending) return;

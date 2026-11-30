@@ -875,10 +875,15 @@ void main() {
         final summaryKey = (tester.widget(echoFinder).key! as ValueKey<String>)
             .value
             .substring('chat-spoken-echo-'.length);
-        await tapAndSettle(
-          tester,
-          find.byKey(Key('chat-entry-menu-$summaryKey')),
+        final summaryRow = find.byKey(ValueKey('chat-entry-$summaryKey'));
+        await tester.ensureVisible(summaryRow);
+        await Scrollable.ensureVisible(
+          tester.element(summaryRow),
+          alignment: 0.5,
         );
+        await tester.pump();
+        await tester.longPress(summaryRow);
+        await settle(tester);
         await tapAndSettle(tester, find.byKey(const Key('chat-entry-delete')));
         expect(echoFinder, findsNothing);
         handle.dispose();

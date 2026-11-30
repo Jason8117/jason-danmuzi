@@ -20,6 +20,7 @@ import '../../shell/request_intake.dart';
 import '../../shell/routine_feed.dart';
 import '../../shell/server_info.dart';
 import 'assistant_controller.dart';
+import 'chat_menus.dart';
 import 'chat_thread.dart';
 import 'conversation.dart';
 import 'mic_consent_sheet.dart';
@@ -627,20 +628,21 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     }
   }
 
-  /// SPEC-CHAT-004 REQ-010: [대화 모두 지우기] → confirmation → every record; the pending card closes.
+  /// SPEC-CHAT-005 design.md §3.1: the menu pill — [비서 설정], or SPEC-CHAT-004 REQ-010's [대화 모두 지우기] →
+  /// confirmation → every record; the pending card closes.
   Future<void> _openChatMenu() async {
-    final chosen = await showModalBottomSheet<bool>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: ListTile(
-          key: const Key('chat-clear-all'),
-          leading: const Icon(Icons.delete_sweep_outlined),
-          title: const Text('대화 모두 지우기'),
-          onTap: () => Navigator.of(context).pop(true),
-        ),
-      ),
-    );
-    if (chosen != true || !mounted) return;
+    final router = GoRouter.of(context);
+    final chosen = await showChatMenuSheet(context);
+    if (!mounted) return;
+    switch (chosen) {
+      case ChatMenuAction.settings:
+        openAssistantSettings(router);
+        return;
+      case ChatMenuAction.clearAll:
+        break;
+      case null:
+        return;
+    }
     final ok = await confirmChatDelete(
       context,
       title: chatClearAllTitle,
@@ -648,6 +650,15 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     );
     if (ok) ref.read(chatHistoryProvider).clearAll();
   }
+
+  /// SPEC-CHAT-005 REQ-004: the [+] sheet. Opening it is a route over the assistant, so a countdown pauses.
+  Future<void> _openPlus() async {
+    _handle?.pause();
+    await showChatPlusSheet(context, canUseCamera: false);
+  }
+
+  /// SPEC-CHAT-005 REQ-003: the call button opens an empty confirm card; nothing is said or sent.
+  void _openCall() => _chat.openConfirm(const PlanDraft(goal: ''));
 
   /// SPEC-CHAT-004 REQ-011: one entry; a task status card leaves its task in the task tab.
   void _deleteEntry(StoredChatEntry entry) {
@@ -695,23 +706,16 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       child: Builder(
         builder: (context) => Scaffold(
           key: const Key('assistant-screen'),
-          appBar: AppBar(
-            leading: CloseButton(
-              key: const Key('assistant-close'),
-              onPressed: _close,
-            ),
-            title: const Text('AI 비서'),
-            actions: [
-              // SPEC-CHAT-004 REQ-010: the conversation's menu, once there is a conversation.
-              if (conversation)
-                IconButton(
-                  key: const Key('chat-menu'),
-                  tooltip: '대화 메뉴',
-                  onPressed: _openChatMenu,
-                  icon: const Icon(Icons.more_vert),
+          // SPEC-CHAT-005 REQ-001: the conversation draws its own floating top bar.
+          appBar: conversation
+              ? null
+              : AppBar(
+                  leading: CloseButton(
+                    key: const Key('assistant-close'),
+                    onPressed: _close,
+                  ),
+                  title: const Text('AI 비서'),
                 ),
-            ],
-          ),
           body: SafeArea(
             child: conversation
                 ? _chatMode(context, state, chat, queue)
@@ -745,6 +749,40 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       _ => KolbiOrbState.idle,
     },
   );
+
+  /// SPEC-CHAT-005 design.md §3.1: close, the orb with the name or status pill, and the menu pill.
+  Widget _topBar(
+    BuildContext context,
+    AssistantState state, {
+    required bool compact,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final status = _chipLabel(state);
+    return KolbiChatTopBar(
+      compact: compact,
+      leading: CloseButton(
+        key: const Key('assistant-close'),
+        onPressed: _close,
+        style: IconButton.styleFrom(
+          backgroundColor: scheme.surfaceContainerHigh,
+        ),
+      ),
+      trailing: IconButton(
+        key: const Key('chat-menu'),
+        tooltip: '대화 메뉴',
+        onPressed: _openChatMenu,
+        style: IconButton.styleFrom(
+          backgroundColor: scheme.surfaceContainerHigh,
+        ),
+        icon: const Icon(Icons.more_horiz),
+      ),
+      orb: _orb(state, 32),
+      title: status ?? '콜비',
+      titleKey: status == null
+          ? const Key('chat-topbar-name')
+          : const Key('assistant-status-chip'),
+    );
+  }
 
   /// SPEC-CHAT-001 REQ-002: the conversation layout.
   Widget _chatMode(
@@ -809,10 +847,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         ),
         null => null,
       },
-      bottom: ChatInputArea(
+      topBar: ({required compact}) => _topBar(context, state, compact: compact),
+      bottom: ({required tight}) => ChatInputArea(
         input: _input,
-        statusLabel: _chipLabel(state),
-        orb: _orb(state, 24),
+        tight: tight,
+        onPlus: _openPlus,
+        onCall: _openCall,
         listening: state.phase == AssistantPhase.listening,
         words: state.words,
         notices: [
