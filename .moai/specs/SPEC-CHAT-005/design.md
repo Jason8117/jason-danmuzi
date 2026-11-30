@@ -1,6 +1,6 @@
-# SPEC-CHAT-005 설계 (0.1.0)
+# SPEC-CHAT-005 설계 (0.1.1)
 
-모든 값은 `packages/kolbi_ui/lib/src/theme/tokens.dart`의 토큰 이름으로 적는다. 비서 화면은 언제나 몰입형 어두운 테마다(`KolbiTheme.immersive()` = `AppTheme.dark()`, `packages/kolbi_ui/lib/src/theme/immersive_theme.dart:9`). 아래 그림의 글자는 실제 문구다. OD는 모두 권장값으로 그렸다.
+모든 값은 `packages/kolbi_ui/lib/src/theme/tokens.dart`의 토큰 이름으로 적는다. 비서 화면은 언제나 몰입형 어두운 테마다(`KolbiTheme.immersive()` = `AppTheme.dark()`, `packages/kolbi_ui/lib/src/theme/immersive_theme.dart:9`). 아래 그림의 글자는 실제 문구다. OD는 2026-11-30 결정값으로 그렸다(`spec.md` §5). 첨부는 §11, 연결 시트는 §12.
 
 ## 1. 구조
 
@@ -10,6 +10,8 @@
 |---|---|---|
 | `kolbi_core` | `src/chat/chat_layout.dart`(새) | `chatThreadItems(entries)`: 하루 머리줄·시간 구분선·묶음 자리(첫·가운데·끝)·시각 표시 여부·시작 요약의 화면 자리를 계산한 표시 항목 목록. `chatTaskCardOf(task, now)`: 업무 카드 모델(단계, 제목, 번호, 지난 시간, 통화 시간, 결과 표지, 결과 문장) |
 | `kolbi_core` | `src/chat/chat_tokens.dart`(새) | `chatTokensFor(text)`: 전화번호·시각·금액 조각(시작·끝 위치, 종류, 보인 글자, 번호면 숫자만) |
+| `kolbi_core` | `src/chat/chat_attachments.dart`(새), `chat_entries.dart`·`chat_retention.dart`(고침) | 첨부 값과 규칙(§11.4), 저장 종류 `UserAttachment`와 그 가리기 |
+| `kolbi_ui` | `src/widgets/chat_attachments.dart`(새) | `KolbiAttachmentTile`, `KolbiAttachmentStrip` |
 | `kolbi_ui` | `src/widgets/chat_chrome.dart`(새) | `KolbiChatTopBar`, `KolbiTypingDots`, `KolbiCallWave`, `KolbiJumpButton` |
 | `kolbi_ui` | `src/widgets/chat_text.dart`(새) | `KolbiLinkedText`: 글과 조각 목록을 받아 칩 글자로 그리고 누름을 알림 |
 | `kolbi_ui` | `src/widgets/chat_bubble.dart`(고침) | 묶음 모양·시각·밝은 사용자 채움·점 세 개, 너비는 열 기준 |
@@ -17,6 +19,8 @@
 | 앱 셸 | `app/lib/shell/chat_cards.dart`(고침) | 업무 카드 빌더에 `ChatTaskActions`(다시 걸기, 승인으로 가기, 칩 누름) 손잡이 |
 | 앱 비서 | `assistant_screen.dart`, `chat_thread.dart`, `conversation.dart`(고침), `chat_menus.dart`(새) | 틀, 스크롤, 메뉴, [+]·칩 시트, 통화 끝 알림, `openConfirm(PlanDraft)` |
 | 앱 통화 | `task_status_card.dart`, `chat_call_transcript.dart`, `chat_approval_card.dart`(고침) | 업무 카드 생애, 카드 안 창, 승인 카드 머리줄 누름 |
+| 앱 코어 | `app/lib/core/chat/attachment_files.dart`(새), `conversation_store.dart`(고침) | 첨부 파일 저장소 포트·어댑터, 기록 변화 뒤 파일 정리 |
+| 앱 비서 | `attachments/attachment_picker.dart`(새) | 고르기 포트와 플러그인 어댑터 |
 
 `app/lib/features/calls/presentation/chat/` 안에는 새 파일을 두지 않는다. 그 폴더는 `.create(`가 `chat_call_start.dart`에만, `openTask`가 `task_status_card.dart`에만 있어야 한다(`app/test/chat_test.dart:806-825`). 다시 걸기는 셸 손잡이로 대화 제어기의 `show`를 부르고, 상세 열기는 지금처럼 `task_status_card.dart`의 `openTask`만 쓴다.
 
@@ -29,6 +33,9 @@
 | 끝을 알린 업무 ID | `_AssistantScreenState`(열 때 이미 끝난 업무를 미리 넣음) | 화면 |
 | 승인 카드 강조 한 번 | `ChatApprovalLink`에 `highlight()` 신호(새 메서드, 기존 메서드 그대로) | 화면 |
 | 기록·대기 카드·보내는 중 | 대화 제어기(바꾸지 않음) | 앱 |
+| 고른 첨부(보내기 전) | `_AssistantScreenState` | 화면(닫으면 버림, 파일은 아직 복사하지 않음) |
+| 첨부 파일 | 앱 캐시 폴더 `chat_attachments/`(웹은 세션 메모리) | 가리키는 기록 항목과 같음 |
+| 위치 상태(연결 시트) | 시트 위젯 상태, 열 때 `access()` 한 번 | 시트 |
 
 ## 2. 화면 배치
 
@@ -128,7 +135,8 @@ Column(key: chat-thread)
 ```
 
 - 바탕: `surfaceContainerHigh`, 모서리 `AppRadius.pill`, 바깥 여백 `AppSpace.md`. 입력칸은 테두리 없음(`InputBorder.none`).
-- 끝 단추: 글이 있거나 보내는 중이면 `IconButton.filled`(키 `assistant-intake-send` 감싼 `home-intake-send`, 툴팁 "보내기", 지금 회전 표시 그대로), 아니면 흰 원(`AppColors.white` 바탕, `AppColors.midnight` 아이콘, 키 `chat-call`, 툴팁 "전화 부탁하기"). 흰 원 위 Midnight 아이콘 대비 약 17:1.
+- 미리보기 줄: 고른 첨부가 있으면 입력 막대 바로 위(받아쓰는 말·알림 줄 아래)에 `KolbiAttachmentStrip`(§11.2).
+- 끝 단추: 글이 있거나 고른 첨부가 있거나 보내는 중이면 `IconButton.filled`(키 `assistant-intake-send` 감싼 `home-intake-send`, 툴팁 "보내기", 지금 회전 표시 그대로), 아니면 흰 원(`AppColors.white` 바탕, `AppColors.midnight` 아이콘, 키 `chat-call`, 툴팁 "전화 부탁하기"). 흰 원 위 Midnight 아이콘 대비 약 17:1.
 - Orb·상태 칩 줄(`chat_thread.dart:362-374`)은 없앤다(상단 막대로 옮김). 받아쓰는 말과 알림 줄은 막대 위에 그대로.
 
 ### 3.3 말풍선
@@ -151,7 +159,7 @@ Column(key: chat-thread)
 
 1. 서울 날이 앞 항목과 다르면 `DayHeader`(지금 규칙 그대로).
 2. 같은 날 안에서 앞 항목과 60분 이상 벌어지면 `TimeDivider("오후 2:23")`.
-3. 쪽(side): 사용자 말 = 오른쪽, 비서 말·시작 요약 = 왼쪽, 다른 요약 = 가운데, 업무 카드 = 왼쪽 카드.
+3. 쪽(side): 사용자 말·첨부 = 오른쪽, 비서 말·시작 요약 = 왼쪽, 다른 요약 = 가운데, 업무 카드 = 왼쪽 카드.
 4. 묶음: 같은 쪽(오른쪽 또는 왼쪽 말풍선)이고 앞 항목과 60초 안이며 사이에 머리줄·구분선이 없으면 같은 묶음. 업무 카드와 가운데 요약은 묶음을 끊는다. 각 말풍선에 `groupPosition` ∈ {alone, first, middle, last}, `showTime` = alone 또는 last.
 5. 시작 요약의 자리: `Summary(started)`가 바로 앞 항목 `ChatTaskStatus`와 `targetName`이 같고 10초 안이면, 두 항목의 표시 순서를 바꾼다(요약 → 카드). 저장 순서는 그대로다.
 
@@ -168,6 +176,7 @@ Column(key: chat-thread)
 | 7 | 비서@10:00, 비서@11:30(같은 날) | 사이에 `TimeDivider("오전 11:30")` |
 | 8 | 비서@23:59(29일), 비서@00:01(30일) | `DayHeader(30일)`만, 시간 구분선 없음 |
 | 9 | 빈 목록 | 빈 목록 |
+| 10 | 첨부@14:23:00, 사용자@14:23:00 | 같은 오른쪽 묶음(first, last), 시각은 둘째만 |
 
 ## 4. 업무 카드
 
@@ -342,7 +351,15 @@ SRV-001이 오면 같은 모델에 `approvalKind`·`approvalAmount`(승인 칩 �
 | 이름 알약 | 콜비 |
 | 입력 안내 | 콜비에게 부탁하기 |
 | 전화 단추 툴팁 | 전화 부탁하기 |
-| [+] 툴팁 / 시트 | 더 보기 / 부탁 예시, 반복 알림 만들기 |
+| [+] 툴팁 / 시트 | 더 보기 / 사진·동영상, 카메라, 파일, 앱·서비스 연결, 부탁 예시, 반복 알림 만들기 |
+| 첨부 안내 | AI는 아직 첨부를 읽지 못해요 |
+| 첨부 [빼기] 이름 | {이름} 빼기 |
+| 첨부 너무 큼 / 개수 | {이름}은 너무 커서 붙이지 못했어요 (최대 N MB) / 한 번에 10개까지 붙일 수 있어요 |
+| 첨부 접근 거절 | 설정 앱에서 콜비의 사진 접근을 켜 주세요 / 설정 앱에서 콜비의 카메라 접근을 켜 주세요 |
+| 파일 없음 / 웹 | 파일이 이 기기에 없어요 |
+| 연결 시트 제목 / 묶음 | 앱·서비스 연결 / 기기, Google |
+| 연결 상태 | 준비 중 / 켜짐 · 근처 가게 찾기에 써요 / 근처 가게를 찾을 때 물어봐요 / 꺼짐 [설정 열기] / 이 기기에서 쓸 수 없어요 |
+| 연결 시트 아래 | 연결하지 않은 앱의 정보는 읽지 않아요 |
 | 메뉴 알약 툴팁 / 시트 | 대화 메뉴 / 비서 설정, 대화 모두 지우기 |
 | 보내는 중에 전화 단추·다시 걸기 | 지금은 다른 전화를 거는 중이에요 |
 | 맨 아래 단추 | 맨 아래로 / 새 메시지 N개 보기(보이는 글: 새 메시지 N) |
@@ -352,3 +369,142 @@ SRV-001이 오면 같은 모델에 `approvalKind`·`approvalAmount`(승인 칩 �
 | 결과 없는 실패 | {곳} 통화를 마치지 못했어요. [다시 걸기]로 다시 해 볼 수 있어요 |
 | 통화 끝 알림 | {곳} 통화가 끝났어요. {결과 표지} |
 | 칩 시트 | 복사, 콜비에게 이 번호로 전화 부탁 |
+
+## 11. 첨부 (OD-3, OD-11)
+
+### 11.1 흐름
+
+```
+[+] ─► [사진·동영상] ─┐
+       [카메라](웹 없음)├─► AttachmentPicker ─► 고른 첨부(화면 상태, 최대 10)
+       [파일] ─────────┘          │ 거절 → 안내 문구, 취소 → 그대로, 너무 큼 → 그 항목만 빼고 안내
+                                   ▼
+                     입력 막대 위 미리보기 줄 + "AI는 아직 첨부를 읽지 못해요"
+                                   │ [빼기]로 하나씩 뺌
+                                   ▼ [보내기]
+  addAttachments: 항목 ID → AttachmentFileStore.save(복사) → store.add(UserAttachment) → sweep
+                                   │ 글이 있으면 그 뒤 지금의 _submit(사용자 말 + 접수, 첨부는 넣지 않음)
+                                   ▼
+                     오른쪽 첨부 말풍선 + 아래 안내 한 줄
+```
+
+### 11.2 모양
+
+```
+입력 막대 위 미리보기 줄(가로 스크롤 없음, 넘치면 줄바꿈 Wrap)
+┌──────┐ ┌──────┐ ┌─────────────────────┐
+│ 그림 ⓧ│ │ ▶  ⓧ │ │ 📄 견적서.pdf 3.4MB ⓧ│     ⓧ = [빼기] 48×48 누를 곳, 이름 "{이름} 빼기"
+└──────┘ └──────┘ └─────────────────────┘
+AI는 아직 첨부를 읽지 못해요                       ← labelSmall, onSurfaceVariant
+
+기록의 첨부 말풍선(오른쪽, 사용자 쪽)
+                  ┌──────┐ ┌──────┐
+                  │ 그림 │ │ 그림 │                ← 그림: 64×64, 모서리 AppRadius.md, cacheWidth 240
+                  └──────┘ └──────┘
+                  ┌─────────────────────┐
+                  │ 📄 견적서.pdf · 3.4MB │         ← 파일: Periwinkle 채움 + Midnight 글자(사용자 말풍선과 같은 짝)
+                  └─────────────────────┘
+                     AI는 아직 첨부를 읽지 못해요   ← 오른쪽 정렬, labelSmall
+                                     오후 2:23
+```
+
+- 동영상은 첫 장면 그림 없이 `surfaceContainerHigh` 타일에 재생 표시와 크기(R13).
+- 파일이 없으면(캐시가 비워짐, 웹을 다시 엶, 받아들인 기록) 그림 자리에 아이콘과 이름·크기, 아래에 "파일이 이 기기에 없어요".
+- 화면 낭독기: 말풍선 이름 "첨부 N개: 사진 2개, 견적서.pdf 3.4MB. AI는 아직 첨부를 읽지 못해요". 사용자 동작은 "이 메시지 지우기"만(복사할 글이 없음).
+- 누르기: 이 SPEC에서는 열지 않는다(열기·공유는 후속). 길게 누르면 메뉴([이 메시지 지우기]).
+
+### 11.3 저장 항목 `UserAttachment`
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "e-…",
+  "createdAt": "2026-11-30T05:23:00Z",
+  "kind": "userAttachment",
+  "payload": {
+    "items": [
+      {"kind": "image", "name": "IMG_0412.jpg", "size": 1250000, "mime": "image/jpeg", "file": "e-…-0.jpg"},
+      {"kind": "file", "name": "견적서.pdf", "size": 3400000, "mime": "application/pdf", "file": "e-…-1.pdf"}
+    ]
+  }
+}
+```
+
+- `file`은 웹이면 `null`. 파일 내용·작은 그림·경로 전체는 넣지 않는다(폴더는 어댑터가 앎).
+- `sanitizeForStorage`가 `name`에 기존 13자리 숫자 가리기와 2,000자 자르기를 건다. 레코드 256KB·1,000개 한도와 보존 기간은 다른 항목과 같다.
+- 지금 버전의 읽기는 모르는 종류를 건너뛰므로, 이 종류를 모르는 빌드는 첨부 항목만 안 보이고 나머지는 그대로 읽는다(그 빌드가 다시 쓰면 첨부 항목이 빠지고, 다음 정리에서 파일도 지워짐).
+
+### 11.4 규칙 `chat_attachments.dart`(예시 표, 시험 고정값)
+
+| # | 입력 | 기대 |
+|---|---|---|
+| 1 | `image/jpeg`, "a.jpg" | 그림 |
+| 2 | `video/mp4`, "b.mp4" | 동영상 |
+| 3 | `application/pdf`, "견적서.pdf" | 파일 |
+| 4 | MIME 없음, "c.HEIC" | 그림(확장자로) |
+| 5 | 크기 3,400,000 | "3.4MB" |
+| 6 | 크기 980 | "980B" |
+| 7 | 크기 15,300 | "15KB" |
+| 8 | 동영상 104,857,601바이트 | 너무 큼(최대 100MB) |
+| 9 | 파일 20,971,520바이트 | 붙임(한도와 같음) |
+| 10 | 기록이 가리키는 파일 {a, b}, 폴더 {a, b, c} | 지울 것 {c} |
+| 11 | 가리키는 파일 {a(1월 1일, 300MB), b(1월 2일, 300MB)}, 한도 500MB | 지울 것 {a}(오래된 것부터, 남은 합계가 한도 이하가 될 때까지) |
+| 12 | 숨겨진 새 버전 레코드 | 정리하지 않음(모두 지우기 밖) |
+
+한도: 한 번 10개, 동영상 100MB, 파일 20MB, 그림은 줄여 받은 뒤 20MB, 폴더 합계 500MB. MB는 1,048,576바이트.
+
+### 11.5 지우기 길과 파일
+
+| 길 | 기록 | 파일 |
+|---|---|---|
+| 메시지 하나 지우기 | 그 항목 | 가리키는 항목이 없어진 파일 |
+| 날짜 지우기 | 그 날 항목 | 같음 |
+| 대화 모두 지우기(비서 메뉴·설정) | 모든 `chatHistory.*` | `chat_attachments/` 전체 |
+| 보존 기간 지남(앱 시작·설정 바꿈) | 기간 밖 항목 | 가리키는 항목이 없어진 파일 |
+| 1,000개·256KB 한도로 밀려남 | 가장 오래된 항목 | 첨부 `add` 뒤 정리에서 |
+| 다른 프로필 정리(앱 시작) | 다른 프로필 레코드 | 지금 프로필이 가리키지 않는 파일 |
+| 합계 500MB 넘음 | 그대로(말풍선은 "파일이 이 기기에 없어요") | 오래된 파일부터 |
+| 운영체제의 캐시 비우기 | 그대로 | 운영체제가 지움 |
+
+## 12. 연결 시트 (OD-3)
+
+```
+┌──────────────────────────────────────┐
+│ 앱·서비스 연결                         │
+│ 기기                                  │
+│  👤 연락처                     준비 중 │
+│  📅 캘린더                     준비 중 │
+│  ✉ 메일                       준비 중 │
+│  📍 위치        켜짐 · 근처 가게 찾기에 써요 │ ← 실제 상태(access())
+│  🗺 지도                       준비 중 │
+│ Google                                │
+│  📅 구글 캘린더                 준비 중 │
+│  ✉ Gmail                      준비 중 │
+│  🗺 구글 지도                   준비 중 │
+│ 연결하지 않은 앱의 정보는 읽지 않아요     │
+└──────────────────────────────────────┘
+```
+
+| 줄 키 | 이름 | 이 SPEC의 상태 | 여는 SPEC |
+|---|---|---|---|
+| `chat-connection-contacts` | 연락처 | 준비 중 | SPEC-SCHED-001(먼저), SPEC-INTG-001 |
+| `chat-connection-calendar` | 캘린더 | 준비 중 | SPEC-INTG-001 |
+| `chat-connection-mail` | 메일 | 준비 중 | SPEC-INTG-001 |
+| `chat-connection-location` | 위치 | `LocationAccess`에 따라(아래) | 이미 있음(SPEC-PLACE-001) |
+| `chat-connection-maps` | 지도 | 준비 중 | SPEC-INTG-001 |
+| `chat-connection-google-calendar` | 구글 캘린더 | 준비 중 | SPEC-INTG-001(Google OAuth) |
+| `chat-connection-gmail` | Gmail | 준비 중 | SPEC-INTG-001(Google OAuth) |
+| `chat-connection-google-maps` | 구글 지도 | 준비 중 | SPEC-INTG-001 |
+
+위치 상태(`app/lib/features/places/location/location_reader.dart:2-8`의 다섯 값):
+
+| `LocationAccess` | 보이는 글 | 단추 |
+|---|---|---|
+| `granted` | 켜짐 · 근처 가게 찾기에 써요 | 없음 |
+| `notDetermined`, `denied` | 근처 가게를 찾을 때 물어봐요 | 없음(묻기는 장소 찾기의 목적 안내 뒤에만) |
+| `deniedForever` | 꺼짐 | [설정 열기](`openSettings`) |
+| `unavailable`(웹·데스크톱·위치 서비스 꺼짐) | 이 기기에서 쓸 수 없어요 | 없음 |
+| 읽는 중 | (글 없음, 작은 회전 표시) | 없음 |
+
+- "준비 중" 줄은 꺼진 `ListTile`(`enabled: false`)이고 이름은 "{이름}, 준비 중"이다. 누를 곳이 아니므로 48 지침은 켜진 줄과 [설정 열기]에만 걸린다.
+- 이 시트는 저장하지 않으며 네트워크·권한 요청을 하지 않는다.

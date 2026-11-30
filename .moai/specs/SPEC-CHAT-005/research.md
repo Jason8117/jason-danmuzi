@@ -1,6 +1,6 @@
-# SPEC-CHAT-005 조사 (0.1.0)
+# SPEC-CHAT-005 조사 (0.1.1)
 
-줄 번호는 모두 `f5c997b`(`feat/SPEC-CHAT-002` 머리) 작업 트리 `wt-chat-005`에서 직접 읽어 맞췄다. 시험은 돌리지 않았다(읽기로 판정).
+줄 번호는 모두 `f5c997b`(`feat/SPEC-CHAT-002` 머리) 작업 트리 `wt-chat-005`에서 직접 읽어 맞췄다. 시험은 돌리지 않았다(읽기로 판정). 0.1.1에서 첨부·연결 시트를 위한 조사(R8)를 더했다(작업 트리 머리 `60bf1f7`, 코드는 `f5c997b`와 같음).
 
 ## R1. 지금의 대화 화면(코드 사실)
 
@@ -90,7 +90,8 @@
 | 승인 도착 진동·알림 | **더하지 않음** | 승인 카드가 그려질 때 이미 진동(`approval_card.dart:91`)하고 단호 알림이 있음(`assistant_screen.dart:218-224`). 두 번 울리지 않게 |
 | (새로 더함) 통화 끝 공손 알림 | 채택(REQ-017) | 화면 낭독기 사용자가 통화가 끝난 것을 알 길이 없었음(새 줄은 알리지 않으므로) |
 | (새로 더함) 끝 단추가 상황에 따라 전화/보내기 | 채택 | 참고 화면의 단추 수를 늘리지 않으면서 기존 보내기 키를 지킴 |
-| (새로 더함) [+]의 부탁 예시 | 채택(OD-3) | 대화 모드에서는 예시 칩을 다시 볼 길이 없었음 |
+| (새로 더함) [+]의 부탁 예시 | 채택(OD-3), 0.1.1에서 첨부·연결 아래에 둠 | 대화 모드에서는 예시 칩을 다시 볼 길이 없었음 |
+| (소유자 결정, 0.1.1) [+]의 첨부·앱·서비스 연결 | 채택(OD-3, OD-11): 첨부는 기기 안 단계까지, 연결은 시트와 상태까지 | 참고 화면의 [+]가 메신저 관례대로 첨부 입구라는 소유자 판단. AI 읽기·서버는 SRV-002, 실제 연결은 INTG-001 |
 | (새로 더함) 넓은 화면 말풍선 너비 상한 560 | 채택(REQ-022) | 지금은 화면 너비 기준이라 웹 1456에서 말풍선이 지나치게 넓어질 수 있음(`chat_bubble.dart:41`) |
 
 ## R5. 기존 시험 영향(읽기로 판정)
@@ -134,3 +135,41 @@
 - 웹(CanvasKit)에서 `BackdropFilter`의 성능. 소유자 웹 검토에서 본다.
 - 실제 `outcome.summary`의 길이 분포. 아주 긴 요약은 접는 규칙이 필요할 수 있다(지금은 그대로 다 보임).
 - 실제 통화 글·요약의 번호·시각 꼴. 칩 찾기 규칙은 예시 표로 고정하고, 확신하지 못하면 칩을 만들지 않는다.
+
+## R8. 첨부와 연결 시트를 위한 확인(0.1.1)
+
+### R8.1 코드 사실
+
+| 무엇 | 위치 | 사실 |
+|---|---|---|
+| 의존 목록 | `app/pubspec.yaml` | `geolocator`, `permission_handler`, `share_plus`, `shared_preferences`, `url_launcher`(정확히 `6.3.3`), `flutter_local_notifications`(정확히 `22.3.3`) 등. `image_picker`·`file_picker` 없음 |
+| `path_provider` | 작업 공간 뿌리 `pubspec.lock:568-575` | 간접 의존 2.1.6(`getApplicationCacheDirectory`가 있음, pub 캐시의 `path_provider-2.1.6/lib/path_provider.dart:133`) |
+| pub 캐시 | `~/.pub-cache/hosted/pub.dev` | `image_picker`·`file_picker`가 없어 오프라인으로는 더할 수 없음 → run M5는 네트워크가 필요 |
+| 위치 권한 | `app/lib/features/places/location/platform_location_reader.dart:14-84` | `geolocator`로 `access()`(묻지 않음)·`request()`·`readOnce()`·`openSettings()`. iOS·Android에서만 플러그인을 부르고 웹·데스크톱·시험 호스트는 `unavailable` |
+| 위치 상태 값 | `app/lib/features/places/location/location_reader.dart:2-8` | `notDetermined`, `granted`, `denied`, `deniedForever`, `unavailable` |
+| 위치 포트 공급자 | `app/lib/shell/place_search.dart:15-18` | `locationReaderProvider`("근처" 요청용, 시험은 가짜로 바꿈). 비서 기능은 이미 셸을 가져옴(`assistant_screen.dart:16-21`) |
+| 위치 목적 안내 | `app/lib/features/places/location_consent_sheet.dart:8` | "근처 가게를 찾으려면 지금 위치가 필요해요. … 콜비는 위치를 저장하지 않아요." 묻기는 이 안내 뒤에만 → 연결 시트는 묻지 않음 |
+| iOS 문구 | `app/ios/Runner/Info.plist:69-74` | `NSMicrophoneUsageDescription`, `NSSpeechRecognitionUsageDescription`, `NSLocationWhenInUseUsageDescription`. 사진·카메라 문구 없음 |
+| Android 권한 | `app/android/app/src/main/AndroidManifest.xml:2-9` | `INTERNET`, `RECORD_AUDIO`, `ACCESS_COARSE_LOCATION`, `RECEIVE_BOOT_COMPLETED`. `CAMERA`·저장소 권한 없음 |
+| 의존 경계 시험 | `app/test/architecture_test.dart:189-315` | 받아쓰기·권한 패키지는 `features/assistant/speech/`, `geolocator`는 `features/places/location/`, 알림·`url_launcher`는 반복 알림 포트 안. 플랫폼 문구도 시험함 → 첨부도 같은 꼴로 |
+| 기록 저장 | `app/lib/core/chat/device_conversation_store.dart:35-140` | `SharedPreferences` 키 `chatHistory.<프로필>`, 모두 지우기는 접두사 키 전부. 레코드 256KB·1,000개 |
+| 기록 변화 길 | `app/lib/core/chat/conversation_store.dart:46-84` | `ChatHistory`의 `purge`·`remove`·`clearAll`·`start`가 지우기 길을 모음 → 첨부 파일 정리를 여기 한 곳에 붙임 |
+| 모르는 종류 | `packages/kolbi_core/lib/src/chat/chat_entries.dart:40-50`, `conversation_store.dart:113`, `:139-142` | 읽기는 모르는 종류를 건너뜀(`chat_store_test.dart:165`가 고정) → 같은 스키마 안에서 종류 하나를 더해도 읽기가 깨지지 않음 |
+| 가리기 | `packages/kolbi_core/lib/src/chat/chat_retention.dart:98-99` | `sanitizeForStorage`가 저장 종류마다 `switch` → 첨부 경우를 더해야 함(sealed라 빠지면 분석 오류) |
+| 연결 서비스 | `app/lib` 검색 | 연락처·캘린더 연결·메일·지도 열기 코드 없음. 캘린더는 업무 상세의 일정 파일 공유(`follow_up_actions.dart:109-112`)뿐 → 연결 시트의 실제 상태는 위치 하나 |
+
+### R8.2 패키지(공개 문서 기준, run M5에서 README로 다시 확인)
+
+| 패키지 | 웹 | iOS | Android |
+|---|---|---|---|
+| `image_picker` | 갤러리 고르기는 파일 입력으로 됨. 카메라는 브라우저마다 다름(휴대폰 브라우저는 카메라, 데스크톱은 파일 창) → 웹에서 [카메라] 숨김 | `NSPhotoLibraryUsageDescription`, `NSCameraUsageDescription`, 동영상 녹음은 `NSMicrophoneUsageDescription`(이미 있음) | Android 13+ 사진 선택기, 카메라는 인텐트. 앱이 `CAMERA`를 선언하면 카메라 인텐트도 권한을 요구하므로 선언하지 않음 |
+| `file_picker` | 바이트로만 받음(`withData: true`), 경로 없음 | 문서 선택기, 일반 파일은 문구 불필요(미디어 모드를 쓰면 사진 문구 필요) | 저장소 접근 프레임워크(SAF), 권한 불필요. 옛 버전이 병합 매니페스트에 저장소 권한을 더한 예가 있어 확인 필요 |
+| `path_provider` | 앱 캐시 폴더 없음 → 웹은 메모리 어댑터 | 캐시 폴더는 iCloud 백업 대상 아님 | 캐시 폴더는 자동 백업 대상 아님 |
+
+### R8.3 확인하지 못한 것
+
+- `image_picker`·`file_picker`의 지금 안정판 번호와 그 버전의 README(네트워크 없이 확인할 수 없음). run M5 첫 단계.
+- 병합된 Android 매니페스트에 플러그인이 더하는 권한(빌드해야 보임).
+- iOS 플러그인이 Swift 패키지로 들어와 `Package.resolved` 두 파일이 바뀌는지.
+- 운영체제가 앱 캐시를 실제로 얼마나 자주 비우는지.
+- 동영상 첫 장면 그림을 얻는 방법(새 의존이 필요하고 웹 지원이 없는 경우가 많음) — 이 SPEC은 재생 표시 타일.

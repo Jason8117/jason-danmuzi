@@ -1,4 +1,4 @@
-# SPEC-CHAT-005 인수 기준 (0.1.0)
+# SPEC-CHAT-005 인수 기준 (0.1.1)
 
 ## 공통 검증 명령
 
@@ -8,11 +8,12 @@ cd packages/kolbi_ui && flutter --suppress-analytics test  # 새 부품 + 기존
 cd app && flutter --suppress-analytics test                # 전체 회귀(D-2)
 cd app && flutter --suppress-analytics analyze             # 기준선 대비 새 경고 없음
 git diff --stat f5c997b -- server/                         # 빈 출력(서버 변경 없음)
-git diff --name-only f5c997b -- app/pubspec.yaml packages/kolbi_core/pubspec.yaml packages/kolbi_ui/pubspec.yaml  # 빈 출력
+git diff --name-only f5c997b -- packages/kolbi_core/pubspec.yaml packages/kolbi_ui/pubspec.yaml pubspec.yaml  # 빈 출력
+git diff f5c997b -- app/pubspec.yaml                      # 더한 줄이 image_picker·file_picker·path_provider 셋뿐(정확한 버전)
 git diff --name-only f5c997b                               # plan.md §B의 파일과 이 SPEC 문서만
 ```
 
-시험은 가짜 저장소와 가짜 실시간 채널(`app.calls.live.emit`), `tester.pump(Duration)`만 쓴다. 지난 시간·파형·점 세 개가 있는 화면에서는 `pumpAndSettle`을 쓰지 않는다. "요청 N개"는 `FakeCallsRepository.createRequests`(`app/test/support/fakes.dart:89`), "접수 문장"은 `intakeCalls`(`:104`)다. "대화 업무"는 대화에서 시작해 업무 카드가 생긴 업무다. "저장 값"은 모든 `chatHistory.*` 값을 이은 문자열이다(SPEC-CHAT-004 시험과 같음). OD는 모두 권장값으로 적었다(`spec.md` §5). 소유자가 다르게 정하면 해당 AC를 고친다. "배치 단언"은 그림 비교가 아닌 `tester.getRect`·`tester.takeException()`·지침 검사다(OD-10 (A)).
+시험은 가짜 저장소와 가짜 실시간 채널(`app.calls.live.emit`), `tester.pump(Duration)`만 쓴다. 지난 시간·파형·점 세 개가 있는 화면에서는 `pumpAndSettle`을 쓰지 않는다. "요청 N개"는 `FakeCallsRepository.createRequests`(`app/test/support/fakes.dart:89`), "접수 문장"은 `intakeCalls`(`:104`)다. "대화 업무"는 대화에서 시작해 업무 카드가 생긴 업무다. "저장 값"은 모든 `chatHistory.*` 값을 이은 문자열이다(SPEC-CHAT-004 시험과 같음). OD는 2026-11-30 결정값이다(`spec.md` §5). "가짜 고르기"는 새 시험의 `FakeAttachmentPicker`(고를 목록·거절·취소·`canUseCamera`를 정함), "파일 저장소"는 메모리 어댑터(`MemoryAttachmentFileStore`, 들어 있는 파일 이름을 셀 수 있음), "가짜 위치 포트"는 `access()`·`request()`·`openSettings()` 부른 수를 세는 `LocationReader`다. "배치 단언"은 그림 비교가 아닌 `tester.getRect`·`tester.takeException()`·지침 검사다(OD-10 (A)).
 
 ## AC-001 — 위 막대 (REQ-001, OD-2)
 
@@ -34,15 +35,15 @@ git diff --name-only f5c997b                               # plan.md §B의 파�
 
 ## AC-004 — [+] 시트 (REQ-004, OD-3)
 
-- **Given** 대화 모드
+- **Given** 대화 모드(390×844), 가짜 고르기(`canUseCamera` 참)
 - **When** `chat-plus`를 누르면
-- **Then** (1) [부탁 예시]와 [반복 알림 만들기]가 보인다. (2) [부탁 예시]에서 예시 하나를 고르면 그 목표가 입력칸에 들어가고 접수 문장 0개다. (3) [반복 알림 만들기]는 반복 알림 시트를 빈 양식으로 연다. (4) 카운트다운이 세는 중에 [+]를 열면 카운트다운이 "잠시 멈췄어요" 상태로 바뀌고 요청 0개다.
+- **Then** (1) `chat-plus-sheet`에 [사진·동영상]·[카메라]·[파일]·[앱·서비스 연결]·[부탁 예시]·[반복 알림 만들기]가 이 순서로(위쪽 좌표가 커지는 순) 있다. (2) `canUseCamera`가 거짓이면 `chat-attach-camera`가 없고 나머지 다섯은 그대로다. (3) [부탁 예시]에서 예시 하나를 고르면 그 목표가 입력칸에 들어가고 접수 문장 0개다. (4) [반복 알림 만들기]는 반복 알림 시트를 빈 양식으로 연다. (5) [앱·서비스 연결]은 `chat-connections-sheet`를 연다. (6) 카운트다운이 세는 중에 [+]를 열면 카운트다운이 "잠시 멈췄어요" 상태로 바뀌고 요청 0개다.
 
 ## AC-005 — 말풍선 색과 묶음 (REQ-005, OD-5)
 
-- **Given** `kolbi_core` 표시 항목 예시 표(`design.md` §3.4, 9줄)와 그 기록을 미리 저장한 비서 화면
+- **Given** `kolbi_core` 표시 항목 예시 표(`design.md` §3.4, 10줄)와 그 기록을 미리 저장한 비서 화면
 - **When** 함수를 돌리고 화면을 그리면
-- **Then** (1) 표 9줄이 모두 기대와 같다. (2) 화면에서 60초 안의 사용자 말 둘은 시각 글자가 하나("오후 2:23" 꼴)이고, 61초 떨어진 둘은 둘이다. (3) 같은 날 1시간 이상 벌어진 곳에 시간 구분선이 하나 있다. (4) 어두운 테마 사용자 말풍선 바탕이 `#A6ACFF`, 글자가 `#171B2E`이고 `textContrastGuideline`을 통과한다. (5) 밝은 테마 `KolbiChatBubble.user`의 바탕은 지금 값(`primaryContainer`)이다. (6) 1456×839에서 긴 비서 말풍선의 너비가 560 이하다.
+- **Then** (1) 표 10줄이 모두 기대와 같다. (2) 화면에서 60초 안의 사용자 말 둘은 시각 글자가 하나("오후 2:23" 꼴)이고, 61초 떨어진 둘은 둘이다. (3) 같은 날 1시간 이상 벌어진 곳에 시간 구분선이 하나 있다. (4) 어두운 테마 사용자 말풍선 바탕이 `#A6ACFF`, 글자가 `#171B2E`이고 `textContrastGuideline`을 통과한다. (5) 밝은 테마 `KolbiChatBubble.user`의 바탕은 지금 값(`primaryContainer`)이다. (6) 1456×839에서 긴 비서 말풍선의 너비가 560 이하다.
 
 ## AC-006 — 시작 요약은 비서 말로, 카드 위에 (REQ-006)
 
@@ -128,17 +129,17 @@ git diff --name-only f5c997b                               # plan.md §B의 파�
 - **When** 번호 칩을 누르면
 - **Then** (1) `chat-token-sheet`에 [복사]와 [콜비에게 이 번호로 전화 부탁]이 있다. (2) [복사]는 "070-4413-9566"을 클립보드에 넣고 "복사했어요"를 보인다. (3) [콜비에게 이 번호로 전화 부탁]은 번호 칸이 "070-4413-9566"이고 곳·부탁할 일이 빈 확인 카드를 열며 요청 0개다. (4) 시각·금액 칩의 시트에는 [복사]만 있다.
 
-## AC-020 — 저장하지 않는 것 (REQ-020)
+## AC-020 — 저장하지 않는 것과 첨부 저장 (REQ-020, OD-11)
 
-- **Given** AC-014·AC-016·AC-018을 거친 대화
+- **Given** AC-014·AC-016·AC-018·AC-024를 거친 대화
 - **When** 저장 값을 읽으면
-- **Then** (1) 결과 요약 글, "목표 달성", "통화 1분 46초", 시각 글자("오후 2:23"), "새 메시지", 통화 글 줄이 저장 값에 없다. (2) 저장 항목의 `kind`는 `userSaid`·`assistantSaid`·`summary`·`taskStatus`뿐이고 `schemaVersion`은 1이다. (3) 전화 단추·[다시 걸기]·칩으로 연 확인 카드는 저장 값에 사용자 말을 남기지 않는다. (4) 앱을 다시 그리면(같은 저장 값, 같은 업무 목록) 결과 말풍선이 스냅숏에서 다시 보인다.
+- **Then** (1) 결과 요약 글, "목표 달성", "통화 1분 46초", 시각 글자("오후 2:23"), "새 메시지", 통화 글 줄, "AI는 아직 첨부를 읽지 못해요", 연결 상태 글이 저장 값에 없다. (2) 저장 항목의 `kind`는 `userSaid`·`assistantSaid`·`summary`·`taskStatus`·`userAttachment`뿐이고 모두 `schemaVersion` 1이다. (3) `userAttachment` 항목의 `payload.items`마다 키가 `kind`·`name`·`size`·`mime`·`file` 다섯뿐이고, 저장 값에 그림 바이트·base64(가짜 그림의 첫 16바이트를 base64로 바꾼 글)가 없다. (4) 이름 "카드 4111111111111111.pdf"는 저장 값에서 `••••`로 가려져 있고 화면 말풍선에서도 같다. (5) 전화 단추·[다시 걸기]·칩으로 연 확인 카드는 저장 값에 사용자 말을 남기지 않는다. (6) 앱을 다시 그리면(같은 저장 값, 같은 업무 목록, 같은 파일 저장소) 결과 말풍선이 스냅숏에서, 첨부 말풍선이 저장 항목과 파일에서 다시 보인다. (7) 파일 저장소를 비우고 다시 그리면 첨부 말풍선은 이름·크기와 "파일이 이 기기에 없어요"이고 넘침이 없다. (8) `kolbi_core` 시험: `UserAttachment` 왕복이 같고, 모르는 종류(`voiceNote`)를 건너뛰는 기존 시험(`chat_store_test.dart:165`)이 그대로 통과한다.
 
 ## AC-021 — 접근성과 화면 크기 (REQ-021)
 
-- **Given** 통화 중 대화 업무 하나, 승인 하나, 끝난 업무 하나(결과 요약 있음)가 있는 대화
+- **Given** 통화 중 대화 업무 하나, 승인 하나, 끝난 업무 하나(결과 요약 있음), 첨부 말풍선 하나(그림 둘·파일 하나), 미리보기 줄에 고른 첨부 셋이 있는 대화. 따로 [+] 시트와 연결 시트를 연 화면
 - **When** 1456×839, 390×844(글자 1배), 360×640(글자 2배)에서 각각 그리면
-- **Then** (1) `tester.takeException()`이 `null`(넘침 없음). (2) 세 크기 모두 `androidTapTargetGuideline`, `iOSTapTargetGuideline`, `labeledTapTargetGuideline`, `textContrastGuideline`을 통과한다(고대비 경우 포함). (3) 입력 막대 아래쪽이 화면 아래(안전 영역 제외)에 붙고, 자리 카드 아래쪽과 입력 막대 위쪽의 틈이 1 미만이며, 자리와 입력의 높이 합이 화면의 85% 이하다. (4) 위 막대 위쪽이 0이다. (5) 화면 낭독기 순회 순서에서 닫기 < 기록 첫 항목 < 맨 아래 단추 < 자리 카드 < 입력칸이다. (6) 동작 줄이기에서 파형·점이 멈추고 강조 움직임이 없다.
+- **Then** (1) `tester.takeException()`이 `null`(넘침 없음). (2) 세 크기 모두 `androidTapTargetGuideline`, `iOSTapTargetGuideline`, `labeledTapTargetGuideline`, `textContrastGuideline`을 통과한다(고대비 경우 포함). [+] 시트·연결 시트·미리보기 줄도 390×844와 360×640(글자 2배)에서 넘침 없이 같은 지침을 통과한다. (3) 입력 막대 아래쪽이 화면 아래(안전 영역 제외)에 붙고, 자리 카드 아래쪽과 입력 막대 위쪽의 틈이 1 미만이며, 자리와 입력의 높이 합이 화면의 85% 이하다. (4) 위 막대 위쪽이 0이다. (5) 화면 낭독기 순회 순서에서 닫기 < 기록 첫 항목 < 맨 아래 단추 < 자리 카드 < 입력칸이다. (6) 동작 줄이기에서 파형·점이 멈추고 강조 움직임이 없다.
 
 ## AC-022 — 넓은 화면 (REQ-022)
 
@@ -150,7 +151,7 @@ git diff --name-only f5c997b                               # plan.md §B의 파�
 
 - **Given** 이 SPEC의 변경
 - **When** 공통 검증 명령을 돌리면
-- **Then** (1) 앱·`kolbi_ui`·`kolbi_core` 시험이 모두 통과하고, 기존 시험은 아래 표의 변경 밖에서 고치지 않았다. (2) `chat_test.dart:806-825`(출입구·`openTask` 위치)가 통과한다. (3) 서버·`pubspec.yaml` diff가 빈 출력이다. (4) `flutter analyze`에 기준선 대비 새 경고가 없다. (5) `chat_approval_test.dart`의 말 승인·만료·끊기·띠 시험, `chat_countdown_test.dart`의 멈춤 시험, `chat_storage_test.dart`의 저장·보존·가리기 시험이 그대로 통과한다.
+- **Then** (1) 앱·`kolbi_ui`·`kolbi_core` 시험이 모두 통과하고, 기존 시험은 아래 표의 변경 밖에서 고치지 않았다. (2) `chat_test.dart:806-825`(출입구·`openTask` 위치)가 통과한다. (3) 서버·`packages/*/pubspec.yaml`·뿌리 `pubspec.yaml` diff가 빈 출력이고, `app/pubspec.yaml`에 더한 의존은 `image_picker`·`file_picker`·`path_provider` 셋뿐이다. `architecture_test.dart`의 새 시험 셋(고르기 패키지는 `lib/features/assistant/attachments/`에만, `path_provider`는 `lib/core/chat/attachment_files.dart`에만, `Info.plist`의 `NSPhotoLibraryUsageDescription`·`NSCameraUsageDescription`과 매니페스트에 `android.permission.CAMERA`·`READ_MEDIA_`·`READ_EXTERNAL_STORAGE` 없음)이 통과한다. (4) `flutter analyze`에 기준선 대비 새 경고가 없다. (5) `chat_approval_test.dart`의 말 승인·만료·끊기·띠 시험, `chat_countdown_test.dart`의 멈춤 시험, `chat_storage_test.dart`의 저장·보존·가리기 시험, `places_test.dart`의 위치 목적 안내·권한 시험이 그대로 통과한다.
 
 ### AC-023 표 — 바뀌는 기존 시험
 
@@ -161,9 +162,22 @@ git diff --name-only f5c997b                               # plan.md §B의 파�
 | `app/test/chat_approval_test.dart:788-791` | `chat-entry-menu-{summaryKey}` 누름 | `chat-entry-{summaryKey}` 길게 누름 | REQ-008 |
 | `app/test/chat_test.dart:277` | `find.text('부탁을 살펴보고 있어요')` findsOneWidget | `find.byKey(Key('chat-typing'))` findsOneWidget | REQ-007, 점 세 개 |
 | `app/test/chat_test.dart:286` | `find.text('부탁을 살펴보고 있어요')` findsNothing | `find.byKey(Key('chat-typing'))` findsNothing | REQ-007 |
-| (새) `app/test/chat_design_test.dart`, `app/test/chat_task_card_test.dart`, `packages/kolbi_core/test/chat_layout_test.dart`, `packages/kolbi_core/test/chat_tokens_test.dart`, `packages/kolbi_ui/test/chat_chrome_test.dart` | — | 새 시험 | 이 SPEC의 AC |
+| `app/test/architecture_test.dart` (끝에 더함) | — | 시험 셋 더함: 고르기 패키지 경계, `path_provider` 경계, 사진·카메라 플랫폼 문구와 Android 권한 없음. 기존 시험은 고치지 않음 | REQ-023, OD-3 |
+| (새) `app/test/chat_design_test.dart`, `app/test/chat_task_card_test.dart`, `app/test/chat_attachment_test.dart`, `packages/kolbi_core/test/chat_layout_test.dart`, `packages/kolbi_core/test/chat_tokens_test.dart`, `packages/kolbi_core/test/chat_attachments_test.dart`, `packages/kolbi_ui/test/chat_chrome_test.dart` | — | 새 시험 | 이 SPEC의 AC |
 
-OD-4를 (B)로 정하면 `app/test/chat_call_test.dart`의 통화 글 시험 셋(마지막 3줄·[전체 보기]·접힘 문구)이 이 표에 더해진다. OD-5를 (B)로 정하면 `packages/kolbi_ui/test/tokens_contrast_test.dart`에 짝 하나가 더해진다.
+OD-4 (A)·OD-5 (A)로 정해져 `chat_call_test.dart`와 `tokens_contrast_test.dart`는 바뀌지 않는다.
+
+## AC-024 — 첨부 고르기·미리보기·보내기·지우기 (REQ-024, REQ-020, OD-3, OD-11)
+
+- **Given** 대화 모드(390×844), 가짜 고르기에 그림 둘("IMG_1.jpg" 1.2MB, "IMG_2.jpg" 1.2MB)과 파일 하나("견적서.pdf" 3.4MB), 빈 파일 저장소
+- **When** [+] → [사진·동영상]으로 그림 둘, [+] → [파일]로 파일 하나를 고르고 보내면
+- **Then** (1) 보내기 전 `chat-attach-preview`에 셋이 있고 파일은 "견적서.pdf · 3.4MB", 줄 아래에 "AI는 아직 첨부를 읽지 못해요"가 있다. (2) `chat-attach-remove-1`(이름 "IMG_2.jpg 빼기")을 누르면 둘이다. (3) 입력칸이 비어 있어도 끝 단추가 켜진 `home-intake-send`이고, 누르면 `chat-attachment-{ID}`가 하나 생기며 그 아래에 같은 안내가 있고, 미리보기 줄이 없어지며, 접수 문장 0개, 요청 0개, 파일 저장소에 파일 둘이다. (4) 다시 그림 하나를 고르고 "내일 예약해 줘"를 넣어 보내면 첨부 말풍선이 그 사용자 말보다 위에 있고 접수 문장이 정확히 1개("내일 예약해 줘")이며 그 문장에 "IMG"가 없다. (5) 첨부 말풍선을 길게 누르면 [이 메시지 지우기]만 있고, 지우면 그 항목의 파일이 파일 저장소에서 사라지고 다른 첨부 파일은 남는다. (6) 하루 머리줄의 [이 날짜 지우기], 메뉴 알약의 [대화 모두 지우기], 시계를 31일 뒤로 두고 앱을 다시 시작(보존 30일)한 경우 각각 파일 저장소가 기록이 가리키는 파일만 남긴다(모두 지우기는 0개). (7) 21MB 파일을 고르면 붙지 않고 "견적서2.pdf은 너무 커서 붙이지 못했어요 (최대 20MB)"가 한 번 보이며, 이미 10개가 있을 때 더 고르면 "한 번에 10개까지 붙일 수 있어요"이고 11번째는 붙지 않는다. (8) 가짜 고르기가 사진 접근 거절을 돌려주면 "설정 앱에서 콜비의 사진 접근을 켜 주세요"가 보이고 미리보기 줄이 없다. 취소면 아무 글도 없다. (9) 비서 화면을 닫았다 열면 보내지 않은 미리보기 줄은 없고 파일 저장소도 늘지 않았다. (10) `kolbi_core` 첨부 규칙 표(`design.md` §11.4, 12줄)가 모두 기대와 같다.
+
+## AC-025 — 연결 시트 (REQ-025, OD-3)
+
+- **Given** 가짜 위치 포트, 대화 모드(390×844)
+- **When** [+] → [앱·서비스 연결]을 누르면
+- **Then** (1) `chat-connections-sheet`에 묶음 머리 "기기"와 "Google"이 있고 그 아래 `chat-connection-contacts`·`-calendar`·`-mail`·`-location`·`-maps`, `chat-connection-google-calendar`·`-gmail`·`-google-maps` 여덟 줄이 이 순서로 있다. (2) 위치 밖 일곱 줄은 "준비 중"이고 화면 낭독기 이름이 "{이름}, 준비 중"이며, 눌러도 화면 이동·알림·포트 호출이 없다. (3) 위치 줄은 `access()`가 `granted`면 "켜짐 · 근처 가게 찾기에 써요", `notDetermined`·`denied`면 "근처 가게를 찾을 때 물어봐요", `deniedForever`면 "꺼짐"과 `chat-connection-location-settings`, `unavailable`이면 "이 기기에서 쓸 수 없어요"다. (4) [설정 열기]를 누르면 `openSettings()`가 1회다. (5) 시트를 열고 닫는 동안 `access()` 1회, `request()` 0회다. (6) 시트 아래에 "연결하지 않은 앱의 정보는 읽지 않아요"가 있다. (7) 저장 값이 시트를 열기 전과 같다.
 
 ## 엣지 케이스
 
@@ -175,6 +189,12 @@ OD-4를 (B)로 정하면 `app/test/chat_call_test.dart`의 통화 글 시험 셋
 - 입력칸에 공백만 있다: 끝 단추는 보내기(글이 있음)이고 꺼져 있다(`_canSend`는 다듬은 글 두 글자).
 - 웹에서 마우스 올림 단추와 길게 누르기가 둘 다 있다: 같은 메뉴를 연다.
 - 업무가 목록에서 사라졌다(지워짐): 카드는 "지워진 업무예요", 결과 말풍선·[다시 걸기] 없음.
+- 고르기 창(운영체제)이 열린 동안 세던 카운트다운: 앱이 비활성이 되므로 지금 규칙대로 멈춘다(SPEC-CHAT-001 REQ-010·REQ-011).
+- 첨부를 고른 채 보내는 중(접수 대기)이 되면: 끝 단추는 회전 표시의 보내기이고 미리보기 줄은 남는다. 첨부만 보내는 것은 접수를 거치지 않으므로 보내는 중과 상관없다.
+- 같은 파일을 두 번 고름: 두 번 붙는다(항목 ID가 달라 파일도 둘).
+- 숨겨진 새 버전 레코드가 있는 기기: 첨부 파일 정리를 하지 않는다. [대화 모두 지우기]만 폴더를 지운다.
+- 받아들인 기록(SPEC-CHAT-004 내보내기·받아들이기)의 첨부 항목: 파일이 이 기기에 없으므로 "파일이 이 기기에 없어요".
+- 웹에서 첨부를 보낸 뒤 새로 고침: 말풍선은 이름·크기와 "파일이 이 기기에 없어요".
 
 ## 잔여 위험
 
@@ -182,10 +202,14 @@ OD-4를 (B)로 정하면 `app/test/chat_call_test.dart`의 통화 글 시험 셋
 - 결과 요약은 서버 문장 그대로라 길이·말투를 앱이 다듬지 못한다.
 - 반투명 흐림의 웹 성능과 실제 모양은 소유자 웹 검토에서만 확인된다.
 - CHAT-002가 아직 sync 감사 중이라 그 브랜치가 바뀌면 이 계획의 줄 번호가 어긋날 수 있다(plan §E R10).
+- 실제 고르기 창·카메라·권한 창은 시험이 가짜로 대신하므로, M5의 손 확인(iOS·Android 한 대씩, 웹 Chrome)으로만 확인된다.
+- 운영체제가 앱 캐시를 비우면 첨부 파일이 사라질 수 있다(OD-11의 대가).
+- 동영상 첫 장면 그림은 없다(재생 표시 타일). 필요하면 후속에서 의존을 더한다.
 
 ## 완료 정의 (Definition of Done)
 
-- AC-001~AC-023 PASS, 공통 검증 명령의 출력이 `progress.md` §E.2에 원문으로 남음.
-- 바뀐 기존 시험은 AC-023 표의 다섯 곳뿐.
-- 서버·의존 변경 없음, 새 경고 없음.
+- AC-001~AC-025 PASS, 공통 검증 명령의 출력이 `progress.md` §E.2에 원문으로 남음.
+- 바뀐 기존 시험은 AC-023 표의 다섯 곳과 `architecture_test.dart`에 시험 셋을 더한 것뿐.
+- 서버 변경 없음, 의존은 셋(정확한 버전, `progress.md`에 기록), 새 경고 없음, `flutter build web` 성공.
+- M5 손 확인(iOS·Android 실제 기기 한 대씩과 웹 Chrome에서 사진·파일 고르기, 카메라는 기기에서만) 결과가 `progress.md`에 있음.
 - 소유자 웹 검토(1456×839 브라우저, 휴대폰 너비)에서 참고 화면 대비 모양을 확인하고 결과를 `progress.md`에 적음.
