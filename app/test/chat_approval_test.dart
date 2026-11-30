@@ -7,6 +7,7 @@ import 'package:callmate/app.dart';
 import 'package:callmate/core/chat/device_conversation_store.dart';
 import 'package:callmate/core/clock.dart';
 import 'package:callmate/core/config/app_settings.dart';
+import 'package:callmate/features/assistant/chat_thread.dart';
 import 'package:callmate/features/assistant/conversation.dart';
 import 'package:callmate/features/assistant/speech/speech_recognizer.dart';
 import 'package:callmate/features/calls/data/calls_repository.dart';
@@ -524,6 +525,78 @@ void main() {
         expect(app.calls.createRequests, hasLength(1));
         expect(find.byKey(const Key('chat-task-task-9')), findsOneWidget);
         expect(find.byKey(approvalCard), findsOneWidget);
+      },
+    );
+
+    // Owner web review 2026-11-30: at 1456x839 the card was drawn at the top of the chat area with an empty
+    // gap above the input. The slot must be only as tall as the card and sit right on the input row.
+    for (final size in const [Size(1456, 839), Size(800, 2400)]) {
+      testWidgets(
+        'web review: the card sits right above the input, sized to itself ($size)',
+        (tester) async {
+          final app = await pumpApprovals(
+            tester,
+            tasks: [shellTask('task-1', '라 파스타')],
+            size: size,
+          );
+          await emit(
+            app,
+            tester,
+            taskWith('task-1', approvals: [approval('approval-1')]),
+          );
+          await settle(tester);
+          final slot = tester.getRect(
+            find.byKey(const Key('chat-pending-slot')),
+          );
+          final card = tester.getRect(find.byKey(approvalCard));
+          final input = tester.getRect(find.byType(ChatInputArea));
+          expect(
+            input.top - card.bottom,
+            lessThan(1),
+            reason: 'no gap between the card and the input row',
+          );
+          expect(slot.height - card.height, lessThan(1), reason: 'slot $slot');
+          expect(
+            slot.height + input.height,
+            lessThanOrEqualTo(size.height * 0.85 + 1),
+          );
+        },
+      );
+    }
+
+    // Owner decision 2026-11-30: the status chip over the input only while something is going on.
+    testWidgets(
+      'web review: the status chip shows only while listening or sending',
+      (tester) async {
+        const chip = Key('assistant-status-chip');
+        String chipLabel() => tester
+            .widget<Text>(
+              find.descendant(
+                of: find.byKey(chip),
+                matching: find.byType(Text),
+              ),
+            )
+            .data!;
+        final app = await pumpApprovals(
+          tester,
+          tasks: [shellTask('task-1', '라 파스타')],
+          intake: readyIntake(),
+        );
+        expect(find.byKey(const Key('chat-thread')), findsOneWidget);
+        expect(find.byKey(const Key('assistant-orb')), findsOneWidget);
+        expect(find.byKey(chip), findsNothing);
+        expect(find.text('기다리고 있어요'), findsNothing);
+
+        final hold = Completer<void>();
+        app.calls.intakeHold = hold;
+        await sendText(tester, '라 파스타 금요일 7시 예약해 줘');
+        expect(chipLabel(), '처리하고 있어요');
+        hold.complete();
+        await settle(tester);
+        expect(find.byKey(chip), findsNothing);
+
+        await speak(tester);
+        expect(chipLabel(), '듣고 있어요');
       },
     );
   });

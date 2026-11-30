@@ -380,7 +380,8 @@ void main() {
       await openFromButton(tester);
       await settle(tester);
       expect(find.text(heard), findsOneWidget, reason: '$failure');
-      expect(chipText(tester), '기다리고 있어요', reason: '$failure');
+      // Owner decision 2026-11-30: back to waiting, the status chip goes (the orb stays).
+      expect(find.byKey(chip), findsNothing, reason: '$failure');
       expect(repo.intakeCalls, isEmpty, reason: '$failure');
     }
 
@@ -1005,7 +1006,8 @@ void main() {
       }
       await settle(tester);
       expect(speech.listenCalls, isEmpty);
-      expect(chipText(tester), '기다리고 있어요');
+      // Owner decision 2026-11-30: waiting shows no status chip, only the orb.
+      expect(find.byKey(chip), findsNothing);
       // Back in the app, the orb still listens on a tap.
       await tapAndSettle(tester, find.byKey(orb));
       expect(speech.listenCalls, hasLength(1));

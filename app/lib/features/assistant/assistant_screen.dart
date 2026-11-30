@@ -715,6 +715,17 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     );
   }
 
+  /// The status chip's words, only while something is going on: listening, processing, or a typed request
+  /// on its way (owner decision 2026-11-30). Waiting shows no chip, only the orb; the change back to
+  /// waiting is still announced (see [_announce]).
+  String? _chipLabel(AssistantState state) => switch (state.phase) {
+    AssistantPhase.listening || AssistantPhase.processing => state.statusLabel,
+    _ when _sending => const AssistantState(
+      AssistantPhase.processing,
+    ).statusLabel,
+    _ => null,
+  };
+
   /// The decorative orb (REQ-002); the screen states the same thing in the chip.
   Widget _orb(AssistantState state, double size) => KolbiOrb(
     key: const Key('assistant-orb'),
@@ -789,7 +800,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       },
       bottom: ChatInputArea(
         input: _input,
-        statusLabel: state.statusLabel,
+        statusLabel: _chipLabel(state),
         orb: _orb(state, 24),
         listening: state.phase == AssistantPhase.listening,
         words: state.words,
@@ -871,13 +882,15 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
                 AppSpace.lg,
               ),
               children: [
-                Center(
-                  child: Chip(
-                    key: const Key('assistant-status-chip'),
-                    label: Text(state.statusLabel),
+                if (_chipLabel(state) case final label?) ...[
+                  Center(
+                    child: Chip(
+                      key: const Key('assistant-status-chip'),
+                      label: Text(label),
+                    ),
                   ),
-                ),
-                const SizedBox(height: AppSpace.lg),
+                  const SizedBox(height: AppSpace.lg),
+                ],
                 Center(
                   // While waiting, tapping the orb listens again; the tap target carries the label, the
                   // orb itself stays out of the semantics tree.
