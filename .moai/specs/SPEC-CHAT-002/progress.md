@@ -247,7 +247,7 @@ deviations: 12      # §E.2 "계획과 다른 점"
 sync_complete_at: 2026-11-30
 sync_commit_sha: 4c84d2d   # sync 커밋(뒤 커밋에서 채움)
 sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
-sync_audit: "audit-1 PASS-with-debt 0.890, S1·S2 fixed"   # .moai/reports/sync-audit/SPEC-CHAT-002-audit-1.md (주 작업 폴더)
+sync_audit: "audit-1 PASS-with-debt 0.890, S1·S2 fixed → completed 0.1.6"   # .moai/reports/sync-audit/SPEC-CHAT-002-audit-1.md (주 작업 폴더)
 spec_version: 0.1.5
 run_start_sha: ef52458   # 코드 기준선(main, PR #7 SPEC-CHAT-004 병합). 계획 커밋 940532f~ffb5d35는 이 위
 run_commit_sha: 8026b9e   # 웹 검토 기록(문서만). 코드는 421ef79(웹 검토 수정)에서 끝남. 이 sync 커밋 직전 HEAD

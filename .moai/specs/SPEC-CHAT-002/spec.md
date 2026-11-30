@@ -1,8 +1,8 @@
 ---
 id: SPEC-CHAT-002
 title: "대화 중심 비서 2단계 — 통화 중 진행과 승인을 대화 안에서"
-version: "0.1.5"
-status: implemented
+version: "0.1.6"
+status: completed
 created: 2026-11-29
 updated: 2026-11-30
 author: jason
@@ -22,6 +22,7 @@ related_specs: [SPEC-CHAT-003, SPEC-CHAT-004, SPEC-APPROVAL-001, SPEC-ASSIST-001
 
 | 버전 | 날짜 | 작성 | 변경 |
 |------|------|------|------|
+| 0.1.6 | 2026-11-30 | jason (orchestrator) | sync 감사 1차 PASS-with-debt(조화 평균 0.890, 반드시 고칠 것 없음, 기본 체크아웃 `.moai/reports/sync-audit/SPEC-CHAT-002-audit-1.md`). S1(보내는 중 비서를 닫으면 승인 요약이 사라지고 오류) `6c1ba05`에서 고침(시험 4개 추가, 앱 +357), S2·N1·N5 처리 `d80b255`. N2·N3·N4·N6·N7은 알려진 한계로 둠. 상태 implemented → completed. 요구사항·AC 그대로 |
 | 0.1.5 | 2026-11-30 | jason (manager-docs) | sync. 상태 in-progress → implemented. run 결과: AC 19/19 PASS(앱 `flutter test` +353(웹 검토 수정 뒤, 기준 +294), `kolbi_core` +286(기준 +174), `kolbi_ui` +75 그대로, 서버 469 그대로, 서버·`pubspec.yaml`·`package.json`·`kolbi_ui` diff 빔, `flutter analyze` 기준선 info 1건만, `progress.md` §E.2·§E.3). 마일스톤 커밋(`135a87a` M1, `697a176` M2, `1ceb8b9` M3, `514abd7` M4, `d5022be` M5), run 증거 `39dfe92`, 웹 검토 수정 `421ef79`, 그 기록 `8026b9e`. 계획과 다르게 한 점은 `progress.md` §E.2 "계획과 다른 점"에 12개로 적음(`chat_test.dart:603`을 M1에서 고침, 띠 규칙 일부를 M2로 앞당김, 끝난 승인 안내를 `say`로 바로 남김, 손잡이 이름 `ChatApprovalLink`·`ChatApprovalTarget`·`link`, [자세히 보기]는 셸이 넘기는 `onDetail`, 만료 요약을 `Future.microtask`로 미룸, 대화 승인이 있으면 글 방식으로 엶, AC-015 (2) 시험 방식, 셸 ↔ `conversation.dart` 순환 import, 시험 보정, 손으로 맞춘 서식 둘, 웹 검토의 `chat_thread.dart` `shrinkHeight`·`statusLabel` null 허용과 `assistant_test.dart` 단언 둘). 소유자 웹 검토(2026-11-30, 연습 서버, 브라우저 1456×839): 대화 속 확인 카드에서 통화가 시작되고, 통화 글이 [통화 끊기]와 함께 대화에 보이며, 승인 카드가 "지금 할 일" 자리에 오고 글로 보낸 "승인"이 승인됨, 요약 "승인 요청에 답했어요(승인)"과 되읽기 줄, 통화가 끝나면 "통화 글 보기 (14줄)"로 접힘, 기기 저장에는 요약(`approvalApproved`)만 있고 질문·통화 글 없음. 검토 중 고친 것(`421ef79`): 기다리는 상태의 "기다리고 있어요" 칩을 숨김(소유자 요청, 듣는 중·보내는 중에만 칩), 승인 카드가 대화 영역 위쪽에 그려지고 입력줄과 사이가 비던 것을 `ResponsiveBody(shrinkHeight: true)`로 고침(브라우저에서 다시 확인). 알려진 한계와 넘긴 일: "내일 오전 10시에 단무지에게 모닝콜해줘"가 예약 없이 바로 걸림(장소 검색 "단무지" → 연습 장소 고름 → 자동 진행 5초 카운트다운) — 소유자 결정으로 지금 동작을 두고, 이 SPEC 바로 뒤 새 SPEC(예약 통화와 사람 대상: 기기 연락처, 없으면 번호를 물음, 서버 변경 허용)으로 넘김. 소유자가 참고 이미지에 따른 대화 화면 시각 재설계를 다음 SPEC으로 요청함(넘김만). 브라우저에서 한글 입력기 상태의 Enter가 "승인"을 보내지 않음(보내기 단추는 됨, 원인 미확인), 동작 단추가 있는 띠는 저절로 닫히지 않음, 말 승인 오인식 위험(OD-1 (C)), 화면만 가림(OD-9 (A)), 옛 앱은 새 요약 틀 넷을 버림. 요구사항·인수 기준 본문은 바꾸지 않음 |
 | 0.1.4 | 2026-11-30 | jason (orchestrator) | plan-audit 3(PASS-with-debt 0.90, `.moai/reports/plan-audit/SPEC-CHAT-002-review-3.md`) 반영. S1: 2초 타이머의 "앱이 앞에 있음"을 처음 값(위젯 시험의 `lifecycleState` `null` 포함)·`resumed`·`inactive`로 두고 `paused`·`hidden`·`detached`에서 끊음(N1: 마이크 권한 창의 `inactive`를 무시하는 기존 처리와 맞춤). N2: 띠 컨트롤러가 닫히면 `_visibleBanner`도 비우고 판정은 멱등(N5). N3: REQ-011에 비서가 열리기 전 줄에 있던 다른 대화 승인의 띠는 그대로 둔다는 문장을 더함. N4: `_maybeAutoPick` 줄 번호를 `:105-126`으로 고침. REQ·AC 19/19 그대로 |
 | 0.1.3 | 2026-11-30 | jason (manager-spec) | plan-audit 2(FAIL 0.87, must-fix M1 하나, `.moai/reports/plan-audit/SPEC-CHAT-002-review-2.md`) 반영. M1: 금액 읽기의 "원" 바로 뒤 경계에 "공백"을 되돌리고 공백 0~1개 건너뛰기는 대략·한계 표지에만 둠(design §3.3, 예시 표 26줄 Dart 실측 26/26). S1: 말 승인의 2초 타이머는 비서가 지금 화면이고 앱이 앞에 있을 때만 흐르고 가려지면 다시 셈(REQ-005 (b), AC-005). S2: 승인 카드에 가려진 동안 생긴 대기 카드는 종류와 상관없이 첫 표시를 미리 소비해, 장소 후보 카드도 [다시 찾기]로 시작하고 자동 선택하지 않음(REQ-002, AC-002). S3: `ChatApprovalCard`가 시계(`now`)를 주입받아 `ApprovalCard`로 넘김(AC-004). N1(표시 가림의 공백 없는 꼴을 잔여 위험으로), N2(띠를 승인 ID별 컨트롤러로 닫음), N3(앱 시작 때 대화 제어기 생성 기록), N4(`settle` 0.8초와 2초 경계), N5(0줄 묶음 없음), N8(끊어류는 새 시험 묶음) 반영, N6·N7은 까닭과 함께 둠(`progress.md`). 요구사항 19개, 인수 기준 19개, 파일 27개 그대로 |
