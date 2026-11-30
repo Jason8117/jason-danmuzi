@@ -10,13 +10,13 @@ tier: L
 artifacts: [spec.md, plan.md, acceptance.md, design.md, research.md, progress.md]
 req_count: 19
 ac_count: 19
-planned_files: 26   # 새 파일 7, 고침 19 (plan.md §B). OD-9 (A)로 서버 목표 가림 파일 셋 빠짐
+planned_files: 27   # 새 파일 7, 고침 20 (plan.md §B). OD-9 (A)로 서버 목표 가림 파일 셋 빠짐, 0.1.2에서 chat_thread.dart 더함(감사 M1)
 server_change: none
 new_dependency: none
 open_decisions: 0   # OD-3 2026-11-29, 나머지 2026-11-30 소유자 결정. OD-1 (C), OD-8 (B), OD-9 (A), 나머지 권장 기본값
 owner_decisions_applied: 2026-11-30
-version: 0.1.1
-plan_audit: not-run
+version: 0.1.2
+plan_audit: review-1 FAIL 0.84 → 0.1.2 applied   # .moai/reports/plan-audit/SPEC-CHAT-002-review-1.md
 committed: true
 ```
 
@@ -27,3 +27,13 @@ committed: true
 - 확인하지 못한 것: 기존 시험 판정의 실행 확인(시험을 돌리지 않음), 통화 AI가 원문 카드 번호를 상대에게 말하는지(OD-9 (A) 잔여 위험), 실제 승인 질문의 금액 표현 꼴, 밝은 승인 카드의 실제 모양, 실기기 단호한 알림.
 - 읽지 않은 것: `server/.env`(규칙대로). 개발 서버는 건드리지 않음.
 - 2026-11-30 소유자 결정 반영(0.1.1, manager-spec): OD-1 (C) 말로도 확정(승인 말 표 여덟과 전체 일치, 대화 승인 하나·카드 2초 이상·보내는 중 아님·물음표 아님, 되읽기 줄은 메모리만), OD-8 (B) 금액 칩(질문 문장 읽기, 확신 없으면 칩 없음, 대화 승인 카드에만), OD-9 (A) 화면만 가림(서버로는 원문, `chat_storage_test.dart:631` 그대로), OD-2·OD-4~OD-7·OD-10·OD-11 권장 기본값. REQ-005·REQ-015 고쳐 씀, REQ-019·AC-019 새로 둠(19/19). 계획 파일 29 → 26. plan audit-ready 상태 유지(plan_audit는 아직 돌리지 않음).
+- 2026-11-30 plan-audit 1 반영(0.1.2, manager-spec): 감사 결과 FAIL 0.84(Tier L 기준 0.85, `.moai/reports/plan-audit/SPEC-CHAT-002-review-1.md`). 소유자 결정(OD-1 (C), OD-8 (B), OD-9 (A), 나머지 기본값)은 그대로 두고 오케스트레이터 결정에 따라 고침. 고치기 전 코드에서 다시 확인한 사실은 `research.md` R3.1.
+  - M1: `chat_thread.dart`에 선택 인자 `afterEntry` 하나(기본 `null`이면 지금과 같음)를 더해 되읽기 줄을 요약 바로 아래에 그림. 파일 26 → 27, PRESERVE는 그 파일의 나머지 전부로 좁힘. 입력줄 위에 몇 초 보이는 안은 REQ-005 문장과 타이머 시험이 더 바뀌어 고르지 않음.
+  - M2: 2초 조건은 머리 승인 ID가 바뀔 때 거는 2초 `Timer`(`_settledApprovalId`). AC-005는 `tester.pump(Duration)`으로 적음.
+  - M3: 초점을 (작업 ID, 승인 ID) 쌍으로. 비우는 주체 없이 비교만으로 끝난 초점이 빠짐. "같은 스냅숏에서 A 만료·B 도착"을 AC-010·엣지 케이스·`kolbi_core` 대기열 표에 더함.
+  - S1 승인 ID 키(AC-001), S2 입력 시작 때의 머리 승인 ID(`changed`, AC-005), S3 승인 말 규칙과 물음표 어디든 금지(design §5, 예시 표 40줄), S4 가려진 동안 생긴 카운트다운의 첫 표시 소비(REQ-002, AC-002), S5 카드 번호 꼴 표시 가림 `maskCardNumbersForDisplay`(REQ-015, design §3.4, AC-015), S6 띠 닫기와 생략한 띠의 재알림(REQ-011, AC-011), S7 `chatCommandFor(..., {bool liveCall = false})`와 `ChatAskReason.hangUp`(REQ-009, AC-009).
+  - 반영한 N: N1(물음표가 든 거절 → 되묻기), N3(조건 칸 수명, design §1.2), N4(줄 번호), N5(REQ-005의 잔여 위험을 acceptance로), N6(초점으로 열면 알림 하나, AC-017), N7(금액 표지의 공백·범위 문구), N10(위험 표에 M3·S1·S4), N11(옛 앱의 영구 손실), N9(M2·S2·S3로 해소).
+  - 두고 간 N: N2(게이트에 "남은 초 > 0") — 남은 초를 재려면 다시 실제 시계나 주입 시계가 필요해 M2에서 피한 문제가 돌아오고, 만료 직후 409는 기존 오류 띠와 AC-005의 409 줄로 이미 덮임(잔여 위험에 적음). N8(`requestedAt` 없을 때 `DateTime.now()`) — 서버가 늘 보내므로 실제 영향이 작고 모델 파일(`call_models.dart`)은 PRESERVE.
+  - S5 표시 가림의 위쪽 한계: 오케스트레이터 안은 13~19자리였으나, 19자리를 넘는 카드 번호+유효기간 꼴("4111 1111 1111 1111 1228")이 화면에 그대로 보이게 되므로 위쪽 한계를 두지 않고 전화번호·날짜 꼴 조각을 빼는 규칙으로 정함(전화번호 둘·날짜 범위는 그 규칙으로 빠짐). 확인이 필요하면 2차 감사나 오케스트레이터가 볼 것.
+  - S3에 감사 권고 (2)를 함께 반영: 규칙 밖이지만 "승인"이 든 짧은 말(숫자·부정·조건 표지 없음)은 조건 칸 대신 버튼 안내.
+  - 요구사항 19개, 인수 기준 19개 그대로. plan_status는 audit-ready 유지.

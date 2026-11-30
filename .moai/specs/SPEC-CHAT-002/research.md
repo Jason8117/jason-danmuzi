@@ -1,4 +1,4 @@
-# SPEC-CHAT-002 조사 (0.1.1)
+# SPEC-CHAT-002 조사 (0.1.2)
 
 모든 줄 번호는 `ef52458`(SPEC-CHAT-004 병합 직후 main) 작업 트리에서 직접 읽어 맞췄다. 서버 코드는 참고로만 읽었고 바꾸지 않는다. `server/.env`는 읽지 않았다.
 
@@ -16,7 +16,7 @@
 
 - 승인 모델: `ApprovalRequest`는 `id`·`question`·`status`·`requestedAt`·`expiresAt`·`userComment`뿐이다(`packages/kolbi_core/lib/src/models/call_models.dart:115-144`). 서버 타입도 같다(`server/src/domain/types.ts:43-52`). 승인 종류(돈·약정·확정·개인 정보)나 금액 필드는 없다 → OD-1은 모든 승인에 같게, OD-8 (B)는 질문 문장 해석이 필요. 2026-11-30 소유자가 OD-1 (C)·OD-8 (B)를 골라, 말 승인 규칙과 금액 읽기를 `kolbi_core` 순수 함수로 둔다(`design.md` §3.3, §5).
 - 시험 작업의 승인 질문은 "예약금 1만 원 결제가 필요합니다. 진행할까요?"이다(`app/test/support/fakes.dart:50`). 금액이 있으므로 금액 칩을 모든 승인 카드에 넣으면 업무 상세·통화 중 화면 시험에도 칩이 생긴다. 칩을 세는 기존 단언은 `approval_card_test.dart:67-90`(칩 셋을 글로 찾음)과 `unit_test.dart:139`(`kApprovalQuickReplies` 셋)이다.
-- 기다리는 승인: `CallTask.pendingApproval`(`call_models.dart:289-294`), 앱 전체 목록 `pendingApprovalsProvider`(`app/lib/features/calls/application/calls_controller.dart:124-132`, 작업 지도 순서 그대로 — 먼저 온 순서가 아님).
+- 기다리는 승인: `CallTask.pendingApproval`(`call_models.dart:289-294`), 앱 전체 목록 `pendingApprovalsProvider`(`app/lib/features/calls/application/calls_controller.dart`, typedef `:124`, provider `:126-132`, 작업 지도 순서 그대로 — 먼저 온 순서가 아님).
 - 승인 응답 `decide`(`calls_controller.dart:97-103`), 끊기 `cancel`(`:95`), 작업 하나 `taskProvider`(`:120-122`).
 - 통화 글: `CallTask.transcript`(`call_models.dart:245-247`, `TranscriptEntry` `:73-88`, 화자 `agent`·`callee`·`system`).
 - 상태: `isLiveCall`(`dialing`·`ringing`·`inProgress`), `isTerminal`(`call_models.dart:42-44`).
@@ -38,6 +38,19 @@
 - 저장 가리기: `maskForStorage` 정규식(`packages/kolbi_core/lib/src/chat/chat_retention.dart:40-45`), 쉼표와 밑줄은 일부러 잇지 않는다는 주석(`:36-38`), 곳 이름 없는 요약은 그대로 저장(`:69`). 모든 어댑터가 `add`에서 이를 지난다(`packages/kolbi_core/lib/src/chat/conversation_store.dart:22-23`, 메모리 어댑터 `:226-227`).
 - 앱 core 저장소 provider와 바뀜 신호(`app/lib/core/chat/conversation_store.dart:11-38`). 더하기는 신호를 보내지 않는다(`:34`).
 
+### R3.1 plan-audit 1 뒤 다시 확인한 것(0.1.2)
+
+- 대화 목록 `ChatThread`는 항목을 봉인된 `switch`로 직접 그리고(`app/lib/features/assistant/chat_thread.dart:122-135`) 항목 아래에 끼울 자리가 없다. `ConversationState`(`conversation.dart:13-38`)에도 되읽기 자리가 없다 → `afterEntry` 선택 인자 하나와 `spokenEchoes` 메모리 필드(감사 M1).
+- `package:clock`·`fake_async`는 앱과 `kolbi_core`의 의존에 없다(`grep clock app/pubspec.yaml packages/kolbi_core/pubspec.yaml` 결과 없음). `testWidgets`의 가짜 시간은 `Timer`와 `pump`만 움직인다. 기존 `ApprovalCard`는 시계를 주입받는다(`approval_card.dart:14-20`). 앱에는 `clockProvider`가 있으나(`assistant_screen.dart:497`에서 읽음) 시험이 옮기지 않으면 `pump`로 흐르지 않는다 → 2초 조건은 `Timer`로(감사 M2).
+- 후보 목록의 "입력을 시작할 때의 세대" 장치 `_seenGeneration`(`assistant_screen.dart:54`, 적기 `:341`, `:356`, 읽기 `:214`, 지우기 `:193`)이 있다 → 같은 방식으로 `_seenApprovalId`(감사 S2).
+- 보내기 단추는 두 글자부터다(`_canSend`, `assistant_screen.dart:60`). 한 글자 "네"·"응"은 글로 보낼 수 없고 받아쓰기로만 들어온다 → AC-005의 한 글자 문장은 `SpeechFinal`로만.
+- SPEC-CHAT-001의 정규화 `_forms`(`chat_commands.dart:100-109`)는 끝 문장부호 `[.!?~。]+$`만 떼어 전각 "？"를 남기고, "승인?!"은 "승인"이 된다 → 승인 카드 갈래는 자기 정규화와 물음표 규칙(감사 S3).
+- `chatCommandFor(String sentence, ChatPrompt? prompt)`(`chat_commands.dart:143`)는 통화 정보를 받지 않고, "끊어"는 대기 카드가 없으면 `NotACommand`라 새 부탁으로 접수된다. `ChatAskReason`을 특별히 보는 곳은 비서 화면의 `sending` 하나다(`assistant_screen.dart:246`) → 선택 인자 `liveCall`과 `ChatAskReason.hangUp`(감사 S7).
+- 카운트다운의 "처음 표시"는 `claimFirstPresentation`(`conversation.dart:241`, 집합 더하기)이고 카드 `initState`가 부른다(`countdown_card.dart:63-73`) → 가려진 동안 생긴 카드는 비서 화면이 미리 소비(감사 S4).
+- 기존 두 화면의 승인 카드는 `ValueKey(approval.id)`를 쓴다(`call_detail_screen.dart:176`, `live_call_screen.dart:179`) → 대화 카드도 같게(감사 S1).
+- 알림 띠는 경로 검사 전에 `_announced`에 넣는다(`approval_listener.dart:27`). 띠를 닫는 코드는 없다 → 띠 수명 규칙(감사 S6).
+- 저장 가리기 예시 표가 날짜 범위와 전화번호 둘을 가린다(`chat_store_test.dart:22`, `:30`). 서버 코멘트 규칙의 거울 `hasSensitiveDigits`는 전화번호 조각에서 셈을 다시 시작한다(`approval_comment.dart:46-63`) → 표시 가림은 전화번호·날짜 꼴 조각을 빼는 좁은 규칙(감사 S5).
+
 ## R4. 지켜야 하는 경계
 
 - 기능끼리 가져오기 금지(`app/test/architecture_test.dart:75`), core는 기능·셸을 가져오지 않음(`:131-161`), 기능 파일에 `go(`·`goNamed(`·경로 문자열 금지(`:163-187`). 셸이 기능을 가져오는 것은 이미 있다(`chat_cards.dart:5-8`, `app_router.dart:5`).
@@ -50,7 +63,7 @@
 |---|---|---|
 | `live_call_test.dart:166-209` (4)(5) | 바뀜 | [답하기]가 상세 대신 대화로 |
 | `shell_test.dart:279-283` (5) | 바뀜 | 같음 |
-| `chat_test.dart:603`, `chat_commands_test.dart:139-141` | 바뀜 | 승인 답 문장 |
+| `chat_test.dart:603`, `chat_commands_test.dart:139-141` | 바뀜 | 승인 답 문장. `chat_commands_test.dart` 예시 표에는 "끊어"류 줄만 더함(0.1.2, 기존 줄 그대로) |
 | `chat_storage_test.dart:631` | 그대로 | OD-9 (A) 결정: 서버로는 원문 |
 | `chat_store_test.dart:13-33` | 줄 추가 | OD-10 (B) 결정: 밑줄 |
 | `approval_card_test.dart:67-90`, `unit_test.dart:139` | 그대로 | OD-8 (B)의 금액 칩은 대화 승인 카드에만, `kApprovalQuickReplies`는 셋 그대로 |
@@ -70,7 +83,7 @@
 - 새 대화 전용 승인 카드를 처음부터 만들기: 30초·10초 알림, 코멘트 상한, 숫자 경고, 실패 시 유지 같은 승인 규칙을 두 벌로 갖게 된다. → 기존 카드를 감싸고 선택 인자만 더함.
 - 모든 업무의 승인을 대화에(OD-4 (B)): 기존 비서·셸 시험 여러 개가 바뀌고 대화와 상관없는 승인이 끼어듦. → 권장은 (A).
 - 말 "승인"을 돈과 상관없는 승인에서만 허용(OD-1 (B)): 서버가 종류를 보내지 않아 판정할 근거가 없음.
-- OD-1 (C) 안에서 동의 말("네"·"좋아")까지 승인으로 받기: 받아쓰기에서 짧은 동의 말은 맞장구나 잘못 들은 소리로 나오기 쉬워 뺐다. 승인 말 표는 "승인"이 든 짧은 형태 여덟뿐이다.
+- OD-1 (C) 안에서 동의 말("네"·"좋아")까지 승인으로 받기: 받아쓰기에서 짧은 동의 말은 맞장구나 잘못 들은 소리로 나오기 쉬워 뺐다. 승인 말은 "동의 접두(선택) + 승인 줄기 + 공손 꼬리(선택)" 규칙에 전체 일치하는 짧은 문장뿐이다(0.1.2, `design.md` §5.1).
 - OD-1 (C) 안에서 부정 낱말("안"·"말고")이 든 문장을 되묻기로 보내기: "1만 원 넘으면 승인하지 마" 같은 조건 문장까지 되묻게 되어, 전체 일치만 승인하고 나머지는 조건 칸으로 보내는 쪽을 골랐다.
 - 금액 칩을 모든 승인 카드에(OD-8 (B) 넓게): 기존 시험 결과를 다시 확인해야 해서(R2) 대화 카드에만 둠.
 - (0.1.0에서 검토, OD-9 (A) 결정으로 쓰지 않음) 저장 가리기 정규식으로 접수 문장도 가리기: "2026.11.29 - 2026.12.01", "010-1234-5678 02-123-4567"까지 가려져(`packages/kolbi_core/test/chat_store_test.dart:22`, `:30`) 접수가 날짜·번호를 잃는다. → 서버로 가는 값은 승인 코멘트 규칙(좁음)으로.
