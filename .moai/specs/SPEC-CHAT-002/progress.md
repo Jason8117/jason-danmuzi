@@ -122,6 +122,7 @@ committed: true
 9. 셸의 `chat_cards.dart`와 `chat_approvals.dart`가 비서 기능의 `conversation.dart`를 가져온다(`conversation.dart`도 `chat_cards.dart`를 가져오는 순환 import). 셸이 기능을 가져오는 것은 이미 있는 구조이고 `architecture_test.dart`는 통과한다.
 10. 시험 보정: 대화 목록은 게으르게 그려지므로 비서 말 문장은 화면 찾기 대신 대화 제어기 상태로 셌다. 현재 Flutter의 `SnackBar`는 동작 단추가 있으면 저절로 사라지지 않아(`persist`), 시험 두 곳에서 사용자가 띠를 치우는 것처럼 직접 닫았다(타이머 시험 하나, 초점 순서 시험 하나).
 11. 서식: `approval_card.dart`와 `approval_listener.dart`는 기준 커밋에서 `dart format` 결과와 달라(줄 폭 120) 서식을 돌리지 않고 손으로 맞췄다. 나머지 고친 파일과 새 파일은 `dart format`으로 맞췄고 무관한 줄은 바뀌지 않았다.
+12. 소유자 웹 검토: `chat_thread.dart`의 자리 배치(PRESERVE)에서 "지금 할 일" 자리의 `ResponsiveBody`에 `shrinkHeight: true`를 더했고, `ChatInputArea.statusLabel`을 null 허용으로 바꿨다. `assistant_test.dart`(PRESERVE)의 기다림 칩 단언 두 곳을 고쳤다. 아래 "소유자 웹 검토 반영" 참고.
 
 ### 최종 검증(HEAD `d5022be`, 출력 전문 `.moai/state/verify/SPEC-CHAT-002/final/`)
 
@@ -197,6 +198,25 @@ app/lib/features/calls/presentation/chat/chat_call_start.dart:38:    final creat
 - 옛 앱으로 내리면 새 요약 틀 넷은 읽지 못해 버려진다.
 - 실기기의 단호한 알림 동작은 위젯 시험이 지나지 않는다.
 
+### 소유자 웹 검토 반영(2026-11-30, 코드 커밋 `421ef79`)
+
+1. 상태 칩: 입력줄 위 상태 칩은 무언가 진행 중일 때(듣는 중, 처리 중, 글로 보낸 부탁을 해석하는 중)만 보이고, 기다리는 상태에서는 칩을 숨기고 오브만 남긴다(소유자 결정). `assistant_screen.dart`의 `_chipLabel`이 듣기·처리 단계에서는 기존 문구를, 보내는 중(`_sending`)에는 "처리하고 있어요"를 주고, 그 밖에는 null을 준다. `ChatInputArea`(`chat_thread.dart`)의 `statusLabel`은 null을 받을 수 있게 됐고, 첫 화면(말하기 모드)의 칩도 같은 규칙을 따른다. 상태 바뀜 알림(`_announce`)은 그대로라서 기다림으로 돌아올 때도 화면 읽기 프로그램에는 알린다. 동의·설정 안내 같은 다른 단계는 안내 문장이 따로 보이므로 칩을 보이지 않는다.
+2. 승인 카드 위치: 1456×839 웹에서 "지금 할 일" 자리의 카드가 대화 영역 위쪽에 그려져 진행 상태 카드를 덮고, 카드 아래와 입력줄 사이가 크게 비었다. 원인은 자리(`Flexible`) 안의 `ResponsiveBody`가 `Align`(`heightFactor` 없음)이라 남은 높이(85% 상한까지)를 모두 차지하고 카드를 위에 붙인 것이다. `shrinkHeight: true`로 카드 높이만 차지하게 해 입력줄 바로 위에 붙였다. 상한보다 긴 카드는 지금처럼 카드 몸통이 스크롤된다. `chat_thread.dart`의 자리 배치는 PRESERVE이지만 버그가 그 배치에 있어 인자 하나만 바꿨다(계획과 다른 점 12).
+3. 시험: `chat_approval_test.dart`에 "web review" 시험 셋을 더했다(1456×839·800×2400에서 카드 아래 = 입력줄 위, 자리 높이 = 카드 높이, 자리+입력 ≤ 85%; 칩이 기다릴 때 없고 보내는 중·듣는 중에만 보임). `assistant_test.dart`의 기다림 칩 단언 두 곳(인식 실패 뒤, 앱 복귀 뒤)을 "칩 없음"으로 바꿨다(AC-018 표 밖의 PRESERVE 시험이지만 소유자 결정으로 바뀐 동작).
+4. RED 증거: `.moai/state/verify/SPEC-CHAT-002/red/web-review-approval-slot.txt`(간격 140.55 / 1467.4, 기대 < 1), `.moai/state/verify/SPEC-CHAT-002/red/web-review-status-chip.txt`(기다림에서 칩 1개 발견). 고친 뒤 출력 전문은 `.moai/state/verify/SPEC-CHAT-002/web-review/`.
+
+```
+$ cd app && flutter --suppress-analytics test
+00:29 +353: All tests passed!
+
+$ cd app && flutter --suppress-analytics analyze
+   info • Use the null-aware marker '?' rather than a null check via an 'if'. Try using '?' • test/support/fakes.dart:54:5 • use_null_aware_elements
+1 issue found. (ran in 2.9s)
+
+$ cd packages/kolbi_core && dart test
+00:00 +286: All tests passed!
+```
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 ```yaml
@@ -204,10 +224,10 @@ run_status: audit-ready
 run_complete_at: 2026-11-30
 base_sha: ef52458
 plan_head_sha: ffb5d35
-head_sha: d5022be   # 이 문서 커밋 직전의 마지막 코드 커밋
-commits: [135a87a, 697a176, 1ceb8b9, 514abd7, d5022be]
+head_sha: 421ef79   # 이 문서 커밋 직전의 마지막 코드 커밋(소유자 웹 검토 반영)
+commits: [135a87a, 697a176, 1ceb8b9, 514abd7, d5022be, 421ef79]
 ac_pass: 19/19
-app_tests: "+350 All tests passed"     # 기준 +294
+app_tests: "+353 All tests passed"     # 기준 +294 (웹 검토 +3)
 core_tests: "+286 All tests passed"    # 기준 +174
 kolbi_ui_tests: "+75 All tests passed"
 server_tests: "469 passed (23 files)"
@@ -217,8 +237,8 @@ dependency_change: none
 kolbi_ui_diff: empty
 create_gate: "app/lib/features/calls/presentation/chat/chat_call_start.dart:38 only"
 files_changed: 27   # plan.md §B와 같음 (새 파일 7, 고침 20)
-evidence: .moai/state/verify/SPEC-CHAT-002/{baseline,red,final}/
-deviations: 11      # §E.2 "계획과 다른 점"
+evidence: .moai/state/verify/SPEC-CHAT-002/{baseline,red,final,web-review}/
+deviations: 12      # §E.2 "계획과 다른 점"
 ```
 
 ## §F Phase 4 Mode Selection
