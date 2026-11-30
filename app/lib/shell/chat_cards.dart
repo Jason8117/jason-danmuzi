@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../features/assistant/conversation.dart';
 import '../features/calls/presentation/chat/chat_approval_card.dart';
 import '../features/calls/presentation/chat/confirm_card.dart';
 import '../features/calls/presentation/chat/countdown_card.dart';
@@ -232,8 +233,11 @@ final chatCardRegistryProvider = Provider<ChatCardRegistry>(
       prompt: view.entry as PlacesPrompt,
       callbacks: callbacks,
     ),
-    taskStatus: (context, entry) =>
-        ChatTaskStatusCard(key: ValueKey(entry.id), entry: entry),
+    taskStatus: (context, entry) => ChatTaskStatusCard(
+      key: ValueKey(entry.id),
+      entry: entry,
+      onHungUp: () => ref.read(conversationProvider.notifier).hungUp(),
+    ),
     approval: (context, view) => ChatApprovalCard(
       key: ValueKey('chat-approval-${view.item.approval.id}'),
       item: view.item,

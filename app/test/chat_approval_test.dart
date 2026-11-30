@@ -764,7 +764,7 @@ void main() {
         final spokenApp = await pumpWithApproval(tester, speech: speech);
         await speak(tester);
         expect(spokenApp.calls.decisions, isEmpty, reason: sentence);
-        expect(find.text(needButton), findsOneWidget, reason: sentence);
+        expect(assistantSaid(tester, needButton), 1, reason: sentence);
       }
     });
 
@@ -809,7 +809,7 @@ void main() {
         await tester.pump(const Duration(seconds: 3));
         await sendText(tester, '승인');
         expect(app.calls.decisions, isEmpty);
-        expect(find.text(tooMany), findsOneWidget);
+        expect(assistantSaid(tester, tooMany), 1);
 
         app = await pumpApprovals(
           tester,
@@ -823,7 +823,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 1500));
         await sendText(tester, '승인');
         expect(app.calls.decisions, isEmpty);
-        expect(find.text(tooSoon), findsOneWidget);
+        expect(assistantSaid(tester, tooSoon), 1);
         await tester.pump(const Duration(milliseconds: 600));
         await sendText(tester, '승인');
         expect(app.calls.decisions, hasLength(1));
@@ -833,7 +833,7 @@ void main() {
         app.calls.hold = hold;
         await sendText(tester, '승인');
         await sendText(tester, '승인');
-        expect(find.text(alreadySending), findsOneWidget);
+        expect(assistantSaid(tester, alreadySending), 1);
         hold.complete();
         await tester.pump();
         await tester.pump();
@@ -865,7 +865,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(app.calls.decisions, isEmpty);
-      expect(find.text(changed), findsOneWidget);
+      expect(assistantSaid(tester, changed), 1);
       await sendText(tester, '승인');
       expect(app.calls.decisions.single.approvalId, 'approval-2');
     });
@@ -897,7 +897,7 @@ void main() {
           await tester.pump();
         }
         expect(app.calls.decisions, isEmpty);
-        expect(find.text(changed), findsOneWidget);
+        expect(assistantSaid(tester, changed), 1);
       },
     );
 
@@ -930,7 +930,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
         await sendText(tester, '승인');
         expect(app.calls.decisions, isEmpty);
-        expect(find.text(tooSoon), findsOneWidget);
+        expect(assistantSaid(tester, tooSoon), 1);
         await tester.pump(const Duration(milliseconds: 2100));
         await sendText(tester, '승인');
         expect(app.calls.decisions.single.approvalId, 'approval-2');
@@ -946,7 +946,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
         await sendText(tester, '승인');
         expect(other.calls.decisions, isEmpty);
-        expect(find.text(tooSoon), findsOneWidget);
+        expect(assistantSaid(tester, tooSoon), 1);
 
         // The app in the background.
         other = await pumpWithApproval(tester, shownFor: Duration.zero);
@@ -966,7 +966,7 @@ void main() {
         await tester.pump();
         await sendText(tester, '승인');
         expect(other.calls.decisions, isEmpty);
-        expect(find.text(tooSoon), findsOneWidget);
+        expect(assistantSaid(tester, tooSoon), 1);
       },
     );
 
@@ -1009,7 +1009,7 @@ void main() {
       app.calls.hold = hold;
       await sendText(tester, '거절');
       await sendText(tester, '거절');
-      expect(find.text(alreadySending), findsOneWidget);
+      expect(assistantSaid(tester, alreadySending), 1);
       hold.complete();
       await tester.pump();
       await tester.pump();
@@ -1035,7 +1035,7 @@ void main() {
         await settle(tester);
         await sendText(tester, '승인');
         await sendText(tester, '거절');
-        expect(find.text('지금 기다리는 승인 요청이 없어요'), findsNWidgets(2));
+        expect(assistantSaid(tester, '지금 기다리는 승인 요청이 없어요'), 2);
         expect(app.calls.decisions, isEmpty);
         expect(find.byKey(const Key('chat-confirm')), findsOneWidget);
       },
@@ -1049,7 +1049,7 @@ void main() {
         expect(app.calls.intakeCalls, isEmpty);
         expect(userSaid(tester, '1만 원까지만 해 주세요'), isFalse);
         expect(conditionText(tester), '1만 원까지만 해 주세요');
-        expect(find.text(movedToField), findsOneWidget);
+        expect(assistantSaid(tester, movedToField), 1);
         expect(
           tester.widget<TextField>(find.byKey(field)).controller!.text,
           isEmpty,
@@ -1068,7 +1068,7 @@ void main() {
       await tester.enterText(conditionField, '가' * 500);
       await tester.pump();
       await sendText(tester, '다른 날도 알아봐 주세요');
-      expect(find.text('조건 칸이 가득 찼어요'), findsOneWidget);
+      expect(assistantSaid(tester, '조건 칸이 가득 찼어요'), 1);
       expect(
         tester.widget<TextField>(find.byKey(field)).controller!.text,
         '다른 날도 알아봐 주세요',

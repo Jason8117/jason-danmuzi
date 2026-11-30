@@ -156,6 +156,9 @@ class ConversationController extends Notifier<ConversationState> {
     summary(SummaryKind.approvalExpired);
   }
 
+  /// SPEC-CHAT-002 REQ-009: [통화 끊기] was accepted.
+  void hungUp() => summary(SummaryKind.hungUp);
+
   void working() => _emit(
     working: Working(id: _newId(), createdAt: _now),
     keepWorking: false,

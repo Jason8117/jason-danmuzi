@@ -481,6 +481,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
               generation: handle?.generation ?? 0,
               seenGeneration: seen,
             ),
+      // SPEC-CHAT-002 REQ-009: "끊어" is answered by whether a chat task is on a call.
+      liveCall: ref.read(chatLiveCallProvider),
     );
     switch (command) {
       case ChatAsk(:final reason, text: final answer):
