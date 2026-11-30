@@ -247,7 +247,7 @@ deviations: 12      # §E.2 "계획과 다른 점"
 sync_complete_at: 2026-11-30
 sync_commit_sha: 4c84d2d   # sync 커밋(뒤 커밋에서 채움)
 sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
-sync_audit: pending
+sync_audit: "audit-1 PASS-with-debt 0.890, S1·S2 fixed → completed 0.1.6"   # .moai/reports/sync-audit/SPEC-CHAT-002-audit-1.md (주 작업 폴더)
 spec_version: 0.1.5
 run_start_sha: ef52458   # 코드 기준선(main, PR #7 SPEC-CHAT-004 병합). 계획 커밋 940532f~ffb5d35는 이 위
 run_commit_sha: 8026b9e   # 웹 검토 기록(문서만). 코드는 421ef79(웹 검토 수정)에서 끝남. 이 sync 커밋 직전 HEAD
@@ -330,6 +330,17 @@ handoff:
   - "한글 입력기 Enter 보내기 원인 조사"
 owner_checks_pending: ["실기기에서 승인 카드의 단호한 알림과 화면 낭독기 동작", "[거절]·말 거절·금액 칩·[통화 끊기]를 웹이나 실기기에서 직접 눌러 보기(이번 웹 검토 기록에 없음)", "알림 띠 [답하기]와 업무 탭 승인 행이 대화로 가는 이동을 화면으로 보기"]
 docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,dependencies,data-flow,entry-points}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", "docs/product/11_ARCHITECTURE.md", "docs/product/12_IMPLEMENTATION_PLAN.md", "README.md"]
+sync_audit_1_followup:   # sync 감사 1차 후속(2026-11-30)
+  findings_fixed:
+    - "S1: 승인·거절(말 승인 포함)을 보내는 중에 비서를 닫거나 [자세히 보기]로 떠나면, 응답은 서버에 갔는데 비서 화면의 ref를 써서 StateError가 나고 요약·되읽기 줄이 사라졌음. 카드를 그릴 때 대화 제어기를 잡아 _onApprovalDecided에 넘김([통화 끊기]와 같은 방식). 알림만 mounted일 때"
+    - "N1: 보내는 중에 명령이 아닌 문장을 보내면 '조건 칸이 가득 찼어요' 대신 '이미 답을 보내고 있어요'라고 하고 문장을 입력칸에 되돌림"
+    - "S2: codemaps/modules.md의 chat_call_transcript.dart 설명 끝 옛 조각('통화 글·승인은 없음')을 지움"
+    - "N5: acceptance.md sync 주석에 한 줄(공통 문단의 resumed는 처음 값·resumed·inactive로 읽음). 기준 본문은 바꾸지 않음"
+  tests_added: ["audit S1: closing the assistant while [승인] is sent keeps one summary, no error", "audit S1: closing the assistant while a spoken \"승인\" is sent keeps the summary and its echo", "audit S1: [자세히 보기] while [거절] is sent keeps one summary, no error", "audit N1: a sentence while sending says \"already sending\""]   # app/test/chat_approval_test.dart
+  red: ".moai/state/verify/SPEC-CHAT-002/red/audit1-s1.txt (고치기 전 코드: 넷 모두 실패, S1 셋은 Bad state: Using \"ref\" when a widget is about to or has been unmounted is unsafe.)"
+  green: ".moai/state/verify/SPEC-CHAT-002/audit1-fix/ — app flutter test +357 All tests passed!, flutter analyze 1 issue(기존 info fakes.dart:54:5만), kolbi_core dart test +286 All tests passed!"
+  commit: 6c1ba05   # 코드와 시험. 문서는 이 기록을 담은 다음 커밋
+  left_as_notes: ["N2 inactive를 앞에 있음으로 봄(설계 선택)", "N3 거절·조건 덧붙임이 손잡이의 승인 ID를 머리와 대조하지 않음(추론, 재현 안 함)", "N4 조건을 ' / '로 이은 뒤 가림(화면만 더 가리는 쪽)", "N6 대화 메뉴 시트 위에서는 띠 생략·[답하기]가 시트를 닫지 않음", "N7 spokenEchoes가 요약이 지워져도 메모리에 남음"]
 ```
 
 ## §F Phase 4 Mode Selection

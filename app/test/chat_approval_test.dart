@@ -657,6 +657,96 @@ void main() {
       expect(find.text(answeredYes), findsNothing);
     });
 
+    // Sync audit 1 S1: the answer reaches the server after the assistant closed; its summary must still be
+    // recorded once, through the conversation controller rather than the closed screen's `ref`.
+    Future<void> closeWhileSending(
+      WidgetTester tester,
+      ApprovalApp app,
+      Completer<void> hold,
+      Finder closer,
+    ) async {
+      await tester.tap(closer);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(assistantOpen, isFalse);
+      hold.complete();
+      await settle(tester);
+    }
+
+    int summaries(WidgetTester tester, SummaryKind kind) =>
+        chatEntries(tester)
+            .whereType<Summary>()
+            .where((s) => s.template == kind)
+            .length;
+
+    testWidgets(
+      'audit S1: closing the assistant while [승인] is sent keeps one summary, no error',
+      (tester) async {
+        final app = await pumpWithApproval(tester);
+        final hold = Completer<void>();
+        app.calls.hold = hold;
+        await tapNow(tester, approveButton);
+        await closeWhileSending(
+          tester,
+          app,
+          hold,
+          find.byKey(const Key('assistant-close')),
+        );
+        expect(tester.takeException(), isNull);
+        expect(app.calls.decisions, hasLength(1));
+        expect(summaries(tester, SummaryKind.approvalApproved), 1);
+        expect(
+          chatValues(app.preferences).contains('approvalApproved'),
+          isTrue,
+        );
+        await openChat(tester);
+        expect(find.text(answeredYes), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'audit S1: closing the assistant while a spoken "승인" is sent keeps the summary and its echo',
+      (tester) async {
+        final app = await pumpWithApproval(tester);
+        final hold = Completer<void>();
+        app.calls.hold = hold;
+        await sendText(tester, '승인');
+        await closeWhileSending(
+          tester,
+          app,
+          hold,
+          find.byKey(const Key('assistant-close')),
+        );
+        expect(tester.takeException(), isNull);
+        expect(app.calls.decisions.single.approve, isTrue);
+        expect(summaries(tester, SummaryKind.approvalApproved), 1);
+        final state = ProviderScope.containerOf(
+          tester.element(find.byType(CallMateApp)),
+        ).read(conversationProvider);
+        expect(state.spokenEchoes.values, ['말로 승인했어요: 라 파스타 — $question']);
+      },
+    );
+
+    testWidgets(
+      'audit S1: [자세히 보기] while [거절] is sent keeps one summary, no error',
+      (tester) async {
+        final app = await pumpWithApproval(tester);
+        final hold = Completer<void>();
+        app.calls.hold = hold;
+        await tapNow(tester, rejectButton);
+        await closeWhileSending(
+          tester,
+          app,
+          hold,
+          inCard(find.byKey(const Key('chat-approval-detail'))),
+        );
+        expect(tester.takeException(), isNull);
+        expect(app.calls.decisions.single.approve, isFalse);
+        expect(summaries(tester, SummaryKind.approvalRejected), 1);
+      },
+    );
+
     testWidgets('AC-004: expiry leaves one summary and sends nothing', (
       tester,
     ) async {
@@ -1164,6 +1254,27 @@ void main() {
         tester.widget<TextField>(find.byKey(field)).controller!.text,
         '다른 날도 알아봐 주세요',
       );
+    });
+
+    // Sync audit 1 N1: while the answer is being sent the field is locked, not full.
+    testWidgets('audit N1: a sentence while sending says "already sending"', (
+      tester,
+    ) async {
+      final app = await pumpWithApproval(tester);
+      final hold = Completer<void>();
+      app.calls.hold = hold;
+      await tapNow(tester, approveButton);
+      await sendText(tester, '다른 날도 알아봐 주세요');
+      expect(assistantSaid(tester, alreadySending), 1);
+      expect(assistantSaid(tester, '조건 칸이 가득 찼어요'), 0);
+      expect(
+        tester.widget<TextField>(find.byKey(field)).controller!.text,
+        '다른 날도 알아봐 주세요',
+      );
+      hold.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(app.calls.decisions, hasLength(1));
     });
   });
 
