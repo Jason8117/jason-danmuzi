@@ -21,7 +21,7 @@ platform_change: [app/ios/Runner/Info.plist, app/android/app/src/main/AndroidMan
 open_decisions: 0   # OD-1~OD-11 모두 결정(2026-11-30)
 owner_decisions_applied: 2026-11-30
 version: 0.1.3
-plan_audit: review-1 FAIL 0.849 → 0.1.2; review-2 FAIL 0.856 (M2) → 0.1.3 applied   # .moai/reports/plan-audit/SPEC-CHAT-005-review-{1,2}.md
+plan_audit: review-1 FAIL 0.849 → 0.1.2; review-2 FAIL 0.856 (M2) → 0.1.3; review-3 PASS-with-debt 0.889 → 0.1.4 S-A·S-B 반영, N1~N5는 run으로 넘김(4차 감사 불요)   # .moai/reports/plan-audit/SPEC-CHAT-005-review-{1,2}.md
 committed: true
 ```
 
