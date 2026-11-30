@@ -187,4 +187,85 @@ pushed: false
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
-_<sync-phase 대기>_
+```yaml
+sync_complete_at: 2026-11-30
+sync_commit_sha: pending-backfill   # sync 커밋은 자기 SHA를 적을 수 없음. 뒤 커밋에서 채움
+sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
+sync_audit: pending
+spec_version: 0.1.4
+run_start_sha: 0cb8e13   # 코드 기준선(main, PR #6 SPEC-CHAT-001 병합). 계획 문서는 이미 main에 있음
+run_commit_sha: 1d0e01f   # run 증거와 run 신호(문서만). 코드는 0d01053(M4)에서 끝남. 이 sync 커밋 직전 HEAD
+milestone_commits: [eefc130 (M1), 1ca0c23 (M2), 2c4a743 (M3), 0d01053 (M4), 1d0e01f (run 증거)]
+route: B   # 작업 폴더 /Users/jason/Documents/Jason-Danmuzi/wt-chat-004의 feat/SPEC-CHAT-004, PR은 아직(병합은 소유자)
+pushed_state: not-pushed
+measured_by: "run 단계 기록에서 옮김(§E.2 최종 확인, M4 트리 0d01053). 오케스트레이터가 HEAD 1d0e01f(0d01053 위 문서 커밋)에서 다시 돌려 같은 수를 확인함. manager-docs는 시험을 다시 돌리지 않았고 .moai/state/verify/SPEC-CHAT-004/final/의 출력 끝줄과 git diff만 직접 읽음. sync는 문서만 바꿈"
+server_tests_at_sync: "npm --prefix server test -> Tests 469 passed (469) (기준선과 같음)"
+server_diff_at_sync: "git diff --stat 0cb8e13..1d0e01f -- server -> 출력 없음(서버 변경 0)"
+app_tests_at_sync: "flutter --suppress-analytics test -> 00:25 +294: All tests passed! (기준 +254)"
+app_analyze_at_sync: "flutter analyze -> 1 issue found. (기존 info test/support/fakes.dart:54:5 use_null_aware_elements, 새 문제 0)"
+kolbi_core_tests_at_sync: "dart test -> +174: All tests passed! (기준 +134)"
+kolbi_ui_tests_at_sync: "flutter test -> +75: All tests passed! (기준 +75, 바뀐 파일 없음)"
+web_build_at_sync: "flutter build web --dart-define=CALLMATE_SERVER_URL=http://127.0.0.1:8797 -> ✓ Built build/web (final/web_build.txt). 소유자 웹 검토는 오케스트레이터가 127.0.0.1:8790에서 띄운 빌드로 함"
+ios_simulator_build_at_sync: "하지 않음(run·sync 모두). 실기기 확인은 owner_checks_pending"
+create_call_sites: "grep -rn '\\.create(' app/lib/features/calls/presentation/chat -> chat_call_start.dart:38 하나뿐(대화의 단일 출입구 그대로)"
+acceptance_distinct_ac_ids: 16   # AC-001~AC-016, REQ/AC 16/16
+ac_result: "16 / 16 PASS (§E.2 AC 결과표)"
+coverage: "새·고친 lib 파일 줄 커버리지(final/coverage_app.txt, coverage_core.txt): chat_retention.dart 100.0%, core conversation_store.dart 97.7%, 앱 conversation_store.dart 100.0%, device_conversation_store.dart 100.0%, chat_delete_dialog.dart 100.0%, chat_thread.dart 97.3%, conversation.dart 94.1%, app_settings.dart 92.3%, assistant_screen.dart 88.2%(파일 전체), settings_screen.dart 84.0%(파일 전체). main.dart의 startChatHistory 한 줄은 시험되지 않음"
+frontmatter_status_transitions:
+  spec.md: in-progress -> implemented   # version 0.1.3 -> 0.1.4, updated 2026-11-30, HISTORY 0.1.4 행
+spec_body_annotation:   # 본문 요구사항·인수 기준은 바꾸지 않음
+  spec.md: "HISTORY 0.1.4 행만(sync 기록, AC 결과, 마일스톤 커밋 넷, 계획과 다른 점 요약, 소유자 웹 검토와 CHAT-002로 넘긴 열린 항목)"
+  acceptance.md: "완료 정의 뒤 sync 주석 7줄(AC 결과, test-after와 되돌림 확인, OD-6, 웹 검토로 본 AC-004·AC-002, 범위 밖 잔여 위험 '부탁할 일' 칸, 알려진 한계, 실기기 미확인)"
+other_spec_touched:
+  SPEC-CHAT-002/spec.md: "0.0.3 -> 0.0.4, HISTORY 행과 §1.2 범위 메모(카운트다운 카드 '부탁할 일' 칸의 카드 번호 노출과 원문 전송, 소유자 결정 대기). 요약 문서 그대로, status draft 그대로"
+changelog_entry_position: not-applicable   # 저장소에 CHANGELOG.md 없음. 사용자에게 보이는 변화는 README「대화로 부탁하기」의 대화 기록 줄에 적음
+mx_scan: skipped   # 문서만 바꾼 sync. run이 단 @MX:ANCHOR(앱 core conversation_store.dart ChatHistory)와 @MX:NOTE(chat_retention.dart 긴 숫자 정규식)는 그대로
+divergence:
+  planned_vs_changed_files: "git diff --name-status 0cb8e13..0d01053 (.moai/specs 제외) -> 18개(추가 6, 고침 12) = plan §B 16개 + 포트 공통 시험 conversation_store_contract.dart + 공용 확인 창 chat_delete_dialog.dart(§E.2 다른 점 5). 그 밖의 계획 밖 파일 0"
+  protected_paths: "server 변경 0, pubspec.yaml·pubspec.lock 변경 0, packages/kolbi_core/lib/src/chat/chat_entries.dart 변경 0, packages/kolbi_ui 변경 0(final/server_diff.txt, pubspec_entries_diff.txt)"
+  plan_deviations:   # 전문은 §E.2 "계획과 다른 점" 1~15
+    - "1 포트: importAll(archive, {required now, required retention})(계획은 importAll(archive)), 포트에 hiddenNewerRecord 읽기를 더함(메모리 어댑터는 늘 거짓)"
+    - "2 ChatArchive.entries는 저장용 JSON 목록(모르는 종류를 건너뛰려고)"
+    - "3 저장 항목마다 schemaVersion이 들어 있음(CHAT-001 toJson 그대로, chat_entries.dart를 고치지 않으려고)"
+    - "4 날짜 머리줄 문구는 intl ko 형식 대신 core chatDayLabel(위젯 시험에서 ko 날짜 자료가 초기화되지 않음). 문구는 계획과 같음"
+    - "5 파일 16 -> 18(포트 공통 시험, 공용 확인 창 chat_delete_dialog.dart)"
+    - "6 이력 연산(하나·여럿 지우기, 모두 지우기, 보존 기간 지우기, 시작)을 앱 core ChatHistory(chatHistoryProvider)에 모음. 제어기 자신의 add는 신호 없이 바로 다시 읽음"
+    - "7 비서를 열 때의 지우기는 첫 프레임 뒤(Riverpod은 그리는 중 provider 상태를 바꾸지 못함). 며칠 켜 둔 앱에서 지난 항목이 한 프레임 보일 수 있음"
+    - "8 2,000자는 코드 포인트 기준(truncateToCodePoints 재사용)"
+    - "9 메모리 어댑터도 가리기·상한·보존 기간을 똑같이 따름(REQ-015)"
+    - "10 AC-003 후보 이름은 시험용 가짜 장소 저장소의 이름으로 단언, 좌표는 키 이름이 없는지로 단언"
+    - "11 AC-013 '이름을 지우고 [저장]'은 양식 검사가 막으므로 빈 이름(막힘)과 다른 이름 둘 다로 단언"
+    - "12 AC-010 확인 창이 뜬 순간의 멈춤은 대화 메뉴 아래 시트가 뜰 때 이미 멈춤. 6초·10초 동안 요청 0개로 단언"
+    - "13 localProfileId는 저장소 provider를 처음 읽을 때 생김. 시험은 보낸 뒤 32자 16진임을 단언"
+    - "14 chat_test.dart AC-001은 RecordingStore(메모리)라 대화 키가 없지만 AC-016 표의 꼴로 바꿈"
+    - "15 서식은 새 파일과 기준에서 서식이 맞던 고친 파일만. settings_screen.dart·app_settings.dart는 손으로 맞춤"
+  test_notes:
+    - "M1은 시험 먼저(red/m1_core_red.txt). M2~M4는 같은 마일스톤 안에서 구현 뒤 시험을 쓰고, 앞 마일스톤 코드로 되돌려 실패를 확인함(red/m2_*, m3_red_without_settings_section.txt, m4_red_without_delete_ui.txt)"
+owner_decisions:
+  - "OD-1~OD-6 모두 결정(2026-11-29 소유자, spec HISTORY 0.1.1~0.1.3). OD-6은 spec §5의 결정대로 구현, 추가 확인 없음"
+  - "plan-audit: review-1 FAIL 0.79 -> 0.1.2 반영 -> review-2 PASS-with-debt 0.87 -> 0.1.3 반영"
+  - "서버 다루기: run·sync는 server/.env를 읽지 않음. sync는 서버를 띄우거나 멈추지 않음. 소유자 웹 검토의 연습 서버는 오케스트레이터가 다룸"
+  - "열린 결정(소유자 결정 대기, SPEC-CHAT-002로 넘김): 카운트다운 카드 '부탁할 일' 칸의 카드 번호 노출과 원문의 서버 전송을 어떻게 할지(아래 owner_screen_review 셋째 항목)"
+owner_screen_review:   # 2026-11-30, 소유자가 웹 빌드(127.0.0.1:8790)와 연습 서버로 봄
+  - note: "부탁에 카드 번호를 넣어 보내면 보낸 말풍선에 바로 '카드 ••••'로 보임. 기기 저장(localStorage flutter.chatHistory.*)에는 가린 값만 있고 '4111'이 없음"
+    decision: "동작 확인(REQ-004, AC-004). 코드 변경 없음"
+  - note: "다시 불러오면 말풍선, 진행 상태 카드('라파스타 · 통화 중'), 요약이 돌아옴. 카운트다운은 이어지지 않음"
+    decision: "동작 확인(REQ-002, AC-002). 소유자가 변경 요청 없이 '이어서 진행'"
+  - note: "카운트다운 카드의 '부탁할 일' 칸(countdown_card.dart:300-304, _draft.goal을 그대로 보임)에 카드 번호 전체가 보이고, 그 원문이 통화 목표(goal)로 서버에 감(SPEC-CHAT-001 접수 동작)"
+    decision: "이 SPEC에서 고치지 않음(범위는 저장뿐, REQ-004·OD-4는 저장할 때만 가림, 서버에 가는 요청은 가리지 않음). 소유자 결정 대기 항목으로 SPEC-CHAT-002(대화 속 카드 재작업)로 넘김. SPEC-CHAT-002 spec.md 0.0.4 §1.2에 범위 메모"
+known_limits:
+  - "말풍선마다 ⋮ 단추(48dp)가 붙어 말풍선 폭이 줄고 대화가 빽빽해 보임(소유자 검토 메모)"
+  - "날짜 머리줄은 하루짜리 대화에도 첫 항목 위에 붙음"
+  - "웹에서는 localStorage flutter.chatHistory.<ID>에 암호화 없이 남음(spec §4, OD-2). 모바일도 SharedPreferences라 암호화하지 않음"
+  - "비서를 열 때의 보존 기간 지우기는 첫 프레임 뒤라 며칠 켜 둔 앱에서 지난 항목이 한 프레임 보일 수 있음(다른 점 7)"
+  - "보내는 중 모두 지우기 뒤 응답이 오면 진행 상태 카드와 요약이 빈 대화에 나타남(REQ-010대로)"
+  - "카운트다운 카드의 '부탁할 일' 칸은 가리지 않은 원문을 보이고 서버에도 원문이 감(SPEC-CHAT-002로 넘김)"
+  - "높은 버전 레코드가 있으면 새 대화는 메모리에만 있고 설정의 '대화 기록' 칸에 안내만 함(OD-6)"
+  - "'이 기기 초기화'·로그아웃이 아직 없어 그때 clear()를 부를 일이 남음(§E.1)"
+debt_carried:
+  - "실기기(iOS·Android)에서 다시 켜기·지우기·보존 기간 미확인(위젯 시험과 웹 검토만)"
+  - "main.dart의 startChatHistory 호출은 시험되지 않음(웹 빌드와 웹 검토로만 확인)"
+  - "계정·서버 저장으로 옮기는 일(importAll/exportAll의 실제 쓰임)은 Phase 0 계정 때"
+owner_checks_pending: ["실기기에서 앱을 다시 켜면 대화가 돌아오는지", "실기기에서 보존 기간을 줄였을 때 바로 지워지는지", "실기기 화면 낭독기로 [이 메시지 지우기]·[이 날짜 지우기] 맞춤 동작", "카운트다운 카드 '부탁할 일' 칸의 카드 번호 처리 방향(SPEC-CHAT-002 계획 때 결정)"]
+docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,dependencies,data-flow,entry-points}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", ".moai/specs/SPEC-CHAT-002/spec.md", "README.md"]
+```

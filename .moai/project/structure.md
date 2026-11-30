@@ -12,7 +12,7 @@
 ├── pubspec.lock          워크스페이스 전체의 잠금 파일 하나(app/pubspec.lock은 없음)
 ├── test/                 workspace_test.dart — 워크스페이스 구성 검사(루트 `dart test`, pre-commit 게이트가 실행)
 ├── packages/
-│   ├── kolbi_core/       순수 Dart(Flutter 의존 없음): 모델, 형식 함수, ApiClient, LiveChannel, CallsRepository, PlacesRepository·장소 모델·첫 검색어 규칙(SPEC-PLACE-001), 반복 모델·RoutinesRepository·다음 알림 시각·알림 계획·알림 문구·여는 주소 검사·알림 부탁 규칙(SPEC-ROUTINE-001), 전화 거는 방식·자동 진행 판단 함수 autoDialReady·autoPickFor·newCallRequestFor(lib/src/autopilot/, SPEC-AUTOPILOT-001), 대화 항목·명령 규칙표·대화 기록 포트 ConversationStore(lib/src/chat/, SPEC-CHAT-001). 배럴 lib/kolbi_core.dart, 구현 lib/src/
+│   ├── kolbi_core/       순수 Dart(Flutter 의존 없음): 모델, 형식 함수, ApiClient, LiveChannel, CallsRepository, PlacesRepository·장소 모델·첫 검색어 규칙(SPEC-PLACE-001), 반복 모델·RoutinesRepository·다음 알림 시각·알림 계획·알림 문구·여는 주소 검사·알림 부탁 규칙(SPEC-ROUTINE-001), 전화 거는 방식·자동 진행 판단 함수 autoDialReady·autoPickFor·newCallRequestFor(lib/src/autopilot/, SPEC-AUTOPILOT-001), 대화 항목·명령 규칙표·대화 기록 포트 ConversationStore(lib/src/chat/, SPEC-CHAT-001; SPEC-CHAT-004부터 포트를 넓히고 저장 규칙 chat_retention.dart: 보존 기간 ChatRetention·저장 전 가리기·상한·서울 날짜·날짜 머리줄 문구). 배럴 lib/kolbi_core.dart, 구현 lib/src/
 │   └── kolbi_ui/         Flutter: 디자인 토큰, 테마, 공용 위젯(SPEC-CHAT-001부터 대화 말풍선 KolbiChatBubble·KolbiChatNote, 대화 카드 틀 KolbiChatCard), 입력 포매터. 배럴 lib/kolbi_ui.dart, 구현 lib/src/, 글꼴 자산 assets/fonts/(PretendardVariable.ttf, OFL.txt — SPEC-DESIGN-001)
 ├── app/                  Flutter 클라이언트 (iOS, Android, web 타깃 디렉터리 존재, resolution: workspace)
 │   ├── lib/              앱 소스
@@ -114,7 +114,7 @@
 
 ```
 lib/
-├── main.dart, app.dart              main.dart가 registerKolbiFontLicenses()로 Pretendard 라이선스를 등록(SPEC-SHELL-001). SPEC-ROUTINE-001부터 ProviderContainer + UncontrolledProviderScope로 띄우고 첫 프레임 뒤 startRoutines(시작 맞추기·알림 누름 등록)
+├── main.dart, app.dart              main.dart가 registerKolbiFontLicenses()로 Pretendard 라이선스를 등록(SPEC-SHELL-001). SPEC-ROUTINE-001부터 ProviderContainer + UncontrolledProviderScope로 띄우고 첫 프레임 뒤 startRoutines(시작 맞추기·알림 누름 등록). SPEC-CHAT-004부터 같은 자리에서 startChatHistory(다른 사용자 ID 레코드와 보존 기간이 지난 대화 지우기)도 부름
 ├── shell/                           SPEC-SHELL-001. 기능 화면을 모으는 유일한 곳
 │   ├── app_router.dart              유일한 GoRouter: StatefulShellRoute 4갈래 + 셸 밖 /assistant(자식 plan·settings·new·places·dial; SPEC-CHAT-001부터 dial은 /assistant로 보내는 redirect뿐)와 /calls/:id/live
 │   ├── routes.dart                  경로 이름 RouteNames, 탭 AppTab(today·tasks·history·me)
@@ -128,9 +128,11 @@ lib/
 │   ├── server_info.dart             서버 정보(/v1/config) 셸 다리 currentServerInfo·serverInfoWithin(실패·시간 초과는 null). 비서와 장소 선택이 연습 서버 판단에 씀(SPEC-AUTOPILOT-001)
 │   └── routine_feed.dart            반복 기능의 셸 다리(SPEC-ROUTINE-001): 저장소·예약기·주소 열기 공급자, 실시간 반복 이벤트·연결 상태, 알림 누름 처리 handleReminderTap·startReminderTaps, 앱 시작 startRoutines, RoutineGroup·showRoutineSheet 다시 내보내기
 ├── core/
-│   ├── chat/conversation_store.dart 대화 기록 저장소 공급자 conversationStoreProvider(기본 앱 메모리 MemoryConversationStore, SPEC-CHAT-004가 기기 저장으로 덮음, SPEC-CHAT-001)
+│   ├── chat/conversation_store.dart 대화 기록 저장소 공급자 conversationStoreProvider(SPEC-CHAT-001; SPEC-CHAT-004부터 기기 어댑터 DeviceConversationStore), 원인을 담은 바뀜 신호 chatStoreChangeProvider(ChatStoreChange{revision, cleared}), 이력 연산 ChatHistory(chatHistoryProvider: purge·remove·clearAll·start, SPEC-CHAT-004)
+│   ├── chat/device_conversation_store.dart 기기 어댑터 DeviceConversationStore(SharedPreferences 키 chatHistory.<localProfileId>, 사용자 ID마다 레코드 하나), 기기 사용자 ID ensureLocalProfileId(키 localProfileId), 앱 시작 함수 startChatHistory (SPEC-CHAT-004)
+│   ├── chat/chat_delete_dialog.dart 대화 지우기 확인 창 confirmChatDelete([취소]/[지우기])와 모두 지우기 제목 chatClearAllTitle. 설정과 비서가 서로 가져오지 않게 core에 둠 (SPEC-CHAT-004)
 │   ├── clock.dart                   주입 가능한 시계 clockProvider(오늘 인사·날짜, 묶음 기준 시각)
-│   ├── config/app_settings.dart     서버 URL·토큰·요청자 설정, 신뢰 안내 확인 기록, 전화 거는 방식 callStartMode(값이 없으면 auto로 읽고 저장하지 않음, 모르는 값은 confirm, setCallStartMode는 바로 저장, SPEC-AUTOPILOT-001)(shared_preferences + 빌드 정의)
+│   ├── config/app_settings.dart     서버 URL·토큰·요청자 설정, 신뢰 안내 확인 기록, 전화 거는 방식 callStartMode(값이 없으면 auto로 읽고 저장하지 않음, 모르는 값은 confirm, setCallStartMode는 바로 저장, SPEC-AUTOPILOT-001), 대화 보존 기간 chatRetention(키 chatRetention, 값이 없거나 모르면 30일, setChatRetention은 바로 저장, SPEC-CHAT-004)(shared_preferences + 빌드 정의)
 │   ├── network/api_client.dart      REST 클라이언트 (다시 내보내기 → kolbi_core src/network/api_client.dart)
 │   ├── network/live_channel.dart    WebSocket 채널 (다시 내보내기 → kolbi_core src/network/live_channel.dart)
 │   ├── router/app_router.dart       다시 내보내기 → shell/app_router.dart의 routerProvider(테스트 호환)
@@ -141,9 +143,9 @@ lib/
 │   ├── utils/formatters.dart        포매터 (다시 내보내기 → kolbi_core src/format/formatters.dart)
 └── features/
     ├── assistant/                         SPEC-ASSIST-001. AI 비서(SCR-A01, 늘 몰입형 다크)
-    │   ├── assistant_screen.dart            Orb·상태 칩·받아쓰기 문장·조작 줄, 글로 입력 모드, 접근성 상태 알림. SPEC-CHAT-001부터 보내기는 사용자 말 → 명령표 → 새 부탁 → 알림·이름 양식 → 접수와 갈래(방식 auto + autoDialReady면 카운트다운 카드, 장소가 필요하면 장소 후보 카드, 아니면 확인 카드; 휴리스틱 해석이면 서버 정보를 2초까지 기다림). 빈 대화면 지금 화면, 대화가 생기면 대화 배치
-    │   ├── conversation.dart                대화 제어기 ConversationController(자동 해제 안 함: 기록, 대기 카드 하나와 보내는 중 표시, 카드가 사라져도 결과 반영, SPEC-CHAT-001)
-    │   ├── chat_thread.dart                 대화 배치(기록 · 입력줄 바로 위 스크롤 밖 "지금 할 일" 자리 · 입력줄, SPEC-CHAT-001)
+    │   ├── assistant_screen.dart            Orb·상태 칩·받아쓰기 문장·조작 줄, 글로 입력 모드, 접근성 상태 알림. SPEC-CHAT-001부터 보내기는 사용자 말 → 명령표 → 새 부탁 → 알림·이름 양식 → 접수와 갈래(방식 auto + autoDialReady면 카운트다운 카드, 장소가 필요하면 장소 후보 카드, 아니면 확인 카드; 휴리스틱 해석이면 서버 정보를 2초까지 기다림). 빈 대화면 지금 화면, 대화가 생기면 대화 배치. SPEC-CHAT-004부터 첫 프레임 뒤 보존 기간 지우기(load), 대화가 있으면 머리줄 ⋮ 대화 메뉴 [대화 모두 지우기](확인 창 뒤 ChatHistory.clearAll), 메시지 하나·날짜별 지우기(진행 상태 카드를 지우면 "업무는 업무 탭에 그대로 있어요")
+    │   ├── conversation.dart                대화 제어기 ConversationController(자동 해제 안 함: 기록, 대기 카드 하나와 보내는 중 표시, 카드가 사라져도 결과 반영, SPEC-CHAT-001). SPEC-CHAT-004부터 build에서 보존 기간 지우기 뒤 저장소를 읽고 chatStoreChangeProvider를 ref.listen(cleared일 때만 대기 카드·보내는 중 표시를 비움), load·removeEntries는 ChatHistory로
+    │   ├── chat_thread.dart                 대화 배치(기록 · 입력줄 바로 위 스크롤 밖 "지금 할 일" 자리 · 입력줄, SPEC-CHAT-001). SPEC-CHAT-004부터 서울 날짜 머리줄 ChatDayHeader([이 날짜 지우기])와 항목마다 ⋮·길게 누르기·화면 낭독기 맞춤 동작 [이 메시지 지우기](ChatHistoryItem)
     │   ├── profile_card.dart                대화 속 이름 양식(설정 화면 대신, 같은 키에 저장, SPEC-CHAT-001)
     │   ├── assistant_controller.dart        비서 상태(대기·듣는 중·처리 중, 실패 규칙, 앱 실행 동안의 대체 인식 기억)
     │   ├── mic_consent_sheet.dart           마이크 목적 안내, OD-2 안내, Android 음성 인식 서비스 안내, 설정 열기 안내
@@ -180,7 +182,7 @@ lib/
     ├── inbox/inbox_screen.dart              업무 탭(SCR-T01): 개수 세 칸, 승인 요청·진행 중·반복 묶음(SPEC-ROUTINE-001부터 RoutineGroup), 기록 링크, 빈 상태(작업도 반복도 없을 때만)·오류
     ├── history/history_screen.dart          기록 탭(SCR-R01): 서울 날짜 묶음, 결과 칩·결과 한 줄
     ├── me/me_screen.dart                    내 정보 탭(SCR-M01): 프로필 카드, 비서·권한과 안전·앱 항목, 설정 연결
-    └── settings/settings_screen.dart        설정. SPEC-AUTOPILOT-001부터 "AI 비서와 기록" 앞에 "전화 거는 방식" 칸(자동 진행 / 직접 확인, 고르는 즉시 저장)
+    └── settings/settings_screen.dart        설정. SPEC-AUTOPILOT-001부터 "AI 비서와 기록" 앞에 "전화 거는 방식" 칸(자동 진행 / 직접 확인, 고르는 즉시 저장). SPEC-CHAT-004부터 "대화 기록" 칸(보존 기간 7일·30일·90일·지울 때까지, 고르는 즉시 저장하고 바로 지움; [대화 기록 모두 지우기]; 새 버전 앱의 레코드가 있으면 안내 한 줄)
 ```
 
 의존 방향은 주로 `presentation → application → data → domain`이며, `core/`는 모든 기능이 공유한다. `shell/`은 기능 화면을 모아 라우터에 등록하고, 업무·기록·내 정보 기능은 `features/calls`를 직접 가져오지 않고 `shell/`의 공급자(`task_feed.dart`, `kind_registration.dart`)와 이동 함수(`navigation.dart`, `routes.dart`)를 쓴다(SPEC-SHELL-001). 다만 엄격하게 지켜지지는 않아 `presentation`이 `data`를 직접 가져오는 곳도 있다(예: `home_screen.dart`의 `calls_repository.dart` import).
@@ -282,6 +284,7 @@ SPEC-MODULE-001 이후 앱 소스는 옛 경로 대신 배럴 `package:kolbi_cor
 | 서버 주소·토큰 설정 | `app/lib/core/config/app_settings.dart` |
 | 자동 진행 판단(정해진 부탁·장소 자동 고르기·지역 낱말) | `packages/kolbi_core/lib/src/autopilot/autopilot.dart`. 시험 `packages/kolbi_core/test/autopilot_test.dart`가 예시 표(`autoDialReady` 15줄, `autoPickFor` 28줄, SPEC-AUTOPILOT-001 `plan.md` §A.2·§A.3)를 고정한다. 화면은 SPEC-CHAT-001부터 대화 카드(`app/lib/features/calls/presentation/chat/countdown_card.dart`, `app/lib/features/places/chat/place_candidates_card.dart`), 앱 시험 `app/test/chat_countdown_test.dart`·`autopilot_test.dart` |
 | 대화(기록·대기 카드·명령표·출입구) | 항목과 명령 규칙표 `packages/kolbi_core/lib/src/chat/`(예시 표 `packages/kolbi_core/test/chat_commands_test.dart`), 저장소 공급자 `app/lib/core/chat/conversation_store.dart`, 제어기·배치 `app/lib/features/assistant/conversation.dart`·`chat_thread.dart`, 카드 등록부 `app/lib/shell/chat_cards.dart`, 작업 만들기 출입구 `app/lib/features/calls/presentation/chat/chat_call_start.dart`(대화에서 `.create(`를 부르는 유일한 곳), 카드 틀 `packages/kolbi_ui/lib/src/widgets/chat_card.dart`·`chat_bubble.dart` (SPEC-CHAT-001) |
+| 대화 기록 저장·보존·지우기 | 저장 규칙 `packages/kolbi_core/lib/src/chat/chat_retention.dart`, 넓힌 포트와 레코드 읽기·쓰기 `packages/kolbi_core/lib/src/chat/conversation_store.dart`(시험 `packages/kolbi_core/test/chat_store_test.dart`, 포트 공통 시험 `packages/kolbi_core/test/support/conversation_store_contract.dart`), 기기 어댑터 `app/lib/core/chat/device_conversation_store.dart`, 바뀜 신호·이력 연산 `app/lib/core/chat/conversation_store.dart`, 확인 창 `app/lib/core/chat/chat_delete_dialog.dart`, 설정 칸 `app/lib/features/settings/settings_screen.dart`, 앱 시험 `app/test/chat_storage_test.dart` (SPEC-CHAT-004) |
 | 받아쓰기(음성 인식 패키지·권한) | `app/lib/features/assistant/speech/`(포트 `speech_recognizer.dart`, 어댑터 `platform_speech_recognizer.dart`), 권한 문구는 `app/ios/Runner/Info.plist`(`NSMicrophoneUsageDescription`, `NSSpeechRecognitionUsageDescription`)와 `app/android/app/src/main/AndroidManifest.xml`(`RECORD_AUDIO`, `RecognitionService` 조회) |
 | Orb·몰입형 다크 | `packages/kolbi_ui/lib/src/widgets/orb.dart`(`KolbiOrb`), `src/theme/immersive_theme.dart`(`KolbiTheme.immersive()`) |
 
@@ -296,4 +299,4 @@ SPEC-MODULE-001 이후 앱 소스는 옛 경로 대신 배럴 `package:kolbi_cor
 
 ---
 
-Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-21 for SPEC-STORE/LIFECYCLE/POLICY/OUTCOME/ARCH-001 (state at facb660). Updated by /moai sync on 2026-11-27 for SPEC-UX-001 (state at c2e732d). Updated by /moai sync on 2026-11-27 for SPEC-MODULE-001 (state at 6cdf8af). Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (state at 5ee6eef). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (call start mode, /assistant/dial, kolbi_core autopilot; state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (chat entries, command table, conversation store port, chat cards, SCR-A02 removed; state at 6edb151).
+Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-21 for SPEC-STORE/LIFECYCLE/POLICY/OUTCOME/ARCH-001 (state at facb660). Updated by /moai sync on 2026-11-27 for SPEC-UX-001 (state at c2e732d). Updated by /moai sync on 2026-11-27 for SPEC-MODULE-001 (state at 6cdf8af). Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (state at 5ee6eef). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (call start mode, /assistant/dial, kolbi_core autopilot; state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (chat entries, command table, conversation store port, chat cards, SCR-A02 removed; state at 6edb151). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-004 (chat history on device, retention, delete; state at 1d0e01f).
