@@ -1,10 +1,10 @@
 ---
 id: SPEC-CHAT-004
 title: "대화 기록 기기 저장 — 지우기, 보존 기간, 계정 확장 자리"
-version: "0.1.3"
-status: draft
+version: "0.1.5"
+status: completed
 created: 2026-11-29
-updated: 2026-11-29
+updated: 2026-11-30
 author: jason
 priority: High
 phase: "v0.8.0 target"
@@ -22,6 +22,8 @@ related_specs: [SPEC-CHAT-002, SPEC-CHAT-003, SPEC-PLACE-001]
 
 | 버전 | 날짜 | 작성 | 변경 |
 |------|------|------|------|
+| 0.1.5 | 2026-11-30 | jason (orchestrator) | sync 감사 1차 PASS-with-debt(조화 평균 0.895, 반드시 고칠 것 없음, 기본 체크아웃 `.moai/reports/sync-audit/SPEC-CHAT-004-audit-1.md`). 상태 implemented → completed. S1(codemaps/modules.md의 예정형 문구) 고침. N1(밑줄 구분 기호·다른 숫자 체계는 가리지 않음, 사양 정규식대로), N2(날짜 지우기 확인 창 동안 새로 생긴 같은 날 항목은 남음), N3(항목마다 레코드 전체 다시 인코딩), N4(저장 실패를 기다리지 않음)는 알려진 한계로 둠. 요구사항·AC 그대로 |
+| 0.1.4 | 2026-11-30 | jason (manager-docs) | sync. 상태 in-progress → implemented. run 결과: AC 16/16 PASS(앱 `flutter test` +294, `kolbi_core` +174, `kolbi_ui` +75, 서버 469 그대로·서버와 의존 diff 빔, `chat_entries.dart` diff 빔, `flutter analyze` 기준선 1건만, `progress.md` §E.2·§E.3). 마일스톤 커밋 넷(`eefc130` M1, `1ca0c23` M2, `2c4a743` M3, `0d01053` M4). 계획과 다르게 한 점은 `progress.md` §E.2 "계획과 다른 점"에 15개로 적음: `importAll(archive, {now, retention})`과 포트의 `hiddenNewerRecord`, `ChatArchive.entries`는 JSON 목록, 저장 항목마다 `schemaVersion`, 날짜 머리줄 문구는 `intl` 대신 core `chatDayLabel`, 파일 16 → 18(포트 공통 시험·공용 확인 창 `chat_delete_dialog.dart`), 이력 연산을 `ChatHistory`에 모음, 비서를 열 때의 지우기는 첫 프레임 뒤, 2,000자는 코드 포인트 기준, 메모리 어댑터도 같은 규칙, AC-003·AC-010·AC-013 시험 방식, `localProfileId`는 저장소를 처음 읽을 때 생김, `chat_test.dart` 단언 꼴, 서식을 고친 파일만. 소유자 웹 검토(2026-11-30, 연습 서버): 부탁의 카드 번호가 보낸 말풍선에서 바로 "카드 ••••"로 보이고 기기 저장(`flutter.chatHistory.*`)에는 가린 값만 있음("4111" 없음), 다시 불러오면 말풍선·진행 상태 카드("라파스타 · 통화 중")·요약이 돌아오고 카운트다운은 이어지지 않음, 소유자가 변경 요청 없이 "이어서 진행". 열린 항목(이 SPEC 범위 밖, 저장만 다룸): 카운트다운 카드의 "부탁할 일" 칸이 카드 번호 전체를 보이고 그 원문이 통화 목표로 서버에 감(SPEC-CHAT-001 접수 동작) → 소유자 결정 대기, SPEC-CHAT-002(대화 속 카드 재작업)로 넘김(SPEC-CHAT-002 `spec.md` 0.0.4). 요구사항·인수 기준 본문은 바꾸지 않음 |
 | 0.1.3 | 2026-11-29 | jason (manager-spec) | plan-audit 2차(PASS-with-debt 0.87, `.moai/reports/plan-audit/SPEC-CHAT-004-review-2.md`) 반영. MF-1: 정수 번호 대신 원인을 담은 바뀜 신호(`Notifier<ChatStoreChange>{revision, cleared}`), 제어기는 `build`에서 `ref.listen`으로 받아 목록만 다시 읽고 `cleared`일 때만 대기 항목을 비움(하나·날짜별 지우기 뒤에도 대기 카드와 보내는 중 표시 유지). MF-2(소유자 결정 2026-11-29): 보낸 직후부터 화면도 저장본(가린 값, 자른 값)을 보임, "그 회차는 원문" 약속을 뺌. OD-6 소유자 결정: 높은 버전 레코드는 숨기고 덮어쓰지 않으며 모두 지우기로만 지움, 그동안 새 대화는 메모리에만 두고 설정의 "대화 기록" 칸에 한 줄 안내, 숨긴 레코드에는 보존 기간을 적용하지 않음. S1: 시작 때 지우기를 core 함수 `startChatHistory`로 두고 `main.dart`가 부름. S2: 구분 기호 `—`·`−`·`－`·`·`을 더하고 예시 다섯 줄. S3: 가린 뒤 자름. S5: 보내는 중 모두 지우기 뒤 늦은 응답은 빈 레코드에 진행 상태와 요약만 더함. S6: 원문 문자열 기준 해석 결과 기억. REQ·AC 16/16 그대로(새 REQ 없음), 파일 16 그대로 |
 | 0.1.2 | 2026-11-29 | jason (manager-spec) | plan-audit 1차(FAIL 0.79, `.moai/reports/plan-audit/SPEC-CHAT-004-review-1.md`) 지적 M1~M5·S1~S11 반영. M1: 저장용 항목 종류와 꼴은 SPEC-CHAT-001이 정한 `StoredChatEntry` 네 종류(`UserSaid`·`AssistantSaid`·`Summary`·`TaskStatus`, `TaskStatus.targetName` 포함)를 그대로 쓰고 이 SPEC은 `chat_entries.dart`를 바꾸지 않음. 이 SPEC이 포트를 넓힌다고 정직하게 적음. M2: 저장소가 유일한 원본, 제어기는 항목 하나씩 쓰고 core의 저장소 바뀜 번호를 지켜봄, 불러오기 안에서도 오래된 것 지우기, 자료 흐름 절(`plan.md` §A.0). M3: 기존 시험 표에 `places_test.dart:500`(`:524-545`)과 `chat_countdown_test`의 키 목록 단언을 더함. M4: 13자리 이상 숫자 사슬을 상한 없이 가리는 정규식을 그대로 적고 구분 기호·전각 숫자·저장하는 모든 문자열과 받아들이기에 적용. M5: 모두 지우기는 `chatHistory.` 키 전부, 시작 때 다른 사용자 ID 레코드 지움. 소유자 결정(2026-11-29) S1: 실제로 건 곳(만든 작업의 상대) 이름만 저장(OD-5 결정). REQ 13 → 16(가리기·크기 상한·시각, 다른 ID 지우기, 받아들이기 규칙을 따로 둠), AC 13 → 16, 파일 14 → 16 |
 | 0.1.1 | 2026-11-29 | jason (manager-spec) | 소유자 결정 반영(2026-11-29): OD-1(기본 30일, 7·30·90일·"지울 때까지")·OD-2(이번에는 암호화하지 않음, Phase 0 계정 때 다시)·OD-4(저장할 때만 가리기)는 권장값 확정. **OD-3은 권장안과 다르게 "날짜별 지우기"를 더함**(하루 메시지를 확인 창 뒤 모두 지움, 날짜 경계는 서울 시각). REQ·AC 12 → 13. 파일 수는 그대로(14) |

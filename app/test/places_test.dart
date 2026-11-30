@@ -553,10 +553,18 @@ void main() {
     expect(app.calls.createRequests.single.targetName, '라 파스타');
     expect(app.calls.createRequests.single.phoneNumber, '+8221110000');
 
-    // AC-004 (app): nothing about the places is stored on the device.
+    // AC-004 (app): nothing about the places is stored on the device, outside the conversation records.
+    // SPEC-CHAT-004 AC-016 / OD-5: inside them only the place actually called may appear.
+    bool chatKey(String key) =>
+        key == 'localProfileId' || key.startsWith('chatHistory.');
+    final keys = app.preferences.getKeys();
     final stored = [
-      for (final key in app.preferences.getKeys())
-        '$key=${app.preferences.get(key)}',
+      for (final key in keys)
+        if (!chatKey(key)) '$key=${app.preferences.get(key)}',
+    ].join('\n');
+    final chat = [
+      for (final key in keys)
+        if (key.startsWith('chatHistory.')) '${app.preferences.get(key)}',
     ].join('\n');
     for (final marker in [
       '라 파스타',
@@ -568,6 +576,9 @@ void main() {
       'k2',
     ]) {
       expect(stored.contains(marker), isFalse, reason: marker);
+      if (marker != '라 파스타') {
+        expect(chat.contains(marker), isFalse, reason: 'chat: $marker');
+      }
     }
 
     // (2) [상세] → [여기에 물어보기]

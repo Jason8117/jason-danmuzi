@@ -279,6 +279,15 @@ app/lib/
 - `kolbi_ui` 대화 틀: `KolbiChatBubble`·`KolbiChatNote`(`widgets/chat_bubble.dart`), `KolbiChatCard`(`widgets/chat_card.dart`, 머리·상태·본문은 함께 스크롤, 버튼 줄은 늘 보여 큰 글자에서도 [취소]를 찾으려고 스크롤하지 않음).
 - 바꾸지 않은 것: 서버 전체, `kolbi_core` `autopilot/`(판단 함수 그대로 다시 씀), `plan_card_screen.dart`, `trust_notice.dart`, `approval_listener.dart`, `live_call_screen.dart`, `pubspec.yaml` 전부(새 의존 없음). 통화 중 승인 알림 띠의 [답하기]와 업무 탭 승인 카드는 지금처럼 업무 상세를 연다(대화로 옮기는 일은 SPEC-CHAT-002).
 
+**SPEC-CHAT-004 구현(2026-11-30).** 서버·`/v1`과 `pubspec.yaml`은 바뀌지 않았다(`shared_preferences`는 원래 의존). 대화 기록을 기기에 저장해 앱을 다시 켜도 남기고, 지우기와 보존 기간을 둔다.
+
+- 저장 규칙(`kolbi_core` `lib/src/chat/chat_retention.dart`): 13자리 이상 숫자 사슬 가리기(저장하는 모든 문자열), 보존 기간 7·30·90일·지울 때까지(기본 30일), 서울 시각 날짜 경계, 상한(항목 1,000개, 글 2,000자, 레코드 256KB), 날짜 머리줄 문구.
+- 저장소 포트를 넓혔다(`ConversationStore`). 기기 구현 `DeviceConversationStore`는 `chatHistory.<localProfileId>` 키 하나에 레코드를 둔다. 높은 스키마 버전 레코드는 숨기고 덮어쓰지 않는다.
+- 바뀜 신호 `chatStoreChangeProvider{revision, cleared}`를 제어기가 `ref.listen`으로 받아 목록을 다시 읽는다. `cleared`일 때만 대기 카드를 비운다. 앱 시작 때 `main.dart`가 `startChatHistory`로 오래된 기록과 다른 사용자 ID 레코드를 지운다.
+- 지우기: 말풍선 ⋮·길게 누르기로 하나, 날짜 머리줄 ⋮로 하루치, 설정 "대화 기록"과 비서 메뉴로 모두(확인 창 `chat_delete_dialog.dart`). 카운트다운 중 모두 지우면 카운트다운이 멈추고 작업을 만들지 않는다.
+- 저장하지 않는 것: 대기 카드, 통화 글, 승인. 다시 켜도 카운트다운은 다시 시작하지 않는다.
+- 열린 항목: 카운트다운 카드의 "부탁할 일"은 가리지 않은 원문을 보이고 통화 목표로 보낸다(CHAT-001 동작). SPEC-CHAT-002에서 정한다.
+
 ---
 
 ## 3. 작업 종류 확장점 — `TaskKind`

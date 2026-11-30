@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:kolbi_core/kolbi_core.dart' show CallStartMode;
+import 'package:kolbi_core/kolbi_core.dart' show CallStartMode, ChatRetention;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Overridden in `main()` once SharedPreferences has loaded.
@@ -17,6 +17,7 @@ class AppSettings {
     this.callbackNumber = '',
     this.trustNoticeAcknowledged = false,
     this.callStartMode = CallStartMode.auto,
+    this.chatRetention = ChatRetention.days30,
   });
 
   final String serverUrl;
@@ -30,6 +31,9 @@ class AppSettings {
   /// SPEC-AUTOPILOT-001 REQ-001: device only, never sent to the server; [CallStartMode.auto] until chosen.
   final CallStartMode callStartMode;
 
+  /// SPEC-CHAT-004 REQ-007: how long the conversation history is kept; 30 days until chosen (OD-1).
+  final ChatRetention chatRetention;
+
   bool get hasProfile => requesterName.trim().isNotEmpty;
 
   AppSettings copyWith({
@@ -39,6 +43,7 @@ class AppSettings {
     String? callbackNumber,
     bool? trustNoticeAcknowledged,
     CallStartMode? callStartMode,
+    ChatRetention? chatRetention,
   }) {
     return AppSettings(
       serverUrl: serverUrl ?? this.serverUrl,
@@ -47,6 +52,7 @@ class AppSettings {
       callbackNumber: callbackNumber ?? this.callbackNumber,
       trustNoticeAcknowledged: trustNoticeAcknowledged ?? this.trustNoticeAcknowledged,
       callStartMode: callStartMode ?? this.callStartMode,
+      chatRetention: chatRetention ?? this.chatRetention,
     );
   }
 
@@ -68,6 +74,7 @@ class SettingsController extends Notifier<AppSettings> {
   static const _callbackNumber = 'callbackNumber';
   static const _trustNoticeAcknowledged = 'trustNoticeAcknowledged';
   static const _callStartMode = 'callStartMode';
+  static const _chatRetention = 'chatRetention';
 
   SharedPreferences get _prefs => ref.read(sharedPreferencesProvider);
 
@@ -82,6 +89,7 @@ class SettingsController extends Notifier<AppSettings> {
       trustNoticeAcknowledged: prefs.getBool(_trustNoticeAcknowledged) ?? false,
       // The default is not stored; only a choice the user makes is (REQ-001, OD-8).
       callStartMode: CallStartMode.parse(prefs.getString(_callStartMode)),
+      chatRetention: ChatRetention.parse(prefs.getString(_chatRetention)),
     );
   }
 
@@ -89,6 +97,12 @@ class SettingsController extends Notifier<AppSettings> {
   Future<void> setCallStartMode(CallStartMode mode) async {
     await _prefs.setString(_callStartMode, mode.name);
     state = state.copyWith(callStartMode: mode);
+  }
+
+  /// SPEC-CHAT-004 REQ-007: stored at once, like [setCallStartMode]; the caller purges the history.
+  Future<void> setChatRetention(ChatRetention retention) async {
+    await _prefs.setString(_chatRetention, retention.key);
+    state = state.copyWith(chatRetention: retention);
   }
 
   /// Stored on the device; the notice is not shown again once this succeeds.
@@ -106,6 +120,7 @@ class SettingsController extends Notifier<AppSettings> {
       // Not a form field: the settings form builds a fresh AppSettings, which must not forget the acknowledgement.
       trustNoticeAcknowledged: state.trustNoticeAcknowledged,
       callStartMode: state.callStartMode,
+      chatRetention: state.chatRetention,
     );
     await Future.wait([
       _prefs.setString(_serverUrl, normalized.serverUrl),

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
+import 'core/chat/device_conversation_store.dart';
 import 'core/config/app_settings.dart';
 import 'shell/routine_feed.dart';
 
@@ -24,5 +25,9 @@ Future<void> main() async {
     ),
   );
   // After the first frame, so a reminder that launched the app can navigate.
-  WidgetsBinding.instance.addPostFrameCallback((_) => startRoutines(container));
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    startRoutines(container);
+    // SPEC-CHAT-004 REQ-008 / REQ-009: the retention and other profiles' records, once per start.
+    startChatHistory(container);
+  });
 }

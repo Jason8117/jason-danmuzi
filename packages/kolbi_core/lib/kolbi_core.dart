@@ -52,8 +52,31 @@ export 'src/chat/chat_entries.dart'
         PlacesPrompt,
         ChatCandidate,
         ChatPrompt;
+export 'src/chat/chat_retention.dart'
+    show
+        ChatRetention,
+        chatEntryLimit,
+        chatTextLimit,
+        chatRecordByteLimit,
+        maskForStorage,
+        sanitizeForStorage,
+        entriesToKeep,
+        chatDayOf,
+        entriesOnDay,
+        chatDayLabel,
+        chatDayShortLabel;
 export 'src/chat/conversation_store.dart'
-    show ConversationStore, MemoryConversationStore;
+    show
+        ConversationStore,
+        ChatArchive,
+        ChatRecordState,
+        ChatRecordRead,
+        decodeChatRecord,
+        encodeChatRecord,
+        limitForStorage,
+        appendForStorage,
+        importForStorage,
+        MemoryConversationStore;
 export 'src/data/calls_repository.dart'
     show CallsEvent, TasksSnapshot, TaskUpdated, TaskDeleted, CallsRepository;
 export 'src/data/places_repository.dart' show PlacesRepository;

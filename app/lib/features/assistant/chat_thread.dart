@@ -1,3 +1,4 @@
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -23,12 +24,24 @@ class ChatThread extends StatefulWidget {
     required this.pendingCard,
     required this.taskStatus,
     required this.bottom,
+    required this.now,
+    required this.onDelete,
+    required this.onDeleteDay,
   });
 
   final ConversationState state;
   final Widget? pendingCard;
   final Widget Function(BuildContext context, ChatTaskStatus entry) taskStatus;
   final Widget bottom;
+
+  /// The app clock's time, for the day headers' year (SPEC-CHAT-004 REQ-012).
+  final DateTime now;
+
+  /// SPEC-CHAT-004 REQ-011: [이 메시지 지우기] on a history entry.
+  final void Function(StoredChatEntry entry) onDelete;
+
+  /// SPEC-CHAT-004 REQ-012: [이 날짜 지우기] on a day header; [day] is a Seoul day ([chatDayOf]).
+  final void Function(DateTime day) onDeleteDay;
 
   @override
   State<ChatThread> createState() => _ChatThreadState();
@@ -96,16 +109,31 @@ class _ChatThreadState extends State<ChatThread> {
                   AppSpace.sm,
                 ),
                 children: [
-                  for (final entry in state.entries)
-                    switch (entry) {
-                      UserSaid(:final text, :final spoken) =>
-                        KolbiChatBubble.user(text, spoken: spoken),
-                      AssistantSaid(:final text) => KolbiChatBubble.assistant(
-                        text,
+                  for (final (i, entry) in state.entries.indexed) ...[
+                    // SPEC-CHAT-004 REQ-012: a header only where the Seoul day changes.
+                    if (i == 0 ||
+                        chatDayOf(state.entries[i - 1].createdAt) !=
+                            chatDayOf(entry.createdAt))
+                      ChatDayHeader(
+                        day: chatDayOf(entry.createdAt),
+                        now: widget.now,
+                        onDelete: widget.onDeleteDay,
                       ),
-                      Summary(:final text) => KolbiChatNote(text),
-                      ChatTaskStatus() => widget.taskStatus(context, entry),
-                    },
+                    ChatHistoryItem(
+                      key: ValueKey('chat-entry-${entry.id}'),
+                      entry: entry,
+                      onDelete: widget.onDelete,
+                      child: switch (entry) {
+                        UserSaid(:final text, :final spoken) =>
+                          KolbiChatBubble.user(text, spoken: spoken),
+                        AssistantSaid(:final text) => KolbiChatBubble.assistant(
+                          text,
+                        ),
+                        Summary(:final text) => KolbiChatNote(text),
+                        ChatTaskStatus() => widget.taskStatus(context, entry),
+                      },
+                    ),
+                  ],
                   if (state.working case final working?)
                     KolbiChatBubble.working(working.text),
                 ],
@@ -138,6 +166,127 @@ class _ChatThreadState extends State<ChatThread> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+const _deleteEntry = '이 메시지 지우기';
+const _deleteDay = '이 날짜 지우기';
+
+/// A one-item menu sheet; true when its item was chosen.
+Future<bool> _menu(BuildContext context, Key key, String label) async {
+  final chosen = await showModalBottomSheet<bool>(
+    context: context,
+    builder: (context) => SafeArea(
+      child: ListTile(
+        key: key,
+        leading: const Icon(Icons.delete_outline),
+        title: Text(label),
+        onTap: () => Navigator.of(context).pop(true),
+      ),
+    ),
+  );
+  return chosen ?? false;
+}
+
+// @MX:NOTE: [AUTO] The same delete is reached three ways — the ⋮ button, a long press and the screen reader's
+// custom action — so none of them is the only path (SPEC-CHAT-004 REQ-011, four accessibility guidelines).
+/// SPEC-CHAT-004 REQ-011: one history entry with its ⋮ menu, long press and custom action [이 메시지 지우기].
+/// Pending cards never get one.
+class ChatHistoryItem extends StatelessWidget {
+  const ChatHistoryItem({
+    super.key,
+    required this.entry,
+    required this.onDelete,
+    required this.child,
+  });
+
+  final StoredChatEntry entry;
+  final void Function(StoredChatEntry entry) onDelete;
+  final Widget child;
+
+  Future<void> _open(BuildContext context) async {
+    if (await _menu(context, const Key('chat-entry-delete'), _deleteEntry)) {
+      onDelete(entry);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    customSemanticsActions: {
+      const CustomSemanticsAction(label: _deleteEntry): () => onDelete(entry),
+    },
+    // The screen reader uses the custom action instead of the long press.
+    child: GestureDetector(
+      excludeFromSemantics: true,
+      onLongPress: () => _open(context),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(child: child),
+          IconButton(
+            key: Key('chat-entry-menu-${entry.id}'),
+            tooltip: '메시지 메뉴',
+            onPressed: () => _open(context),
+            icon: const Icon(Icons.more_vert),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// SPEC-CHAT-004 REQ-012: "11월 29일 일요일" with its ⋮ menu and custom action [이 날짜 지우기].
+class ChatDayHeader extends StatelessWidget {
+  const ChatDayHeader({
+    super.key,
+    required this.day,
+    required this.now,
+    required this.onDelete,
+  });
+
+  final DateTime day;
+  final DateTime now;
+  final void Function(DateTime day) onDelete;
+
+  String get _id =>
+      '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
+
+  Future<void> _open(BuildContext context) async {
+    if (await _menu(context, const Key('chat-day-delete'), _deleteDay)) {
+      onDelete(day);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      key: Key('chat-day-$_id'),
+      header: true,
+      customSemanticsActions: {
+        const CustomSemanticsAction(label: _deleteDay): () => onDelete(day),
+      },
+      child: Padding(
+        padding: const EdgeInsets.only(top: AppSpace.sm),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                chatDayLabel(day, now),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.labelLarge,
+              ),
+            ),
+            IconButton(
+              key: Key('chat-day-menu-$_id'),
+              tooltip: '날짜 메뉴',
+              onPressed: () => _open(context),
+              icon: const Icon(Icons.more_vert),
+            ),
+          ],
+        ),
       ),
     );
   }
