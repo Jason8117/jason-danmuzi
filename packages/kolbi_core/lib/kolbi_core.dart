@@ -71,6 +71,8 @@ export 'src/chat/chat_entries.dart'
         PlacesPrompt,
         ChatCandidate,
         ChatPrompt;
+export 'src/chat/chat_entities.dart'
+    show ChatEntityKind, ChatEntity, chatEntitiesFor;
 export 'src/chat/chat_layout.dart'
     show
         ChatSide,
@@ -100,7 +102,6 @@ export 'src/chat/chat_retention.dart'
         entriesOnDay,
         chatDayLabel,
         chatDayShortLabel;
-export 'src/chat/chat_tokens.dart' show ChatTokenKind, ChatToken, chatTokensFor;
 export 'src/chat/conversation_store.dart'
     show
         ConversationStore,

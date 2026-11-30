@@ -32,6 +32,14 @@ export 'src/widgets/common.dart'
 export 'src/widgets/briefing_card.dart' show KolbiBriefingCard;
 export 'src/widgets/chat_bubble.dart' show KolbiChatBubble, KolbiChatNote;
 export 'src/widgets/chat_card.dart' show KolbiChatCard;
+export 'src/widgets/chat_chrome.dart'
+    show
+        KolbiChatTopBar,
+        KolbiCoveredListView,
+        KolbiTypingDots,
+        KolbiCallWave,
+        KolbiJumpButton;
+export 'src/widgets/chat_text.dart' show KolbiLinkedText;
 export 'src/widgets/orb.dart' show KolbiOrb, KolbiOrbState;
 export 'src/widgets/outcome_card.dart' show outcomeTone, OutcomeCard;
 export 'src/widgets/status_chip.dart' show StatusChip, StatusCategory;

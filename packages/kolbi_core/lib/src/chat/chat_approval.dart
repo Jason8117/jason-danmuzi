@@ -236,44 +236,6 @@ String _skipOneSpace(String s) => s.startsWith(' ') ? s.substring(1) : s;
   return null;
 }
 
-/// Every won amount form in [text] as (value, start, end), left to right (design.md §3.3 forms ① ② ③).
-/// Shared with the conversation's chips (SPEC-CHAT-005 design.md §6.1); [text] keeps its positions.
-List<(int, int, int)> amountSpansIn(String text) {
-  final candidates = <(int, int, int)>[];
-  var i = 0;
-  while (i < text.length) {
-    final c = text[i];
-    final prev = i == 0 ? '' : text[i - 1];
-    if (RegExp(r'\d').hasMatch(c) && !RegExp(r'[\d,.]').hasMatch(prev)) {
-      if (_candidateAt(text, i) case (final value, final end)) {
-        candidates.add((value, i, end));
-        i = end;
-        continue;
-      }
-    }
-    i++;
-  }
-  return candidates;
-}
-
-/// Whether the amount at [start, end) in [text] is hedged: an approximation or limit before or after it,
-/// "씩", a per-unit word or a range mark next to it (the single-amount rule, read for one span).
-bool amountSpanHedged(String text, int start, int end) {
-  final before = text.substring(0, start);
-  final trimmedBefore = before.endsWith(' ')
-      ? before.substring(0, before.length - 1)
-      : before;
-  if (_beforeHedges.any(trimmedBefore.endsWith)) return true;
-  if (_perUnitAnywhere.any(trimmedBefore.endsWith)) return true;
-  if (_rangeAnywhere.any(trimmedBefore.endsWith)) return true;
-  final rest = text.substring(end);
-  final after = _skipOneSpace(rest);
-  if (_afterHedges.any(after.startsWith)) return true;
-  if (rest.startsWith('씩')) return true;
-  if (_rangeAnywhere.any(after.startsWith)) return true;
-  return false;
-}
-
 // @MX:NOTE: [AUTO] Reads one amount or gives up: two values, a range, an approximation, a limit, a per-unit
 // price, 억 or anything outside the three forms is null, so a wrong chip is never shown (OD-8 (B)).
 // @MX:SPEC: SPEC-CHAT-002 REQ-019
@@ -289,7 +251,20 @@ int? approvalAmountFor(String question) {
   if (_rangeAnywhere.any(text.contains)) return null;
   if (_perUnitAnywhere.any(text.contains)) return null;
 
-  final candidates = amountSpansIn(text);
+  final candidates = <(int, int, int)>[]; // (value, start, end)
+  var i = 0;
+  while (i < text.length) {
+    final c = text[i];
+    final prev = i == 0 ? '' : text[i - 1];
+    if (RegExp(r'\d').hasMatch(c) && !RegExp(r'[\d,.]').hasMatch(prev)) {
+      if (_candidateAt(text, i) case (final value, final end)) {
+        candidates.add((value, i, end));
+        i = end;
+        continue;
+      }
+    }
+    i++;
+  }
   if (candidates.isEmpty) return null;
   if ({for (final (v, _, _) in candidates) v}.length != 1) return null;
 
