@@ -189,7 +189,7 @@ pushed: false
 
 ```yaml
 sync_complete_at: 2026-11-30
-sync_commit_sha: pending-backfill   # sync 커밋은 자기 SHA를 적을 수 없음. 뒤 커밋에서 채움
+sync_commit_sha: 0963bc7   # 뒤이은 문서 보강 커밋 포함
 sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
 sync_audit: pending
 spec_version: 0.1.4
