@@ -69,3 +69,178 @@ committed: true
 - CHAT-001·002 시험 변경: 없음(S1의 상한은 640 이상에서 같은 값, 상태 칩은 키로 찾음).
 - 확인하지 못한 것: 시험 실행(run M1 기준선), Pretendard 기본 줄 높이(알약에 1.25를 명시해 기대지 않음), `file_picker`의 Android 12 이하 권한 동작(M5), 막대 바탕 `translucent` 길게 누르기 인식기가 그 밑 행의 인식기보다 먼저 이기는지(제스처 경기장 순서에 따른 설계 판단, AC-001 (10)이 run에서 확인).
 - 수: 요구사항 25개, 인수 기준 25개(1:1 그대로), 파일 41개(새 16 + 고침 25) 그대로, 바뀌는 기존 시험 네 파일 여섯 곳 + `architecture_test.dart` 더하기 그대로(도우미 셋은 같은 자리에서 누르는 방식만 바뀜).
+
+## §E.2 Run-phase Evidence
+
+### 사전 확인과 기준선(2026-12-01, HEAD `3a1026c`)
+
+출력 전문은 `.moai/state/verify/SPEC-CHAT-005/baseline/`에 있다.
+
+| 명령 | 결과 |
+|---|---|
+| `git rev-parse HEAD` | `3a1026c5e297589b0cf0753a6fbec9d13de518d8`, 작업 트리 깨끗함 |
+| `cd app && flutter --suppress-analytics test` | `00:30 +357: All tests passed!` |
+| `cd app && flutter --suppress-analytics analyze` | `1 issue found.` (기존 info `test/support/fakes.dart:54:5` use_null_aware_elements) |
+| `cd packages/kolbi_core && dart test` | `00:01 +286: All tests passed!` |
+| `cd packages/kolbi_ui && flutter --suppress-analytics test` | `00:01 +75: All tests passed!` |
+| `npm --prefix server test` | `Test Files 23 passed (23)`, `Tests 469 passed (469)` |
+
+### 마일스톤과 커밋(브랜치 `feat/SPEC-CHAT-005`, 푸시하지 않음)
+
+| 커밋 | 마일스톤 | 내용 |
+|---|---|---|
+| `d96e170` | M1 | `chat_layout.dart`(표시 항목·업무 카드 모델), 칩 찾기 `chatTokensFor`(M2에서 지움), spec 상태 draft → in-progress |
+| `f2a2576` | M2 | `KolbiChatTopBar`, `KolbiCoveredListView`, 점 세 개·파형·맨 아래 단추, `KolbiLinkedText`, 묶음 말풍선, `TranscriptView.lineBuilder`. 소유자 원칙에 따라 `chatTokensFor`를 지우고 `ChatEntity` 모델로 바꿈, `chat_approval.dart`는 기준 그대로 되돌림 |
+| `c0ea739` | M3 | 위 막대·알약 입력 막대·전화 단추(`openConfirm`)·[+] 시트 틀·메뉴(복사)·똑똑한 스크롤, 확인 카드 한 줄, 바뀌는 기존 시험 세 파일 다섯 곳 |
+| `a36cfad` | M4 | 업무 카드 생애, 카드 안 통화 글 창, 승인 연결(양방향·초점 노드), [다시 걸기], 결과 말풍선, 통화 끝 알림, `chatEntitySourceProvider` |
+| `5215416` | M5 | 첨부(고르기 포트·파일 저장소·`UserAttachment`·정리 줄), 연결 시트, 의존 셋, `Info.plist`·매니페스트, `architecture_test.dart` 시험 셋, `chat_countdown_test.dart` 한 갈래 |
+| `0a61a76` | M6 | 읽는 순서(정렬 키), 넓은 화면의 맨 아래 단추 자리, 좁은 꼴에서 목록을 막대 아래에서 시작, 세 크기 배치·지침 단언 |
+
+### RED 증거(`.moai/state/verify/SPEC-CHAT-005/red/`)
+
+| 마일스톤 | 파일 | 어떤 RED였나 |
+|---|---|---|
+| M1 | `m1_core_red.txt` | 새 시험 둘이 컴파일 실패(`Type 'ChatThreadItem' not found` 등), 구현 전 |
+| M2 | `m2_ui_red.txt` | `chat_chrome_test.dart` 컴파일 실패(`Method not found: 'KolbiChatTopBar'`), 구현 전 |
+| M2 | `m2_entities_absent_at_m1.txt` | `chat_entities_test.dart`는 소유자 지시(2026-12-01) 뒤 구현과 함께 썼다(test-after). M1 커밋 `d96e170`의 `kolbi_core.dart`에 `ChatEntity`가 0번 나와(`grep -c` 결과 `0`) 그 커밋에서는 이 시험이 컴파일되지 않는다 |
+| M3 | `m3_app_red.txt` | `chat_design_test.dart` 29개 가운데 23개 실패(행동 실패, 컴파일은 됨), 구현 전 |
+| M4 | `m4_app_red.txt` | `chat_task_card_test.dart` 18개 실패. 시험이 컴파일되도록 `chatEntitySourceProvider` 한 줄만 먼저 둔 상태(카드·화면 코드는 `c0ea739` 그대로) |
+| M5 | `m5_core_red.txt`, `m5_ui_red.txt`, `m5_app_red.txt`, `m5_arch_red.txt` | 코어·UI 시험 컴파일 실패(타입 없음), 앱 시험은 `UserAttachment`를 다루지 않는 `chat_thread.dart` 나열 `switch`에서 컴파일 실패(포트·저장소 파일은 있었고 화면 연결 전), 매니페스트 시험은 행동 실패(`platform files … (form A) [E]`) |
+| M6 | `m6_app_red.txt` | 배치 시험 9개 가운데 6개 실패(글자 대비·누를 곳·넓은 화면 너비·읽는 순서·키보드 경우), 구현 전 |
+
+각 마일스톤 끝의 전체 회귀: `m3_app_full.txt` +386, `m4_app_full.txt` +408, `m5_deps_only_app.txt` +408(의존만 더한 뒤), `m5_app_full.txt` +428, `m6_app_full.txt` +437, 모두 `All tests passed!`.
+
+### AC 결과표(HEAD `0a61a76`)
+
+| AC | 결과 | 시험(파일: 그룹 / 이름) |
+|---|---|---|
+| AC-001 | PASS | `chat_design_test.dart`: the top bar (AC-001) 7개(막대 안 키·높이 56·알약 32·1.3 배율·흐림/고대비·메뉴의 비서 설정·첫 화면 앱 막대·가운데 누름과 끌기·길게 누르기 무시), `chat_chrome_test.dart`: KolbiChatTopBar (AC-001) 5개 |
+| AC-002 | PASS | `chat_design_test.dart`: the input bar and the call button / plus, field, mic and call in one row; call turns to send |
+| AC-003 | PASS | 같은 그룹 / the call button opens an empty confirm card…, filling the three fields starts exactly one call, while another card sends…, a counting countdown moves on… |
+| AC-004 | PASS | `chat_design_test.dart`: the [+] sheet (AC-004) 3개, `chat_attachment_test.dart`: the camera row follows canUseCamera; connections opens its sheet |
+| AC-005 | PASS | `kolbi_core/test/chat_layout_test.dart`: chatThreadItems 표 1~9줄과 `chat_attachments_test.dart` 10줄, `chat_design_test.dart`: bubbles, groups and times 3개, `chat_chrome_test.dart`: KolbiChatBubble groups and colours 3개 |
+| AC-006 | PASS | `chat_design_test.dart`: the started summary is an assistant bubble above its card, 핵심 표 5·6줄 |
+| AC-007 | PASS | `chat_design_test.dart`: the typing dots / named dots, no spinner, gone after intake, `chat_chrome_test.dart`: KolbiTypingDots 2개, `chat_test.dart:277`·`:286`(표대로 바꿈) |
+| AC-008 | PASS | `chat_design_test.dart`: menus without ⋮ 6개(아이콘 없음·복사와 지우기·카드는 지우기만·하루 머리줄·행 빈 곳·마우스 올림·화면 낭독기 동작) |
+| AC-009 | PASS | `chat_design_test.dart`: smart scroll / at the bottom new lines follow…, sending from up the history goes to the bottom, `chat_attachment_test.dart`(첨부만 보내기도 맨 아래) |
+| AC-010 | PASS | 같은 그룹 / …wait with a count, half a screen up without new lines shows the chevron, `chat_chrome_test.dart`: KolbiJumpButton |
+| AC-011 | PASS | `chat_task_card_test.dart`: the card header and elapsed time 3개, `chat_layout_test.dart`: chatTaskCardOf 5개 |
+| AC-012 | PASS | `chat_task_card_test.dart`: the transcript inside the card 2개, 기존 `chat_call_test.dart` 그대로 통과 |
+| AC-013 | PASS | `chat_task_card_test.dart`: approvals and cards (AC-013) 6개((1)~(7), (8)(a) tooMany 두 번, (8)(b) 1초 tooSoon·2.1초 결정 1개 `approval-2`) |
+| AC-014 | PASS | `chat_task_card_test.dart`: result mark, duration…, other results and no end time, no redial while live or preparing |
+| AC-015 | PASS | 같은 그룹 / redial opens the confirm card of the task, even in auto mode; 보내는 중 문구는 AC-003 시험과 같은 `openConfirm` 길 |
+| AC-016 | PASS | 같은 그룹 / the result bubble…(요약·실패 문장·취소 없음·가림·길게 누르기 메뉴 없음), deleting the card takes the result bubble with it |
+| AC-017 | PASS | `chat_task_card_test.dart`: the end-of-call announcement 2개 |
+| AC-018 | PASS(바뀐 범위) | 칩은 주어진 구간에서만 그림(아래 "계획과 다른 점" 1). `chat_entities_test.dart` 4개, `chat_chrome_test.dart`: KolbiLinkedText 2개(이름·48·대비), `chat_task_card_test.dart`: chips from given spans 3개(주입한 구간만 칩, 원천 없으면 칩 없음). CHAT-002 금액 표 `chat_approval_rules_test.dart` 그대로 통과 |
+| AC-019 | PASS(바뀐 범위) | `chat_task_card_test.dart`: a span on the result becomes a chip; its sheet copies or calls, time and amount chips only copy |
+| AC-020 | PASS | `chat_task_card_test.dart`: deleting the card…(저장 값에 결과·시간 없음), `chat_attachment_test.dart`: only names, sizes, kinds and file names…, `chat_attachments_test.dart`: UserAttachment 3개·표 16~17줄, 기존 `chat_store_test.dart:165` 그대로 |
+| AC-021 | PASS | `chat_design_test.dart`: layout at three sizes 9개(세 크기 넘침·네 지침·고대비, [+]·연결 시트, 읽는 순서, 360×640 글자 2배 좁은 꼴·키보드 280·입력칸 2줄·[승인] 누를 수 있음, 미리보기 10개), `chat_chrome_test.dart`: attachment tiles and the preview strip 2개 |
+| AC-022 | PASS | `chat_design_test.dart`: 1456 wide: the bar spans the screen… |
+| AC-023 | PASS | 전체 회귀(아래), `chat_test.dart` 출입구 시험 통과, `architecture_test.dart` 새 시험 셋(꼴 A), 바뀐 기존 시험은 표의 네 파일 여섯 곳과 `architecture_test.dart` 더하기뿐 |
+| AC-024 | PASS | `chat_attachment_test.dart`: picking, previewing and sending 7개, sweeps racing sends 5개, `chat_attachments_test.dart` 표 20줄 |
+| AC-025 | PASS | `chat_attachment_test.dart`: the connections sheet 2개 |
+
+### 계획과 다른 점
+
+1. **칩(REQ-018·019, 소유자 원칙 2026-12-01)**: "의도·개체 추출·그림 이해는 AI 모델에 맡기고, 불필요하게 복잡한 기능을 손으로 만들지 않는다"는 소유자 원칙에 따라 기기 안의 규칙 기반 찾기 `chatTokensFor`(design §6.1·§6.2, 예시 표 13줄)를 만들지 않았다. M1에 들어간 것은 M2 커밋에서 지웠고 금액 판정 나누기도 되돌렸다(`chat_approval.dart`는 기준과 같음). 대신 `ChatEntity{kind, start, end, value}`와 `chatEntitiesFor`(구간 다듬기), 구간을 받아 그리는 `KolbiLinkedText`, 칩 시트를 만들었다. 구간의 원천은 셸의 `chatEntitySourceProvider`(지금은 빈 목록)이고, 앱이 필드로 가진 값인 업무 카드의 번호만 자기 자신을 구간으로 칩이 된다. AC-018 (1)(3)(4)의 자유 글 칩과 표 13줄은 넘김: **자유 글 개체 칩 → SPEC-SRV-001(서버 AI 추출, 결과 요약·통화 글 줄)**. 시험은 구간을 주입한다.
+2. **위 막대 아래 기록의 화면 낭독기 처리**: 흐린 막대 밑을 지나는 줄이 글자 대비 지침에 걸려, `KolbiCoveredListView`(뷰포트의 의미 구역을 막대 아래부터로)와 스크롤 노드 자체의 구역도 막대 아래부터로 두었다. 그림·누름은 그대로다.
+3. **좁은 꼴(기록 영역 160 미만)**: 볼 수 있는 기록이 40뿐이라 막대 밑으로 지나갈 자리가 없어, 이때만 목록을 막대 아래에서 시작한다(막대는 그대로 기록 영역 안 맨 위).
+4. **[복사] 동작의 자리**: 화면 낭독기의 "복사"는 말풍선 글 노드에, "이 메시지 지우기"는 행 노드에 둔다. 행 노드에 둘 다 두면 기존 `chat_storage_test.dart`(AC-011·012, 행 노드의 동작이 지우기 하나)를 고쳐야 해서다.
+5. **칩의 의미 노드**: 칩을 자기 노드(`container`)로 두었다. 기록 행이 글을 하나로 합쳐 칩 단추가 따로 읽히지 않았다.
+6. **첨부 안내 문구의 자리**: 너무 큼·개수·합계·거절 문구는 입력 막대 위 한 줄(`chat-attach-notice`, 공손한 알림)로 보인다. 처음 쓴 SnackBar가 입력 막대를 가렸다.
+7. **승인 카드 강조 움직임**: [승인하러 가기]는 대기열 머리 바꾸기와 키보드 초점(`chat-approval-focus`)만 한다. `AppMotion.slow` 테두리 한 번 밝히기는 넣지 않았다(시험 대상 아님, 웹 검토에서 필요하면 후속).
+8. **올림 단추의 초점**: 항목의 ⋯ 단추는 마우스 올림에만 나타난다. 키보드 초점으로 보이게 하는 부분은 넣지 않았다(키보드 사용자는 화면 낭독기 동작이나 길게 누르기 대체 없음 → 남은 위험).
+9. **통화 끝 알림 조건**: "이전 스냅숏에서 live"가 아니라 "이 화면에서 끝나지 않은 상태로 본 대화 업무가 끝나면"으로 셌다(통화 중 → 정리 중 → 완료처럼 중간 단계를 거쳐도 한 번 알림).
+10. **카드 안 통화 글 창의 흐림**: 흐림 띠(24) 안에는 글자가 없도록 창 위쪽 여백을 24로 두었다(흐린 글자가 대비 지침에 걸리지 않게).
+11. **`file_picker` 13.4.1 API**: plan의 `FilePicker.platform.clearTemporaryFiles()`·`withData: true`는 13에서 없어져 정적 `FilePicker.clearTemporaryFiles()`·`PlatformFile.readAsBytes()`를 썼다.
+12. **APK 빌드**: `flutter build apk --debug`는 이 SPEC 밖의 기존 문제로 실패했다(`permission_handler_android`가 compileSdk 37을 요구, 앱은 36). 병합 매니페스트는 `./gradlew :app:processDebugMainManifest`로 만들어 확인했다(아래).
+13. 바뀐 파일은 40개다(plan 41개): `chat_tokens.dart`·`chat_tokens_test.dart` 대신 `chat_entities.dart`·`chat_entities_test.dart`, `chat_approval.dart`는 바뀌지 않음.
+14. review-3 N1~N5: N1 `chat_storage_test.dart:1108` 직접 길게 누르기는 M3 회귀에서 그대로 통과. N2 키보드 경우 입력칸 `maxLines == 2`를 AC-021 시험에 넣음, `ChatThread`가 높이를 재어 `bottom(tight:)`로 넘김. N3 닫기의 임시 정리는 `dispose` 전에 잡아 둔 포트로, 그 사이 다른 비서 화면이 열려 있으면 하지 않음(`openScreens`). N4 꼴 A로 정해 파일 거절 문구는 쓰지 않음(문구는 코드에 있음). N5 인용 표기는 문서 일이라 sync로 넘김.
+
+### 의존과 플랫폼(M5)
+
+- 고정한 버전: `image_picker: 1.2.4`(`image_picker_android 0.8.13+25`, `image_picker_ios 0.8.13+16`, `image_picker_for_web 3.1.1`), `file_picker: 13.4.1`(연합 플러그인, `android_file_picker 2.2.2`, `file_picker_darwin 2.5.2`, `file_picker_web 4.2.2`), `path_provider: 2.1.6`(간접 → 직접).
+- README에서 읽은 것: `image_picker`는 iOS에 `NSPhotoLibraryUsageDescription`·`NSCameraUsageDescription`(동영상 녹화 시 마이크) 필요, Android 13+는 사진 선택기(권한 불필요). `file_picker`의 `clearTemporaryFiles()`는 Android·iOS만, 웹은 바이트로 읽음.
+- Android 12 이하 꼴: **꼴 A**. 근거: `android_file_picker-2.2.2/android/src/main/AndroidManifest.xml`에 권한 선언이 없고(`<queries>`의 GET_CONTENT·OPEN_DOCUMENT 인텐트뿐), `FileUtils.kt`가 `ACTION_GET_CONTENT`·`ACTION_OPEN_DOCUMENT`로 고르며 소스에 `READ_EXTERNAL_STORAGE`·`checkSelfPermission`·`requestPermissions`가 없다.
+- 병합 매니페스트(`build/app/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml`)의 `uses-permission` 원문(`final/merged_manifest_permissions.txt`):
+
+```
+15:    <uses-permission android:name="android.permission.INTERNET" />
+17:    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+18:    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+23:    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+61:    <uses-permission android:name="android.permission.VIBRATE" />
+62:    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+68:    <uses-permission android:name="com.callmate.callmate.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />
+```
+
+  `CAMERA`·`READ_MEDIA_IMAGES`·`READ_MEDIA_VIDEO`·`READ_EXTERNAL_STORAGE` 없음.
+- `flutter build web`: `✓ Built build/web`(`final/build_web.txt`).
+
+### 최종 검증(HEAD `0a61a76`, 출력 전문 `.moai/state/verify/SPEC-CHAT-005/final/`)
+
+| 명령 | 결과 |
+|---|---|
+| `cd app && flutter --suppress-analytics test --coverage` | `00:38 +437: All tests passed!` (기준 +357) |
+| `cd app && flutter --suppress-analytics analyze` | `1 issue found.` 기존 info `test/support/fakes.dart:54:5` 하나뿐 |
+| `cd packages/kolbi_core && dart test` | `00:01 +323: All tests passed!` (기준 +286), `dart analyze` → `No issues found!` |
+| `cd packages/kolbi_ui && flutter --suppress-analytics test` | `00:02 +92: All tests passed!` (기준 +75), `flutter analyze` → `No issues found!` |
+| `npm --prefix server test` | `Test Files 23 passed (23)`, `Tests 469 passed (469)` |
+| `git diff --stat a5f3e15..HEAD -- server packages/kolbi_ui '*package.json'` | 서버·`package.json` 없음, `packages/kolbi_ui` 7개 파일(plan §B.2의 목록, `chat_text.dart`·`chat_chrome.dart`·`chat_attachments.dart` 새, 나머지 고침) |
+| `git diff a5f3e15..HEAD -- app/pubspec.yaml` | 더한 줄 `file_picker: 13.4.1`, `image_picker: 1.2.4`, `path_provider: 2.1.6` 셋뿐 |
+| `git diff --name-only a5f3e15..HEAD -- packages/kolbi_core/pubspec.yaml packages/kolbi_ui/pubspec.yaml pubspec.yaml` | 빈 출력 |
+| `grep -rn '\.create(' app/lib/features/calls/presentation/chat` | `chat_call_start.dart:38` 하나뿐 |
+
+### 새·고친 파일의 줄 커버리지(`final/coverage.txt`)
+
+앱: `chat_thread.dart` 95.6%, `assistant_screen.dart` 97.1%, `conversation.dart` 97.9%, `chat_menus.dart` 100%, `conversation_store.dart` 100%, `chat_cards.dart` 91.3%, `task_status_card.dart` 100%, `chat_call_transcript.dart` 100%, `chat_approval_card.dart` 100%, `confirm_card.dart` 92.6%, `attachment_files.dart` 53.7%(기기 어댑터는 `path_provider`·`dart:io` 실제 폴더라 위젯 시험에서 돌지 않음, 메모리 어댑터와 줄은 시험됨), `attachment_picker.dart` 19.7%(플러그인 어댑터, 시험은 가짜 포트만 씀). `kolbi_ui`(자기 시험만): `chat_chrome.dart` 90.3%, `chat_text.dart` 97.1%, `chat_attachments.dart` 89.1%, `chat_bubble.dart` 93.5%, `transcript_view.dart` 62.3%(앱 시험이 나머지를 그림). `kolbi_core`는 커버리지를 재지 않았다.
+
+### 확인하지 못한 것
+
+- 실제 기기(iOS·Android 한 대씩)와 웹 Chrome에서의 사진·파일 고르기, 카메라, Android 12 이하 에뮬레이터 [파일], 고르고 닫았을 때 앱 캐시의 플러그인 사본, 웹 세션 안 첨부 보기(M5 손 확인). 이 run은 위젯 시험과 웹 빌드까지만 했다.
+- 소유자 웹 검토(1456×839, 휴대폰 너비)와 반투명 흐림의 실제 모양·성능.
+- `flutter build apk --debug` 성공(기존 compileSdk 문제로 실패, 매니페스트 병합만 확인).
+- iOS Swift 패키지 `Package.resolved` 변화(iOS 빌드를 하지 않아 바뀌지 않음).
+
+### 남은 위험(웹 검토 때 볼 것)
+
+- 브라우저에서 보는 법: `cd app && flutter run -d chrome`(또는 `build/web`) → 비서 화면에서 글 하나를 보내 대화 모드로. 위 막대(✕ · Orb+콜비 · ⋯)와 알약 입력 막대([+] · 입력칸 · 🎤 · 전화/보내기)를 본다. 전화 단추 → 빈 확인 카드. ⋯ → 비서 설정·대화 모두 지우기. 말풍선을 길게 누르거나 마우스를 올려 ⋯ → 복사·지우기. 기록을 위로 올리고 새 비서 말이 오면 "새 메시지 N" 단추. 업무를 하나 만들면 시작 요약이 카드 위에, 연습 서버의 통화 중 카드에 파형·지난 시간·카드 안 통화 글 창, 끝나면 결과 표지·통화 시간·[다시 걸기]·결과 말풍선. 승인이 오면 카드 테두리와 [승인하러 가기], 자리 카드의 "{곳} 통화" 머리줄을 누르면 카드로 이동. [+] → 사진·동영상/파일(웹은 카메라 없음) → 미리보기 줄 → 보내기 → 오른쪽 첨부 말풍선, 새로 고침하면 "파일이 이 기기에 없어요". [+] → 앱·서비스 연결 → 위치 줄과 접힌 일곱 줄.
+- 막대 밑을 지나는 기록은 화면 낭독기에서 화면 밖으로 읽힌다(스크롤해야 읽음).
+- 키보드 사용자는 기록 항목 메뉴를 열 길이 없다(마우스 올림·길게 누르기·화면 낭독기 동작뿐).
+- 업무 카드 번호 칩은 48 높이라 머리줄이 조금 높아진다.
+- 자유 글 칩은 SRV-001 전까지 없다.
+- 첨부를 고른 직후 아주 큰 동영상 복사가 끝나기 전에 비서 화면을 닫고 다시 열면, 플러그인 임시 정리는 그 다음 닫기로 미뤄진다(`openScreens`).
+
+## §E.3 Run-phase Audit-Ready Signal
+
+```yaml
+run_status: audit-ready
+run_complete_at: 2026-12-01
+base_sha: a5f3e15            # 코드 기준(CHAT-002 후속 병합). 계획 커밋은 3a1026c까지
+plan_head_sha: 3a1026c
+head_sha: 0a61a76            # 이 문서 커밋 직전의 마지막 코드 커밋
+commits: [d96e170, f2a2576, c0ea739, a36cfad, 5215416, 0a61a76]
+ac_pass: "25/25 (AC-018·019는 소유자 원칙으로 바뀐 범위: 주어진 구간만 칩, 자유 글 칩은 SRV-001)"
+app_tests: "+437 All tests passed"      # 기준 +357
+core_tests: "+323 All tests passed"     # 기준 +286
+kolbi_ui_tests: "+92 All tests passed"  # 기준 +75
+server_tests: "469 passed (23 files)"
+analyze: "1 issue (baseline info, test/support/fakes.dart:54:5); kolbi_core·kolbi_ui no issues"
+server_diff: empty
+dependency_change: "app/pubspec.yaml +3 (image_picker 1.2.4, file_picker 13.4.1, path_provider 2.1.6)"
+android_storage_form: A
+web_build: ok
+apk_debug_build: "failed (pre-existing compileSdk 36 vs permission_handler_android 37); merged manifest checked via processDebugMainManifest"
+create_gate: "app/lib/features/calls/presentation/chat/chat_call_start.dart:38 only"
+files_changed: 40
+evidence: .moai/state/verify/SPEC-CHAT-005/{baseline,red,final}/
+deviations: 14
+owner_checks_pending: [M5 device and Chrome pick checks, Android 12- emulator file pick, owner web review]
+```
+
+## §F Phase 4 Mode Selection
+
+- 입력: Tier L, 파일 40개(계획 41), 영역 셋(`kolbi_core`·`kolbi_ui`·앱)과 플랫폼 설정, 언어는 Dart·플랫폼 XML/plist, 코딩 위주, 동시 진행의 이득 낮음(같은 화면 파일을 여러 마일스톤이 고침).
+- 모드 평가: `direct` 아님(작은 수정 아님). `fanout` 아님(연구가 아닌 코딩, 같은 파일 경쟁). `sweep` 아님(기계적 일괄 변환이 아님). `serial` 선택.
+- Decision: serial
+- 까닭: 마일스톤 여섯이 앞 마일스톤의 결과(표시 항목 → 부품 → 화면 틀 → 카드 → 첨부 → 배치)에 기대고 `chat_thread.dart`·`assistant_screen.dart`를 거의 모든 마일스톤이 고치므로, 한 실행자가 차례로 하는 편이 충돌과 재작업이 적다. 코딩 일은 병렬 이득이 작다는 Anthropic의 지적과도 맞는다.
