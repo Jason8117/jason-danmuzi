@@ -227,6 +227,82 @@ pushed_state: not-pushed
 owner_checks_pending: [KAT answered/in-progress events, KAT media socket timing, KAT Idempotency-Key, tunnel sentence wording, --live eval, web review on practice server]
 ```
 
+## §E.4 Sync-phase Audit-Ready Signal
+
+```yaml
+sync_complete_at: 2026-12-02
+sync_commit_sha: pending-backfill   # sync 커밋은 자기 SHA를 적을 수 없음. 뒤 커밋에서 채움
+sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
+sync_audit: pending
+spec_version: 0.1.4
+run_start_sha: 3e75e5c   # 코드 기준선(main, CHAT-005 completed). 계획 커밋은 0aa208f까지
+run_commit_sha: 3d60b6c   # 웹 검토 수정 기록(문서만). 코드는 a0db2fb에서 끝남. 이 sync 커밋 직전 HEAD
+milestone_commits: [b643add (M1), 46c5e6d (M2), e7c0c8d (M3), b6b63d5 (M4), b43b36e (M5), 093c17f (M6), 7eb562a (run 증거), a0db2fb (웹 검토 수정), 3d60b6c (수정 기록)]
+route: B   # 작업 폴더 /Users/jason/Documents/Jason-Danmuzi/wt-srv-001의 feat/SPEC-SRV-001, PR은 아직(병합은 소유자)
+pushed_state: not-pushed
+measured_by: "run 단계 기록에서 옮김. manager-docs는 시험을 다시 돌리지 않았고 .moai/state/verify/SPEC-SRV-001/final/(HEAD 093c17f)과 review-fix/(a0db2fb 뒤)의 출력 끝줄, git diff, grep만 직접 읽음. a0db2fb는 kolbi_ui 세 파일만 바꿈(chat_bubble.dart·chat_text.dart·chat_chrome_test.dart). sync는 문서만 바꿈"
+server_tests_at_sync: "npx vitest run -> Test Files 37 passed (37), Tests 648 passed (648), exit 0 (final/server-test.txt, 기준 469). a0db2fb 뒤 서버 변경 없음"
+server_typecheck_at_sync: "tsc -p tsconfig.json --noEmit -> exit 0 (final/server-typecheck.txt)"
+server_eval_offline_at_sync: "npm run eval -- --offline -> exit 0 (final/server-eval-offline.txt). intake 13/15(callAt 오탐 1·놓침 1, recorded/synthetic에 일부러 넣은 행), relevance 10/10, approval 13/13, summarize 10/10, entities 10/10"
+app_tests_at_sync: "flutter test -> 00:44 +458: All tests passed! (review-fix/app-test.txt, final/app-test.txt와 같음, 기준 +441)"
+app_analyze_at_sync: "flutter analyze -> 1 issue found. (기존 info test/support/fakes.dart:67:5 use_null_aware_elements, 기준선의 :54:5에서 줄 번호만 옮김, 새 문제 0; review-fix/analyze.txt)"
+kolbi_core_tests_at_sync: "dart test -> 00:01 +320: All tests passed! (final/kolbi_core-test.txt, 기준 +324: 지운 금액 읽기·지역 낱말 표 행이 빠지고 새 시험이 더해짐). dart analyze -> No issues found! (final/kolbi_core-analyze.txt)"
+kolbi_ui_tests_at_sync: "flutter test -> 00:01 +95: All tests passed! (review-fix/kolbi_ui-test.txt, final의 +92에 웹 검토 수정 시험 셋, 기준 +92)"
+create_call_sites: "grep -rln '.create(' app/lib/features/calls/presentation/chat -> chat_call_start.dart 하나뿐(final/grep-checks.txt, 대화의 단일 출입구 그대로)"
+key_logging: "final/key-logging-grep.txt: 로그 호출(log·logger·console)에 키·인증 머리 이름 0건. 키 값은 config.ts에서 읽어 각 제공자의 요청 머리(x-api-key, Authorization Bearer, x-goog-api-key)에만 들어감. Gemini는 ?key= 쿼리를 쓰지 않음"
+acceptance_distinct_ac_ids: 25   # AC-001~AC-025, REQ/AC 25/25
+ac_result: "25 / 25 PASS (§E.2 AC 결과표)"
+coverage: "재지 않음. 서버에 @vitest/coverage-v8이 없고(새 의존 금지) Dart 쪽도 coverage 패키지가 없음. 새 소스마다 전용 시험 파일이 있음(§E.2 AC 표)"
+frontmatter_status_transitions:
+  spec.md: in-progress -> implemented   # version 0.1.3 -> 0.1.4, updated 2026-12-02, HISTORY 0.1.4 행
+spec_body_annotation:   # sync 커밋은 본문 요구사항·인수 기준을 바꾸지 않음
+  spec.md: "HISTORY 0.1.4 행만(sync 기록, AC 결과, 측정, 커밋, 계획과 다른 점 10개 요약, 소유자 웹 검토, 알려진 한계)"
+  acceptance.md: "끝에 sync 주석 6줄(AC 결과, AC-024 해석 13/15, AC-025 확인, 계획과 다른 점, 웹 검토로 본 AC, 알려진 한계)"
+changelog_entry_position: not-applicable   # 저장소에 CHANGELOG.md 없음. 사용자에게 보이는 변화는 README「대화로 부탁하기」·「실제 전화 걸기」에 적음
+mx_scan: skipped   # 문서만 바꾼 sync. run이 단 @MX 표지(chat_call_start.dart의 @MX:WARN, assistant_screen.dart의 @MX:NOTE, domain/idempotency.ts·callService.ts의 표지)는 그대로
+divergence:
+  changed_files: "git diff --name-status 3e75e5c..HEAD (.moai 제외) -> 107개(추가 43, 고침 64), 6975 더함·1194 뺌. 영역별: server/src 52, server/eval 10, server/package.json 1, packages/kolbi_core 20, packages/kolbi_ui 3, app/lib 15, app/test 6"
+  protected_paths: "git diff --stat 3e75e5c..HEAD -- '*pubspec.yaml' server/package.json -> server/package.json 한 파일(2 더함, 1 뺌: eval 스크립트 줄과 앞 줄 쉼표). pubspec.yaml 변경 0, pubspec.lock 변경 0"
+  plan_deviations: 10   # 전문은 §E.2 "계획과 다른 점" 1~10
+  test_notes:
+    - "M1~M6 RED는 §E.2 'RED 증거'. M4 eval.test.ts와 M6 srv_features_test.dart는 test-after이며 이전 상태에서 실패함을 보인 기록이 있음"
+    - "웹 검토 수정 a0db2fb의 RED는 red/review-user-chip.txt(색 Periwinkle, 높이 차 24px로 실패)"
+owner_decisions:
+  - "OD-1~OD-9: 2026-12-01 소유자 결정, 모두 권장값(spec HISTORY 0.1.1). OD-1 (B) 돈 종류 승인은 버튼만"
+  - "plan-audit: review-1 FAIL 0.79 -> 0.1.2, review-2 PASS 0.87 -> 0.1.3(권고 반영)"
+  - "웹 검토(2026-12-02): 소유자 \"확인했어\", 바꿀 것 없음. 사용자 말풍선 칩의 누를 곳이 글자 높이인 맞바꿈을 받아들임"
+  - "서버 다루기: run·sync는 server/.env를 읽지 않음. sync는 서버를 띄우거나 멈추지 않음. 소유자 웹 검토의 연습 서버(8797)와 웹 앱(8790)은 오케스트레이터가 다룸"
+owner_screen_review:   # 2026-12-02, AI 키 없는 연습 서버, Chrome 1456x839. 화면 내용은 오케스트레이터가 확인해 전함
+  - note: "예약 부탁의 통화 중 승인 '1인당 예약금 1만 원을 결제할까요?', 첫 칩 '1만 원까지만'"
+    decision: "확인(REQ-015, REQ-016, AC-015, AC-016)"
+  - note: "글로 쓴 '승인'에 '돈이 걸린 승인은 [승인] 버튼으로 확정해 주세요'로 답하고 승인하지 않음"
+    decision: "확인(REQ-017, AC-017, OD-1 (B))"
+  - note: "끝 번호 0486: 업무 카드 '실패 · 통화 중', '상대가 통화 중이었어요', [다시 걸기]"
+    decision: "확인(REQ-022, REQ-023, AC-022 (i), AC-023)"
+  - note: "사용자 말풍선의 번호 칩이 Periwinkle 바탕 위 Periwinkle 글자로 보이지 않고 줄이 벌어짐"
+    decision: "a0db2fb에서 고침: 말풍선 글자색과 밑줄의 글 안 칩, 누를 곳은 글자 높이(글 흐름을 위한 맞바꿈, 받아들임), 도우미 말풍선 칩은 48px 그대로. 다시 확인함(REQ-020, AC-020)"
+  - note: "연습 요약은 키가 없어 '자동 요약(검증되지 않음)'"
+    decision: "그대로(키 없는 연습 서버의 기존 동작)"
+known_limits:
+  - "KAT가 받은 전화에 answered/in-progress 알림을 보내는지 모름. 보내지 않으면 터널 고장이 media_failed 대신 DIAL_UNCONFIRMED 문장과 dial_failed로 보임(§E.2 남은 위험 1)"
+  - "KAT 미디어 소켓 시점(울리기 전에 열면 AI 계획이 통화에 거의 쓰이지 않음, 남은 위험 2)"
+  - "KAT 시작 요청 Idempotency-Key(= task.id) 중복 차단을 KAT가 지키는지(남은 위험 3)"
+  - "받지 않은 completed에서도 터널 단서 문장이 보임(남은 위험 6). answered 알림이 확인되면 둘째 문장을 뺄지 정함"
+  - "--live 평가 전이라 callAt 오탐률과 작업별 기본 모델(OD-2)을 정하지 않음. 지금은 모든 작업이 OPENAI_MODEL"
+  - "/v1/config를 모를 때도 judgeFirst를 보냄(다른 점 5): 실제 통화 서버에서 첫 자동 검색에 판단 호출이 하나 더 생길 수 있음(3초 이하)"
+  - "커버리지 수치 없음(커버리지 패키지 없음)"
+  - "AI 키 없는 연습 서버라 사람·걸 시각 분기, 관련성, AI 개체 구간은 화면으로 보지 않음(시험으로만)"
+debt_carried:
+  - "실제 제공자(Anthropic·Gemini·OpenAI) 응답 꼴은 공식 문서 예시와 기록 꼴 시험으로만 확인"
+  - "server/.env.example에 새 환경 변수 이름(ANTHROPIC_API_KEY, GEMINI_API_KEY, AI_ROUTE_*, AI_TIMEOUT_*_MS)이 없음. README 표에만 적음"
+handoff:
+  - "SPEC-SCHED-001: callAt·targetKind로 예약 전화와 사람 상대(연락처). 지금 앱은 걸 시각이면 자동으로 걸지 않고 안내, 사람이고 번호가 없으면 번호를 물음"
+  - "SPEC-SRV-002: 대화 맥락 해석(intent·edits), 통화 중 지시, 첨부 읽기, 12 §1.2 표의 SRV-002 행"
+  - "소유자: --live 평가(npm --prefix server run eval -- --live --task <task> --route <provider:model,…>)로 작업별 기본 모델 결정(OD-2)"
+owner_checks_pending: ["실제 통화(KAT)의 answered/in-progress 알림과 미디어 소켓 시점", "KAT Idempotency-Key 중복 차단", "받지 않은 통화의 터널 문장", "--live 평가(callAt 오탐, 작업별 기본 모델)"]
+docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,dependencies,data-flow,entry-points}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", "docs/product/11_ARCHITECTURE.md", "docs/product/12_IMPLEMENTATION_PLAN.md", "README.md"]
+```
+
 ## §F Phase 4 Mode Selection
 
 - 입력: Tier L, 마일스톤 6, 파일 60개 이상, 서버(TypeScript)·kolbi_core(Dart)·app(Flutter) 세 영역, 코딩 위주, 병렬 이득 낮음(M4는 M3, M5는 M3, M6은 M5에 기댐).

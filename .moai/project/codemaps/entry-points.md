@@ -4,14 +4,14 @@
 
 최상위 `await`로 차례대로 실행된다.
 
-1. `loadConfig()` — 환경 변수를 zod로 검증하고 `provider`(`simulated` | `kat`)와 `llm`(`openai` | `heuristic`)을 정한다. `CALL_PROVIDER=kat`인데 필수 변수가 빠졌거나, `kat`인데 `API_TOKEN`이 없으면 여기서 예외로 멈춘다. SPEC-ROUTINE-001부터 실제 반복 파일 경로 `routinesFile`(`ROUTINES_FILE`, 없으면 `DATA_FILE` 옆 `routines.json`)도 여기서 계산하며, `DATA_FILE`과 같은 경로면 예외로 멈춘다(메시지에 경로 없음).
+1. `loadConfig()` — 환경 변수를 zod로 검증하고(SPEC-SRV-001부터 `AI_ROUTE_*` 꼴이 틀리면 키 이름만 말하고 멈추며, 키 없는 제공자를 뺀 작업별 경로 `aiRoutes`를 만든다) `provider`(`simulated` | `kat`)와 `llm`(`openai` | `heuristic`)을 정한다. `CALL_PROVIDER=kat`인데 필수 변수가 빠졌거나, `kat`인데 `API_TOKEN`이 없으면 여기서 예외로 멈춘다. SPEC-ROUTINE-001부터 실제 반복 파일 경로 `routinesFile`(`ROUTINES_FILE`, 없으면 `DATA_FILE` 옆 `routines.json`)도 여기서 계산하며, `DATA_FILE`과 같은 경로면 예외로 멈춘다(메시지에 경로 없음).
 2. `JsonFileTaskStore.open(config.DATA_FILE)` — 파일을 읽어 메모리에 올린다. 파일이 없으면(`ENOENT`) 빈 저장소로 시작하고, 그 밖의 읽기·파싱 오류는 그대로 던진다. `version`이 없는 옛 레코드는 0으로 채운다.
 3. `JsonFileRoutineStore.open(config.routinesFile)` — 반복 파일을 읽는다(SPEC-ROUTINE-001). 없으면 빈 목록, JSON이 아니면 기동 실패, 모양이 틀린 항목은 개수만 경고하고 건너뛴다. 바뀔 때마다 바로 쓰므로 종료 때 flush가 없다.
-4. `createContainer(config, store, logger, routineStore)` — `EventBus`, 두뇌, 제공자, `CallService`, `RoutineService`를 만들고 `{ calls, bus, providerRoutes, realCalls, places, routines }`를 돌려준다. `providerRoutes`는 제공자가 선언한 라우트(KAT 모드에서만), `places`는 SPEC-PLACE-001의 장소 검색이다(`KAKAO_REST_API_KEY`가 있으면 카카오, 없고 시뮬레이션이면 연습용, 없고 실제 통화면 `undefined`).
+4. `createContainer(config, store, logger, routineStore)` — `EventBus`, 두뇌, 제공자, `CallService`, `RoutineService`를 만들고 `{ calls, bus, providerRoutes, realCalls, places, routines }`를 돌려준다. SPEC-SRV-001부터 `ModelRouter`와 `AiBrain`(경로가 없으면 `HeuristicBrain`)을 만들고 `intakeRoute`·`aiRoutes`·`placeJudge`·`entitiesEnabled`도 돌려준다. `providerRoutes`는 제공자가 선언한 라우트(KAT 모드에서만), `places`는 SPEC-PLACE-001의 장소 검색이다(`KAKAO_REST_API_KEY`가 있으면 카카오, 없고 시뮬레이션이면 연습용, 없고 실제 통화면 `undefined`).
 5. `calls.recoverInterruptedTasks()` — 재시작 전에 끝나지 않은 작업을 정리한다(`data-flow.md` 「재시작 복구」).
-6. `buildApp({ config, calls, bus, providerRoutes, realCalls, places, routines })` — Fastify 인스턴스를 만들고 라우트를 등록한다.
+6. `buildApp({ config, calls, bus, providerRoutes, realCalls, places, routines, intakeRoute, placeJudge, entitiesEnabled })` — Fastify 인스턴스를 만들고 라우트를 등록한다.
 7. `API_TOKEN`이 없으면 API가 열려 있다는 경고를 남긴다.
-8. `app.listen({ port, host })` 후 `"CallMate server ready"` 로그(제공자, 두뇌, 포트, `PUBLIC_BASE_URL`의 호스트만, SPEC-PLACE-001부터 `placeSearch: "kakao" | "simulated" | "off"` — 키 값은 없음, SPEC-ROUTINE-001부터 반복 개수 `routines` — 제목·주소는 없음).
+8. `app.listen({ port, host })` 후 `"CallMate server ready"` 로그(제공자, 두뇌, SPEC-SRV-001부터 작업별 `aiRoutes`(`provider:model`만, 키 없음), 포트, `PUBLIC_BASE_URL`의 호스트만, SPEC-PLACE-001부터 `placeSearch: "kakao" | "simulated" | "off"` — 키 값은 없음, SPEC-ROUTINE-001부터 반복 개수 `routines` — 제목·주소는 없음).
 
 종료: `SIGINT`·`SIGTERM`을 한 번씩 받으면 `app.close()` → `store.flush()`(대기 중인 저장을 즉시 기록) → `process.exit(0)`. 진행 중인 통화를 끊거나 승인을 정리하는 단계는 없다.
 
@@ -32,12 +32,12 @@
 | 경로 | 핸들러가 하는 일 |
 |---|---|
 | `GET /health` | `{ ok: true }` |
-| `GET /v1/config` | `{ provider, brain, realCalls: provider === "kat" }`. SPEC-AUTOPILOT-001부터 앱이 `provider`도 읽어 연습 서버(`simulated`이고 `realCalls` 거짓)를 판단한다(서버는 바뀌지 않음) |
+| `GET /v1/config` | `{ provider, brain, realCalls: provider === "kat" }`. SPEC-AUTOPILOT-001부터 앱이 `provider`도 읽어 연습 서버(`simulated`이고 `realCalls` 거짓)를 판단한다(서버는 바뀌지 않음). SPEC-SRV-001부터 `intakeRoute`(해석 경로 `provider:model` 목록), `mode`(`live`·`practice`), `features`(늘 다섯 + 경로가 있을 때 `entities`·`place_relevance`)를 더한다 |
 | `GET /v1/tasks` | `calls.list()` → `{ tasks }` (생성 시각 내림차순) |
 | `GET /v1/tasks/:id` | `calls.get(id)`, 없으면 404 `not_found`. `id`는 UUID 검증 |
-| `POST /v1/tasks` | `CreateTaskBody` 검증(선택 `autoStart`) → `calls.create(input, { autoStart })`(종료 중 503 `shutting_down`, `checkTargetNumber`로 400 `invalid_phone` / `blocked_number`, 상한 429) → 201 |
-| `POST /v1/intake` | `IntakeBody`(`text`, `language`) 검증 → `calls.draftIntake()` → 계획 카드 초안(작업을 만들지 않음, 종료 중 503). 응답의 `placeQuery`는 두뇌 값을 `cleanPlaceQuery`로 정리하고 비면 `placeQueryFor`(SPEC-PLACE-001 0.2.0) |
-| `POST /v1/places/search` | `Cache-Control: no-store`를 먼저 붙이고, `places`가 없으면 제공자를 부르지 않고 503 `place_search_unavailable`, 있으면 `PlaceSearchBody` 검증 → `places.search()` → `{ source, places }`. 제공자 실패는 오류 처리기에서 502(SPEC-PLACE-001) |
+| `POST /v1/tasks` | `CreateTaskBody` 검증(선택 `autoStart`, SPEC-SRV-001부터 선택 `conditions`) → `calls.create(input, { autoStart })`(종료 중 503 `shutting_down`, `checkTargetNumber`로 400 `invalid_phone` / `blocked_number`, 상한 429) → 201. SPEC-SRV-001: 선택 머리 `Idempotency-Key`가 있으면 꼴 검사(400 `invalid_idempotency_key`) 뒤 `calls.createOnce(input, { autoStart, idempotency: { key, fingerprint } })` — 같은 키·같은 본문은 200과 `idempotent-replayed: true`, 다른 본문은 422 `idempotency_key_reused`. 키 찾기와 만들기 사이에 `await`가 없다 |
+| `POST /v1/intake` | `IntakeBody`(`text`, `language`) 검증 → `calls.draftIntake()` → 계획 카드 초안(작업을 만들지 않음, 종료 중 503). 응답의 `placeQuery`는 두뇌 값을 `cleanPlaceQuery`로 정리하고 비면 `placeQueryFor`(SPEC-PLACE-001 0.2.0). SPEC-SRV-001부터 AI 해석이면 `placeQueryFor`를 쓰지 않고, 응답에 `targetKind`·`placeQuerySource`·`nearby`·`callAt`·`callAtRequested`·`entities`가 더해진다 |
+| `POST /v1/places/search` | `Cache-Control: no-store`를 먼저 붙이고, `places`가 없으면 제공자를 부르지 않고 503 `place_search_unavailable`, 있으면 `PlaceSearchBody` 검증 → `places.search()` → `{ source, places }`. 제공자 실패는 오류 처리기에서 502(SPEC-PLACE-001) SPEC-SRV-001부터 선택 `judgeFirst`가 참이고 관련성 경로(`placeJudge`)가 있으면 첫 걸 수 있는 곳의 이름·분류·주소만 모델에 보내 `firstRelevance`(`relevant`·`not_relevant`·`unknown`, 실패는 `unknown`)를 붙인다 |
 | `POST /v1/tasks/:id/approve-plan` | `ApprovePlanBody`(선택적 `plan` 부분 덮어쓰기) → `calls.approvePlan()` |
 | `POST /v1/tasks/:id/cancel` | `calls.cancel()` |
 | `POST /v1/tasks/:id/approvals/:approvalId` | `ApprovalDecisionBody`(`decision`, 선택적 `comment`) → `calls.respondToApproval()` |
@@ -122,4 +122,4 @@
 
 ---
 
-Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (/assistant/dial; state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (SCR-A02 removed, chat cards; state at 6edb151). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-004 (startChatHistory at app start; state at 1d0e01f). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-002 (approval banner and tasks tab open the chat approval card; state at 8026b9e). Updated by /moai sync on 2026-12-01 for SPEC-CHAT-005 (task card [자세히 보기] after the call; state at c56319d).
+Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (/assistant/dial; state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (SCR-A02 removed, chat cards; state at 6edb151). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-004 (startChatHistory at app start; state at 1d0e01f). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-002 (approval banner and tasks tab open the chat approval card; state at 8026b9e). Updated by /moai sync on 2026-12-01 for SPEC-CHAT-005 (task card [자세히 보기] after the call; state at c56319d). Updated by /moai sync on 2026-12-02 for SPEC-SRV-001 (/v1/config mode and features, Idempotency-Key, intake fields, judgeFirst, aiRoutes startup log; state at 3d60b6c).

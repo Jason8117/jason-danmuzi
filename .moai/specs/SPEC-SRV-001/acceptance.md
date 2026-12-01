@@ -142,3 +142,12 @@
 - Given run이 끝난 트리,
 - When 다음을 확인하면: `grep -rn "approvalAmountFor\|isRegionWord\|_regionNames\|_regionSuffixes\|_businessStems" packages app/lib` 0줄, `grep -n "placeQueryFor" server/src/services/callService.ts`가 규칙 해석기 경로 한 곳뿐, `HeuristicBrain`은 라우터 실패·키 없음·시험에서만 생성, `maskPhoneNumbers`·`findPhoneNumberInText`·`sanitizeApprovalComment`·`spokenApproveGate`·`autoDialReady`·`autoDialCountdown`·`maskCardNumbersForDisplay` 시험이 고치지 않고 통과,
 - Then 모두 성립하고, 서버 `npm test`·`typecheck`, `kolbi_core` `dart test`·`dart analyze`, `kolbi_ui` `flutter test`, 앱 `flutter test`·`flutter analyze`(새 문제 없음)가 통과하며 `app/pubspec.yaml`·`server/package.json` 의존 목록이 바뀌지 않는다. 하나라도 성립하지 않으면 run은 완료가 아니다.
+
+sync 주석(2026-12-02, 본문 기준은 바꾸지 않음):
+
+- AC-001~AC-025 25/25 PASS. 시험 이름 대응 표와 명령 출력은 `progress.md` §E.2(출력 전문 `.moai/state/verify/SPEC-SRV-001/final/`, 웹 검토 수정 뒤 `review-fix/`, RED 원문 `red/`, 기준선 `baseline/`).
+- AC-024: `npm run eval -- --offline` exit 0. 해석 표 13/15는 `recorded/synthetic/`에 일부러 넣은 `callAt` 오탐 1·놓침 1 때문이며 기준대로다. 실제 제공자 품질(`--live`)은 재지 않았다.
+- AC-025: 지운 규칙 grep 0줄, `placeQueryFor`는 규칙 해석기 경로 한 곳(`callService.ts:357`), `new HeuristicBrain`은 `container.ts`(경로 없음)·`aiBrain.ts`(실패 대체)·`callService.ts`(규칙 해석 경로) 셋. pubspec 변경 없음, `server/package.json`은 `eval` 스크립트 줄만. 앱 analyze는 기준선 info 1건(`test/support/fakes.dart:67:5`, 줄 번호만 옮김).
+- 계획과 다르게 한 점 10개는 `progress.md` §E.2 "계획과 다른 점"에 있다. 그 가운데 5(`/v1/config`를 모를 때도 `judgeFirst`를 보냄)는 AC-013·AC-014의 판정을 바꾸지 않지만 실제 통화 서버에서 판단 호출이 한 번 더 생길 수 있다(3초 예산 안).
+- 소유자 웹 검토(2026-12-02, AI 키 없는 연습 서버, Chrome 1456×839): 금액 칩 "1만 원까지만"(AC-016), 돈 종류 승인에 글 "승인"이 "돈이 걸린 승인은 [승인] 버튼으로 확정해 주세요"로 막힘(AC-017), 끝 번호 0486의 "실패 · 통화 중"·"상대가 통화 중이었어요"·[다시 걸기](AC-022 (i), AC-023). 사용자 말풍선의 번호 칩이 보이지 않던 문제는 `a0db2fb`에서 고치고 다시 확인함(AC-020). 소유자는 "확인했어", 바꿀 것 없음. 키가 없어 AC-009~AC-014·AC-018·AC-019의 AI 경로는 화면으로 보지 않았고 시험으로만 덮는다.
+- 알려진 한계(병합 뒤 실제 통화에서 확인): KAT `answered`/`in-progress` 알림과 AC-022 (c)(d)의 실제 구분, 미디어 소켓 시점, `task.id`로 하는 KAT 중복 차단, 받지 않은 통화의 터널 문장, `--live` 평가의 `callAt` 오탐률과 작업별 기본 모델(OD-2). 커버리지 수치는 커버리지 패키지가 없어 재지 않았다.

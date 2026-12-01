@@ -21,6 +21,8 @@
 | @types/node (dev) | ^26.6.6 | Node.js 타입 정의 |
 | @types/ws (dev) | ^8.18.2 | ws 타입 정의 |
 
+SPEC-SRV-001(2026-12-02)은 서버 패키지를 더하지 않았다. OpenAI·Anthropic·Gemini 글 모델은 SDK 없이 전역 `fetch`로 부르고(`server/src/brain/models/`), `package.json`에는 `eval` 스크립트 줄만 더했다.
+
 ### 앱 (`app/pubspec.yaml`, 버전 0.1.0+1)
 
 | 패키지 | 버전 | 용도 |
@@ -74,6 +76,7 @@
 | `npm run build` | `tsc -p tsconfig.json` |
 | `npm run typecheck` | `tsc -p tsconfig.json --noEmit` |
 | `npm test` | `vitest run` |
+| `npm run eval` | `tsx src/brain/models/evalCli.ts`(SPEC-SRV-001). `-- --offline [--task <task>]`은 `server/eval/recorded/synthetic/`의 기록된 응답을 네트워크 없이 채점, `-- --live --task <task> --route <provider:model,…>`은 소유자용으로 환경의 키로 실제 제공자를 부르고 응답을 `server/eval/recorded/<provider>-<model>/`에 저장 |
 
 앱(`app/`): `flutter analyze`, `flutter test`, `flutter run` (Flutter 표준 명령).
 
@@ -88,8 +91,11 @@
 | `DATA_FILE` | `data/tasks.json` | 작업 저장 파일 |
 | `CALL_PROVIDER` | `auto` | `auto` / `simulated` / `kat` |
 | `PUBLIC_BASE_URL` | 없음 | KAT 웹훅·미디어용 공개 HTTPS 주소 |
-| `OPENAI_API_KEY` | 없음 | 있으면 `OpenAiBrain` 사용, KAT 모드 필수 |
-| `OPENAI_MODEL` | `gpt-4.1-mini` | 계획·요약 모델 |
+| `OPENAI_API_KEY` | 없음 | OpenAI 글 모델과 실시간 음성 모델의 키. KAT 모드 필수. SPEC-SRV-001부터 어느 제공자든 경로가 하나라도 있으면 `AiBrain`, 없으면 `HeuristicBrain` |
+| `OPENAI_MODEL` | `gpt-4.1-mini` | `AI_ROUTE_*`를 비운 작업이 쓰는 기본 경로 `openai:${OPENAI_MODEL}`(OD-2 (A)) |
+| `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` | 없음 | (SPEC-SRV-001) Anthropic·Gemini 글 모델 키. 없으면 그 제공자가 경로에서 빠진다. 값은 요청 머리(`x-api-key`, `x-goog-api-key`)에만 쓰고 로그에 남기지 않는다 |
+| `AI_ROUTE_INTAKE`, `AI_ROUTE_PLAN`, `AI_ROUTE_SUMMARIZE`, `AI_ROUTE_ENTITIES`, `AI_ROUTE_RELEVANCE` | 없음(`openai:${OPENAI_MODEL}`) | (SPEC-SRV-001) 작업별 제공자 차례 `provider:model,provider:model`. 꼴이 틀리면 기동 거절(메시지는 키 이름만) |
+| `AI_TIMEOUT_INTAKE_MS`, `AI_TIMEOUT_PLAN_MS`, `AI_TIMEOUT_SUMMARIZE_MS`, `AI_TIMEOUT_ENTITIES_MS`, `AI_TIMEOUT_RELEVANCE_MS` | `routes.ts` `TASK_TIMEOUTS`(예: 해석 15초, 관련성 3초) | (SPEC-SRV-001) 작업 전체 예산(밀리초) |
 | `OPENAI_REALTIME_MODEL` | `gpt-realtime` | 실시간 음성 모델 |
 | `OPENAI_REALTIME_VOICE` | `marin` | 음성 |
 | `KAT_API_KEY`, `KAT_GROUP_ID`, `KAT_FROM_NUMBER`, `KAT_WEBHOOK_SECRET` | 없음 | KAT Cloud 자격 정보 |
@@ -107,7 +113,9 @@
 
 ## 외부 시스템
 
-- **OpenAI**: 통화 계획·요약(Chat Completions, `OpenAiBrain`), 실시간 음성 대화(Realtime WebSocket, `providers/realtimeBridge.ts`).
+- **OpenAI**: 글 작업(Chat Completions `json_object`, `brain/models/openaiText.ts`, SPEC-SRV-001 전에는 `OpenAiBrain`), 실시간 음성 대화(Realtime WebSocket, `providers/realtimeBridge.ts`). 통화 모델은 SPEC-SRV-001에서도 OpenAI 실시간 그대로다.
+- **Anthropic**(SPEC-SRV-001, 선택): `POST https://api.anthropic.com/v1/messages`, 머리 `x-api-key`·`anthropic-version`(고정값 `ANTHROPIC_VERSION`, `brain/models/anthropicText.ts`)·`content-type`. 응답 `content`에서 `type: "text"` 블록을 찾는다. `temperature` 등은 보내지 않는다.
+- **Google Gemini**(SPEC-SRV-001, 선택): `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`, 키는 `x-goog-api-key` 머리에만(`?key=` 쿼리는 쓰지 않음), `brain/models/geminiText.ts`. 막힌 요청·글 없는 후보는 `empty_content`.
 - **카카오 로컬**(SPEC-PLACE-001): 키워드 검색 `GET /v2/local/search/keyword.json`(`Authorization: KakaoAK <키>`, `size` 5, "근처"면 반경 2,000m·거리순). 검색어와 반올림한 좌표(소수 셋째 자리, 약 100m)만 보내고, 응답은 앱에 그대로 넘긴 뒤 서버에 저장·캐시·로그하지 않는다(카카오 답변 "실시간 호출로만 사용", 에픽 D-8). 쿼터는 키워드 검색 일 100,000건이며 사용자별 제한은 아직 없다. 실제 키로 한 번 확인하는 일은 소유자 확인으로 남았다.
 - **KAT Cloud**: 070 번호 발신, 상태 웹훅(`/kat/status`), 미디어 스트림(`/kat/media`), 웹훅 서명 검증(`providers/kat/webhook.ts`). 한국 IP에서만 접근 가능하다. 이전의 Twilio 연동은 커밋 a7b5244에서 KAT Cloud로 교체되었다.
 
@@ -151,12 +159,14 @@ CI: `.github/workflows/label-sync.yml`만 있으며 빌드·테스트를 실행�
 - 대화 기록(SPEC-CHAT-001): 저장 항목은 스키마 버전 1의 JSON 꼴(`createdAt`은 UTC)이지만 이 SPEC의 저장소는 앱 메모리(`MemoryConversationStore`)뿐이라 앱을 다시 켜면 비어 있다. 기기 저장·지우기·보존 기간은 SPEC-CHAT-004. 대기 카드에 대한 글·음성 명령인지는 기기 안 고정 규칙표(`chatCommandFor`)로 판단하며, 명령이 아닌 문장만 새 부탁으로 `/v1/intake`에 보낸다. 새 패키지 의존은 없고 서버·`/v1`도 바뀌지 않았다
 - 대화 기록 기기 저장(SPEC-CHAT-004): 기존 `SharedPreferences`에 기기 사용자 ID(`localProfileId`, 32자 16진)마다 레코드 하나(키 `chatHistory.<localProfileId>`, 값 `{schemaVersion: 1, profileId, entries}` JSON)를 둔다. 웹에서는 `localStorage`의 `flutter.chatHistory.*`이며 어디서든 암호화하지 않는다(OD-2, Phase 0 계정 때 다시). 저장하기 전에만 13자리 이상 숫자(구분 기호·전각 숫자 포함, 상한 없음)를 `••••`로 가리고(`maskForStorage`, 서버로 가는 요청은 가리지 않음), 가린 뒤 문자열마다 2,000자(코드 포인트)로 자르며, 레코드는 항목 1,000개·256KB(UTF-8)를 넘으면 오래된 것부터 버린다. 깨진 레코드는 빈 대화로 읽고 다음 쓰기에 버전 1로 다시 쓰며, 높은 버전 레코드는 숨기고 덮어쓰지 않는다(그동안 새 대화는 메모리에만, 모두 지우기로만 풀림). 보존 기간은 `SharedPreferences` 키 `chatRetention`(`7d` | `30d` | `90d` | `forever`, 값이 없거나 모르면 30일, 사용자가 고를 때만 저장)이고 날짜 경계는 서울 시각(`chatDayOf`)이다. 앱 시작(첫 프레임 뒤 `startChatHistory`), 비서 열기, 보존 기간 바꾸기 때 지난 항목을 지운다. 새 패키지 의존은 없고 서버·`/v1`도 바뀌지 않았다
 - 대화 안 승인(SPEC-CHAT-002): 서버·`/v1`·의존은 바뀌지 않았다. 기존 작업 스냅숏의 `transcript`·`approvals`와 기존 `decide`·`cancel`만 쓴다. 승인 규칙은 `kolbi_core` `chat/chat_approval.dart`의 순수 함수다: 대기열(초점 → 요청 시각 → 만료 시각 → 작업 ID), 승인 말 규칙(선택 동의 접두 + 승인 줄기 + 선택 공손 꼬리, 문장 전체 일치, 물음표가 있으면 승인하지 않음), 말 승인 조건(대화 승인 하나, 머리 승인이 비서 화면·앱 앞에서 2초 보임, 보내는 중 아님, 입력 시작 때의 머리와 같음), 금액 읽기(확신할 때만 값). 대화 카드의 "부탁할 일"·조건 읽기 표시는 `maskCardNumbersForDisplay`로 가리고(전화번호·날짜 꼴 조각을 뺀 13자리 이상) 서버로는 원문을 보낸다(OD-9 (A)). 저장 가리기 정규식의 구분 기호에 밑줄을 더했다(OD-10 (B)). 새 요약 틀 넷(`approvalApproved`·`approvalRejected`·`approvalExpired`·`hungUp`)은 옛 앱이 읽지 못해 버린다(SPEC-CHAT-004의 모르는 종류 건너뛰기). 동작 단추가 있는 `SnackBar`는 현재 Flutter에서 저절로 닫히지 않으므로 띠는 승인 ID별 컨트롤러로 닫는다
+- 서버 고도화 1단계(SPEC-SRV-001): 새 패키지 없음. 글 작업 다섯(`intake`·`plan`·`summarize`·`entities`·`relevance`)을 `ModelRouter`가 경로 차례로 부르고, 실패는 종류(`timeout`·`http_status`·`invalid_json`·`schema_mismatch`·`empty_content`·`network`)만 로그에 남긴다(요청·응답 글과 키는 남기지 않음, `.moai/state/verify/SPEC-SRV-001/final/key-logging-grep.txt` 0건). `POST /v1/tasks`의 `Idempotency-Key`는 업무에 내부 필드(키·본문 지문)로 저장되어 재시작 뒤에도 24시간 지키고 응답에는 나가지 않는다. `/v1/config`에 `mode`(`live`·`practice`)와 `features` 목록이 더해져 앱은 목록에 있는 기능만 켠다. 커버리지 도구는 여전히 없다(새 의존 금지로 `@vitest/coverage-v8`을 더하지 않음)
 - 대화 화면 디자인(SPEC-CHAT-005): 서버·`/v1`은 바뀌지 않았다. 새 의존은 위 표의 셋이다(`architecture_test.dart`가 고르기 패키지와 `path_provider`의 가져오기 경계, 플랫폼 문구와 Android 권한 빼는 줄을 지킴). 첨부는 기기 안에만 있다: 파일은 앱 캐시 폴더(백업 안 됨, OS가 비울 수 있음), 기록에는 저장 종류 `userAttachment`(스키마 1, 메타데이터만)만 남고 서버로 보내지 않는다(AI 읽기는 SPEC-SRV-002). Android 매니페스트는 `CAMERA`·`READ_MEDIA_IMAGES`·`READ_MEDIA_VIDEO`·`READ_EXTERNAL_STORAGE`를 `tools:node="remove"`로 빼고, iOS `Info.plist`에 `NSPhotoLibraryUsageDescription`·`NSCameraUsageDescription`을 더했다. 칩은 소유자 원칙(2026-12-01, AI가 잘하는 개체 추출은 AI 모델에 맡김)에 따라 기기 안 규칙 찾기 없이 구조화 개체 구간(`ChatEntity`)으로만 그린다. `flutter build apk`는 위의 compileSdk 37 문제로 여전히 실패한다
-- 연습 서버 판단은 `/v1/config`의 `provider == "simulated"`이고 `realCalls`가 거짓일 때다(`kolbi_core` `isPracticeServer`, `ServerInfo.provider`). 연습 서버에서는 대상·번호가 정해진 부탁만 자동 진행하고 장소 자동 고르기는 끈다. `provider`가 없는 옛 서버·읽기 실패·시간 초과는 "모름"이며 자동 고르기를 하지 않는다. 비서는 휴리스틱 해석일 때만 서버 정보를 최대 2초 기다린다
+- 연습 서버 판단은 SPEC-SRV-001부터 `/v1/config`의 `mode`가 있으면 `mode == "practice"`, 없는 옛 서버면 `provider == "simulated"`이고 `realCalls`가 거짓일 때다(`kolbi_core` `isPracticeServer`, `ServerInfo.mode`·`provider`). 연습 서버에서는 대상·번호가 정해진 부탁만 자동 진행하고 장소 자동 고르기는 끈다. `provider`가 없는 옛 서버·읽기 실패·시간 초과는 "모름"이며 자동 고르기를 하지 않는다. 비서는 휴리스틱 해석일 때만 서버 정보를 최대 2초 기다린다
 - iOS 플러그인은 SwiftPM으로 받는다(CocoaPods `Podfile` 없음). speech_to_text가 SwiftPM 원격 의존 `CwlCatchException` 2.2.1을 끌어와 `flutter build ios`가 `Runner.xcworkspace`·`project.xcworkspace`의 `xcshareddata/swiftpm/Package.resolved`를 만든다(아직 커밋하지 않음)
 
 ## 알려진 문서 불일치
 
+- `server/.env.example`에 SPEC-SRV-001의 새 변수 이름(`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `AI_ROUTE_*`, `AI_TIMEOUT_*_MS`)이 없다. 이름과 뜻은 README「AI 모델 고르기」와 위 표에 있다.
 - `server/.env.example`에 `DATA_FILE`, `SIMULATION_SPEED`가 빠져 있다. 두 변수 모두 `config.ts`가 읽는다. `KAT_API_BASE_URL`은 예시 파일에 주석 처리(`#`)된 상태로 들어 있다.
 - `README.md`의 기술 스택 줄은 "Flutter (iOS · Android)"로 web을 빠뜨렸지만, 같은 README가 `CORS_ORIGINS` 설정과 `flutter run -d chrome --web-port`를 이용한 web 실행 방법을 안내하며 `app/web/` 타깃도 존재한다.
 - `docs/`의 8개 문서 중 현재 코드를 설명하는 것은 `ARCHITECTURE.md`, `IMPLEMENTATION_BASELINE.md`뿐이다. `01`~`05`와 `PRODUCT_ROADMAP.md`는 대부분 구현되지 않은 제안이다. 예외로 `01_REVIEW_AND_IMPLEMENTATION_PLAN.md`(「A1 | 승인 코멘트와 서버 정책」, 「Phase A1: 승인 코멘트」)와 `03_CURSOR_IMPLEMENTATION_REQUEST.md`(「Step A1 — 승인 코멘트」)가 정의한 Step A1은 구현되었다(`IMPLEMENTATION_BASELINE.md`에 "Step A1 완료 (2026-11-20)", `http/schemas.ts`의 `MAX_APPROVAL_COMMENT_CHARS`=500, 커밋 a7b5244).
@@ -178,4 +188,4 @@ CI: `.github/workflows/label-sync.yml`만 있으며 빌드·테스트를 실행�
 
 ---
 
-Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-FOLLOWUP-001 (share_plus; state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (Pretendard font asset; state at 5ee6eef). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (speech_to_text, permission_handler; state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (geolocator, KAKAO_REST_API_KEY, iOS release build procedure; state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (flutter_local_notifications, timezone, url_launcher, ROUTINES_FILE, Android desugaring and boot receivers; state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (callStartMode key, countdown and practice-server rules, no new dependencies; state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (chat countdown rules, in-memory conversation store, no new dependencies; state at 6edb151). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-004 (chat history on device via shared_preferences, chatRetention key, masking and caps, no new dependencies; state at 1d0e01f). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-002 (in-chat approval rules, display masking, underscore separator, no new dependencies; state at 8026b9e). Updated by /moai sync on 2026-12-01 for SPEC-CHAT-005 (image_picker, file_picker, path_provider; attachment storage; state at c56319d).
+Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-FOLLOWUP-001 (share_plus; state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (Pretendard font asset; state at 5ee6eef). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (speech_to_text, permission_handler; state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (geolocator, KAKAO_REST_API_KEY, iOS release build procedure; state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (flutter_local_notifications, timezone, url_launcher, ROUTINES_FILE, Android desugaring and boot receivers; state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (callStartMode key, countdown and practice-server rules, no new dependencies; state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (chat countdown rules, in-memory conversation store, no new dependencies; state at 6edb151). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-004 (chat history on device via shared_preferences, chatRetention key, masking and caps, no new dependencies; state at 1d0e01f). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-002 (in-chat approval rules, display masking, underscore separator, no new dependencies; state at 8026b9e). Updated by /moai sync on 2026-12-01 for SPEC-CHAT-005 (image_picker, file_picker, path_provider; attachment storage; state at c56319d). Updated by /moai sync on 2026-12-02 for SPEC-SRV-001 (no new packages; OpenAI, Anthropic and Gemini text models via fetch; AI_ROUTE_* and AI_TIMEOUT_* env names; eval script; state at 3d60b6c).
