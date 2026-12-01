@@ -1,8 +1,12 @@
 # 에픽 EPIC-KOLBI-APP — 콜비 앱의 모듈화와 확장 기반
 
-작성: 2026-11-26, jason (manager-spec). 상태: 계획 단계(SPEC-MODULE-001 `completed`(2026-11-27), DESIGN-001 `completed`(2026-11-27), SHELL-001 `completed`(2026-11-27), ASSIST-001 `completed`(2026-11-28), PLACE-001 `completed`(2026-11-28), ROUTINE-001 `completed`(2026-11-29), AUTOPILOT-001 `completed`(2026-11-29), CHAT-001 `completed`(2026-11-29), CHAT-004 `completed`(2026-11-30), 나머지 두 SPEC은 요약만 있음, CHAT-002 `completed`(2026-11-30), CHAT-003은 요약 문서. MODULE·DESIGN·SHELL은 각 spec frontmatter가 이미 `completed`인데 이 줄과 §2 표가 늦게 갱신되어 2026-11-29 ROUTINE-001 sync에서 맞춤). plan-audit 1차(2026-11-26): MODULE 0.77·SHELL 0.70·ASSIST 0.71 모두 FAIL → 반영 후 2차 대기, DESIGN-001은 SHELL에서 나뉘어 새로 씀.
+작성: 2026-11-26, jason (manager-spec). 상태: 계획 단계(SPEC-MODULE-001 `completed`(2026-11-27), DESIGN-001 `completed`(2026-11-27), SHELL-001 `completed`(2026-11-27), ASSIST-001 `completed`(2026-11-28), PLACE-001 `completed`(2026-11-28), ROUTINE-001 `completed`(2026-11-29), AUTOPILOT-001 `completed`(2026-11-29), CHAT-001 `completed`(2026-11-29), CHAT-004 `completed`(2026-11-30), 나머지 두 SPEC은 요약만 있음, CHAT-002 `completed`(2026-11-30), CHAT-005 `completed`(2026-12-01), CHAT-003은 요약 문서. MODULE·DESIGN·SHELL은 각 spec frontmatter가 이미 `completed`인데 이 줄과 §2 표가 늦게 갱신되어 2026-11-29 ROUTINE-001 sync에서 맞춤). plan-audit 1차(2026-11-26): MODULE 0.77·SHELL 0.70·ASSIST 0.71 모두 FAIL → 반영 후 2차 대기, DESIGN-001은 SHELL에서 나뉘어 새로 씀.
 
 개정: 2026-11-26 디자인 검토 반영(`docs/planning/06_DESIGN_DECISIONS.md`). 3탭 → 5칸 셸, Midnight Indigo 토큰, SPEC-ASSIST-001 추가(SPEC 6개 → 7개), 공통 결정 D-13~D-15.
+
+개정: 2026-11-30 소유자 승인 로드맵 반영. 근거는 서버 고도화 검토(https://claude.ai/artifact/522dxUT2pAjvQsNTRjufif)와 AI 비서 대행 기능 검토(https://claude.ai/artifact/Pfk2gw4uGjKBgpmrW7R8bc). §2에 CHAT-005와 계획 SPEC 11개, 정한 실행 순서, HUB·SDK의 자리를 적었다. §5의 참조를 12 §2.8로 고치고 계획에 들어온 항목을 뺐다.
+
+개정: 2026-12-01 소유자 AI 우선 원칙. 원문: "AI 모델(Open AI, Claude, Google 등)을 사용하여 필요한 task 수행(의도확인, 엔티티 추출, 이미지/사진 확인 등)하고 최대한 AI가 잘하는 건 AI 모델을 사용하여 서비스 구성. 불필요한 복잡한 기능을 직접 구현하는 건 지양할 것", "기존 구현된 기능도 AI 모델로 대체 가능한 건 대체할 것". 이미 구현한 직접 규칙(명령 낱말표, 금액 읽기, 승인 문장 뜻 가르기, 자동 고르기 관련성 규칙, 반복 알림 규칙, 문장 규칙 장소 검색어, 규칙 해석기)은 SRV-001·SRV-002에서 AI 결과로 바꾸고 지운다. 안전·개인 정보·돈 관문(가리기, 승인 등급과 돈 확인, 카운트다운, 단일 통화 관문)은 결정적으로 둔다. 표와 대체 경로는 12 §1.2, 제품 원칙 P-9.
 
 관련 문서:
 
@@ -47,7 +51,22 @@ SPEC-MODULE-001 ──► SPEC-DESIGN-001 ──► SPEC-SHELL-001 ──► SPE
 | 6.6 | SPEC-CHAT-001 대화 중심 비서 1단계(대화 화면, 대화 속 확인·카운트다운·장소 고르기) | completed(0.1.5, 2026-11-29) | High | SPEC-AUTOPILOT-001, SPEC-PLACE-001, SPEC-ASSIST-001 | spec·plan·acceptance·design·research·progress | L |
 | 6.7 | SPEC-CHAT-004 대화 기록 기기 저장(지우기·보존 기간·계정 확장 자리) | completed(0.1.5, 2026-11-30, sync 감사 1차 PASS-with-debt) | High | SPEC-CHAT-001 | spec·plan·acceptance·progress | M(서버·의존 변경 없음, 18개 파일) |
 | 6.8 | SPEC-CHAT-002 대화 중심 비서 2단계(통화 중 진행과 승인을 대화 안에서) | completed(0.1.6, 2026-11-30, sync 감사 1차 PASS-with-debt) | High | SPEC-CHAT-001, SPEC-CHAT-004 | spec·plan·acceptance·design·research·progress | L(서버·의존·`kolbi_ui` 변경 없음, 28개 파일 = 계획 27 + 웹 검토의 `assistant_test.dart`) |
-| — | SPEC-CHAT-003 대화 중심 비서 3단계(결과·후속·알림, 대화를 첫 화면으로) | 요약(0.0.2, §4.6) | High | SPEC-CHAT-002 | spec(요약) | L |
+| 6.9 | SPEC-CHAT-005 대화 화면 디자인(참고 화면 기준의 대화와 업무 카드, [+] 첨부·연결 시트) | completed(0.1.8, 2026-12-01, sync 감사 1차 PASS-with-debt) | High | SPEC-CHAT-002(순서: CHAT-002 다음, SRV-001·SCHED-001·INTG-001·CHAT-003보다 앞) | spec·plan·acceptance·design·research·progress | L(서버 변경 없음, 새 의존 셋 `image_picker`·`file_picker`·`path_provider`, 40개 파일 = 새 16 + 고침 24(계획 41에서 칩 찾기 대신 구조화 개체 구간, `chat_approval.dart` 고치지 않음), 바뀌는 기존 시험 네 파일 여섯 곳 + 경계 시험 더하기) |
+| 예정 | SPEC-SRV-001 서버 고도화 1단계 | 계획 전(12 §2.10) | — | SPEC-CHAT-002 | 12 §2.10 | — |
+| 예정 | SPEC-SCHED-001 예약 전화와 사람 상대(연락처) | 계획 전(12 §2.11) | — | SPEC-SRV-001 | 12 §2.11 | — |
+| 예정 | SPEC-INTG-001 연결 서비스 | 계획 전(12 §2.12) | — | SPEC-SRV-001(실행은 SCHED-001 다음) | 12 §2.12 | — |
+| — | SPEC-CHAT-003 대화 중심 비서 3단계(결과·후속·알림, 대화를 첫 화면으로) | 요약(0.0.2, §4.6) | High | SPEC-CHAT-002(실행은 INTG-001 다음) | spec(요약) | L |
+| 예정 | SPEC-SRV-002 대화형 해석·통화 중 지시·첨부 읽기 | 계획 전(12 §2.14) | — | SPEC-SRV-001, SPEC-CHAT-003 | 12 §2.14 | — |
+| 예정 | SPEC-AGENT-001 작업 실행 기반(작업 모델, 승인 등급 R0~R3, 행동 기록) | 계획 전(12 §2.15) | — | SPEC-SRV-002 | 12 §2.15 | — |
+| 예정 | SPEC-WEB-001 웹 알아보기(서버 원격 브라우저, 공개 페이지 R0) | 계획 전(12 §2.16) | — | SPEC-AGENT-001 | 12 §2.16 | — |
+| 예정 | SPEC-MSG-001 문자와 메일(R1~R2) | 계획 전(12 §2.17) | — | SPEC-AGENT-001, SPEC-INTG-001 | 12 §2.17 | — |
+| 예정 | SPEC-WEB-002 로그인한 웹 작업(기기 안 브라우저, R1~R3) | 계획 전(12 §2.18) | — | SPEC-AGENT-001, SPEC-WEB-001 | 12 §2.18 | — |
+| 예정 | SPEC-ROUTINE-002 자동 출석 파일럿(G마켓, 법률 검토·동의 조건) | 계획 전(12 §2.19) | — | SPEC-WEB-001, SPEC-ROUTINE-001(실행은 WEB-002 다음) | 12 §2.19 | — |
+| 예정 | SPEC-DOC-001 문서 | 계획 전(12 §2.20) | — | SPEC-AGENT-001 | 12 §2.20 | — |
+
+**실행 순서(2026-11-30 소유자 결정).** CHAT-002 → CHAT-005 → SRV-001 → SCHED-001 → INTG-001 → CHAT-003 → SRV-002 → AGENT-001 → WEB-001 → MSG-001 → WEB-002 → ROUTINE-002 → DOC-001 → HUB-001 → SDK-001. 위 표는 6.5차부터 끼운 행이 아래에 붙어 있어 행 순서가 실행 순서와 다르다. 실행 순서는 이 줄과 12 §1 표의 행 순서를 따른다.
+
+HUB-001·SDK-001은 소유자가 정한 순서에 들어 있지 않다. 12 §1 표에서 두 SPEC은 CHAT-003 뒤에 있었으므로 그 자리를 지키되, CHAT-003과 SRV-002 사이에 끼우면 정한 순서가 끊기므로 DOC-001 뒤에 둔다. 차수 번호 7·8은 그대로 쓴다. 두 SPEC은 SHELL·PLACE·MODULE에만 기대므로 소유자가 앞당기기로 하면 순서만 바꾸면 된다.
 
 순서 이유는 `docs/product/12_IMPLEMENTATION_PLAN.md` §1.1. 5~8차 SPEC은 앞 SPEC이 끝난 뒤 이 문서의 요약을 바탕으로 전체 문서를 쓴다.
 
@@ -110,8 +129,9 @@ SPEC-AUTOPILOT-001 웹 검토(2026-11-29)에서 소유자가 정한 방향이다
 - **SPEC-CHAT-001(implemented, 0.1.4)**: 비서가 대화 화면이 된다(기록 · 입력줄 바로 위 스크롤 밖 "지금 할 일" 자리 · 입력줄). 대화 속 확인 카드(계획 카드의 칸), 5초 카운트다운 카드(SCR-A02 화면을 없애고 대신함), 장소 후보 카드(첫 후보 자동 고르기는 여기서만, 장소 선택 화면은 저절로 고르지 않음), 이름 양식, 진행 상태 카드. 글·음성 명령은 기기 안 고정 규칙표(`kolbi_core` `chatCommandFor`)로 읽고 "걸어"는 새 카운트다운일 뿐이다. 대화에서 만드는 모든 작업은 `startCallFromChat` 한 곳을 지난다. 대화 기록은 저장 항목 스키마와 `ConversationStore` 포트를 갖추었지만 이 SPEC에서는 앱 메모리뿐이다. 서버는 바꾸지 않았다. AUTOPILOT-001의 판단 함수와 `callStartMode`는 그대로 다시 쓴다. 전체 문서 `.moai/specs/SPEC-CHAT-001/`.
 - **SPEC-CHAT-004(completed, 0.1.5, sync 감사 1차 PASS-with-debt)**: 대화 기록을 기기(`SharedPreferences` 키 `chatHistory.<localProfileId>`, 사용자 ID마다 레코드 하나)에 저장해 앱을 다시 켜도 남는다. 저장할 때만 13자리 이상 숫자를 `••••`로 가리고, 항목 1,000개·문자열 2,000자(코드 포인트)·레코드 256KB로 자른다. 보존 기간은 설정 "대화 기록" 칸에서 7·30·90일·"지울 때까지"(기본 30일), 날짜 경계는 서울 시각이다. 메시지 하나·날짜별·모두 지우기는 확인 창 뒤에 하고 업무와 설정은 건드리지 않는다. 포트(`ConversationStore`)를 넓혀 내보내기·받아들이기와 원인을 담은 바뀜 신호(`chatStoreChangeProvider`)를 두어 나중의 계정 저장이 어댑터만 바꾸게 했다. 서버·의존은 바꾸지 않았다. 소유자 웹 검토(2026-11-30)의 열린 항목(카운트다운 카드 "부탁할 일" 칸의 카드 번호 노출과 원문 전송)은 SPEC-CHAT-002로 넘김. 전체 문서 `.moai/specs/SPEC-CHAT-004/`.
 - **SPEC-CHAT-002(completed, 0.1.6, sync 감사 1차 PASS-with-debt)**: 통화 중 진행과 승인을 대화 안에서. 대화에서 만든 작업의 통화 중 승인이 "지금 할 일" 자리에 대화 승인 카드(기존 승인 카드를 감쌈, "{곳} 통화" 머리줄과 [자세히 보기])로 오고, 그동안 SPEC-CHAT-001의 대기 카드는 그리지 않으며 세던 카운트다운은 멈춘다. [승인]·[거절]·빠른 조건 칩·금액 칩(OD-8 (B), `approvalAmountFor`가 확신할 때만)·조건 칸, 글·말 "승인"(OD-1 (C): 정해진 승인 말, 대화 승인 하나, 머리로 2초, 되읽기 줄)과 "거절", 명령이 아닌 문장은 조건 칸으로. 진행 상태 카드 아래 통화 글(마지막 3줄, 끝나면 "통화 글 보기 (N줄)")과 [통화 끊기]. 알림 띠 [답하기]와 업무 탭 승인 행은 업무 상세 대신 대화 승인 카드로 가고(OD-3), 비서가 지금 화면이면 대화 승인의 띠를 띄우지 않는다. 저장은 고정 틀 요약 넷뿐(통화 글·질문·금액·조건 없음). 대화 카드의 카드 번호는 화면에서만 가리고(OD-9 (A)) 저장 가리기에 밑줄 구분 기호를 더함(OD-10 (B)). 서버·의존은 바꾸지 않았다. AC 19/19. 소유자 웹 검토(2026-11-30)에서 기다리는 상태의 상태 칩을 숨기고 승인 카드를 입력줄 바로 위에 붙임(`421ef79`). 넘긴 일(소유자 결정): 이 SPEC 바로 뒤 새 SPEC으로 예약 통화와 사람 대상(기기 연락처, 없으면 번호를 물음, 서버 변경 허용) — 지금은 "내일 오전 10시에 단무지에게 모닝콜해줘"가 장소 검색과 자동 진행으로 바로 걸림. 참고 이미지에 따른 대화 화면 시각 재설계도 다음 SPEC. 전체 문서 `.moai/specs/SPEC-CHAT-002/`.
+- **SPEC-CHAT-005(completed, 0.1.8, sync 감사 1차 PASS-with-debt)**: 소유자 요청(2026-11-30)의 참고 화면을 기준으로 비서 대화 화면을 다시 그린다. 내용 위에 떠 있는 한 줄 상단 막대(가운데 Orb·이름 알약, 높이 56), 알약 입력 막대([+]·마이크·전화/보내기 끝 단추), 묶음·시각·점 세 개, ⋮ 대신 길게 누르기·올려 보기 메뉴와 [복사], 맨 아래에 있을 때만 따라가는 스크롤과 "새 메시지 N", 업무 카드 한 장의 생애(카드 안 통화 글 창·파형과 지난 시간·승인 연결·결과 표지·[다시 걸기]·결과 요약 말풍선), 구조화 개체 구간으로 주어진 번호·시각·금액만 칩(지금은 업무 카드 번호). 사용자 말풍선은 Periwinkle 바탕 + Midnight 글자(OD-5 (A)). 소유자가 바꾼 OD-3으로 [+]에 사진·동영상·카메라·파일 첨부(기기 안 저장과 "AI는 아직 첨부를 읽지 못해요" 안내까지, 웹은 카메라 숨김)와 "앱·서비스 연결" 시트(기기 연락처·캘린더·메일·위치·지도, Google 캘린더·Gmail·지도, 위치 줄이 맨 위의 실제 상태이고 나머지 일곱 줄은 접힌 "곧 연결할 수 있어요 (7)" 묶음의 "준비 중")를 둔다. [+]에는 이 넷만 두고 부탁 예시는 빈 대화 첫 화면에만 있다(0.1.2, 오케스트레이터 결정). 카메라는 사진만. 서버 변경 없음, 새 의존 셋. 대화를 첫 화면으로·떠 있는 알약 탭 막대는 CHAT-003(OD-1 (A), 탭 막대 모양을 CHAT-003 계획 입력으로 넘김), 첨부의 AI 읽기·서버 보관은 SPEC-SRV-002, 실제 연결은 SPEC-INTG-001(SCHED-001 다음). 구현(2026-12-01): AC 25/25, 소유자 웹 검토(1456×839) "확인했어". 칩은 소유자 원칙(2026-12-01, AI가 잘하는 개체 추출은 AI 모델에 맡김)에 따라 구조화 개체 구간에서만 그리며 지금은 업무 카드의 번호뿐이고, 자유 글 칩은 SPEC-SRV-001의 서버 AI 추출로 넘김(spec 0.1.5). `.moai/specs/SPEC-CHAT-005/spec.md`.
 - **SPEC-CHAT-003(요약)**: 결과·후속·알림을 대화 안에서, 대화를 첫 화면으로. `.moai/specs/SPEC-CHAT-003/spec.md`.
 
 ## 5. 에픽 밖(후속)
 
-Phase 0 상용 기반(계정·로그인, 사용자별 저장소·다중 인스턴스, 서버 상태 이름 전환, 푸시, 법률 고지, 개발용 설정 숨김), Phase 1 나머지(앱 밖 승인 알림·잠금 화면, 금액 상한, 기기 캘린더, 지도 딥링크, 연락처), 허브 실연결, Phase 2 이후 기능, 앱 패키지 이름 변경. 목록과 막고 있는 결정은 `docs/product/12_IMPLEMENTATION_PLAN.md` §2.7.
+Phase 0 상용 기반(계정·로그인, 사용자별 저장소·다중 인스턴스, 서버 상태 이름 전환, 푸시, 법률 고지, 개발용 설정 숨김), Phase 1 나머지(앱 밖 승인 알림·잠금 화면, 수신 거부·AI 거절 대응), 지출 한도 위임, 허브 실연결, Phase 2 이후 기능(기억, 구독·요금 정리, 업무 도구 연결 등), 자동 출석 확대, 서버 검토에서 미루거나 하지 않기로 한 것, 앱 패키지 이름 변경. 기기 캘린더·지도 딥링크·연락처·웹 작업·메일 연동은 2026-11-30에 §2의 계획 SPEC으로 들어왔다. 목록과 막고 있는 결정은 `docs/product/12_IMPLEMENTATION_PLAN.md` §2.8.

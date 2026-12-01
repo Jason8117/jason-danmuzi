@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/chat/attachment_files.dart';
 import '../../core/chat/conversation_store.dart';
 import '../../core/clock.dart';
 import '../../core/config/app_settings.dart';
@@ -181,6 +182,54 @@ class ConversationController extends Notifier<ConversationState> {
       keepPhoneError: false,
     );
     return id;
+  }
+
+  /// SPEC-CHAT-005 REQ-003, REQ-015, REQ-019: the call button, [다시 걸기] and a number chip open a confirm card
+  /// for [draft]. Nothing is said for the user (a button was pressed, not a sentence); while another card is
+  /// sending, only a line says so.
+  void openConfirm(PlanDraft draft) {
+    final id = show(
+      (id, at) => ConfirmPrompt(id: id, createdAt: at, draft: draft),
+    );
+    if (id == null) say('지금은 다른 전화를 거는 중이에요');
+  }
+
+  // @MX:WARN: [AUTO] The order is the safety: protect → copy (queued) → discard the plugin copies → write the
+  // entry → release and sweep (queued). A clear-all meanwhile wins: no entry is written (audit 2 N7).
+  // @MX:REASON: SPEC-CHAT-005 design.md §11.5; AC-024 (12) pins each race with a held copy.
+  /// SPEC-CHAT-005 REQ-024: [picked] go to this device's attachment folder and one [UserAttachment] entry is
+  /// added. Nothing is sent anywhere; the words sent with them take the usual path afterwards.
+  Future<void> addAttachments(List<PickedAttachment> picked) async {
+    if (picked.isEmpty) return;
+    final files = ref.read(attachmentFileStoreProvider);
+    final history = ref.read(chatHistoryProvider);
+    final generation = history.clearGeneration;
+    final id = _newId();
+    final at = _now;
+    files.protect(id);
+    final names = await files.save(id, picked);
+    await files.discardPicked(picked);
+    if (history.clearGeneration == generation) {
+      _add(
+        UserAttachment(
+          id: id,
+          createdAt: at,
+          items: [
+            for (final (i, p) in picked.indexed)
+              ChatAttachment(
+                kind: p.kind,
+                name: p.name,
+                size: p.size,
+                mime: p.mime,
+                file: names[i],
+              ),
+          ],
+        ),
+      );
+      _emit();
+    }
+    files.release(id);
+    history.sweepFiles();
   }
 
   /// A new request closes the waiting card (OD-4): the countdown stops, nothing is created.

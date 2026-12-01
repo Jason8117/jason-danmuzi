@@ -299,6 +299,17 @@ app/lib/
 - 소유자 웹 검토(2026-11-30) 수정: 입력줄 위 상태 칩은 듣는 중·처리 중·보내는 중에만 보이고, "지금 할 일" 자리의 `ResponsiveBody`는 `shrinkHeight: true`로 카드 높이만 차지해 입력줄 바로 위에 붙는다.
 - 알려진 한계와 다음 일: 카드 번호는 화면에서만 가리고 서버로는 원문이 간다(OD-9 (A)). 말 승인은 받아쓰기 오인식 위험이 있다(OD-1 (C)). 옛 앱은 새 요약 틀 넷을 버린다. 예약·사람 대상 부탁("내일 오전 10시에 … 모닝콜")은 장소 검색과 자동 진행으로 바로 걸리며, 예약 통화와 사람 대상(기기 연락처, 없으면 번호를 물음, 서버 변경 허용)은 바로 다음 SPEC에서 다룬다.
 
+**SPEC-CHAT-005 구현(2026-12-01).** 서버·`/v1`·`package.json`은 바뀌지 않았다. 참고 화면을 기준으로 비서 대화 화면의 모양을 다시 그렸다. 새 의존은 `app/pubspec.yaml`의 `file_picker` 13.4.1·`image_picker` 1.2.4·`path_provider` 2.1.6 셋이다.
+
+- 표시 모델(`kolbi_core` `lib/src/chat/chat_layout.dart`, 순수): `chatThreadItems`가 저장 항목을 하루 머리줄·시간 구분선·묶음 자리(첫·가운데·끝)·시각 표시가 붙은 표시 항목으로 바꾸고, `chatTaskCardOf(task, now)`가 업무 카드 모델(단계, 제목, 번호, 지난 시간, 통화 시간, 결과 표지, 결과 문장)을 만든다. 카드는 이 모델만 읽는다.
+- 화면 틀(`kolbi_ui` `src/widgets/chat_chrome.dart`, `features/assistant/chat_thread.dart`): 기록 위에 떠 있는 한 줄 위 막대 `KolbiChatTopBar`(닫기 · Orb + 이름 알약 "콜비" · 메뉴, 높이 56, 고대비면 흐림 없음), 막대 밑을 지나는 기록을 화면 낭독기 구역에서 빼는 `KolbiCoveredListView`, 알약 입력 막대([+] · 입력칸 · 마이크 · 전화/보내기 끝 단추, 전화 단추는 빈 확인 카드만 엶), 점 세 개 `KolbiTypingDots`, 맨 아래에 있을 때만 따라가는 스크롤과 "새 메시지 N" `KolbiJumpButton`. ⋮ 단추는 없어지고 길게 누르기·마우스 올림 "⋯"·화면 낭독기 동작으로 [복사]·[이 메시지 지우기]를 연다(`features/assistant/chat_menus.dart`). 사용자 말풍선은 어두운 테마에서 Periwinkle 바탕 + Midnight 글자다.
+- 업무 카드(`features/calls/presentation/chat/task_status_card.dart`, `chat_call_transcript.dart`): 한 장의 카드가 업무의 생애를 보인다. 통화 중에는 번호·파형 `KolbiCallWave`·지난 시간·카드 안 통화 글 창(`TranscriptView(lineBuilder:)`), 승인을 기다리면 테두리와 [승인하러 가기](자리의 승인 카드로 키보드 초점), 끝나면 결과 표지·통화 시간·"통화 글 보기 (N줄)"·[다시 걸기](확인 카드만, 바로 걸지 않음)·[자세히 보기]와 카드 아래 서버 요약 결과 말풍선. 셸 `chat_cards.dart`의 `ChatTaskActions`(다시 걸기, 승인으로 가기, 칩 누름, 칩 구간 원천, 대화 승인 여부, 끊기 결과)를 등록부 `taskStatus` 빌더로 넘겨 기능끼리 가져오지 않는다. 통화가 끝나면 비서 화면이 공손한 알림을 한 번 낸다.
+- 칩(소유자 원칙 2026-12-01: 의도 확인·개체 추출·그림 확인처럼 AI가 잘하는 일은 AI 모델에 맡기고 불필요하게 복잡한 기능을 직접 만들지 않음): 앱은 자유 글에서 번호·시각·금액을 찾지 않는다. 칩은 구조화된 개체 구간 `ChatEntity{kind, start, end, value}`(`kolbi_core` `chat_entities.dart`, `chatEntitiesFor`가 다듬음)로 주어진 곳에만 `KolbiLinkedText`(`kolbi_ui` `chat_text.dart`)가 그리고, 누르면 [복사]·[콜비에게 이 번호로 전화 부탁] 시트가 열린다. 구간 원천 `chatEntitySourceProvider`(셸)는 지금 빈 목록이라 칩은 업무 카드의 번호뿐이다. 자유 글 구간은 SPEC-SRV-001의 서버 AI 추출이 채운다.
+- 첨부(OD-3, OD-11): [+] 시트의 [사진·동영상]·[카메라](사진만, 웹에서는 숨김)·[파일]로 고르고(`features/assistant/attachments/attachment_picker.dart`, 플러그인은 이 파일에만), 입력 막대 위 미리보기 줄을 거쳐 오른쪽 첨부 말풍선으로 보낸다. 파일은 기기 안에만 둔다: iOS·Android는 `getApplicationCacheDirectory()/chat_attachments/`(`core/chat/attachment_files.dart`), 웹·데스크톱·시험은 세션 메모리. 기록에는 저장 종류 `userAttachment`(스키마 1, `kind`·`name`·`size`·`mime`·`file` 메타데이터만, 이름은 카드 번호 가림)만 남고 서버로는 아무것도 가지 않으며 "AI는 아직 첨부를 읽지 못해요"를 보인다. 한 번에 10개·합계 200MB, 폴더는 500MB를 넘으면 오래된 것부터 지운다. Android는 `CAMERA`·`READ_MEDIA_*`·`READ_EXTERNAL_STORAGE`를 `tools:node="remove"`로 빼고(`file_picker`는 시스템 고르기 창이라 권한이 필요 없음), iOS `Info.plist`에 사진·카메라 문구를 더했다.
+- 연결 시트([+] → 앱·서비스 연결): 위치 줄만 실제 권한 상태를 묻지 않고 읽어 보이고(`ChatLocationPort`, 웹은 "지금은 쓸 수 없어요"), 나머지 일곱 줄은 접힌 "곧 연결할 수 있어요 (7)" 묶음이다. 실제 연결은 SPEC-INTG-001.
+- 저장하지 않는 것: 결과 요약 글, 결과 표지, 통화 시간, 시각 글자, 안 읽은 수, 칩, 첨부 바이트.
+- 알려진 한계: 데스크톱에서 마우스 올림 "⋯" 단추가 사용자 말풍선 글 끝과 겹친다. 첨부·카메라는 실제 기기에서, Android 12 이하는 에뮬레이터에서 확인하지 않았다. `flutter build apk`는 기존 문제(`permission_handler_android`가 compileSdk 37 요구, 앱은 36)로 실패한다. 첨부의 AI 읽기·서버 보관은 SPEC-SRV-002, 대화를 첫 화면으로·떠 있는 탭 막대는 SPEC-CHAT-003.
+
 ---
 
 ## 3. 작업 종류 확장점 — `TaskKind`

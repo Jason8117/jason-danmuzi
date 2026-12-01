@@ -316,13 +316,25 @@ Map<String, Object> deviceWith(
 
 DateTime daysAgo(int days) => shellNow.subtract(Duration(days: days));
 
+// SPEC-CHAT-005 AC-023: no ⋮; the row is moved to the middle of the history (the top bar takes long presses
+// over it) and long-pressed.
 Future<void> deleteEntry(WidgetTester tester, String id) async {
-  await tapAndSettle(tester, find.byKey(Key('chat-entry-menu-$id')));
+  final row = find.byKey(ValueKey('chat-entry-$id'));
+  await tester.ensureVisible(row);
+  await Scrollable.ensureVisible(tester.element(row), alignment: 0.5);
+  await tester.pump();
+  await tester.longPress(row);
+  await settle(tester);
   await tapAndSettle(tester, find.byKey(const Key('chat-entry-delete')));
 }
 
 Future<void> openDayDelete(WidgetTester tester, String day) async {
-  await tapAndSettle(tester, find.byKey(Key('chat-day-menu-$day')));
+  final header = find.byKey(Key('chat-day-$day'));
+  await tester.ensureVisible(header);
+  await Scrollable.ensureVisible(tester.element(header), alignment: 0.5);
+  await tester.pump();
+  await tester.longPress(header);
+  await settle(tester);
   await tapAndSettle(tester, find.byKey(const Key('chat-day-delete')));
 }
 
