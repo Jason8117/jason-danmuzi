@@ -3,7 +3,7 @@
 ## 공통 검증 명령
 
 ```bash
-cd packages/kolbi_core && dart test                       # 표시 항목·업무 카드 모델·칩 찾기 예시 표, CHAT-002 금액 표 그대로
+cd packages/kolbi_core && dart test                       # 표시 항목·업무 카드 모델·칩 구간 다듬기, CHAT-002 금액 표 그대로
 cd packages/kolbi_ui && flutter --suppress-analytics test  # 새 부품 + 기존 chat_widgets_test 그대로
 cd app && flutter --suppress-analytics test                # 전체 회귀(D-2)
 cd app && flutter --suppress-analytics analyze             # 기준선 대비 새 경고 없음
@@ -117,17 +117,17 @@ git diff --name-only a5f3e15                               # plan.md §B의 파�
 - **When** `completed`(결과 `success`)로 바뀌고, 같은 업무 스냅숏이 다시 오면
 - **Then** (1) 공손한 알림 "라 파스타 통화가 끝났어요. 목표 달성"이 정확히 한 번 있다. (2) 결과가 없으면 "라 파스타 통화가 끝났어요"다. (3) 화면을 열 때 이미 `completed`였던 업무는 알리지 않는다. (4) 통화 글 새 줄은 지금처럼 알리지 않는다.
 
-## AC-018 — 칩 찾기와 모양 (REQ-018)
+## AC-018 — 칩은 주어진 구간에서만 (REQ-018)
 
-- **Given** `design.md` §6.2 예시 표 13줄과, 결과 요약에 "070-4413-9566", 통화 글 줄에 "오후 7시 반"이 있는 화면
-- **When** 함수를 돌리고 화면을 그리면
-- **Then** (1) 표 13줄이 모두 기대와 같다. (2) CHAT-002 금액 예시 표(`chat_approval_rules_test.dart`)가 그대로 통과한다. (3) 결과 말풍선 안 번호와 카드 안 통화 글의 시각이 칩(이름 "전화번호 070-4413-9566, 누르면 메뉴", "시각 오후 7시 반, 누르면 메뉴")이다. (4) 사용자 말풍선 안의 같은 번호는 칩이 아니다. (5) 업무 상세 화면(`/calls/task-1`)의 통화 글에는 칩이 없다. (6) 칩의 누를 곳이 48×48 이상이다.
+- **Given** 구조화된 개체 구간을 주입한 화면: 시험이 `chatEntitySourceProvider`를 덮어써 결과 요약 "070-4413-9566"에 전화번호 구간, 카드 안 통화 글 줄 "오후 7시 반"에 시각 구간을 준다. 업무 카드의 번호는 앱이 가진 필드라 그 자체가 구간이다. 그리고 구간 원천이 기본값(빈 목록)인 같은 화면
+- **When** `chatEntitiesFor`를 돌리고 화면을 그리면
+- **Then** (1) `chatEntitiesFor`는 올바른 구간을 시작 순으로 남기고, 글 밖·빈 구간·앞 구간과 겹치는 구간·가린 카드 번호(`••••`)를 덮는 구간을 버리며, 구간이 없으면 빈 목록이다(`chat_entities_test.dart`). (2) CHAT-002 금액 예시 표(`chat_approval_rules_test.dart`)가 그대로 통과하고 `chat_approval.dart`는 기준(`a5f3e15`)과 같다. (3) 주입한 구간만 칩(이름 "전화번호 070-4413-9566, 누르면 메뉴", "시각 오후 7시 반, 누르면 메뉴")이고, 업무 카드의 번호도 칩이다. (4) 사용자 말풍선 안의 같은 번호는 칩이 아니다. (5) 업무 상세 화면(`/calls/task-1`)의 통화 글에는 칩이 없다. (6) 칩의 누를 곳이 48×48 이상이다. (7) 구간 원천이 기본값이면 자유 글(비서 말·결과 요약·통화 글 줄)에 칩이 하나도 없다. 앱은 자유 글에서 개체를 찾지 않는다(소유자 원칙 2026-12-01, 자유 글 구간은 SPEC-SRV-001).
 
 ## AC-019 — 칩 누름 (REQ-019, OD-7)
 
-- **Given** AC-018의 화면
+- **Given** AC-018의 구간을 주입한 화면
 - **When** 번호 칩을 누르면
-- **Then** (1) `chat-token-sheet`에 [복사]와 [콜비에게 이 번호로 전화 부탁]이 있다. (2) [복사]는 "070-4413-9566"을 클립보드에 넣고 "복사했어요"를 보인다. (3) [콜비에게 이 번호로 전화 부탁]은 번호 칸이 "070-4413-9566"이고 곳·부탁할 일이 빈 확인 카드를 열며 요청 0개다. (4) 시각·금액 칩의 시트에는 [복사]만 있다.
+- **Then** (1) `chat-token-sheet`에 [복사]와 [콜비에게 이 번호로 전화 부탁]이 있다. (2) [복사]는 구간의 값 "070-4413-9566"을 클립보드에 넣고 "복사했어요"를 보인다. (3) [콜비에게 이 번호로 전화 부탁]은 번호 칸이 "070-4413-9566"이고 곳·부탁할 일이 빈 확인 카드를 열며 요청 0개다. (4) 시각·금액 칩의 시트에는 [복사]만 있다.
 
 ## AC-020 — 저장하지 않는 것과 첨부 저장 (REQ-020, OD-11)
 
@@ -164,7 +164,7 @@ git diff --name-only a5f3e15                               # plan.md §B의 파�
 | `app/test/chat_test.dart:277` | `find.text('부탁을 살펴보고 있어요')` findsOneWidget | `find.byKey(Key('chat-typing'))` findsOneWidget | REQ-007, 점 세 개 |
 | `app/test/chat_test.dart:286` | `find.text('부탁을 살펴보고 있어요')` findsNothing | `find.byKey(Key('chat-typing'))` findsNothing | REQ-007 |
 | `app/test/architecture_test.dart` (끝에 더함) | — | 시험 셋 더함: 고르기 패키지 경계, `path_provider` 경계, 사진·카메라 플랫폼 문구와 Android 권한 빼는 줄(`tools:node="remove"`). 기존 시험은 고치지 않음 | REQ-023, OD-3 |
-| (새) `app/test/chat_design_test.dart`, `app/test/chat_task_card_test.dart`, `app/test/chat_attachment_test.dart`, `packages/kolbi_core/test/chat_layout_test.dart`, `packages/kolbi_core/test/chat_tokens_test.dart`, `packages/kolbi_core/test/chat_attachments_test.dart`, `packages/kolbi_ui/test/chat_chrome_test.dart` | — | 새 시험 | 이 SPEC의 AC |
+| (새) `app/test/chat_design_test.dart`, `app/test/chat_task_card_test.dart`, `app/test/chat_attachment_test.dart`, `packages/kolbi_core/test/chat_layout_test.dart`, `packages/kolbi_core/test/chat_entities_test.dart`, `packages/kolbi_core/test/chat_attachments_test.dart`, `packages/kolbi_ui/test/chat_chrome_test.dart` | — | 새 시험 | 이 SPEC의 AC |
 
 바뀌는 곳은 네 파일 여섯 곳(`chat_storage_test.dart` 둘, `chat_approval_test.dart` 하나, `chat_test.dart` 둘, `chat_countdown_test.dart` 하나)과 `architecture_test.dart`의 시험 더하기다. 라이브러리 쪽의 다른 나열 `switch`는 `chat_thread.dart:131-139`와 `chat_retention.dart:98-122` 둘이고 둘 다 plan §B에서 고친다(`_announceChat`은 `default`가 있음). OD-4 (A)·OD-5 (A)로 정해져 `chat_call_test.dart`와 `tokens_contrast_test.dart`는 바뀌지 않는다.
 
@@ -199,7 +199,7 @@ git diff --name-only a5f3e15                               # plan.md §B의 파�
 
 ## 잔여 위험
 
-- 칩 찾기 규칙 밖의 번호·시각 꼴은 칩이 되지 않는다(보통 글로 남음). 잘못된 칩보다 빠진 칩을 택했다.
+- SPEC-SRV-001이 오기 전에는 자유 글(비서 말·결과 요약·통화 글 줄)의 번호·시각·금액이 칩이 되지 않는다(보통 글로 남음). 기기 안 규칙 찾기를 두지 않기로 한 소유자 원칙(2026-12-01)의 대가이고, 잘못된 칩은 생기지 않는다.
 - 결과 요약은 서버 문장 그대로라 길이·말투를 앱이 다듬지 못한다.
 - 반투명 흐림의 웹 성능과 실제 모양은 소유자 웹 검토에서만 확인된다.
 - CHAT-002 후속(`6c1ba05`·`d80b255`·`478303c`)은 `a5f3e15`에서 병합했고 줄 번호를 그 기준으로 다시 맞췄다. 그 뒤 CHAT-002가 또 바뀌면 run M1 첫 단계에서 다시 병합하고 맞춘다(plan §E R10).

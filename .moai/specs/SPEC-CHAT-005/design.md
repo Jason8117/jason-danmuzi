@@ -9,11 +9,11 @@
 | 층 | 파일 | 하는 일 |
 |---|---|---|
 | `kolbi_core` | `src/chat/chat_layout.dart`(새) | `chatThreadItems(entries)`: 하루 머리줄·시간 구분선·묶음 자리(첫·가운데·끝)·시각 표시 여부·시작 요약의 화면 자리를 계산한 표시 항목 목록. `chatTaskCardOf(task, now)`: 업무 카드 모델(단계, 제목, 번호, 지난 시간, 통화 시간, 결과 표지, 결과 문장) |
-| `kolbi_core` | `src/chat/chat_tokens.dart`(새) | `chatTokensFor(text)`: 전화번호·시각·금액 조각(시작·끝 위치, 종류, 보인 글자, 번호면 숫자만) |
+| `kolbi_core` | `src/chat/chat_entities.dart`(새) | `ChatEntity{kind, start, end, value}`와 `chatEntitiesFor(text, entities)`: 주어진 전화번호·시각·금액 구간을 다듬음(찾지 않음, §6) |
 | `kolbi_core` | `src/chat/chat_attachments.dart`(새), `chat_entries.dart`·`chat_retention.dart`(고침) | 첨부 값과 규칙(§11.4), 저장 종류 `UserAttachment`와 그 가리기 |
 | `kolbi_ui` | `src/widgets/chat_attachments.dart`(새) | `KolbiAttachmentTile`, `KolbiAttachmentStrip` |
 | `kolbi_ui` | `src/widgets/chat_chrome.dart`(새) | `KolbiChatTopBar`, `KolbiTypingDots`, `KolbiCallWave`, `KolbiJumpButton` |
-| `kolbi_ui` | `src/widgets/chat_text.dart`(새) | `KolbiLinkedText`: 글과 조각 목록을 받아 칩 글자로 그리고 누름을 알림 |
+| `kolbi_ui` | `src/widgets/chat_text.dart`(새) | `KolbiLinkedText`: 글과 구간 목록(`entities`)을 받아 칩 글자로 그리고 누름을 알림 |
 | `kolbi_ui` | `src/widgets/chat_bubble.dart`(고침) | 묶음 모양·시각·밝은 사용자 채움·점 세 개, 너비는 열 기준 |
 | `kolbi_ui` | `src/widgets/transcript_view.dart`(고침) | 선택 인자 `lineBuilder` 하나(없으면 지금과 같음) |
 | 앱 셸 | `app/lib/shell/chat_cards.dart`(고침) | 업무 카드 빌더에 `ChatTaskActions`(다시 걸기, 승인으로 가기, 칩 누름) 손잡이 |
@@ -282,35 +282,30 @@ SRV-001이 오면 같은 모델에 `approvalKind`·`approvalAmount`(승인 칩 �
 
 움직임: `AppMotion.medium`, `Curves.easeOut`, 동작 줄이기면 `jumpTo`(지금 `_toBottom`과 같음, `chat_thread.dart:83-97`). 처음 열 때는 맨 아래(지금 그대로). 보내기는 글만, 첨부만, 둘을 함께 보낸 경우 모두 맨 아래로 간다(REQ-009, 감사 S4).
 
-## 6. 칩 `chatTokensFor`
+## 6. 칩: 구조화된 개체 구간 `ChatEntity`
 
-### 6.1 규칙
+### 6.1 원칙(소유자 원칙 2026-12-01)
 
-| 종류 | 꼴 | 예 | 아님 |
-|---|---|---|---|
-| 전화번호 | 0으로 시작, 하이픈·공백·점 구분 2~3묶음, 숫자 9~11자리(02 지역번호 포함), 또는 1588·1577·1644·1600·1661·1899 + 4자리 | 010-1234-5678, 02-123-4567, 070 4413 9566, 1588-1234, 01012345678 | 13자리 이상 숫자 사슬(카드 번호 꼴), 날짜 2026-11-30, 금액 |
-| 시각 | (오전·오후·저녁·아침·밤)? + 1~12시 + (N분 또는 반)? / HH:MM(00~23:00~59) | 오후 2시 30분, 7시 반, 19:30 | "3시간", "12시간째" (뒤에 "간"), 1~2자리만 있고 "시"가 없는 수 |
-| 금액 | SPEC-CHAT-002의 금액 꼴(`approvalAmountFor`의 단일 금액 규칙)을 위치와 함께 모두 찾음 | 1만 원, 35,000원, 2만 5천 원 | 범위("1~2만 원"), 대략("약 1만 원"), 단위당("인당 1만 원") |
+> "AI 모델(Open AI, Claude, Google 등)을 사용하여 필요한 task 수행(의도확인, 엔티티 추출, 이미지/사진 확인 등)하고 최대한 AI가 잘하는 건 AI 모델을 사용하여 서비스 구성. 불필요한 복잡한 기능을 직접 구현하는 건 지양할 것"
 
-겹치면 앞에서 먼저 찾은 것, 같은 자리면 전화번호 > 금액 > 시각. 화면에 표시 가림된 카드 번호(`••••`)는 칩이 아니다.
+그래서 앱은 자유 글에서 전화번호·시각·금액을 스스로 찾지 않는다. 처음 계획한 기기 안 규칙 기반 찾기(`chatTokensFor`, 꼴 규칙 표와 예시 표 13줄, `approvalAmountFor` 내부 나누기)는 두지 않는다. 칩은 **구조화된 개체 구간**으로 주어진 곳에만 그린다.
 
-### 6.2 예시 표(시험 고정값)
-
-| # | 글 | 조각 |
+| 부분 | 자리 | 하는 일 |
 |---|---|---|
-| 1 | 070-4413-9566으로 전화할게요 | 번호 "070-4413-9566"(숫자 07044139566) |
-| 2 | 02-123-4567 | 번호 |
-| 3 | 연락처 뒷자리(2936)까지는 | 없음 |
-| 4 | 1588-1234 고객센터 | 번호 |
-| 5 | 금요일 오후 7시 반에 2명 | 시각 "오후 7시 반" |
-| 6 | 19:30에 만나요 | 시각 "19:30" |
-| 7 | 3시간 기다렸어요 | 없음 |
-| 8 | 예약금 1만 원 결제가 필요합니다 | 금액 "1만 원" |
-| 9 | 1~2만 원 정도예요 | 없음 |
-| 10 | 4111 1111 1111 1111 | 없음 |
-| 11 | 2026-11-30 오전 10시 | 시각 "오전 10시"(날짜는 아님) |
-| 12 | 010-1234-5678, 02-987-6543 | 번호 둘 |
-| 13 | 차량번호 222가7611 | 없음 |
+| `ChatEntity{kind, start, end, value}`, `ChatEntityKind {phone, time, amount}` | `packages/kolbi_core/lib/src/chat/chat_entities.dart` | 칩 하나: 글 안의 `[start, end)`와 칩이 쓰는 값(걸거나 복사할 번호, 복사할 시각·금액) |
+| `chatEntitiesFor(text, entities)` | 같은 파일 | 그릴 수 있는 구간만 시작 순으로 남김: 글 밖·빈 구간·앞 구간과 겹치는 구간·가린 카드 번호(`••••`)를 덮는 구간은 버림 |
+| `KolbiLinkedText(text, entities:, onTap:)` | `packages/kolbi_ui/lib/src/widgets/chat_text.dart` | 다듬은 구간을 칩 글자로 그림(§6.3). 구간을 찾지 않음 |
+| `chatEntitySourceProvider` | `app/lib/shell/chat_cards.dart` | 대화 글 한 조각의 구간 원천(`List<ChatEntity> Function(String)`). 지금은 언제나 빈 목록 |
+
+### 6.2 구간의 원천
+
+| 글 | 원천 | 지금 |
+|---|---|---|
+| 업무 카드의 번호(`ChatTaskCard.subtitle`) | 앱이 필드로 가진 값이라 번호 글 전체가 전화번호 구간(`task_status_card.dart`) | 칩 |
+| 비서 말풍선, 결과 요약 말풍선, 카드 안 통화 글 줄 | `chatEntitySourceProvider`, 나중에 SPEC-SRV-001의 서버 AI 추출 | 칩 없음(빈 목록) |
+| 사용자 말풍선, 가운데 요약, 업무 상세·통화 중 화면의 통화 글 | 구간을 받지 않음 | 칩 없음 |
+
+시험은 `chatEntitySourceProvider`를 덮어써 구간을 주입한다. SRV-001이 오면 서버가 내려 준 구간으로 이 원천만 바꾸고, 칩을 그리고 누르는 부분(§6.3)은 그대로 쓴다.
 
 ### 6.3 모양과 누름
 
@@ -323,7 +318,7 @@ SRV-001이 오면 같은 모델에 `approvalKind`·`approvalAmount`(승인 칩 �
 | 전화번호 | [복사](키 `chat-token-copy`) · [콜비에게 이 번호로 전화 부탁](키 `chat-token-call`) |
 | 시각·금액 | [복사] |
 
-[콜비에게 이 번호로 전화 부탁]: `PlanDraft(goal: '', phoneNumber: <보인 번호 그대로>)`로 확인 카드를 연다. `phoneNumber`가 `+82`로 시작하지 않으면 `formatPhone`은 그대로 보이고(`formatters.dart:13`), 서버가 접수할 때 정규화한다(확인 카드가 사용자가 친 번호를 다루는 방식과 같음, `confirm_card.dart:62-64`). 곳은 지금 규칙(`confirm_card.dart:51-53`)으로, 부탁할 일은 이 SPEC이 더하는 한 줄로 편집 상태로 열리고 [이대로 시작]은 채우기 전까지 꺼져 있다(`confirm_card.dart:70-76`).
+[복사]는 구간의 값(`ChatEntity.value`)을 복사한다. [콜비에게 이 번호로 전화 부탁]: `PlanDraft(goal: '', phoneNumber: <구간의 값>)`로 확인 카드를 연다. `phoneNumber`가 `+82`로 시작하지 않으면 `formatPhone`은 그대로 보이고(`formatters.dart:13`), 서버가 접수할 때 정규화한다(확인 카드가 사용자가 친 번호를 다루는 방식과 같음, `confirm_card.dart:62-64`). 곳은 지금 규칙(`confirm_card.dart:51-53`)으로, 부탁할 일은 이 SPEC이 더하는 한 줄로 편집 상태로 열리고 [이대로 시작]은 채우기 전까지 꺼져 있다(`confirm_card.dart:70-76`).
 
 확인 카드 한 줄(감사 S8): `_editing` 초기값(`confirm_card.dart:51-53`)에 `if (_draft.goal.isEmpty) _Field.goal`을 더한다. 접수에서 온 카드는 부탁할 일이 있으므로 지금과 같고, 전화 단추·칩으로 연 빈 카드만 부탁할 일 입력칸이 바로 보인다. 다른 줄은 고치지 않는다.
 

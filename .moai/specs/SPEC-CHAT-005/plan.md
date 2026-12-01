@@ -40,15 +40,16 @@
 - `kolbi_core`에 `chatTaskCardOf(task, now)`(design §4.1). 카드는 이 모델만 읽는다.
 - `ChatTaskStatusCard`: 머리줄(아이콘 칸, 제목, 번호, `StatusChip`, 통화 중 파형·지난 시간), 단계 한 줄(준비 중), 결과 줄(끝남), 카드 안 통화 글 창(`ChatCallTranscript`를 카드 `Card` 안으로 옮김 — 키 `chat-live-{ID}`는 그대로이지만 이제 `chat-task-{ID}`의 자손), 단추 줄([전체 보기]·[통화 끊기] / [승인하러 가기] / [다시 걸기]·[자세히 보기]). 카드 아래 결과 말풍선.
 - 1초 시계는 `live`이고 `connectedAt`이 있을 때만 `Timer.periodic`이고, 매 틱에 `clockProvider`를 다시 읽어 지난 시간을 계산한다(새 시험은 흐르는 시계를 넘김, 감사 N5), 아니면 없음(시험의 `pumpAndSettle`이 끝나지 않는 일을 막음 — 기존 시험이 통화 중 카드에서 `settle`을 쓰는지 M4 시작 때 확인하고, 쓰면 시계를 `TickerMode`/`AnimationController` 기반으로 바꿈, 위험 표 R3).
-- 등록부 `ChatCardRegistry.taskStatus`의 서명을 `(context, entry, ChatTaskActions actions)`로 넓히고, `ChatTaskActions`는 셸이 만든다: `redial(PlanDraft)`(대화 제어기 `openConfirm`), `goToApproval(taskId, approvalId)`(초점 + 강조), `onToken(ChatToken)`(칩 시트), `isChatApproval(taskId)`(대화 승인 대기열에 있는지), `onHungUp`(지금 것).
+- 등록부 `ChatCardRegistry.taskStatus`의 서명을 `(context, entry, ChatTaskActions actions)`로 넓히고, `ChatTaskActions`는 셸이 만든다: `redial(PlanDraft)`(대화 제어기 `openConfirm`), `goToApproval(taskId, approvalId)`(초점 + 강조), `onEntity(ChatEntity)`(칩 시트), `entitiesFor(text)`(구간 원천 `chatEntitySourceProvider`), `isChatApproval(taskId)`(대화 승인 대기열에 있는지), `onHungUp`(지금 것).
 - 승인 카드 머리줄 누름: `ChatApprovalCard`에 선택 인자 `onShowTask`(기본 null이면 지금과 같음). 업무 카드 위치는 `ChatThread`가 업무 ID → `GlobalKey` 지도로 기억한다(`GlobalObjectKey`는 같은 글자의 새 문자열을 못 찾으므로 쓰지 않음). 키의 `currentContext`가 있으면 `ensureVisible`, 없으면(지연 생성으로 화면 밖 카드가 아직 없음) 표시 순번 비율로 대략 위치에 `jumpTo`한 뒤 다음 프레임에 `ensureVisible`(감사 N4).
 - [승인하러 가기]의 초점: `ChatApprovalCard`가 자기 바깥 묶음을 `Focus(key: chat-approval-focus)`로 감싸고 `ChatApprovalLink.highlight()`가 그 노드에 `requestFocus()`. 지키는 `approval_card.dart` 안 단추에는 초점을 주지 않는다. 화면 낭독기에는 지금의 `_onQueue` 단호 알림(머리가 바뀌고 아직 알리지 않은 승인이면 한 번)을 그대로 쓴다(감사 S9). 머리가 바뀌면 `build`의 `_syncSettle()`(`assistant_screen.dart:686-690`, `:162-179`)이 2초 시계를 새 머리로 다시 시작한다. 다만 말 승인은 대기열이 하나일 때만 되므로(`spokenApproveGate`의 첫 조건, `chat_approval.dart:186`, CHAT-002 그대로) 승인이 둘인 동안은 몇 초 뒤든 `tooMany`이고, 2초 문이 실제로 드러나는 것은 다른 승인이 끝나 대기열이 하나가 된 경우다. 그때 2초는 누른 때부터 세며, 대기열이 줄어도 머리가 그대로면 다시 시작하지 않는다(감사 2차 M2, 시험 §D 13행).
 - 통화 끝 알림: `_AssistantScreenState`가 `callsControllerProvider`를 듣고, 대화 업무(`ChatTaskStatus` 항목의 업무 ID) 가운데 이전 스냅숏에서 `live`이던 것이 끝나면 한 번 알림. 처음 열 때 이미 끝난 업무 ID는 미리 넣는다.
 
 ### A.6 칩 (REQ-018, REQ-019, OD-7)
 
-- `kolbi_core`의 `chatTokensFor`(design §6). 금액은 `approvalAmountFor`의 단일 금액 판정을 조각 단위로 돌려 쓰도록 내부 함수를 나눈다(공개 함수 `approvalAmountFor`의 결과는 그대로, CHAT-002 예시 표 26줄 그대로 통과).
-- `KolbiLinkedText(text, tokens, onTap)`. 비서 말풍선·결과 말풍선·카드 안 통화 글(`TranscriptView(lineBuilder:)`)에 쓴다. 사용자 말풍선과 가운데 요약에는 쓰지 않는다.
+- (0.1.5 고침, 소유자 원칙 2026-12-01) 기기 안 찾기 함수는 두지 않는다. `kolbi_core`에 구조화된 개체 구간 `ChatEntity{kind, start, end, value}`와 구간 다듬기 `chatEntitiesFor`(design §6)를 둔다. `chat_approval.dart`는 고치지 않는다(CHAT-002 예시 표 26줄 그대로 통과).
+- 구간의 원천은 셸의 `chatEntitySourceProvider`(지금은 빈 목록, 자유 글 구간은 SPEC-SRV-001의 서버 AI 추출). 업무 카드의 번호는 앱이 가진 필드라 번호 글 전체를 구간으로 넘긴다.
+- `KolbiLinkedText(text, entities:, onTap:)`. 비서 말풍선·결과 말풍선·카드 안 통화 글(`TranscriptView(lineBuilder:)`)에 쓴다. 사용자 말풍선과 가운데 요약에는 쓰지 않는다.
 - 칩 시트는 비서 기능의 새 파일 `chat_menus.dart`(항목 메뉴·[+] 시트·메뉴 알약 시트·칩 시트·연결 시트를 한 곳에).
 
 ### A.7 넓은 화면·접근성 (REQ-021, REQ-022)
@@ -78,19 +79,20 @@
 
 0.1.0의 합계 "24개(새 9 + 고침 15)"는 새 파일을 하나 덜 센 것이었다(실제 새 10 + 고침 15 = 25). 0.1.1은 첨부·연결로 13개를 더해 38개였다. 0.1.2는 고칠 파일 셋을 더해 41개다: `app/test/chat_countdown_test.dart`(감사 M1), `confirm_card.dart`(감사 S8), `AndroidManifest.xml`(감사 S10).
 
-### B.1 `kolbi_core` (10)
+0.1.5(소유자 원칙 2026-12-01)는 `chat_tokens.dart`·`chat_tokens_test.dart`를 `chat_entities.dart`·`chat_entities_test.dart`로 바꾸고 `chat_approval.dart`를 범위에서 빼 40개다.
+
+### B.1 `kolbi_core` (9)
 
 | 파일 | 새/고침 | 무엇 |
 |---|---|---|
 | `packages/kolbi_core/lib/src/chat/chat_layout.dart` | 새 | `chatThreadItems`, `ChatThreadItem` 종류, `chatTaskCardOf`, `ChatTaskCard` |
-| `packages/kolbi_core/lib/src/chat/chat_tokens.dart` | 새 | `chatTokensFor`, `ChatToken`, `ChatTokenKind` |
+| `packages/kolbi_core/lib/src/chat/chat_entities.dart` | 새 | `ChatEntity`, `ChatEntityKind`, `chatEntitiesFor`(구간 다듬기, 찾지 않음) |
 | `packages/kolbi_core/lib/src/chat/chat_attachments.dart` | 새 | `ChatAttachment`, `AttachmentKind`, 종류 판정, 크기 한도(한 개·한 번 합계 200MB), 크기 글자("3.4MB"), 남길 파일·지울 파일 계산(보호 집합·가장 새 첨부 항목 제외, 500MB, 오래된 것부터), 파일 이름 꼴 검사, 쓰는 쪽 확장자 다듬기 |
 | `packages/kolbi_core/lib/src/chat/chat_entries.dart` | 고침 | 저장 종류 `UserAttachment`(kind `userAttachment`, 스키마 1)와 읽기(`file`·`kind`·`size` 검사, 어긋나면 항목 버림) |
 | `packages/kolbi_core/lib/src/chat/chat_retention.dart` | 고침 | `sanitizeForStorage`의 `UserAttachment` 경우(이름 가리기·자르기) |
-| `packages/kolbi_core/lib/src/chat/chat_approval.dart` | 고침 | 금액 판정 내부를 조각 단위로 나눔(공개 동작 그대로) |
 | `packages/kolbi_core/lib/kolbi_core.dart` | 고침 | 내보내기 셋 |
 | `packages/kolbi_core/test/chat_layout_test.dart` | 새 | design §3.4 표 10줄, §4.1 모델 표 |
-| `packages/kolbi_core/test/chat_tokens_test.dart` | 새 | design §6.2 표 13줄 |
+| `packages/kolbi_core/test/chat_entities_test.dart` | 새 | 구간 다듬기(순서, 글 밖·빈 구간·겹침, 가린 카드 번호, 빈 목록) |
 | `packages/kolbi_core/test/chat_attachments_test.dart` | 새 | design §11.4 표 20줄, `UserAttachment` 왕복·가리기·읽을 때 검사, 모르는 종류 건너뛰기 그대로 |
 
 ### B.2 `kolbi_ui` (7)
@@ -209,7 +211,7 @@
 |---|---|---|---|
 | 1 | 표시 항목 예시 표 10줄 | `kolbi_core/test/chat_layout_test.dart` | AC-005, AC-006 |
 | 2 | 업무 카드 모델(단계·지난 시간·통화 시간·결과 표지·결과 문장) | 같은 파일 | AC-011, AC-014, AC-016 |
-| 3 | 칩 찾기 예시 표 13줄, CHAT-002 금액 표 그대로 | `chat_tokens_test.dart`, 기존 `chat_approval_rules_test.dart` | AC-018 |
+| 3 | 칩 구간 다듬기, CHAT-002 금액 표 그대로 | `chat_entities_test.dart`, 기존 `chat_approval_rules_test.dart` | AC-018 |
 | 4 | 새 부품: 위 막대 고대비/일반, 점·파형 동작 줄이기, 맨 아래 단추 이름, 대비 | `kolbi_ui/test/chat_chrome_test.dart` | AC-001, AC-007, AC-021 |
 | 5 | 위 막대 키·알약 상태, 첫 화면 앱 막대 그대로 | `app/test/chat_design_test.dart` | AC-001 |
 | 6 | 끝 단추 전환, 전화 단추 → 빈 확인 카드, 요청 0개, 보내는 중 거절 | 같은 파일 | AC-002, AC-003 |
@@ -249,7 +251,7 @@
 | R4 | 카드 안으로 통화 글을 옮기며 `find.descendant(of: chat-task-…, matching: find.text('통화 중'))`이 둘을 찾음 | 통화 글 줄에는 상태 글자가 없음(시험 줄은 "줄 N"). 카드 안 다른 글에 상태 글자를 쓰지 않음(design §4.2) |
 | R5 | 스크롤 규칙 변경으로 "보낸 뒤 맨 아래" 시험과 기존 대기 카드 시험이 흔들림 | 사용자 말은 무조건 맨 아래, 그 밖은 직전 `_atBottom`. 처음 열 때 맨 아래(지금 그대로) |
 | R6 | `ChatCardRegistry.taskStatus` 서명 변경이 다른 곳을 깸 | 이 빌더를 부르는 곳은 `assistant_screen.dart:802-803` 하나이고, `ChatCardRegistry(`·`ChatThread(`·`ChatInputArea(`를 직접 만드는 시험은 없음(계획 단계에서 `app/lib`·`app/test` 검색으로 확인, 만드는 곳은 `chat_cards.dart:217`, `assistant_screen.dart:796`, `:812`뿐) |
-| R7 | 칩 찾기의 잘못된 번호(차량번호·연락처 뒷자리) | 규칙을 좁게(design §6.1), 예시 표에 아닌 꼴을 고정 |
+| R7 | 자유 글의 칩이 SRV-001 전에는 없음 | 소유자 원칙(2026-12-01)에 따른 선택. 기기 안 찾기가 없으므로 잘못된 칩(차량번호·연락처 뒷자리)도 없음. 구간 원천 하나만 바꾸면 되게 둠 |
 | R8 | 결과 요약 말풍선이 매우 김 | 지금은 다 보임(엣지 케이스에 적음). 소유자 웹 검토에서 접기가 필요하면 후속 |
 | R9 | 웹에서 `BackdropFilter` 비용 | 막대 높이만큼의 영역에만, 고대비면 없음. 소유자 웹 검토에서 확인 |
 | R10 | CHAT-002 후속 커밋이 이 계획 뒤에 생김 | 0.1.2에서 `feat/SPEC-CHAT-002`의 `478303c`까지를 병합(`a5f3e15`)하고 줄 번호와 diff 기준을 그 커밋으로 다시 맞춤. 병합한 `6c1ba05`의 `closeWhileSending` 시험은 `assistant-close`를 누르므로 위 막대로 옮겨도 키가 같아 통과해야 하고, `_onApprovalDecided`는 이 계획이 고치지 않는 곳. 그 뒤 또 바뀌면 run M1 첫 단계에서 다시 병합 |
