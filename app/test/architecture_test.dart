@@ -343,4 +343,85 @@ void main() {
     expect(gradle, contains('isCoreLibraryDesugaringEnabled = true'));
     expect(gradle, contains('desugar_jdk_libs:2.1.4'));
   });
+
+  // SPEC-CHAT-005 AC-023 / REQ-023 (OD-3): the picker packages sit behind the assistant's attachment port.
+  test('the picker packages stay inside the assistant attachments folder', () {
+    final found = <String>[
+      for (final file in [
+        ...dartFiles('lib'),
+        ...dartFiles('../packages/kolbi_ui/lib'),
+        ...dartFiles('../packages/kolbi_core/lib'),
+      ])
+        for (final uri in directiveUris(file))
+          if (uri.startsWith('package:image_picker') ||
+              uri.startsWith('package:file_picker'))
+            file,
+    ];
+    expect(
+      found,
+      isNotEmpty,
+      reason: 'the picker adapter imports the packages',
+    );
+    expect(
+      found.where((f) => !f.startsWith('lib/features/assistant/attachments/')),
+      isEmpty,
+    );
+  });
+
+  test('path_provider stays inside the attachment file store', () {
+    final found = <String>[
+      for (final file in [
+        ...dartFiles('lib'),
+        ...dartFiles('../packages/kolbi_ui/lib'),
+        ...dartFiles('../packages/kolbi_core/lib'),
+      ])
+        for (final uri in directiveUris(file))
+          if (uri.startsWith('package:path_provider')) file,
+    ];
+    expect(found, ['lib/core/chat/attachment_files.dart']);
+  });
+
+  // Form A: file_picker 13.4.1 picks through the system document picker (android_file_picker 2.2.2 declares
+  // no storage permission and never asks), so READ_EXTERNAL_STORAGE is removed on every Android version.
+  test('platform files: photo and camera sentences; camera and media permissions removed (form A)', () {
+    final plist = File('ios/Runner/Info.plist').readAsStringSync();
+    for (final key in [
+      'NSPhotoLibraryUsageDescription',
+      'NSCameraUsageDescription',
+    ]) {
+      expect(plist, contains('<key>$key</key>'), reason: key);
+    }
+    final manifest = File('android/app/src/main/AndroidManifest.xml')
+        .readAsStringSync();
+    expect(
+      manifest,
+      contains('xmlns:tools="http://schemas.android.com/tools"'),
+    );
+    final permissions = RegExp(r'<uses-permission[^>]*>')
+        .allMatches(manifest)
+        .map((m) => m[0]!)
+        .toList();
+    for (final p in permissions) {
+      if (p.contains('CAMERA') || p.contains('READ_MEDIA_')) {
+        expect(p, contains('tools:node="remove"'), reason: p);
+      }
+    }
+    for (final name in ['CAMERA', 'READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO']) {
+      expect(
+        permissions.where(
+          (p) =>
+              p.contains('android.permission.$name"') &&
+              p.contains('tools:node="remove"'),
+        ),
+        hasLength(1),
+        reason: name,
+      );
+    }
+    final storage = permissions
+        .where((p) => p.contains('READ_EXTERNAL_STORAGE'))
+        .toList();
+    expect(storage, hasLength(1));
+    expect(storage.single, contains('tools:node="remove"'));
+    expect(storage.single, isNot(contains('maxSdkVersion')));
+  });
 }

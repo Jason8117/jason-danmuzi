@@ -30,6 +30,13 @@ export 'src/widgets/common.dart'
         runWithFeedback,
         describeError;
 export 'src/widgets/briefing_card.dart' show KolbiBriefingCard;
+export 'src/widgets/chat_attachments.dart'
+    show
+        kAttachmentNotice,
+        KolbiAttachmentView,
+        KolbiAttachmentTile,
+        KolbiAttachmentStrip,
+        KolbiAttachmentBubble;
 export 'src/widgets/chat_bubble.dart' show KolbiChatBubble, KolbiChatNote;
 export 'src/widgets/chat_card.dart' show KolbiChatCard;
 export 'src/widgets/chat_chrome.dart'

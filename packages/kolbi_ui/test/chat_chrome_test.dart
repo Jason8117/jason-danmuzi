@@ -421,4 +421,92 @@ void main() {
       },
     );
   });
+
+  group('attachment tiles and the preview strip (AC-021, AC-024)', () {
+    const views = [
+      KolbiAttachmentView(
+        kind: AttachmentKind.image,
+        name: 'IMG_1.jpg',
+        size: '1.2MB',
+      ),
+      KolbiAttachmentView(
+        kind: AttachmentKind.video,
+        name: 'v.mp4',
+        size: '5MB',
+      ),
+      KolbiAttachmentView(
+        kind: AttachmentKind.file,
+        name: '견적서.pdf',
+        size: '3.4MB',
+      ),
+    ];
+
+    testWidgets('the strip: one row, named remove buttons of 48, guidelines', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final removed = <int>[];
+      for (final (size, scale) in [
+        (const Size(390, 844), 1.0),
+        (const Size(360, 640), 2.0),
+      ]) {
+        await pumpFrame(
+          tester,
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: KolbiAttachmentStrip(
+              items: [...views, for (var i = 0; i < 7; i++) views.first],
+              onRemove: removed.add,
+            ),
+          ),
+          size: size,
+          textScale: scale,
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.text('견적서.pdf · 3.4MB'), findsOneWidget);
+        expect(find.text('AI는 아직 첨부를 읽지 못해요'), findsOneWidget);
+        expect(find.bySemanticsLabel('v.mp4 빼기'), findsOneWidget);
+        final remove = find.byKey(const Key('chat-attach-remove-1'));
+        expect(tester.getSize(remove).height, greaterThanOrEqualTo(48));
+        await meetsAll(tester, reason: '$size');
+      }
+      await tester.tap(find.byKey(const Key('chat-attach-remove-1')));
+      expect(removed, [1]);
+      handle.dispose();
+    });
+
+    testWidgets(
+      'the bubble: images, a file row, the missing state and the notice',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        await pumpFrame(
+          tester,
+          const KolbiAttachmentBubble(
+            items: [
+              KolbiAttachmentView(
+                kind: AttachmentKind.image,
+                name: 'a.jpg',
+                size: '1.2MB',
+                missing: true,
+              ),
+              KolbiAttachmentView(
+                kind: AttachmentKind.file,
+                name: '견적서.pdf',
+                size: '3.4MB',
+              ),
+            ],
+          ),
+        );
+        expect(find.text('견적서.pdf · 3.4MB'), findsOneWidget);
+        expect(find.text('파일이 이 기기에 없어요'), findsOneWidget);
+        expect(find.text('AI는 아직 첨부를 읽지 못해요'), findsOneWidget);
+        expect(
+          find.bySemanticsLabel(RegExp('^첨부 2개: 사진 1개, 견적서.pdf 3.4MB')),
+          findsOneWidget,
+        );
+        await meetsAll(tester);
+        handle.dispose();
+      },
+    );
+  });
 }

@@ -62,7 +62,7 @@ String chatClockLabel(DateTime time) {
 }
 
 ChatSide _sideOf(StoredChatEntry entry) => switch (entry) {
-  UserSaid() => ChatSide.right,
+  UserSaid() || UserAttachment() => ChatSide.right,
   AssistantSaid() => ChatSide.left,
   Summary(template: SummaryKind.started) => ChatSide.left,
   Summary() => ChatSide.center,

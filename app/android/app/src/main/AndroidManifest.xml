@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- SPEC-ASSIST-001: dictation through the device speech recognizer. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
@@ -7,6 +8,14 @@
     <!-- SPEC-ROUTINE-001: reminders are scheduled again after a reboot or an app update. No exact-alarm
          permission: reminders are roughly on time (OD-2). POST_NOTIFICATIONS comes from the plugin. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- SPEC-CHAT-005 (OD-3): attachments use the system photo picker, the camera intent and the document
+         picker, none of which needs these; removed even if a plugin adds them (a declared CAMERA would make
+         the camera intent ask for it). file_picker 13.4.1 never asks for storage on Android 12 and below
+         either (form A). -->
+    <uses-permission android:name="android.permission.CAMERA" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
     <application
         android:label="CallMate"
         android:name="${applicationName}"

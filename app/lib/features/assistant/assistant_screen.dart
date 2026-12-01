@@ -20,6 +20,8 @@ import '../../shell/request_intake.dart';
 import '../../shell/routine_feed.dart';
 import '../../shell/server_info.dart';
 import 'assistant_controller.dart';
+import '../../core/chat/attachment_files.dart';
+import 'attachments/attachment_picker.dart';
 import 'chat_menus.dart';
 import 'chat_thread.dart';
 import 'conversation.dart';
@@ -98,6 +100,13 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
 
   bool get _canSend => !_sending && _input.text.trim().length >= 2;
 
+  /// SPEC-CHAT-005 REQ-024: attachments picked and not sent yet (screen only; dropped on close).
+  final _picked = <PickedAttachment>[];
+
+  /// Held from the start: a close cleans up after `dispose`, where `ref` is gone (audit 3 N3).
+  late final AttachmentPicker _picker;
+  late final AttachmentFileStore _files;
+
   static const _interpretingText = '부탁을 살펴보고 있어요. 끝나면 다시 말씀해 주세요';
 
   ConversationController get _chat => ref.read(conversationProvider.notifier);
@@ -111,6 +120,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _picker = ref.read(attachmentPickerProvider);
+    _picker.openScreens += 1;
+    _files = ref.read(attachmentFileStoreProvider);
     _controller = AssistantController(
       recognizer: ref.read(speechRecognizerProvider),
       memory: ref.read(assistantMemoryProvider),
@@ -438,6 +450,18 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
 
   @override
   void dispose() {
+    // SPEC-CHAT-005 design.md §11.1: unsent picks go; the plugins' copies are cleaned once the file store is
+    // idle (a copy in flight keeps its source) and only when no assistant screen is open again by then.
+    final picker = _picker;
+    picker.openScreens -= 1;
+    final files = _files;
+    final leftover = List.of(_picked);
+    _picked.clear();
+    unawaited(() async {
+      await files.discardPicked(leftover);
+      await files.whenIdle();
+      if (picker.openScreens == 0) await picker.clearTemporaryFiles();
+    }());
     _settleTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
@@ -724,7 +748,104 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   /// SPEC-CHAT-005 REQ-004: the [+] sheet. Opening it is a route over the assistant, so a countdown pauses.
   Future<void> _openPlus() async {
     _handle?.pause();
-    await showChatPlusSheet(context, canUseCamera: false);
+    final action = await showChatPlusSheet(
+      context,
+      canUseCamera: _picker.canUseCamera,
+    );
+    if (!mounted) return;
+    switch (action) {
+      case ChatPlusAction.media:
+        await _pick(_picker.pickMedia);
+      case ChatPlusAction.camera:
+        await _pick(_picker.takePhoto);
+      case ChatPlusAction.file:
+        await _pick(_picker.pickFiles);
+      case ChatPlusAction.connections:
+        await showChatConnectionsSheet(
+          context,
+          ref.read(chatLocationPortProvider),
+        );
+      case null:
+        break;
+    }
+  }
+
+  /// A picking sentence shown above the input (not a snack bar over it) until the next pick or send.
+  String? _attachNotice;
+
+  void _tell(String text) {
+    setState(() => _attachNotice = text);
+    SemanticsService.sendAnnouncement(
+      View.of(context),
+      text,
+      TextDirection.ltr,
+      assertiveness: Assertiveness.polite,
+    );
+  }
+
+  // @MX:NOTE: [AUTO] design.md §11.4: one at a time against the caps (10 items, 200MB in all, video 100MB, file
+  // and image 20MB); what does not fit is left out with one sentence and its plugin copy is discarded.
+  Future<void> _pick(Future<AttachmentPick> Function() pick) async {
+    final result = await pick();
+    if (!mounted) return;
+    setState(() => _attachNotice = null);
+    switch (result) {
+      case AttachmentCancelled():
+        return;
+      case AttachmentDenied(:final text):
+        _tell(text);
+        return;
+      case AttachmentPicked(:final items):
+        final messages = <String>[];
+        final dropped = <PickedAttachment>[];
+        var total = _picked.fold<int>(0, (sum, p) => sum + p.size);
+        final added = <PickedAttachment>[];
+        for (final item in items) {
+          final cap = attachmentCapFor(item.kind, item.size);
+          if (cap != null) {
+            dropped.add(item);
+            messages.add('${item.name}은 너무 커서 붙이지 못했어요 (최대 ${cap}MB)');
+            continue;
+          }
+          final refusal = attachmentRefusal(
+            count: _picked.length + added.length,
+            total: total,
+            adding: item.size,
+          );
+          if (refusal != null) {
+            dropped.add(item);
+            if (!messages.contains(refusal.text)) messages.add(refusal.text);
+            continue;
+          }
+          added.add(item);
+          total += item.size;
+        }
+        setState(() => _picked.addAll(added));
+        if (dropped.isNotEmpty) unawaited(_files.discardPicked(dropped));
+        if (messages.isNotEmpty) _tell(messages.join('\n'));
+    }
+  }
+
+  /// [빼기] on the preview strip.
+  void _removePicked(int index) {
+    final item = _picked[index];
+    setState(() => _picked.removeAt(index));
+    unawaited(_files.discardPicked([item]));
+  }
+
+  /// The end button: attachments first (to this device only), then the words on their usual path.
+  Future<void> _send() async {
+    final text = _input.text.trim();
+    final picked = List.of(_picked);
+    if (picked.isNotEmpty) {
+      setState(() {
+        _picked.clear();
+        _attachNotice = null;
+      });
+      await _chat.addAttachments(picked);
+      if (!mounted) return;
+    }
+    if (text.length >= 2 && !_sending) _submit(text);
   }
 
   /// SPEC-CHAT-005 REQ-003: the call button opens an empty confirm card; nothing is said or sent.
@@ -938,6 +1059,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         notices: [
           if (state.notice case final notice?)
             Text(notice, textAlign: TextAlign.center),
+          if (_attachNotice case final notice?)
+            Text(
+              notice,
+              key: const Key('chat-attach-notice'),
+              textAlign: TextAlign.center,
+            ),
           if (state.phase == AssistantPhase.consent)
             MicConsentSheet(
               onContinue: _controller.acceptConsent,
@@ -958,9 +1085,27 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         ],
         sending: _sending,
         onChanged: _inputChanged,
-        onSend: _canSend ? _sendTyped : null,
+        onSend: _canSend || (_picked.isNotEmpty && !_sending) ? _send : null,
         onMic: _mic,
+        hasAttachments: _picked.isNotEmpty,
+        above: _picked.isEmpty
+            ? null
+            : KolbiAttachmentStrip(
+                key: const Key('chat-attach-preview'),
+                tight: tight,
+                items: [
+                  for (final p in _picked)
+                    KolbiAttachmentView(
+                      kind: p.kind,
+                      name: p.name,
+                      size: attachmentSizeLabel(p.size),
+                      bytes: p.kind == AttachmentKind.image ? p.bytes : null,
+                    ),
+                ],
+                onRemove: _removePicked,
+              ),
       ),
+      files: _files,
     );
   }
 

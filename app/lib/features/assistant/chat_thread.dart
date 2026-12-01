@@ -1,10 +1,12 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/chat/attachment_files.dart';
 import 'chat_menus.dart';
 import 'conversation.dart';
 
@@ -18,7 +20,8 @@ String? pendingHeader(PendingEntry entry) => switch (entry) {
 };
 
 /// The entry kinds the user produced: sending one always scrolls to the bottom (SPEC-CHAT-005 design.md §5).
-bool _isUserSide(StoredChatEntry entry) => entry is UserSaid;
+bool _isUserSide(StoredChatEntry entry) =>
+    entry is UserSaid || entry is UserAttachment;
 
 /// The entry kinds counted as new messages while scrolled up.
 bool _isAssistantSide(StoredChatEntry entry) =>
@@ -29,7 +32,7 @@ String? _copyText(StoredChatEntry entry) => switch (entry) {
   UserSaid(:final text) => text,
   AssistantSaid(:final text) => text,
   Summary(:final text) => text,
-  ChatTaskStatus() => null,
+  ChatTaskStatus() || UserAttachment() => null,
 };
 
 /// Lets the screen bring a task's card into view (SPEC-CHAT-005 design.md §4.5); the thread attaches itself.
@@ -65,6 +68,7 @@ class ChatThread extends StatefulWidget {
     this.scroller,
     this.entitiesFor,
     this.onEntity,
+    this.files,
   });
 
   final ConversationState state;
@@ -91,6 +95,9 @@ class ChatThread extends StatefulWidget {
   final Widget? Function(StoredChatEntry entry)? afterEntry;
 
   final ChatThreadScroller? scroller;
+
+  /// Where attachment bubbles read their files; without it they show as not on this device.
+  final AttachmentFileStore? files;
 
   /// Chip spans for an assistant line (REQ-018); none when null.
   final List<ChatEntity> Function(String text)? entitiesFor;
@@ -288,6 +295,12 @@ class _ChatThreadState extends State<ChatThread> {
       Summary(template: SummaryKind.started, :final text) =>
         KolbiChatBubble.assistant(text, group: item.group, time: item.time),
       Summary(:final text) => KolbiChatNote(text),
+      UserAttachment() => ChatAttachmentEntry(
+        key: Key('chat-attachment-${entry.id}'),
+        entry: entry,
+        files: widget.files,
+        time: item.time,
+      ),
       ChatTaskStatus() => KeyedSubtree(
         key: _taskKeys.putIfAbsent(entry.id, GlobalKey.new),
         child: widget.taskStatus(context, entry),
@@ -816,4 +829,72 @@ class ChatInputArea extends StatelessWidget {
       ),
     );
   }
+}
+
+/// SPEC-CHAT-005 design.md §11.2: the user's attachment bubble, reading its files from this device's store.
+class ChatAttachmentEntry extends StatefulWidget {
+  const ChatAttachmentEntry({
+    super.key,
+    required this.entry,
+    required this.files,
+    this.time,
+  });
+
+  final UserAttachment entry;
+  final AttachmentFileStore? files;
+  final String? time;
+
+  @override
+  State<ChatAttachmentEntry> createState() => _ChatAttachmentEntryState();
+}
+
+class _ChatAttachmentEntryState extends State<ChatAttachmentEntry> {
+  late Future<List<KolbiAttachmentView>> _views = _load();
+
+  @override
+  void didUpdateWidget(ChatAttachmentEntry oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.entry != widget.entry || oldWidget.files != widget.files) {
+      _views = _load();
+    }
+  }
+
+  KolbiAttachmentView _view(
+    ChatAttachment i, {
+    bool missing = false,
+    Uint8List? bytes,
+  }) => KolbiAttachmentView(
+    kind: i.kind,
+    name: i.name,
+    size: attachmentSizeLabel(i.size),
+    bytes: bytes,
+    missing: missing,
+  );
+
+  Future<List<KolbiAttachmentView>> _load() async {
+    final files = widget.files;
+    return [
+      for (final i in widget.entry.items)
+        if (files == null || !await files.exists(i.file))
+          _view(i, missing: true)
+        else
+          _view(
+            i,
+            bytes: i.kind == AttachmentKind.image
+                ? await files.open(i.file)
+                : null,
+          ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      FutureBuilder<List<KolbiAttachmentView>>(
+        future: _views,
+        builder: (context, snapshot) => KolbiAttachmentBubble(
+          items:
+              snapshot.data ?? [for (final i in widget.entry.items) _view(i)],
+          time: widget.time,
+        ),
+      );
 }
