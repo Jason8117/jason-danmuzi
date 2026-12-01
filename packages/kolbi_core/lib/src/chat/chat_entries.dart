@@ -150,6 +150,12 @@ enum SummaryKind {
 
   /// The only template with a place name: the target of the task that was actually created.
   started,
+
+  /// SPEC-CHAT-002 REQ-003, REQ-004, REQ-009: in-call answers and hang-up, never with a name or the question.
+  approvalApproved,
+  approvalRejected,
+  approvalExpired,
+  hungUp,
 }
 
 /// A fixed-template line. Only [SummaryKind.started] carries a name, so a place that was merely shown or
@@ -183,6 +189,10 @@ final class Summary extends StoredChatEntry {
     SummaryKind.toPlaceList => '장소 목록 화면에서 이어 가요',
     SummaryKind.profileSaved => '이름을 저장했어요',
     SummaryKind.started => '$targetName에 전화를 시작했어요',
+    SummaryKind.approvalApproved => '승인 요청에 답했어요(승인)',
+    SummaryKind.approvalRejected => '승인 요청에 답했어요(거절)',
+    SummaryKind.approvalExpired => '승인 요청에 답하지 않아 거절됐어요',
+    SummaryKind.hungUp => '통화를 끊었어요',
   };
 
   @override

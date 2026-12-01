@@ -27,6 +27,7 @@ class ChatThread extends StatefulWidget {
     required this.now,
     required this.onDelete,
     required this.onDeleteDay,
+    this.afterEntry,
   });
 
   final ConversationState state;
@@ -42,6 +43,10 @@ class ChatThread extends StatefulWidget {
 
   /// SPEC-CHAT-004 REQ-012: [이 날짜 지우기] on a day header; [day] is a Seoul day ([chatDayOf]).
   final void Function(DateTime day) onDeleteDay;
+
+  /// SPEC-CHAT-002 REQ-005: a line drawn right under a history entry (a spoken approval's read-back); null
+  /// draws nothing extra.
+  final Widget? Function(StoredChatEntry entry)? afterEntry;
 
   @override
   State<ChatThread> createState() => _ChatThreadState();
@@ -133,6 +138,7 @@ class _ChatThreadState extends State<ChatThread> {
                         ChatTaskStatus() => widget.taskStatus(context, entry),
                       },
                     ),
+                    ?widget.afterEntry?.call(entry),
                   ],
                   if (state.working case final working?)
                     KolbiChatBubble.working(working.text),
@@ -152,7 +158,10 @@ class _ChatThreadState extends State<ChatThread> {
                 if (widget.pendingCard case final card?)
                   Flexible(
                     key: const Key('chat-pending-slot'),
+                    // Only as tall as the card, so it sits on the input row (owner web review 2026-11-30:
+                    // without it the Align filled the slot and drew the card at its top).
                     child: ResponsiveBody(
+                      shrinkHeight: true,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: AppSpace.md,
@@ -310,7 +319,10 @@ class ChatInputArea extends StatelessWidget {
   });
 
   final TextEditingController input;
-  final String statusLabel;
+
+  /// The status chip's words; null while nothing is going on, so only the orb shows (owner decision
+  /// 2026-11-30).
+  final String? statusLabel;
   final Widget orb;
   final bool listening;
   final String words;
@@ -351,12 +363,13 @@ class ChatInputArea extends StatelessWidget {
                 children: [
                   SizedBox(width: 24, height: 24, child: orb),
                   const SizedBox(width: AppSpace.sm),
-                  Flexible(
-                    child: Chip(
-                      key: const Key('assistant-status-chip'),
-                      label: Text(statusLabel),
+                  if (statusLabel case final label?)
+                    Flexible(
+                      child: Chip(
+                        key: const Key('assistant-status-chip'),
+                        label: Text(label),
+                      ),
                     ),
-                  ),
                 ],
               ),
               Row(

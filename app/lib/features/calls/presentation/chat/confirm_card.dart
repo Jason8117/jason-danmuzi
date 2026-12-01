@@ -17,6 +17,8 @@ enum _Field { target, phone, goal }
 
 /// SPEC-CHAT-001 REQ-007, REQ-008, REQ-017: the plan card's rows as a chat card, edited where they are.
 /// [이대로 시작] sends what the plan card's [이대로 시작] sends, through the one gate.
+const _maskedNotice = '카드 번호처럼 보이는 숫자는 화면에서만 가렸어요. 전화로는 그대로 전해질 수 있어요';
+
 class ChatConfirmCard extends ConsumerStatefulWidget {
   const ChatConfirmCard({
     super.key,
@@ -233,6 +235,10 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
     final settings = ref.watch(settingsProvider);
     final busy = widget.sending;
     final target = _target.text.trim();
+    final masked =
+        (!_editing.contains(_Field.goal) &&
+            maskCardNumbersForDisplay(_goal.text) != _goal.text) ||
+        _conditions.any((c) => maskCardNumbersForDisplay(c) != c);
     return KolbiChatCard(
       key: const Key('chat-confirm'),
       title: '이렇게 전화할게요',
@@ -294,7 +300,16 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
                 if (_editing.contains(_Field.goal))
                   _textField(const Key('plan-goal-field'), _goal, maxLines: 4)
                 else
-                  Text(_goal.text),
+                  // SPEC-CHAT-002 REQ-015 (OD-9 (A)): read display only; the field and the request keep it.
+                  Text(maskCardNumbersForDisplay(_goal.text)),
+                if (masked)
+                  Text(
+                    _maskedNotice,
+                    key: const Key('chat-masked-notice'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                 if (_goalTooLong)
                   Text(
                     '부탁할 일이 너무 길어요.',
@@ -312,7 +327,7 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
               children: [
                 for (final (i, condition) in _conditions.indexed)
                   InputChip(
-                    label: Text(condition),
+                    label: Text(maskCardNumbersForDisplay(condition)),
                     deleteButtonTooltipMessage: '조건 삭제',
                     onDeleted: busy
                         ? null

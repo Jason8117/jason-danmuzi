@@ -54,6 +54,28 @@ void openAssistant(GoRouter router, {bool text = false, String? fill}) =>
       extra: fill,
     );
 
+/// SPEC-CHAT-002 REQ-010: the assistant for an approval — as it is when it is on top, back to it from its own
+/// child routes, otherwise every pushed screen closes and it opens in text mode.
+void openAssistantForApproval(GoRouter router) {
+  final assistant = assistantLocation(router);
+  if (router.state.uri.path == assistant) return;
+  if (router.state.uri.path.startsWith('$assistant/')) {
+    for (
+      var i = 0;
+      i < 32 && router.canPop() && router.state.uri.path != assistant;
+      i++
+    ) {
+      router.pop();
+    }
+    return;
+  }
+  // Bounded like openTask: a pop that does not take effect must never spin forever.
+  for (var i = 0; i < 32 && router.canPop(); i++) {
+    router.pop();
+  }
+  openAssistant(router, text: true);
+}
+
 /// Closes the assistant. Opened as the first route (a web deep link) there is nothing underneath, so it goes
 /// to today instead of popping (SHELL-001 sync-audit F1).
 void closeAssistant(GoRouter router) {
@@ -104,6 +126,10 @@ void closeLiveCall(GoRouter router, String taskId) {
     openTask(router, taskId);
   }
 }
+
+/// The assistant's own location (SPEC-CHAT-002: "the assistant is on top" when the path equals it).
+String assistantLocation(GoRouter router) =>
+    router.namedLocation(RouteNames.assistant);
 
 /// The live call location of [taskId] (the approval alert stays quiet there too).
 String liveCallLocation(GoRouter router, String taskId) =>

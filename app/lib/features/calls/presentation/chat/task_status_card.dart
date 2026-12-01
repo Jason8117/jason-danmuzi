@@ -6,13 +6,18 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../shell/navigation.dart';
 import '../../application/calls_controller.dart';
+import 'chat_call_transcript.dart';
 
 /// SPEC-CHAT-001 REQ-020: a task created from the conversation, kept current by the task list (and its live
-/// channel). No transcript and no approvals here (SPEC-CHAT-002).
+/// channel). SPEC-CHAT-002 REQ-008 / REQ-009: its call text and [통화 끊기] sit under the card; approvals go to
+/// the conversation's slot, not here.
 class ChatTaskStatusCard extends ConsumerWidget {
-  const ChatTaskStatusCard({super.key, required this.entry});
+  const ChatTaskStatusCard({super.key, required this.entry, this.onHungUp});
 
   final ChatTaskStatus entry;
+
+  /// The hang-up was accepted (the conversation's summary).
+  final VoidCallback? onHungUp;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -55,7 +60,7 @@ class ChatTaskStatusCard extends ConsumerWidget {
         _ => '불러오는 중',
       }, style: theme.textTheme.bodyLarge);
     }
-    return Padding(
+    final card = Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
       child: Card(
         key: Key('chat-task-${entry.taskId}'),
@@ -79,6 +84,69 @@ class ChatTaskStatusCard extends ConsumerWidget {
             ],
           ),
         ),
+      ),
+    );
+    if (task == null) return card;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        card,
+        ChatCallTranscript(
+          task: task,
+          trailing: task.status.isLiveCall
+              ? _HangUpButton(taskId: task.id, onHungUp: onHungUp)
+              : null,
+        ),
+      ],
+    );
+  }
+}
+
+/// SPEC-CHAT-002 REQ-009 (OD-11 (A)): the live call screen's hang-up, once, with no confirmation.
+class _HangUpButton extends ConsumerStatefulWidget {
+  const _HangUpButton({required this.taskId, this.onHungUp});
+
+  final String taskId;
+  final VoidCallback? onHungUp;
+
+  @override
+  ConsumerState<_HangUpButton> createState() => _HangUpButtonState();
+}
+
+class _HangUpButtonState extends ConsumerState<_HangUpButton> {
+  bool _busy = false;
+
+  Future<void> _hangUp() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final onHungUp = widget.onHungUp;
+    final ok = await runWithFeedback(
+      context,
+      () => ref.read(callsControllerProvider.notifier).cancel(widget.taskId),
+    );
+    if (ok) onHungUp?.call();
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return KeyedSubtree(
+      key: Key('chat-hangup-${widget.taskId}'),
+      child: FilledButton.icon(
+        style: FilledButton.styleFrom(
+          backgroundColor: scheme.error,
+          foregroundColor: scheme.onError,
+        ),
+        onPressed: _busy ? null : _hangUp,
+        icon: _busy
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.call_end),
+        label: const Text('통화 끊기'),
       ),
     );
   }

@@ -52,6 +52,9 @@ enum ChatAskReason {
   nothingPending,
   approval,
   trustNotice,
+
+  /// SPEC-CHAT-002 REQ-009 (OD-11): "끊어" never hangs up.
+  hangUp,
 }
 
 /// Do nothing and answer [text] (one sentence for the assistant).
@@ -67,16 +70,28 @@ final class NotACommand extends ChatCommand {
   const NotACommand();
 }
 
-const _cancel = {'취소', '취소해', '그만', '그만해', '안할래', '안걸래', '됐어', '하지마', '멈춰'};
+/// The cancel words (also asked back on an approval card, SPEC-CHAT-002 design.md §5 row 4).
+const chatCancelWords = {
+  '취소',
+  '취소해',
+  '그만',
+  '그만해',
+  '안할래',
+  '안걸래',
+  '됐어',
+  '하지마',
+  '멈춰',
+};
 const _edit = {'수정', '고칠래', '고쳐', '바꿀래', '바꿔', '수정할래'};
 const _start = {'걸어', '전화해', '전화걸어', '시작해', '시작', '지금걸어', '응걸어', '네걸어', '이대로해'};
 const _save = {'저장', '저장해', '계속', '계속해'};
 const _filler = {'좋아', '네네', '오케이', '응응', '그래', '응', '네'};
 const _approval = {'승인', '승인해', '거절', '거절해'};
+const _hangUp = {'끊어', '통화끊어', '전화끊어'};
 const _trust = {'확인했어요', '확인'};
 
 /// Polite tails tried once (design.md §4.1, spaces removed).
-const _tails = ['주세요', '해줘', '줄래', '해요', '할게', '할래', '하자', '요', '줘'];
+const chatPoliteTails = ['주세요', '해줘', '줄래', '해요', '할게', '할래', '하자', '요', '줘'];
 
 const _ordinalWords = {
   '첫번째': 0,
@@ -102,7 +117,7 @@ Set<String> _forms(String sentence) {
   final base = _squash(trimmed);
   return {
     base,
-    for (final tail in _tails)
+    for (final tail in chatPoliteTails)
       if (base.length > tail.length && base.endsWith(tail))
         base.substring(0, base.length - tail.length),
   };
@@ -140,7 +155,13 @@ ChatAsk _wrongCard(ChatPromptKind kind) =>
 // (REQ-016, REQ-017); the example table in test/chat_commands_test.dart pins every row.
 // @MX:SPEC: SPEC-CHAT-001 REQ-016
 /// What [sentence] means for [prompt] (null: no pending card). Pure; never reaches the server.
-ChatCommand chatCommandFor(String sentence, ChatPrompt? prompt) {
+///
+/// [liveCall] (SPEC-CHAT-002 REQ-009): whether a chat task is on a call; it only picks the "끊어" answer.
+ChatCommand chatCommandFor(
+  String sentence,
+  ChatPrompt? prompt, {
+  bool liveCall = false,
+}) {
   // REQ-004: while the create request is out, nothing is a command or a new request.
   if (prompt != null && prompt.sending) {
     return const ChatAsk(ChatAskReason.sending, _sendingText);
@@ -151,7 +172,13 @@ ChatCommand chatCommandFor(String sentence, ChatPrompt? prompt) {
 
   if (short) {
     if (any(_approval)) {
-      return const ChatAsk(ChatAskReason.approval, '승인 요청은 업무 화면에서 답할 수 있어요');
+      return const ChatAsk(ChatAskReason.approval, '지금 기다리는 승인 요청이 없어요');
+    }
+    if (any(_hangUp)) {
+      return ChatAsk(
+        ChatAskReason.hangUp,
+        liveCall ? '통화를 끊으려면 [통화 끊기]를 눌러 주세요' : '지금 진행 중인 통화가 없어요',
+      );
     }
     if (any(_trust)) {
       return const ChatAsk(ChatAskReason.trustNotice, '안내 창의 [확인했어요]를 눌러 주세요');
@@ -160,7 +187,7 @@ ChatCommand chatCommandFor(String sentence, ChatPrompt? prompt) {
   if (prompt == null) {
     final commandLike =
         short &&
-        (any(_cancel) ||
+        (any(chatCancelWords) ||
             any(_edit) ||
             any(_start) ||
             any(_save) ||
@@ -175,7 +202,7 @@ ChatCommand chatCommandFor(String sentence, ChatPrompt? prompt) {
   }
   final kind = prompt.kind;
   if (short) {
-    if (any(_cancel)) return const ChatCancel();
+    if (any(chatCancelWords)) return const ChatCancel();
     if (any(_edit)) {
       return kind == ChatPromptKind.confirm || kind == ChatPromptKind.countdown
           ? const ChatEdit()

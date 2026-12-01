@@ -21,6 +21,25 @@ export 'src/autopilot/autopilot.dart'
         isRegionWord,
         autoPickFor,
         newCallRequestFor;
+export 'src/chat/chat_approval.dart'
+    show
+        ChatApprovalItem,
+        chatApprovalQueue,
+        ChatApprovalCommand,
+        ApprovalApprove,
+        ApprovalReject,
+        ApprovalNeedsButton,
+        ApprovalAskBack,
+        ApprovalHangUpAsk,
+        NotApprovalCommand,
+        kSpokenApprovePrefixes,
+        kSpokenApproveStems,
+        kSpokenApproveTails,
+        chatApprovalCommandFor,
+        SpokenApproveGate,
+        spokenApproveGate,
+        approvalAmountFor,
+        approvalAmountLabel;
 export 'src/chat/chat_commands.dart'
     show
         ChatCommand,
@@ -59,6 +78,7 @@ export 'src/chat/chat_retention.dart'
         chatTextLimit,
         chatRecordByteLimit,
         maskForStorage,
+        maskCardNumbersForDisplay,
         sanitizeForStorage,
         entriesToKeep,
         chatDayOf,

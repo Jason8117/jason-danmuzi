@@ -286,7 +286,18 @@ app/lib/
 - 바뀜 신호 `chatStoreChangeProvider{revision, cleared}`를 제어기가 `ref.listen`으로 받아 목록을 다시 읽는다. `cleared`일 때만 대기 카드를 비운다. 앱 시작 때 `main.dart`가 `startChatHistory`로 오래된 기록과 다른 사용자 ID 레코드를 지운다.
 - 지우기: 말풍선 ⋮·길게 누르기로 하나, 날짜 머리줄 ⋮로 하루치, 설정 "대화 기록"과 비서 메뉴로 모두(확인 창 `chat_delete_dialog.dart`). 카운트다운 중 모두 지우면 카운트다운이 멈추고 작업을 만들지 않는다.
 - 저장하지 않는 것: 대기 카드, 통화 글, 승인. 다시 켜도 카운트다운은 다시 시작하지 않는다.
-- 열린 항목: 카운트다운 카드의 "부탁할 일"은 가리지 않은 원문을 보이고 통화 목표로 보낸다(CHAT-001 동작). SPEC-CHAT-002에서 정한다.
+- 열린 항목: 카운트다운 카드의 "부탁할 일"은 가리지 않은 원문을 보이고 통화 목표로 보낸다(CHAT-001 동작). SPEC-CHAT-002에서 정한다(2026-11-30 OD-9 (A): 화면만 가림, 아래).
+
+**SPEC-CHAT-002 구현(2026-11-30).** 서버·`/v1`·`pubspec.yaml`·`kolbi_ui`는 바뀌지 않았다. 통화 중 진행과 승인을 대화 안으로 옮긴다. 기존 작업 스냅숏의 `transcript`·`approvals`, 기존 승인 응답(`CallsController.decide`)과 끊기(`CallsController.cancel`)만 쓴다.
+
+- 승인 규칙(`kolbi_core` `lib/src/chat/chat_approval.dart`, Flutter 없이 순수): 대화 승인 대기열 `chatApprovalQueue`(초점 승인 먼저, 그다음 요청 시각·만료 시각·작업 ID 순), 승인 카드가 있을 때의 말 규칙 `chatApprovalCommandFor`(승인·거절·버튼 안내·되묻기·끊기 안내·명령 아님, 물음표가 있으면 승인하지 않음), 말 승인 조건 `spokenApproveGate`(대화 승인 하나, 머리로 2초, 보내는 중 아님, 입력 시작 때의 머리와 같음), 질문 문장의 금액 읽기 `approvalAmountFor`·`approvalAmountLabel`(확신할 때만 "{금액}까지만" 칩). 표시 가림 `maskCardNumbersForDisplay`(`chat_retention.dart`, 전화번호·날짜 꼴 조각을 뺀 13자리 이상)와 저장 가리기의 밑줄 구분 기호(OD-10)도 여기서 더했다.
+- 대화 승인 대기열과 초점(`shell/chat_approvals.dart`): 대화에서 만든 작업(진행 상태 항목이 있는 작업)의 통화 중 승인만 `chatApprovalQueueProvider`에 들어간다. 초점은 (작업 ID, 승인 ID) 쌍(`chatApprovalFocusProvider`)이고, `openApprovalInChat`이 초점을 정하고 `openAssistantForApproval`(`shell/navigation.dart`)로 비서를 연다. 그 승인이 이미 끝났으면 "그 승인 요청은 이미 끝났어요"만 남긴다.
+- 대화 승인 카드(`features/calls/presentation/chat/chat_approval_card.dart`): 기존 `ApprovalCard`를 감싸 "{곳} 통화" 머리줄·[자세히 보기]·뒤에 기다리는 수를 더한다. "지금 할 일" 자리에서 SPEC-CHAT-001의 대기 카드보다 앞서고, 그동안 대기 카드는 제어기에 그대로 있으며 세던 카운트다운은 멈춘다. `ApprovalCard`의 새 선택 인자(`liveRegion`, `link`, `onDecided`, `leadingQuickReply`)는 주지 않으면 지금과 같아 업무 상세·통화 중 화면은 바뀌지 않는다. 손잡이 형식 `ChatApprovalLink`·`ChatApprovalTarget`은 셸 `chat_cards.dart`에 둔다.
+- 통화 글과 끊기(`chat/chat_call_transcript.dart`, `chat/task_status_card.dart`): 통화 중인 대화 작업의 진행 상태 카드 아래에 마지막 3줄과 [전체 보기], [통화 끊기](확인 창 없음, 한 번만). 통화가 끝나면 "통화 글 보기 (N줄)"로 접힌다. "끊어"는 끊지 않고 버튼을 안내한다(`chatCommandFor`의 `liveCall`).
+- 알림 띠와 업무 탭(`approval_listener.dart`, `features/inbox/inbox_screen.dart`): 비서가 지금 화면이면 대화 승인의 띠를 띄우지 않고, 띠는 승인 ID별 컨트롤러로 닫는다. 띠의 [답하기]와 업무 탭 "승인 요청" 묶음의 통화 중 승인 행은 업무 상세 대신 대화 승인 카드로 간다. 업무 상세·통화 중 화면은 [자세히 보기] 뒤에만 남는다.
+- 저장: 통화 글·질문·금액·조건 칸 값은 저장하지 않는다. 저장되는 것은 고정 틀 요약 넷(`SummaryKind.approvalApproved`·`approvalRejected`·`approvalExpired`·`hungUp`, `chat_entries.dart`, 곳 이름 없음)과 정해진 비서 말, 명령으로 처리된 짧은 사용자 말뿐이다. 말 승인의 되읽기 줄은 메모리에만 있다(`chat_thread.dart`의 `afterEntry`).
+- 소유자 웹 검토(2026-11-30) 수정: 입력줄 위 상태 칩은 듣는 중·처리 중·보내는 중에만 보이고, "지금 할 일" 자리의 `ResponsiveBody`는 `shrinkHeight: true`로 카드 높이만 차지해 입력줄 바로 위에 붙는다.
+- 알려진 한계와 다음 일: 카드 번호는 화면에서만 가리고 서버로는 원문이 간다(OD-9 (A)). 말 승인은 받아쓰기 오인식 위험이 있다(OD-1 (C)). 옛 앱은 새 요약 틀 넷을 버린다. 예약·사람 대상 부탁("내일 오전 10시에 … 모닝콜")은 장소 검색과 자동 진행으로 바로 걸리며, 예약 통화와 사람 대상(기기 연락처, 없으면 번호를 물음, 서버 변경 허용)은 바로 다음 SPEC에서 다룬다.
 
 ---
 

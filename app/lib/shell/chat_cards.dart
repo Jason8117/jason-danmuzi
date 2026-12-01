@@ -1,11 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../features/assistant/conversation.dart';
+import '../features/calls/presentation/chat/chat_approval_card.dart';
 import '../features/calls/presentation/chat/confirm_card.dart';
 import '../features/calls/presentation/chat/countdown_card.dart';
 import '../features/calls/presentation/chat/task_status_card.dart';
 import '../features/places/chat/place_candidates_card.dart';
+import 'navigation.dart';
 
 // SPEC-CHAT-001 design.md §2.2: the assistant draws chat cards owned by other features through this registry,
 // like the task kind registry (kind_registration.dart). Features never import each other (SHELL-001 REQ-018).
@@ -117,20 +121,81 @@ typedef ChatCardBuilder = Widget Function(
   ChatCardCallbacks callbacks,
 );
 
-/// The chat cards other features own: the countdown and confirm cards (calls), the place candidates (places)
-/// and the task status line (calls).
+// @MX:NOTE: [AUTO] SPEC-CHAT-002: the assistant answers the approval card in its slot through this link (the
+// card's state attaches itself), so spoken "승인"/"거절" take exactly the path of the card's own buttons.
+/// What the approval card in the slot answers to (SPEC-CHAT-002 plan.md §A.2). The assistant owns one link;
+/// the card drawn for the head approval attaches, and a card being replaced only detaches itself.
+class ChatApprovalLink {
+  ChatApprovalTarget? _target;
+
+  void attach(ChatApprovalTarget target) => _target = target;
+
+  void detach(ChatApprovalTarget target) {
+    if (identical(_target, target)) _target = null;
+  }
+
+  /// The approval the attached card answers, or null.
+  String? get approvalId => _target?.approvalId;
+
+  /// A decision is being sent.
+  bool get busy => _target?.busy ?? false;
+
+  /// The condition field's value now (trimmed).
+  String get condition => _target?.condition ?? '';
+
+  /// Like [승인]; true when the answer was accepted.
+  Future<bool> approve() async => await _target?.decide(true) ?? false;
+
+  /// Like [거절]; true when the answer was accepted.
+  Future<bool> reject() async => await _target?.decide(false) ?? false;
+
+  /// Adds [text] to the condition field like a quick reply; false when the field is full (OD-7).
+  bool appendCondition(String text) => _target?.appendCondition(text) ?? false;
+}
+
+/// The approval card side of a [ChatApprovalLink].
+abstract interface class ChatApprovalTarget {
+  String get approvalId;
+  bool get busy;
+  String get condition;
+  Future<bool> decide(bool approve);
+  bool appendCondition(String text);
+}
+
+/// The approval card for the slot: the head of the chat approval queue and how many wait behind it.
+@immutable
+class ChatApprovalView {
+  const ChatApprovalView({
+    required this.item,
+    required this.waiting,
+    required this.link,
+    required this.onDecided,
+  });
+
+  final ChatApprovalItem item;
+  final int waiting;
+  final ChatApprovalLink link;
+
+  /// A decision was accepted ([approve] true for 승인).
+  final void Function(bool approve) onDecided;
+}
+
+/// The chat cards other features own: the countdown and confirm cards (calls), the place candidates (places),
+/// the task status line (calls) and the in-call approval card (calls, SPEC-CHAT-002).
 class ChatCardRegistry {
   const ChatCardRegistry({
     required this.countdown,
     this.confirm,
     this.places,
     this.taskStatus,
+    this.approval,
   });
 
   final ChatCardBuilder countdown;
   final ChatCardBuilder? confirm;
   final ChatCardBuilder? places;
   final Widget Function(BuildContext context, ChatTaskStatus entry)? taskStatus;
+  final Widget Function(BuildContext context, ChatApprovalView view)? approval;
 
   /// The card for [view]; the name form belongs to the assistant itself and is not drawn here.
   Widget pending(
@@ -168,7 +233,18 @@ final chatCardRegistryProvider = Provider<ChatCardRegistry>(
       prompt: view.entry as PlacesPrompt,
       callbacks: callbacks,
     ),
-    taskStatus: (context, entry) =>
-        ChatTaskStatusCard(key: ValueKey(entry.id), entry: entry),
+    taskStatus: (context, entry) => ChatTaskStatusCard(
+      key: ValueKey(entry.id),
+      entry: entry,
+      onHungUp: () => ref.read(conversationProvider.notifier).hungUp(),
+    ),
+    approval: (context, view) => ChatApprovalCard(
+      key: ValueKey('chat-approval-${view.item.approval.id}'),
+      item: view.item,
+      waiting: view.waiting,
+      link: view.link,
+      onDecided: view.onDecided,
+      onDetail: () => openTask(GoRouter.of(context), view.item.taskId),
+    ),
   ),
 );

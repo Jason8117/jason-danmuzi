@@ -34,15 +34,61 @@ const chatTextLimit = 2000;
 const chatRecordByteLimit = 262144;
 
 // @MX:NOTE: [AUTO] 13 or more digits with any of the listed separators between them, half or full width, no
-// upper bound (a card number with its expiry and CVC runs past 19). Commas and underscores do not join, so
-// two phone numbers separated by a comma stay readable.
+// upper bound (a card number with its expiry and CVC runs past 19). Underscores join too (SPEC-CHAT-002
+// OD-10 (B)); commas do not, so two phone numbers separated by a comma stay readable.
 // @MX:SPEC: SPEC-CHAT-004 REQ-004
 final _longDigits = RegExp(
-  r'(?<![0-9０-９])[0-9０-９](?:[\s\-./–—−－·]*[0-9０-９]){12,}',
+  r'(?<![0-9０-９])[0-9０-９](?:[\s\-./–—−－·_]*[0-9０-９]){12,}',
 );
 
 /// REQ-004: long digit runs become `••••` before anything is stored. Requests to the server are not masked.
 String maskForStorage(String text) => text.replaceAll(_longDigits, '••••');
+
+final _phonePiece = RegExp(r'^0\d{1,2}-\d{3,4}-\d{4}$');
+final _datePiece = RegExp(r'^(?:19|20)\d{2}[.\-/]\d{1,2}[.\-/]\d{1,2}$');
+final _anyDigit = RegExp('[0-9０-９]');
+final _piece = RegExp(r'\S+');
+
+// @MX:NOTE: [AUTO] Display only (SPEC-CHAT-002 OD-9 (A)): inside a storage digit run, phone and date pieces
+// break the count, and only a stretch of 13 or more digits becomes `••••`. The server still gets the original.
+// @MX:SPEC: SPEC-CHAT-002 REQ-015
+/// The text of a conversation card with card-number-like runs hidden (design.md §3.4).
+String maskCardNumbersForDisplay(String text) =>
+    text.replaceAllMapped(_longDigits, (chain) {
+      final run = chain[0]!;
+      final out = StringBuffer();
+      var written = 0;
+      var digits = 0;
+      int? start;
+      int? end;
+      void close() {
+        if (start != null && digits >= 13) {
+          out
+            ..write(run.substring(written, start))
+            ..write('••••');
+          written = end!;
+        }
+        start = null;
+        end = null;
+        digits = 0;
+      }
+
+      for (final piece in _piece.allMatches(run)) {
+        final token = piece[0]!;
+        if (_phonePiece.hasMatch(token) || _datePiece.hasMatch(token)) {
+          close();
+          continue;
+        }
+        final count = _anyDigit.allMatches(token).length;
+        if (count == 0) continue;
+        start ??= piece.start;
+        end = piece.end;
+        digits += count;
+      }
+      close();
+      out.write(run.substring(written));
+      return out.toString();
+    });
 
 String _clean(String text) =>
     truncateToCodePoints(maskForStorage(text), chatTextLimit);

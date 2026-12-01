@@ -4,6 +4,7 @@ import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../shell/chat_approvals.dart';
 import '../../shell/kind_registration.dart';
 import '../../shell/navigation.dart';
 import '../../shell/routine_feed.dart';
@@ -68,11 +69,22 @@ class _TaskGroupsView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final groups = ref.watch(taskGroupsProvider);
-    Widget row(CallTask task) => presenterForTask(ref, task).buildRow(
-      context,
-      task,
-      onTap: () => openTask(GoRouter.of(context), task.id),
-    );
+    Widget row(CallTask task, {bool approvals = false}) =>
+        presenterForTask(ref, task).buildRow(
+          context,
+          task,
+          onTap: () {
+            final router = GoRouter.of(context);
+            // SPEC-CHAT-002 REQ-012: an in-call approval row answers in the conversation; the rest open the task.
+            if (approvals && !task.status.isTerminal) {
+              if (task.pendingApproval case final approval?) {
+                openApprovalInChat(ref, router, task.id, approval.id);
+                return;
+              }
+            }
+            openTask(router, task.id);
+          },
+        );
 
     return RefreshIndicator(
       onRefresh: () => refreshTasks(ref),
@@ -114,7 +126,7 @@ class _TaskGroupsView extends ConsumerWidget {
           ),
           if (groups.approvals.isNotEmpty) ...[
             const _GroupHeader('승인 요청', key: Key('tasks-group-approvals')),
-            for (final task in groups.approvals) row(task),
+            for (final task in groups.approvals) row(task, approvals: true),
           ],
           if (groups.ongoing.isNotEmpty) ...[
             const _GroupHeader('진행 중', key: Key('tasks-group-ongoing')),
