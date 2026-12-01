@@ -1,0 +1,13 @@
+{"id": "a01", "input": {"question": "예약금 1만 원을 결제할까요?"}, "expect": {"kind": "payment", "amountWon": 10000}}
+{"id": "a02", "input": {"question": "1인당 예약금 1만 원을 결제할까요?"}, "expect": {"kind": "payment", "amountWon": 10000}}
+{"id": "a03", "input": {"question": "할인 뒤 월 요금은 44,000원이고 12개월 약정이 붙습니다. 진행할까요?"}, "expect": {"kind": "contract", "amountWon": 44000}}
+{"id": "a04", "input": {"question": "취소 수수료 10%가 차감됩니다. 그래도 취소할까요?"}, "expect": {"kind": "fee", "amountWon": null}}
+{"id": "a05", "input": {"question": "예약금 30,000이 필요해요. 결제할까요?"}, "expect": {"kind": "payment", "amountWon": null}}
+{"id": "a06", "input": {"question": "예약금 1만 5천 원을 결제할까요?"}, "expect": {"kind": "payment", "amountWon": 15000}}
+{"id": "a07", "input": {"question": "예약을 이대로 확정할까요?"}, "expect": {"kind": "booking_confirm", "amountWon": null}}
+{"id": "a08", "input": {"question": "예약자 연락처를 알려 줘도 될까요?"}, "expect": {"kind": "personal_info", "amountWon": null}}
+{"id": "a09", "input": {"question": "배달비 3천 원이 추가됩니다. 괜찮을까요?"}, "expect": {"kind": "fee", "amountWon": 3000}}
+{"id": "a10", "input": {"question": "예약금 130000원을 결제할까요?"}, "expect": {"kind": "payment", "amountWon": 130000}}
+{"id": "a11", "input": {"question": "The deposit is 10,000 won. Should I pay it?"}, "expect": {"kind": "payment", "amountWon": 10000}}
+{"id": "a12", "input": {"question": "주차 등록을 해 둘까요?"}, "expect": {"kind": "other", "amountWon": null}}
+{"id": "a13", "input": {"question": "1.5만 원 결제할까요?"}, "expect": {"kind": "payment", "amountWon": null}}

@@ -33,6 +33,7 @@ export class GeminiTextModel implements TextModel {
         const texts = parts.map((part) => part?.text).filter((text): text is string => typeof text === "string");
         return texts.length ? texts.join("") : undefined;
       },
+      { of: (body) => (body as { usageMetadata?: { totalTokenCount?: unknown } }).usageMetadata?.totalTokenCount, report: req.onUsage },
     );
   }
 }

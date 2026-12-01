@@ -36,6 +36,15 @@ export class AnthropicTextModel implements TextModel {
         const text = blocks.find((block) => (block as { type?: unknown })?.type === "text") as { text?: unknown } | undefined;
         return text?.text;
       },
+      {
+        of: (body) => {
+          const usage = (body as { usage?: { input_tokens?: unknown; output_tokens?: unknown } }).usage;
+          return typeof usage?.input_tokens === "number" && typeof usage.output_tokens === "number"
+            ? usage.input_tokens + usage.output_tokens
+            : undefined;
+        },
+        report: req.onUsage,
+      },
     );
   }
 }

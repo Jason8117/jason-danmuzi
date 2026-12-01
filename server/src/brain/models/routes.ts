@@ -47,7 +47,7 @@ export function resolveRouteSpecs(
   return routes;
 }
 
-function textModel(spec: RouteSpec, keys: ProviderKeys): TextModel {
+export function createTextModel(spec: RouteSpec, keys: ProviderKeys): TextModel {
   const key = keys[spec.provider]!;
   switch (spec.provider) {
     case "openai":
@@ -83,7 +83,7 @@ export function buildRoutes(
   for (const task of MODEL_TASKS) {
     routes[task] = taskRoute(
       task,
-      specs[task].map((spec) => textModel(spec, keys)),
+      specs[task].map((spec) => createTextModel(spec, keys)),
       budgets[task],
     );
   }

@@ -26,3 +26,18 @@ export function seoulTodayLine(at: Date): string {
   const p = seoulParts(at);
   return `${p.date} (${p.weekday}) ${p.time}, ${SEOUL_TIMEZONE}`;
 }
+
+const ZONED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+const MINUTE_MS = 60_000;
+const YEAR_MS = 366 * 24 * 60 * 60 * 1000;
+
+/**
+ * SPEC-SRV-001 REQ-009: a model's call time is kept only when it names its offset and lies between one minute and
+ * 366 days after `now`; anything else becomes null (the request still counts as "a call time was asked for").
+ */
+export function usableCallAt(raw: string, now: Date): string | null {
+  if (!ZONED.test(raw)) return null;
+  const at = Date.parse(raw);
+  if (Number.isNaN(at) || at < now.getTime() + MINUTE_MS || at > now.getTime() + YEAR_MS) return null;
+  return raw;
+}

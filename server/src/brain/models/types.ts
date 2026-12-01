@@ -15,6 +15,8 @@ export interface CompletionRequest {
   user: string;
   signal: AbortSignal;
   maxTokens?: number;
+  /** Told the provider's total token count when the response reports one (eval --live only; never logged). */
+  onUsage?: (tokens: number) => void;
 }
 
 export interface TextModel {

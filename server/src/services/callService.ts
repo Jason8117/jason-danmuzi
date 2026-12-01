@@ -16,6 +16,7 @@ import {
 } from "../domain/intake.js";
 import { stripConditionsTail, withinIdempotencyWindow } from "../domain/idempotency.js";
 import { checkTargetNumber } from "../domain/phone.js";
+import { usableCallAt } from "../domain/seoulTime.js";
 import { cleanPlaceQuery, placeQueryFor } from "../domain/placeQuery.js";
 import { assertTransition } from "../domain/stateMachine.js";
 import {
@@ -384,11 +385,7 @@ export class CallService {
 
   /** A call time is kept only when it names its offset and lies between one minute and 366 days ahead. */
   private usableCallAt(raw: string): string | null {
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(raw)) return null;
-    const at = Date.parse(raw);
-    const now = this.clock().getTime();
-    if (Number.isNaN(at) || at < now + 60_000 || at > now + 366 * 24 * 60 * 60 * 1000) return null;
-    return raw;
+    return usableCallAt(raw, this.clock());
   }
 
   /** User reviewed the plan (optionally edited it) and wants the call placed now. */

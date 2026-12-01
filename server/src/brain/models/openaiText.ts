@@ -21,6 +21,7 @@ export async function postForJson(
   body: unknown,
   signal: AbortSignal,
   textOf: (body: unknown) => unknown,
+  usage?: { of: (body: unknown) => unknown; report?: (tokens: number) => void },
 ): Promise<Completion<unknown>> {
   let res: Response;
   try {
@@ -37,6 +38,10 @@ export async function postForJson(
   } catch (error) {
     // The timeout signal also covers reading the body.
     return { ok: false, reason: isTimeout(error) ? "timeout" : "invalid_json" };
+  }
+  if (usage?.report && parsedBody !== null && typeof parsedBody === "object") {
+    const tokens = usage.of(parsedBody);
+    if (typeof tokens === "number" && Number.isFinite(tokens)) usage.report(tokens);
   }
   let content: unknown;
   try {
@@ -76,6 +81,7 @@ export class OpenAiTextModel implements TextModel {
       },
       req.signal,
       (body) => (body as { choices?: { message?: { content?: unknown } }[] }).choices?.[0]?.message?.content,
+      { of: (body) => (body as { usage?: { total_tokens?: unknown } }).usage?.total_tokens, report: req.onUsage },
     );
   }
 }

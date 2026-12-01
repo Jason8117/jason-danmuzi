@@ -1,0 +1,10 @@
+{"id": "r01", "input": {"query": "강남역 파스타집", "usedNear": false, "first": {"name": "라 파스타 강남점", "category": "음식점 > 양식 > 이탈리안", "address": "서울 강남구 강남대로 396"}}, "expect": {"relevant": true, "located": true}}
+{"id": "r02", "input": {"query": "치과", "usedNear": true, "first": {"name": "서울밝은치과", "category": "의료,건강 > 치과", "address": "서울 마포구 양화로 45"}}, "expect": {"relevant": true, "located": true}}
+{"id": "r03", "input": {"query": "치과", "usedNear": false, "first": {"name": "서울밝은치과", "category": "의료,건강 > 치과", "address": "서울 마포구 양화로 45"}}, "expect": {"relevant": true, "located": false}}
+{"id": "r04", "input": {"query": "강남역 파스타집", "usedNear": false, "first": {"name": "강남 순대국", "category": "음식점 > 한식", "address": "서울 강남구 강남대로 400"}}, "expect": {"relevant": false, "located": true}}
+{"id": "r05", "input": {"query": "라 파스타", "usedNear": false, "first": {"name": "라 파스타", "category": "음식점 > 양식", "address": "부산 해운대구 해운대로 10"}}, "expect": {"relevant": true, "located": false}}
+{"id": "r06", "input": {"query": "홍대 미용실", "usedNear": false, "first": {"name": "헤어살롱 홍대점", "category": "미용 > 미용실", "address": "서울 마포구 와우산로 21"}}, "expect": {"relevant": true, "located": true}}
+{"id": "r07", "input": {"query": "약국", "usedNear": true, "first": {"name": "온누리약국", "category": "의료,건강 > 약국", "address": "서울 종로구 종로 1"}}, "expect": {"relevant": true, "located": true}}
+{"id": "r08", "input": {"query": "판교 정형외과", "usedNear": false, "first": {"name": "판교서울정형외과", "category": "의료,건강 > 정형외과", "address": "경기 성남시 분당구 판교역로 166"}}, "expect": {"relevant": true, "located": true}}
+{"id": "r09", "input": {"query": "판교 정형외과", "usedNear": false, "first": {"name": "강남정형외과", "category": "의료,건강 > 정형외과", "address": "서울 강남구 테헤란로 1"}}, "expect": {"relevant": true, "located": false}}
+{"id": "r10", "input": {"query": "세탁소", "usedNear": true, "first": {"name": "스타벅스 역삼점", "category": "음식점 > 카페", "address": "서울 강남구 역삼로 1"}}, "expect": {"relevant": false, "located": true}}
