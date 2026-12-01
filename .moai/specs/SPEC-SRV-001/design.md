@@ -217,7 +217,7 @@ SpokenApproveGate spokenApproveGate({required int queueLength, required bool set
     required bool sameAsSeen, required bool busy, ApprovalKind? kind /* 새, 기본 null */});
 ```
 
-`needsButton`은 대기열 검사 다음, 나머지 앞에서 판단한다(돈 종류는 언제나 버튼). `kind` 기본값이 null이라 기존 표 시험(`chat_approval_rules_test.dart:276-315`)은 그대로다. 돈 종류 목록은 OD-1 결정으로 정하는 상수 하나다.
+`needsButton`은 대기열 검사 다음, 나머지 앞에서 판단한다(돈 종류는 언제나 버튼). `kind` 기본값이 null이라 기존 표 시험(`chat_approval_rules_test.dart:276-315`)은 그대로다. 돈 종류 목록은 상수 하나 `{payment, fee, contract}`다(OD-1 (B) 결정, 2026-12-01). 막을 때 비서 줄은 "돈이 걸린 승인은 [승인] 버튼으로 확정해 주세요"다.
 
 ## 5. 장소 관련성 연결
 
