@@ -217,3 +217,13 @@ git diff --name-only a5f3e15                               # plan.md §B의 파�
 - 서버 변경 없음, 의존은 셋(정확한 버전, `progress.md`에 기록), 새 경고 없음, `flutter build web` 성공.
 - M5 손 확인(iOS·Android 실제 기기 한 대씩과 웹 Chrome에서 사진·파일 고르기, 카메라는 기기에서만) 결과가 `progress.md`에 있음.
 - 소유자 웹 검토(1456×839 브라우저, 휴대폰 너비)에서 참고 화면 대비 모양을 확인하고 결과를 `progress.md`에 적음.
+
+sync 주석(2026-12-01, 본문 기준은 바꾸지 않음):
+
+- AC-001~AC-025 25/25 PASS. 시험 이름 대응 표와 명령 출력은 `progress.md` §E.2(출력 전문 `.moai/state/verify/SPEC-CHAT-005/final/`, RED 원문 `.moai/state/verify/SPEC-CHAT-005/red/`, 기준선 `.moai/state/verify/SPEC-CHAT-005/baseline/`).
+- AC-018·AC-019는 0.1.5(`c56319d`, 소유자 원칙 2026-12-01)에서 고친 범위로 통과했다: 칩은 주어진 구조화 개체 구간에서만 그리고, 시험은 `chatEntitySourceProvider`를 덮어써 구간을 주입한다. 지금 실제 화면에서 칩이 되는 것은 업무 카드의 번호뿐이다. 자유 글 칩은 SPEC-SRV-001로 넘긴다.
+- 계획과 다르게 한 점 14개는 `progress.md` §E.2 "계획과 다른 점"에 있다. 바뀐 기존 시험은 AC-023 표의 네 파일 여섯 곳과 `architecture_test.dart`의 시험 더하기뿐이다(완료 정의 둘째 줄).
+- 완료 정의 셋째 줄: 서버·`package.json` diff 빔, 의존은 `file_picker` 13.4.1·`image_picker` 1.2.4·`path_provider` 2.1.6 셋, 새 경고 없음(앱 analyze는 기준선 info 1건), `flutter build web` 성공. 병합된 Android 매니페스트에 `CAMERA`·`READ_MEDIA_IMAGES`·`READ_MEDIA_VIDEO`·`READ_EXTERNAL_STORAGE`가 없다(꼴 A).
+- 소유자 웹 검토(2026-12-01, 연습 서버, 브라우저 1456×839, 완료 정의 다섯째 줄): 위 막대(AC-001), 알약 입력 막대와 전화 단추(AC-002), Periwinkle 사용자 말풍선과 시각(AC-005), 통화 중 업무 카드의 번호·파형·지난 시간·카드 안 통화 글 창(AC-011·AC-012), 승인 때 노란 테두리·"승인 대기"·[승인하러 가기]와 입력 막대 바로 위의 승인 카드(AC-013), 통화 뒤 접힌 카드 완료 · 통화 26초 · "통화 글 보기 (14줄)" · [다시 걸기]·[자세히 보기](AC-014), 서버 요약 결과 말풍선(AC-016, 연습 서버는 "자동 요약(검증되지 않음)"), [+] 시트 셋(웹이라 카메라 숨김, AC-004 (2)), 연결 시트의 위치 "지금은 쓸 수 없어요"와 접힌 "곧 연결할 수 있어요 (7)"(AC-025). 소유자는 "확인했어", 바꿀 것 없음. 휴대폰 너비 검토는 이 기록에 없다.
+- 알려진 한계: 데스크톱에서 마우스 올림 "⋯" 단추가 사용자 말풍선 글 끝과 겹친다. `flutter build apk`는 이 SPEC 밖의 기존 문제(`permission_handler_android`가 compileSdk 37 요구, 앱은 36)로 실패하고 매니페스트 병합만 확인했다.
+- 완료 정의 넷째 줄(M5 손 확인)은 아직이다: 실제 기기(iOS·Android)의 사진·파일 고르기와 카메라, Android 12 이하 에뮬레이터의 [파일], 웹 Chrome의 실제 첨부 고르기는 확인하지 않았다(웹 검토에서는 [+] 시트만 봄).

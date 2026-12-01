@@ -238,6 +238,90 @@ deviations: 14
 owner_checks_pending: [M5 device and Chrome pick checks, Android 12- emulator file pick, owner web review]
 ```
 
+## §E.4 Sync-phase Audit-Ready Signal
+
+```yaml
+sync_complete_at: 2026-12-01
+sync_commit_sha: pending-backfill   # sync 커밋은 자기 SHA를 적을 수 없음. 뒤 커밋에서 채움
+sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
+sync_audit: pending
+spec_version: 0.1.6
+run_start_sha: a5f3e15   # 코드 기준선(CHAT-002 후속 병합). 계획 커밋은 3a1026c까지
+run_commit_sha: c56319d   # 칩 요구사항 고침(문서만, spec 0.1.5). 코드는 0a61a76에서 끝남. 이 sync 커밋 직전 HEAD
+milestone_commits: [d96e170 (M1), f2a2576 (M2), c0ea739 (M3), a36cfad (M4), 5215416 (M5), 0a61a76 (M6), e136923 (run 증거), c56319d (칩 요구사항 고침)]
+route: B   # 작업 폴더 /Users/jason/Documents/Jason-Danmuzi/wt-chat-005의 feat/SPEC-CHAT-005, PR은 아직(병합은 소유자)
+pushed_state: not-pushed
+measured_by: "run 단계 기록에서 옮김(§E.2 최종 검증, HEAD 0a61a76). manager-docs는 시험을 다시 돌리지 않았고 .moai/state/verify/SPEC-CHAT-005/final/의 출력 끝줄과 git diff만 직접 읽음. 0a61a76 뒤 커밋(e136923·c56319d·sync)은 .moai/specs만 바꿈. sync는 문서만 바꿈"
+app_tests_at_sync: "flutter --suppress-analytics test --coverage -> 00:38 +437: All tests passed! (final/app_test.txt, 기준 +357)"
+app_analyze_at_sync: "flutter analyze -> 1 issue found. (기존 info test/support/fakes.dart:54:5 use_null_aware_elements, 새 문제 0; final/app_analyze.txt)"
+kolbi_core_tests_at_sync: "dart test -> 00:01 +323: All tests passed! (final/core_test.txt, 기준 +286). dart analyze -> No issues found!"
+kolbi_ui_tests_at_sync: "flutter test -> 00:02 +92: All tests passed! (final/ui_test.txt, 기준 +75). flutter analyze -> No issues found!"
+server_tests_at_sync: "npm --prefix server test -> Test Files 23 passed (23), Tests 469 passed (469) (final/server_test.txt, 기준선과 같음)"
+web_build_at_sync: "flutter build web -> ✓ Built build/web (final/build_web.txt)"
+apk_build_at_sync: "flutter build apk --debug -> BUILD FAILED (final/build_apk.txt): permission_handler_android가 compileSdk 37을 요구, 앱은 36. 이 SPEC 밖의 기존 문제. 병합 매니페스트는 ./gradlew :app:processDebugMainManifest로 만듦"
+ios_build_at_sync: "하지 않음(run·sync 모두). Package.resolved 변화 없음"
+create_call_sites: "grep -rn '\\.create(' app/lib/features/calls/presentation/chat -> chat_call_start.dart:38 하나뿐(final/create_grep.txt, 대화의 단일 출입구 그대로)"
+acceptance_distinct_ac_ids: 25   # AC-001~AC-025, REQ/AC 25/25
+ac_result: "25 / 25 PASS (§E.2 AC 결과표). AC-018·019는 spec 0.1.5에서 고친 범위(주어진 구간만 칩, 자유 글 칩은 SPEC-SRV-001)"
+coverage: "새·고친 lib 파일 줄 커버리지(final/coverage.txt, 0a61a76): §E.2 '새·고친 파일의 줄 커버리지' 그대로. 낮은 둘은 플러그인·실제 폴더 어댑터(attachment_files.dart 53.7%, attachment_picker.dart 19.7%). kolbi_core는 재지 않음"
+frontmatter_status_transitions:
+  spec.md: in-progress -> implemented   # version 0.1.5 -> 0.1.6, updated 2026-12-01, HISTORY 0.1.6 행
+spec_body_annotation:   # sync 커밋은 본문 요구사항·인수 기준을 바꾸지 않음. 0.1.5 본문 고침(REQ/AC-018·019)은 그 앞의 manager-spec 커밋 c56319d
+  spec.md: "HISTORY 0.1.6 행만(sync 기록, AC 결과, 커밋, 계획과 다른 점 14개 요약, 소유자 웹 검토, 알려진 한계)"
+  acceptance.md: "완료 정의 뒤 sync 주석 7줄(AC 결과, AC-018·019의 고친 범위, 계획과 다른 점과 바뀐 기존 시험, 완료 정의 셋째 줄, 웹 검토로 본 AC, 알려진 한계, M5 손 확인 미완)"
+changelog_entry_position: not-applicable   # 저장소에 CHANGELOG.md 없음. 사용자에게 보이는 변화는 README「대화로 부탁하기」에 적음
+mx_scan: skipped   # 문서만 바꾼 sync. run이 단 @MX 표지는 그대로(chat_cards.dart chatEntitySourceProvider의 @MX:NOTE 포함)
+divergence:
+  planned_vs_changed_files: "git diff --name-status a5f3e15..HEAD (.moai 제외) -> 40개(추가 16, 고침 24, final/changed_files.txt와 같음), 8263 더함·488 뺌. plan 41개에서 chat_tokens.dart·chat_tokens_test.dart 대신 chat_entities.dart·chat_entities_test.dart, chat_approval.dart는 바뀌지 않음(spec 0.1.5에서 계획도 40개로 맞춤). 영역별: app 23, packages/kolbi_core 9, packages/kolbi_ui 7, pubspec.lock 1"
+  protected_paths: "server·package.json 변경 0(git diff --stat a5f3e15..HEAD -- server '*package.json' 빈 출력), 루트·kolbi_core·kolbi_ui pubspec.yaml 변경 0. app/pubspec.yaml은 더한 줄 셋뿐: file_picker: 13.4.1, image_picker: 1.2.4, path_provider: 2.1.6 (final/pubspec_diff.txt)"
+  android_permissions: "병합 매니페스트(final/merged_manifest_permissions.txt, 7줄)에 CAMERA·READ_MEDIA_IMAGES·READ_MEDIA_VIDEO·READ_EXTERNAL_STORAGE 없음(꼴 A). sync 때 app/build/.../processDebugMainManifest/AndroidManifest.xml을 grep해 다시 확인"
+  plan_deviations: 14   # 전문은 §E.2 "계획과 다른 점" 1~14
+  test_notes:
+    - "M1~M6 RED는 §E.2 'RED 증거'. chat_entities_test.dart는 소유자 지시 뒤 구현과 함께 쓴 test-after(red/m2_entities_absent_at_m1.txt)"
+owner_decisions:
+  - "OD-1~OD-11: 2026-11-30 소유자 결정(spec HISTORY 0.1.1), Q1·Q2 오케스트레이터 결정(0.1.2)"
+  - "plan-audit: review-1 FAIL 0.849 -> 0.1.2, review-2 FAIL 0.856 -> 0.1.3, review-3 PASS-with-debt 0.889 -> 0.1.4"
+  - "칩(2026-12-01): 소유자 원칙 \"AI 모델(Open AI, Claude, Google 등)을 사용하여 필요한 task 수행(의도확인, 엔티티 추출, 이미지/사진 확인 등)하고 최대한 AI가 잘하는 건 AI 모델을 사용하여 서비스 구성. 불필요한 복잡한 기능을 직접 구현하는 건 지양할 것\". 기기 안 찾기 chatTokensFor를 없애고 구조화 개체 구간만 칩(spec 0.1.5, c56319d)"
+  - "웹 검토(2026-12-01): 소유자 \"확인했어\", 바꿀 것 없음"
+  - "서버 다루기: run·sync는 server/.env를 읽지 않음. sync는 서버를 띄우거나 멈추지 않음. 소유자 웹 검토의 연습 서버는 오케스트레이터가 다룸"
+owner_screen_review:   # 2026-12-01, 소유자가 웹 빌드와 연습 서버로 봄, 브라우저 1456x839. 화면 내용은 오케스트레이터가 확인해 전함
+  - note: "새 위 막대: 닫기 · Orb + '콜비' · 메뉴"
+    decision: "확인(REQ-001, AC-001)"
+  - note: "시각이 붙은 Periwinkle 사용자 말풍선, 알약 입력 막대(+, 입력칸, 마이크, 전화 단추)"
+    decision: "확인(REQ-002, REQ-005, AC-002, AC-005)"
+  - note: "통화 중 업무 카드: 번호, 파형, 지난 시간, 카드 안 통화 글 창"
+    decision: "확인(REQ-011, REQ-012, AC-011, AC-012)"
+  - note: "승인: 업무 카드의 노란 테두리, '승인 대기', [승인하러 가기], 입력 막대 바로 위의 승인 카드"
+    decision: "확인(REQ-013, AC-013)"
+  - note: "통화 뒤 카드가 접힘: 완료 · 통화 26초 · '통화 글 보기 (14줄)' · [다시 걸기]·[자세히 보기]. 결과 말풍선은 서버 요약(연습 서버는 '자동 요약(검증되지 않음)')"
+    decision: "확인(REQ-014, REQ-016, AC-014, AC-016)"
+  - note: "[+] 시트: 사진·동영상, 파일, 앱·서비스 연결(웹이라 카메라 숨김)"
+    decision: "확인(REQ-004, AC-004 (1)(2))"
+  - note: "연결 시트: 위치 '지금은 쓸 수 없어요'(웹), 접힌 '곧 연결할 수 있어요 (7)'"
+    decision: "확인(REQ-025, AC-025). 0.1.2의 오케스트레이터 결정 Q1·Q2를 소유자가 화면으로 받아들임"
+  - note: "데스크톱에서 마우스 올림 '⋯' 단추가 사용자 말풍선 글 끝과 겹침"
+    decision: "알려진 한계로 기록(소유자 바꿀 것 없음)"
+known_limits:
+  - "데스크톱에서 마우스 올림 '⋯' 단추가 사용자 말풍선 글 끝과 겹침"
+  - "첨부(사진·파일 고르기)와 카메라를 실제 기기에서 확인하지 않음"
+  - "Android 12 이하 에뮬레이터의 [파일]을 돌리지 않음(꼴 A는 플러그인 소스와 병합 매니페스트로만 정함)"
+  - "flutter build apk 실패: permission_handler_android가 compileSdk 37 요구, 앱은 36(이 SPEC 밖의 기존 문제)"
+  - "자유 글(비서 말·결과 요약·통화 글 줄)의 칩은 SPEC-SRV-001의 서버 AI 추출을 기다림. 지금 칩은 업무 카드의 번호뿐"
+  - "§E.2 남은 위험: 막대 밑 기록은 화면 낭독기에서 스크롤해야 읽힘, 키보드 사용자는 기록 항목 메뉴를 열 길이 없음, 업무 카드 번호 칩 48 높이로 머리줄이 조금 높아짐, 큰 동영상 복사 중 화면을 다시 열면 플러그인 임시 정리가 다음 닫기로 미뤄짐"
+debt_carried:
+  - "M5 손 확인(iOS·Android 실제 기기 한 대씩, 웹 Chrome의 실제 고르기) 미완. 완료 정의 넷째 줄"
+  - "휴대폰 너비의 소유자 검토 기록 없음(1456x839만)"
+  - "kolbi_core 커버리지를 재지 않음"
+handoff:
+  - "SPEC-SRV-001: 자유 글 개체 구간을 서버 AI 추출로 내려 주고 chatEntitySourceProvider를 그 값으로 바꿈"
+  - "SPEC-SRV-002: 첨부의 서버 올림·보관과 AI 읽기"
+  - "SPEC-INTG-001: 연결 시트의 실제 연결. 연락처는 SCHED-001에서 먼저"
+  - "SPEC-CHAT-003: 대화를 첫 화면으로, 떠 있는 알약 탭 막대"
+  - "앱 compileSdk 36 -> 37(apk 빌드 복구), 이 SPEC 밖"
+owner_checks_pending: ["실제 기기(iOS·Android)에서 사진·파일 고르기와 카메라", "Android 12 이하 에뮬레이터의 [파일]", "휴대폰 너비 화면 검토"]
+docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,dependencies,data-flow,entry-points}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", "docs/product/11_ARCHITECTURE.md", "docs/product/12_IMPLEMENTATION_PLAN.md", "README.md"]
+```
+
 ## §F Phase 4 Mode Selection
 
 - 입력: Tier L, 파일 40개(계획 41), 영역 셋(`kolbi_core`·`kolbi_ui`·앱)과 플랫폼 설정, 언어는 Dart·플랫폼 XML/plist, 코딩 위주, 동시 진행의 이득 낮음(같은 화면 파일을 여러 마일스톤이 고침).
