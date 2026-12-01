@@ -112,6 +112,7 @@ class _HostBodyState extends ConsumerState<_HostBody> {
                     AssistantSaid(:final text) => text,
                     Summary(:final text) => text,
                     ChatTaskStatus(:final targetName) => 'status:$targetName',
+                    UserAttachment() => 'attachment',
                   }),
               ],
             ),

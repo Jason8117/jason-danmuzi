@@ -119,6 +119,12 @@ StoredChatEntry sanitizeForStorage(StoredChatEntry entry) => switch (entry) {
     taskId: taskId,
     targetName: _clean(targetName),
   ),
+  // SPEC-CHAT-005 design.md §11.3: the names are masked and cut like any other text.
+  UserAttachment(:final items) => UserAttachment(
+    id: entry.id,
+    createdAt: entry.createdAt,
+    items: [for (final i in items) i.copyWith(name: _clean(i.name))],
+  ),
 };
 
 /// REQ-008: the entries still inside [retention] at [now]. An entry from the future (the device clock went

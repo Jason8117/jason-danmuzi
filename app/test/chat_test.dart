@@ -274,7 +274,7 @@ void main() {
       await tester.tap(find.byKey(send));
       await tester.pump();
       expect(input(tester).text, isEmpty);
-      expect(find.text('부탁을 살펴보고 있어요'), findsOneWidget);
+      expect(find.byKey(const Key('chat-typing')), findsOneWidget);
       expect(
         find.text('이런 부탁도 할 수 있어요'),
         findsNothing,
@@ -283,7 +283,7 @@ void main() {
       expect(find.byKey(const Key('assistant-intake-send')), findsOneWidget);
       hold.complete();
       await settle(tester);
-      expect(find.text('부탁을 살펴보고 있어요'), findsNothing);
+      expect(find.byKey(const Key('chat-typing')), findsNothing);
       expect(confirmCard, findsOneWidget);
       expect(app.calls.intakeCalls, ['라 파스타 예약해 줘']);
     });
