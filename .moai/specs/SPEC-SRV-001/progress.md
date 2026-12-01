@@ -193,6 +193,13 @@ committed: true
 5. `callAt` 오탐률(예약 부탁을 걸 시각으로 읽어 자동 진행이 꺼지는 쪽)은 평가 전에는 모름(plan R5) — `--live` 평가로 잼.
 6. 터널 문장: 받지 않은 `completed`에서도 터널 단서 문장이 보여 사용자가 혼동할 수 있음. 1번이 확인되면 sync에서 둘째 문장을 뺄지 정함.
 
+### 소유자 웹 검토 전 오케스트레이터 확인(2026-12-02)
+
+- 발견: Chrome 1456×839, 연습 서버에서 "라파스타 02-1234-5678에 내일 저녁 7시 2명 예약해 줘"와 "연습식당 02-555-0486에 영업시간 물어봐 줘"의 사용자 말풍선에서 전화번호가 보이지 않고 그 자리가 빈칸처럼 벌어졌다.
+- 원인: M6 편차 3으로 사용자 말풍선도 `KolbiLinkedText` 칩을 그리게 되었는데, 칩 글자가 링크 색(`colorScheme.primary`, 어두운 테마에서 Periwinkle)이라 Periwinkle 말풍선 위에서 묻혔고, 48px 최소 상자 때문에 줄 높이도 24px 늘었다. 구간 출처는 `/v1/intake` 응답의 `entities`로, 전화번호 구간은 규칙으로 늘 붙는다(REQ-018). 서버의 `entities` 기능(통화 글 구간 모델 경로)과 무관하므로 연습 서버에서도 나오는 것이 의도된 동작이다.
+- 수정(`a0db2fb`): `KolbiLinkedText`에 `inlineColor`를 더해, 사용자 말풍선은 칩을 말풍선 글자색(Midnight)과 실선 밑줄로, 글자와 같은 크기·기준선으로 그린다. 도우미 말풍선 칩은 그대로다. 사용자 말풍선 칩의 누를 곳은 글자 높이라 48px보다 작다(도우미 말풍선은 48px 유지).
+- 증거: RED `red/review-user-chip.txt`(색 Periwinkle, 높이 차 24px로 실패), 검증 `review-fix/`(kolbi_ui 95개 통과, app 458개 통과, analyze는 이전부터 있던 `app/test/support/fakes.dart:67` info 1건).
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 ```yaml
