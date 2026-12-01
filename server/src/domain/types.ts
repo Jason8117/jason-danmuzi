@@ -18,6 +18,24 @@ export interface TranscriptEntry {
   speaker: Speaker;
   text: string;
   at: string;
+  /** Spans in `text`, added once after the call (SPEC-SRV-001 REQ-019); absent when there are none. */
+  entities?: EntitySpan[];
+}
+
+/** A phone number, time or amount inside a text, in UTF-16 positions of that exact text (SPEC-SRV-001 REQ-018). */
+export interface EntitySpan {
+  kind: "phone" | "time" | "amount";
+  start: number;
+  end: number;
+  /** phone: E.164; time: ISO 8601 with offset; amount: integer won as a string. */
+  value: string;
+}
+
+/** What a model reports: the words as written in the text plus the value; the server finds the position. */
+export interface Mention {
+  kind: "time" | "amount";
+  text: string;
+  value: string | number;
 }
 
 export interface CallPlan {
@@ -49,6 +67,19 @@ export interface ApprovalRequest {
   expiresAt: string;
   /** Optional guidance the user attached when approving or rejecting. */
   userComment?: string;
+  /** SPEC-SRV-001 REQ-015: checked details from the live model; each absent when missing or invalid. */
+  kind?: ApprovalKind;
+  amountWon?: number;
+  options?: string[];
+}
+
+export type ApprovalKind = "payment" | "fee" | "contract" | "booking_confirm" | "personal_info" | "other";
+
+/** The checked details CallService stores on an approval. */
+export interface ApprovalDetails {
+  kind?: ApprovalKind;
+  amountWon?: number;
+  options?: string[];
 }
 
 /** `unverified`: a summary no LLM checked against the goal, so it must not claim success (SPEC-OUTCOME-001). */
@@ -66,6 +97,8 @@ export interface CallOutcome {
   followUps: string[];
   /** A date and time the call confirmed. Only on LLM `success`/`partial` outcomes; absent everywhere else (SPEC-FOLLOWUP-001). */
   appointment?: Appointment;
+  /** Spans in `summary` (SPEC-SRV-001 REQ-018); only when there is at least one. */
+  entities?: EntitySpan[];
 }
 
 /** `startsAt`/`endsAt` are ISO 8601 date-times with an explicit offset (`Z` or `±hh:mm`). */
@@ -151,7 +184,15 @@ export interface IntakeContent {
   source: IntakeSource;
   /** The place search term the brain proposes (SPEC-PLACE-001 REQ-023); absent when it has none. */
   placeQuery?: string;
+  /** SPEC-SRV-001 REQ-009: present only when the model gave a valid value; the service fills the defaults. */
+  targetKind?: TargetKind;
+  nearby?: boolean;
+  /** The model's raw call time; the service checks it and derives callAtRequested. */
+  callAt?: string | null;
+  mentions?: Mention[];
 }
+
+export type TargetKind = "business" | "person" | "unknown";
 
 /** The plan-card draft returned by POST /v1/intake. No task is created (SPEC-INTAKE-001 REQ-001, REQ-003). */
 export interface IntakeDraft {
@@ -174,6 +215,23 @@ export interface IntakeResult {
   source: IntakeSource;
   /** Place name or category only, for place search; never stored or logged (SPEC-PLACE-001 REQ-023, REQ-024). */
   placeQuery: string | null;
+  /** SPEC-SRV-001 REQ-009: always present on new servers. */
+  targetKind: TargetKind;
+  placeQuerySource: "llm" | "rule" | null;
+  nearby: boolean;
+  callAt: string | null;
+  callAtRequested: boolean;
+  entities: EntitySpan[];
+}
+
+/** SPEC-SRV-001 REQ-013: is the first callable place what the user asked for, found in a clear area? */
+export type PlaceRelevance = "relevant" | "not_relevant" | "unknown";
+
+/** The only place data the relevance task sees. */
+export interface PlaceJudgeInput {
+  query: string;
+  usedNear: boolean;
+  first: { name: string; category: string | null; address: string | null };
 }
 
 /** Execution options for task creation, kept apart from the task input itself. */

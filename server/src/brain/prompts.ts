@@ -72,7 +72,12 @@ goal (string: what the call must achieve, including times, counts and limits, bu
 conditions (0-5 strings: constraints or alternatives the user stated, e.g. "8시도 괜찮음"),
 context (string or null: only information the user said may be shared with the callee),
 placeQuery (string or null: what to type into a map search to find the place to call — only the place name or category,
-e.g. "치과", "강남역 파스타집"; never dates, times, head counts, request verbs or "근처"/"주변"; null when the request names no place).
+e.g. "치과", "강남역 파스타집"; never dates, times, head counts, request verbs or "근처"/"주변"; null when the request names no place),
+targetKind ("business" for a shop, clinic, office or any place found on a map; "person" for a person such as family, a friend or a named individual; "unknown" when unclear),
+nearby (true only when the user asks for a place near them, e.g. "근처", "주변", "가까운"; otherwise false),
+callAt (string or null): set it ONLY when the user says WHEN THIS CALL should be made — e.g. "내일 10시에 전화해 줘", "내일 7시에 모닝콜 해 줘", "6시에 깨워 줘". A time that belongs to the errand itself (a booking, appointment or visit time, or a time to ask the other side about — e.g. "내일 7시 예약해 줘", "3시에 가능한지 물어봐 줘") stays in goal, and callAt is null. "지금", "바로" or no call time → null. Use ISO 8601 with offset.
+
+mentions (0-8 objects {kind: "time" | "amount", text, value}: each time or amount of money written in the request; text is copied exactly as written in the request, value is an ISO 8601 date-time with offset resolved from "now" in "timezone" for a time, or an integer number of won for an amount).
 Never invent names, numbers, dates or details. "[전화번호]" marks a removed phone number: never copy it and never write any phone number.
 Write in the requested language.`;
 
@@ -82,4 +87,19 @@ keyFacts (concrete facts learned: times, prices, names, reference numbers), foll
 appointment (object or null): fill it only when the transcript confirms a specific date and time for a reservation, visit or callback,
 as {title, startsAt, endsAt (optional)} with ISO 8601 date-times that include the UTC offset of the given timezone, resolving relative dates from referenceTime;
 otherwise null.
+summaryMentions (0-8 objects {kind: "time" | "amount", text, value}): each time or amount of money written in your summary; text is copied exactly as written in the summary, value is an ISO 8601 date-time with offset resolved from referenceTime in the given timezone for a time, or an integer number of won for an amount.
 Write in the requested language. Only use facts from the transcript.`;
+
+/** SPEC-SRV-001 REQ-019: one call per finished call, after the summary. Phone numbers are found by rule, never here. */
+export const ENTITIES_SYSTEM_PROMPT = `You mark phone-call transcript lines that mention a time or an amount of money.
+The input is JSON with "language", "timezone", "referenceTime" and "lines" (each {i, text}).
+Return JSON {"items": [{i, kind: "time" | "amount", text, value}]}: i is the line number, text is copied exactly as written in that line,
+value is an ISO 8601 date-time with offset resolved from referenceTime in the timezone for a time, or an integer number of won for an amount.
+Leave out phone numbers, vague words without a concrete time or amount, and anything you are unsure of. Return {"items": []} when there is nothing.`;
+
+/** SPEC-SRV-001 REQ-013: sees only the query, whether a location was used, and the first place's name, category and address. */
+export const RELEVANCE_SYSTEM_PROMPT = `You judge whether the first result of a map search is the place a user meant to call.
+The input is JSON with "query" (what the user searched for), "usedNear" (true when the search was centered on the user's location)
+and "first" ({name, category, address}).
+Return JSON {"relevant": boolean, "located": boolean}: relevant is true only when the place clearly is the kind of place or the named place in the query;
+located is true when usedNear is true, or when the query names an area (a district, station or neighborhood) and the address is in that area.`;

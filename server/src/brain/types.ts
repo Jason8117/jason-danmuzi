@@ -1,4 +1,14 @@
-import type { CallOutcome, CallPlan, CallTask, CallTaskInput, IntakeContent, Language } from "../domain/types.js";
+import type {
+  CallOutcome,
+  CallPlan,
+  CallTask,
+  CallTaskInput,
+  EntitySpan,
+  IntakeContent,
+  Language,
+  PlaceJudgeInput,
+  PlaceRelevance,
+} from "../domain/types.js";
 
 /** Pre-call planning and post-call summarization. The live conversation itself is the provider's job. */
 export interface CallBrain {
@@ -11,4 +21,11 @@ export interface CallBrain {
    * Optional so brains that predate intake keep compiling; the service then uses the deterministic rules.
    */
   draftIntake?(maskedText: string, language: Language): Promise<IntakeContent>;
+  /**
+   * SPEC-SRV-001 REQ-019: spans for every non-system transcript line of a finished call, by entry id.
+   * Absent (or answering undefined) when no entities route is configured.
+   */
+  extractEntities?(task: CallTask): Promise<Map<string, EntitySpan[]> | undefined>;
+  /** SPEC-SRV-001 REQ-013: never throws; "unknown" on any failure. */
+  judgePlace?(input: PlaceJudgeInput): Promise<PlaceRelevance>;
 }

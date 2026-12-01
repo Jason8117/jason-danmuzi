@@ -3,6 +3,8 @@ import { HeuristicBrain } from "../brain/heuristicBrain.js";
 import { buildAgentInstructions, openingLine } from "../brain/prompts.js";
 import type { CallBrain } from "../brain/types.js";
 import { sanitizeApprovalComment } from "../domain/approvalComment.js";
+import { checkApprovalDetails } from "../domain/approvalDetails.js";
+import { entitySpans } from "../domain/entities.js";
 import {
   answeredHistory,
   findHistoryNumber,
@@ -25,6 +27,7 @@ import {
   type CallTask,
   type CallTaskInput,
   type CreateTaskOptions,
+  type EntitySpan,
   type IntakeMissingField,
   type IntakeResult,
   type Language,
@@ -35,7 +38,7 @@ import {
 } from "../domain/types.js";
 import type { EventBus } from "../events/eventBus.js";
 import { logger as defaultLogger, type Logger } from "../logger.js";
-import type { CallProvider, CallSession, EndOptions } from "../providers/types.js";
+import type { ApprovalToolDetails, CallProvider, CallSession, EndOptions } from "../providers/types.js";
 import type { TaskStore } from "../store/taskStore.js";
 
 export class ServiceError extends Error {
@@ -346,8 +349,14 @@ export class CallService {
     if (!phoneNumber) missing.push("phoneNumber");
     if (!goal) missing.push("goal");
 
-    // SPEC-PLACE-001 REQ-023: the brain's term, cleaned, or the deterministic rule shared with the app's fallback.
-    const placeQuery = cleanPlaceQuery(content.placeQuery) || placeQueryFor(masked, targetName || null);
+    // SPEC-SRV-001 REQ-010: an AI interpretation uses only the model's term; the sentence rule is the rules path's.
+    const fromModel = content.source === "llm";
+    const placeQuery = fromModel
+      ? cleanPlaceQuery(content.placeQuery) || null
+      : cleanPlaceQuery(content.placeQuery) || placeQueryFor(masked, targetName || null);
+    const placeQuerySource: IntakeResult["placeQuerySource"] = placeQuery ? (fromModel ? "llm" : "rule") : null;
+    // REQ-009: any non-empty call time blocks auto start, even when it cannot be read or is in the past.
+    const callAtRequested = typeof content.callAt === "string" && content.callAt.trim() !== "";
 
     return {
       draft: {
@@ -363,7 +372,23 @@ export class CallService {
       numberIssue: fromText.numberIssue,
       source: content.source,
       placeQuery,
+      targetKind: content.targetKind ?? "unknown",
+      placeQuerySource,
+      nearby: content.nearby ?? false,
+      callAt: callAtRequested ? this.usableCallAt(content.callAt as string) : null,
+      callAtRequested,
+      // REQ-018: phone spans by rule on the original text, plus the model's time and amount mentions.
+      entities: entitySpans(text, content.mentions),
     };
+  }
+
+  /** A call time is kept only when it names its offset and lies between one minute and 366 days ahead. */
+  private usableCallAt(raw: string): string | null {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(raw)) return null;
+    const at = Date.parse(raw);
+    const now = this.clock().getTime();
+    if (Number.isNaN(at) || at < now + 60_000 || at > now + 366 * 24 * 60 * 60 * 1000) return null;
+    return raw;
   }
 
   /** User reviewed the plan (optionally edited it) and wants the call placed now. */
@@ -615,7 +640,8 @@ export class CallService {
           task.transcript.push({ id: randomUUID(), speaker, text: trimmed, at: now() });
           this.persist(task);
         }),
-      requestApproval: (question: string) => this.requestApproval(taskId, question, controller.signal),
+      requestApproval: (question: string, details?: ApprovalToolDetails) =>
+        this.requestApproval(taskId, question, controller.signal, details),
       recordProviderCallId: (providerCallId: string) =>
         updateActive((task) => {
           if (!providerCallId || task.providerCallId === providerCallId) return;
@@ -626,7 +652,12 @@ export class CallService {
     };
   }
 
-  private requestApproval(taskId: string, question: string, signal: AbortSignal): Promise<ApprovalDecision> {
+  private requestApproval(
+    taskId: string,
+    question: string,
+    signal: AbortSignal,
+    raw?: ApprovalToolDetails,
+  ): Promise<ApprovalDecision> {
     const declined: ApprovalDecision = { approved: false, reason: "canceled" };
     const task = this.store.get(taskId);
     if (!task || !isActiveCall(task.status) || signal.aborted || this.shuttingDown) return Promise.resolve(declined);
@@ -638,6 +669,8 @@ export class CallService {
       status: "pending",
       requestedAt: requestedAt.toISOString(),
       expiresAt: new Date(requestedAt.getTime() + this.options.approvalTimeoutMs).toISOString(),
+      // SPEC-SRV-001 REQ-015: the same check for every provider; a bad detail is dropped alone.
+      ...(raw && checkApprovalDetails(question, raw)),
     };
     task.approvals.push(approval);
     this.persist(task);
@@ -726,6 +759,28 @@ export class CallService {
     // The reason line is for failed tasks only: a call with a conversation completed (callService.ts:612 rule).
     if (status === "completed") delete task.failureCode;
     this.transition(task, status);
+    if (hadSpeech) await this.attachTranscriptEntities(taskId);
+  }
+
+  /** SPEC-SRV-001 REQ-019 (OD-3 (B)): one entities call after the summary, then one more save. Failure leaves no spans. */
+  private async attachTranscriptEntities(taskId: string): Promise<void> {
+    const task = this.store.get(taskId);
+    if (!task || !this.brain.extractEntities) return;
+    let spans: Map<string, EntitySpan[]> | undefined;
+    try {
+      spans = await this.brain.extractEntities(task);
+    } catch {
+      spans = undefined;
+    }
+    if (!spans || spans.size === 0) return;
+    // Deleted meanwhile: never brought back.
+    const current = this.store.get(taskId);
+    if (!current) return;
+    for (const entry of current.transcript) {
+      const found = spans.get(entry.id);
+      if (found) entry.entities = found;
+    }
+    this.persist(current);
   }
 
   private finishWithoutCall(task: CallTask, status: "canceled" | "failed"): void {

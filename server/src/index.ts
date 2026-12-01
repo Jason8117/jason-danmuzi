@@ -10,7 +10,7 @@ const config = loadConfig();
 const store = await JsonFileTaskStore.open(config.DATA_FILE, { logger });
 // Written through on every change, so shutdown needs no extra flush (SPEC-ROUTINE-001 design.md D2).
 const routineStore = await JsonFileRoutineStore.open(config.routinesFile, { logger });
-const { calls, bus, providerRoutes, realCalls, places, routines, intakeRoute, aiRoutes } = createContainer(
+const { calls, bus, providerRoutes, realCalls, places, routines, intakeRoute, aiRoutes, placeJudge, entitiesEnabled } = createContainer(
   config,
   store,
   logger,
@@ -19,7 +19,18 @@ const { calls, bus, providerRoutes, realCalls, places, routines, intakeRoute, ai
 // Before listen(): hangs up calls a previous process left behind (bounded to 10 s).
 await calls.recoverInterruptedTasks();
 
-const app = await buildApp({ config, calls, bus, providerRoutes, realCalls, places, routines, intakeRoute });
+const app = await buildApp({
+  config,
+  calls,
+  bus,
+  providerRoutes,
+  realCalls,
+  places,
+  routines,
+  intakeRoute,
+  placeJudge,
+  entitiesEnabled,
+});
 
 if (!config.API_TOKEN) {
   logger.warn({}, "API_TOKEN is not set: the API is open to anyone who can reach it. Use only on a trusted network.");

@@ -5,6 +5,7 @@ import { buildRoutes } from "./brain/models/routes.js";
 import { MODEL_TASKS } from "./brain/models/types.js";
 import type { CallBrain } from "./brain/types.js";
 import type { AppConfig } from "./config.js";
+import type { PlaceJudgeInput, PlaceRelevance } from "./domain/types.js";
 import { EventBus } from "./events/eventBus.js";
 import type { Logger } from "./logger.js";
 import { KakaoLocalPlaceSearch } from "./places/kakaoLocalPlaceSearch.js";
@@ -33,6 +34,10 @@ export interface Container {
   intakeRoute: string[];
   /** Every task's route, for the start log (names only). */
   aiRoutes: Record<string, string[]>;
+  /** SPEC-SRV-001 REQ-013: wired only when a relevance route exists. */
+  placeJudge?: (input: PlaceJudgeInput) => Promise<PlaceRelevance>;
+  /** SPEC-SRV-001 REQ-019: true when an entities route exists. */
+  entitiesEnabled: boolean;
 }
 
 /** Wires concrete implementations from configuration. The only place that knows which ones exist. */
@@ -54,7 +59,8 @@ export function createContainer(
     ),
     log,
   );
-  const brain: CallBrain = MODEL_TASKS.some((task) => router.has(task)) ? new AiBrain(router, log) : new HeuristicBrain();
+  const ai = MODEL_TASKS.some((task) => router.has(task)) ? new AiBrain(router, log) : undefined;
+  const brain: CallBrain = ai ?? new HeuristicBrain();
   const aiRoutes = Object.fromEntries(MODEL_TASKS.map((task) => [task, router.describe(task)]));
 
   let provider: CallProvider;
@@ -112,5 +118,7 @@ export function createContainer(
     routines,
     intakeRoute: router.describe("intake"),
     aiRoutes,
+    ...(ai && router.has("relevance") && { placeJudge: (input: PlaceJudgeInput) => ai.judgePlace(input) }),
+    entitiesEnabled: router.has("entities"),
   };
 }

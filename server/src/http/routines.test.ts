@@ -317,7 +317,14 @@ describe("/v1/routines (SPEC-ROUTINE-001 design.md D1)", () => {
     const b = await answers(without.app);
     expect(a).toEqual(b);
     expect(a.hasKind).toBe(false);
-    expect(a.config).toEqual({ provider: "simulated", brain: "heuristic", realCalls: false, intakeRoute: [] });
+    expect(a.config).toEqual({
+      provider: "simulated",
+      brain: "heuristic",
+      realCalls: false,
+      intakeRoute: [],
+      mode: "practice",
+      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code"],
+    });
     expect(a.snapshot).toEqual(["tasks", "type"]);
 
     expect((await without.app.inject({ method: "GET", url: "/v1/routines", headers: auth })).statusCode).toBe(404);

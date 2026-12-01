@@ -93,7 +93,11 @@ export class SimulatedCallProvider implements CallProvider {
       if (index === 1 && template.approvalAsk) {
         await pause(1000);
         session.appendTranscript("agent", lines.hold);
-        const decision = await session.requestApproval(template.approvalAsk);
+        const details = {
+          ...(template.approvalKind && { kind: template.approvalKind }),
+          ...(template.approvalAmountWon !== undefined && { amountWon: template.approvalAmountWon }),
+        };
+        const decision = await session.requestApproval(template.approvalAsk, details);
         if (signal.aborted) return;
         session.appendTranscript("agent", decision.approved ? lines.approved : lines.rejected);
         await pause(1200);

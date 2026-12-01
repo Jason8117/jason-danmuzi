@@ -8,7 +8,7 @@ import { ZodError } from "zod";
 import type { AppConfig } from "../config.js";
 import { isValidIdempotencyKey, requestFingerprint } from "../domain/idempotency.js";
 import { InvalidTransitionError } from "../domain/stateMachine.js";
-import type { CallTask } from "../domain/types.js";
+import type { CallTask, PlaceJudgeInput, PlaceRelevance } from "../domain/types.js";
 import type { EventBus } from "../events/eventBus.js";
 import type { PlaceSearch } from "../places/placeSearch.js";
 import { PlaceSearchError } from "../places/types.js";
@@ -43,6 +43,10 @@ export interface AppDeps {
   routines?: RoutineService;
   /** The intake route as `provider:model` names (SPEC-SRV-001 REQ-003); absent means none. */
   intakeRoute?: string[];
+  /** Judges the first callable place (SPEC-SRV-001 REQ-013); absent when no relevance route exists. */
+  placeJudge?: (input: PlaceJudgeInput) => Promise<PlaceRelevance>;
+  /** True when an entities route exists, so tasks get transcript spans (SPEC-SRV-001 REQ-019). */
+  entitiesEnabled?: boolean;
   /** `{ stream }` keeps the production log settings and only redirects the output (tests capture it). */
   logger?: boolean | { stream: NodeJS.WritableStream };
 }
@@ -196,6 +200,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     brain: config.llm,
     realCalls: deps.realCalls ?? false,
     intakeRoute: deps.intakeRoute ?? [],
+    // SPEC-SRV-001 REQ-021: the app turns new behaviour on only for what this list names.
+    mode: deps.realCalls ? "live" : "practice",
+    features: [
+      "idempotency",
+      "task_conditions",
+      "intake_target",
+      "approval_details",
+      ...(deps.entitiesEnabled ? ["entities"] : []),
+      "failure_code",
+      ...(deps.placeJudge ? ["place_relevance"] : []),
+    ],
   }));
 
   app.get("/v1/tasks", async () => ({ tasks: calls.list().map(publicTask) }));
@@ -238,7 +253,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (!deps.places) {
       return reply.status(503).send({ error: "place_search_unavailable", message: "Place search is not available" });
     }
-    return deps.places.search(PlaceSearchBody.parse(request.body));
+    const { judgeFirst, ...search } = PlaceSearchBody.parse(request.body);
+    const result = await deps.places.search(search);
+    if (!judgeFirst || !deps.placeJudge) return result;
+    // SPEC-SRV-001 REQ-013: the first callable place in the provider's order; only its name, category and address go out.
+    const first = result.places.find((place) => place.phoneCheck === "ok");
+    const firstRelevance: PlaceRelevance = first
+      ? await deps.placeJudge({
+          query: search.query,
+          usedNear: search.near !== undefined,
+          first: { name: first.name, category: first.category, address: first.address },
+        }).catch((): PlaceRelevance => "unknown")
+      : "unknown";
+    return { ...result, firstRelevance };
   });
 
   // SPEC-ROUTINE-001 design.md D1: validate and delegate; GET, POST and DELETE only (the CORS list and ApiClient).

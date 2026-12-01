@@ -465,6 +465,8 @@ describe("provider routes (SPEC-ARCH-001)", () => {
       brain: "heuristic",
       realCalls: false,
       intakeRoute: [],
+      mode: "practice",
+      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code"],
     });
     await app.close();
 
@@ -474,6 +476,8 @@ describe("provider routes (SPEC-ARCH-001)", () => {
       brain: "heuristic",
       realCalls: true,
       intakeRoute: [],
+      mode: "live",
+      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code"],
     });
   });
 
@@ -490,6 +494,8 @@ describe("provider routes (SPEC-ARCH-001)", () => {
       brain: "heuristic",
       realCalls: false,
       intakeRoute: [],
+      mode: "practice",
+      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code"],
     });
   });
 
@@ -699,7 +705,20 @@ describe("POST /v1/intake (SPEC-INTAKE-001)", () => {
     if (error) {
       expect(body.error).toBe(error);
     } else {
-      expect(Object.keys(body).sort()).toEqual(["draft", "missing", "numberIssue", "phoneSource", "placeQuery", "source"]);
+      expect(Object.keys(body).sort()).toEqual([
+        "callAt",
+        "callAtRequested",
+        "draft",
+        "entities",
+        "missing",
+        "nearby",
+        "numberIssue",
+        "phoneSource",
+        "placeQuery",
+        "placeQuerySource",
+        "source",
+        "targetKind",
+      ]);
       expect(Object.keys(body.draft).sort()).toEqual(["conditions", "context", "goal", "language", "phoneNumber", "targetName"]);
       const { language, targetName, phoneNumber, missing, ...top } = fields!;
       expect(body.draft.language).toBe(language);

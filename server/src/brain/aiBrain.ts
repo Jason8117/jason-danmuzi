@@ -1,10 +1,29 @@
 import { z } from "zod";
+import { entitySpans, locateMentions, phoneSpans } from "../domain/entities.js";
 import { SEOUL_TIMEZONE, seoulIso } from "../domain/seoulTime.js";
-import type { Appointment, CallOutcome, CallPlan, CallTask, CallTaskInput, IntakeContent, Language } from "../domain/types.js";
+import type {
+  Appointment,
+  CallOutcome,
+  CallPlan,
+  CallTask,
+  CallTaskInput,
+  EntitySpan,
+  IntakeContent,
+  Language,
+  Mention,
+  PlaceJudgeInput,
+  PlaceRelevance,
+} from "../domain/types.js";
 import { HeuristicBrain } from "./heuristicBrain.js";
 import type { ModelRouter } from "./models/router.js";
 import type { ModelLogger } from "./models/types.js";
-import { INTAKE_SYSTEM_PROMPT, PLAN_SYSTEM_PROMPT, SUMMARY_SYSTEM_PROMPT } from "./prompts.js";
+import {
+  ENTITIES_SYSTEM_PROMPT,
+  INTAKE_SYSTEM_PROMPT,
+  PLAN_SYSTEM_PROMPT,
+  RELEVANCE_SYSTEM_PROMPT,
+  SUMMARY_SYSTEM_PROMPT,
+} from "./prompts.js";
 import type { CallBrain } from "./types.js";
 
 const PlanSchema = z.object({
@@ -30,6 +49,8 @@ const OutcomeSchema = z.object({
   followUps: OptionalList,
   // Unknown on purpose: a malformed appointment must not fail the whole outcome (SPEC-FOLLOWUP-001 REQ-002).
   appointment: z.unknown().optional(),
+  // Unknown on purpose: bad mentions only cost the spans, never the summary (SPEC-SRV-001 REQ-018).
+  summaryMentions: z.unknown().optional(),
 });
 
 /** Time zone the summary prompt resolves relative dates in (SPEC-FOLLOWUP-001 REQ-003). */
@@ -93,7 +114,28 @@ const IntakeSchema = z.object({
     .transform((value) => value ?? null),
   // Lenient on purpose: a bad search term must not send the whole intake to the heuristic (SPEC-PLACE-001 D10).
   placeQuery: z.string().max(100).optional().catch(undefined),
+  // SPEC-SRV-001 REQ-009: each new key is read on its own; a bad one is left out, never the whole intake.
+  targetKind: z.enum(["business", "person", "unknown"]).optional().catch(undefined),
+  nearby: z.boolean().optional().catch(undefined),
+  callAt: z.string().nullable().optional().catch(undefined),
+  mentions: z
+    .array(z.object({ kind: z.enum(["time", "amount"]), text: z.string().min(1).max(100), value: z.union([z.string(), z.number()]) }))
+    .max(8)
+    .optional()
+    .catch(undefined),
 });
+
+const EntitiesSchema = z.object({
+  items: z
+    .array(z.object({ i: z.number().int().nonnegative(), kind: z.string(), text: z.string(), value: z.union([z.string(), z.number()]) }))
+    .max(200),
+});
+
+const RelevanceSchema = z.object({ relevant: z.boolean(), located: z.boolean() });
+
+/** design.md §6.2: at most 80 lines of 300 characters each go to the entities task. */
+const ENTITY_LINES = 80;
+const ENTITY_LINE_CHARS = 300;
 
 export interface AiBrainOptions {
   /** "openai" only for the OpenAiBrain facade; the container's brain is "ai". */
@@ -128,8 +170,16 @@ export class AiBrain implements CallBrain {
     const user = JSON.stringify({ language, request: maskedText, now: seoulIso(this.clock()), timezone: SEOUL_TIMEZONE });
     const answer = await this.router.run("intake", { system: INTAKE_SYSTEM_PROMPT, user }, IntakeSchema);
     if (!answer.ok) return this.fallback.draftIntake(maskedText, language);
-    const { placeQuery, ...rest } = answer.value;
-    return { ...rest, ...(placeQuery !== undefined && { placeQuery }), source: "llm" };
+    const { placeQuery, targetKind, nearby, callAt, mentions, ...rest } = answer.value;
+    return {
+      ...rest,
+      ...(placeQuery !== undefined && { placeQuery }),
+      ...(targetKind !== undefined && { targetKind }),
+      ...(nearby !== undefined && { nearby }),
+      ...(callAt !== undefined && { callAt }),
+      ...(mentions !== undefined && { mentions: mentions as Mention[] }),
+      source: "llm",
+    };
   }
 
   async createPlan(input: CallTaskInput): Promise<CallPlan> {
@@ -163,8 +213,43 @@ export class AiBrain implements CallBrain {
     });
     const answer = await this.router.run("summarize", { system: SUMMARY_SYSTEM_PROMPT, user }, OutcomeSchema, { taskId: task.id });
     if (!answer.ok) return this.fallback.summarize(task);
-    const { appointment: raw, ...rest } = answer.value;
+    const { appointment: raw, summaryMentions, ...rest } = answer.value;
     const appointment = rest.result === "failed" ? undefined : confirmedAppointment(raw, referenceTime, task.targetName);
-    return { ...rest, source: "llm", ...(appointment && { appointment }) };
+    // Same call, no extra request: the model repeats the words, the server places them (design.md §6.2).
+    const entities = entitySpans(rest.summary, summaryMentions);
+    return { ...rest, source: "llm", ...(appointment && { appointment }), ...(entities.length > 0 && { entities }) };
+  }
+
+  /** SPEC-SRV-001 REQ-019 (OD-3 (B)): one call per finished call; phone numbers by rule. Undefined on failure. */
+  async extractEntities(task: CallTask): Promise<Map<string, EntitySpan[]> | undefined> {
+    if (!this.router.has("entities")) return undefined;
+    const lines = task.transcript.filter((entry) => entry.speaker !== "system").slice(0, ENTITY_LINES);
+    if (lines.length === 0) return new Map();
+    const referenceTime = Date.parse(task.endedAt ?? "") || this.clock().getTime();
+    const user = JSON.stringify({
+      language: task.language,
+      timezone: SEOUL_TIMEZONE,
+      referenceTime: seoulIso(new Date(referenceTime)),
+      lines: lines.map((entry, i) => ({ i, text: entry.text.slice(0, ENTITY_LINE_CHARS) })),
+    });
+    const answer = await this.router.run("entities", { system: ENTITIES_SYSTEM_PROMPT, user }, EntitiesSchema, { taskId: task.id });
+    if (!answer.ok) return undefined;
+    const spans = new Map<string, EntitySpan[]>();
+    lines.forEach((entry, i) => {
+      const phones = phoneSpans(entry.text);
+      const mentions = answer.value.items.filter((item) => item.i === i);
+      const found = [...phones, ...locateMentions(entry.text, mentions, phones)].sort((a, b) => a.start - b.start);
+      if (found.length > 0) spans.set(entry.id, found);
+    });
+    return spans;
+  }
+
+  /** SPEC-SRV-001 REQ-013: relevant only when the model says both relevant and located; any failure is unknown. */
+  async judgePlace(input: PlaceJudgeInput): Promise<PlaceRelevance> {
+    if (!this.router.has("relevance")) return "unknown";
+    const user = JSON.stringify({ query: input.query, usedNear: input.usedNear, first: input.first });
+    const answer = await this.router.run("relevance", { system: RELEVANCE_SYSTEM_PROMPT, user }, RelevanceSchema);
+    if (!answer.ok) return "unknown";
+    return answer.value.relevant && answer.value.located ? "relevant" : "not_relevant";
   }
 }

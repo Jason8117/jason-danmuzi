@@ -32,6 +32,8 @@ export const PlaceSearchBody = z.object({
       lng: z.number().min(-180).max(180),
     })
     .optional(),
+  /** Ask the server to judge the first callable place (SPEC-SRV-001 REQ-013); never forwarded to the place provider. */
+  judgeFirst: z.boolean().optional(),
 });
 
 export const ApprovePlanBody = z
