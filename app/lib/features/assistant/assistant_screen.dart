@@ -647,8 +647,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         mounted &&
         result != null &&
         ref.read(settingsProvider).callStartMode == CallStartMode.auto;
-    // SPEC-SRV-001 REQ-011/012: the person and call-time branches need `intake_target`; the already-read
-    // server info is enough (an unknown server keeps today's flow).
+    // SPEC-SRV-001 REQ-011: the person branch needs `intake_target`; the already-read server info is enough
+    // (an unknown server keeps today's flow). REQ-012: the call-time branch does not (see _targetBranch).
     final server = auto && result.draft.source == IntakeSource.heuristic
         ? await serverInfoWithin(ref, const Duration(seconds: 2))
         : null;
@@ -668,7 +668,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     ref
         .read(chatIntakeEntitiesProvider.notifier)
         .remember(text, result.entities);
-    if (targetAware && _targetBranch(text, result)) return;
+    if (_targetBranch(text, result, targetAware: targetAware)) return;
     if (auto && autoDialReady(result, server)) {
       chat.show(
         (id, at) => CountdownPrompt(
@@ -702,13 +702,22 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
 
   // @MX:NOTE: [AUTO] design.md §2.6 order: a blocked number keeps today's flow; the call-time signal comes before
   // every automatic start (REQ-012, OD-6 (A)); a person without a number is asked for it (REQ-011).
+  // The call-time signal is honoured whatever `/v1/config` says: only a new server sends `callAt`/`callAtRequested`,
+  // so a late or failed config read must not let it auto-start (sync audit 1 S1). The person branch alone needs
+  // `intake_target` ([targetAware]).
   // @MX:SPEC: SPEC-SRV-001 REQ-011, REQ-012
   /// Handles the person and call-time branches; false leaves today's flow.
-  bool _targetBranch(String text, IntakeResult result) {
+  bool _targetBranch(
+    String text,
+    IntakeResult result, {
+    required bool targetAware,
+  }) {
     final draft = result.draft;
     if (draft.numberBlocked) return false;
     final person =
-        result.targetKind == TargetKind.person && draft.phoneNumber == null;
+        targetAware &&
+        result.targetKind == TargetKind.person &&
+        draft.phoneNumber == null;
     final chat = _chat;
     if (result.scheduled) {
       chat.say('정한 시각에 거는 전화는 아직 못 해요. 지금 걸려면 확인하고 시작해 주세요');

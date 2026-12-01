@@ -283,6 +283,70 @@ void main() {
       },
     );
 
+    // Sync audit 1 S1: the call-time signal alone is proof of a new server, so it blocks every automatic start even
+    // while `/v1/config` is unknown, failed, or does not list `intake_target`.
+    testWidgets(
+      'a call time blocks the countdown without intake_target or with the server info unknown',
+      (tester) async {
+        final cases = <String, void Function(ct.HoldingCallsRepository)>{
+          'unknown': (r) =>
+              r.serverInfoError = const ApiException('network', 'down'),
+          'features {}': (r) => r.serverInfoResult = server({}),
+          'features {idempotency}': (r) =>
+              r.serverInfoResult = server({'idempotency'}),
+        };
+        for (final MapEntry(key: label, value: setup) in cases.entries) {
+          for (final top in [
+            {'callAt': '2026-12-02T10:00:00+09:00', 'callAtRequested': true},
+            {'callAt': null, 'callAtRequested': true},
+          ]) {
+            final app = await ct.pumpChat(
+              tester,
+              intake: intake(top, name: '라 파스타', phone: '+8221234567'),
+              setup: setup,
+            );
+            await ct.sendText(tester, '내일 10시에 라 파스타 예약해 줘');
+            await tester.pump(const Duration(seconds: 10));
+            expect(countdown, findsNothing, reason: '$label $top');
+            expect(said(tester, scheduleLine), 1, reason: '$label $top');
+            expect(ct.confirmCard, findsOneWidget, reason: '$label $top');
+            expect(app.calls.createRequests, isEmpty, reason: '$label $top');
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'a place request with a call time and no intake_target: no auto pick; a chosen place opens the confirm card',
+      (tester) async {
+        final app = await ct.pumpChat(
+          tester,
+          intake: intake(
+            {
+              'placeQuery': '강남역 파스타집',
+              'placeQuerySource': 'llm',
+              'callAtRequested': true,
+            },
+            missing: const ['phoneNumber'],
+          ),
+          places: FakePlacesRepository(),
+          setup: (r) =>
+              r.serverInfoResult = server({'place_relevance'}, realCalls: true),
+        );
+        await ct.sendText(tester, '이따 강남역 파스타집에 전화해 줘');
+        await tester.pump(const Duration(seconds: 10));
+        expect(said(tester, scheduleLine), 1);
+        expect(placesCard, findsOneWidget);
+        expect(countdown, findsNothing);
+        await tester.tap(find.byKey(const Key('place-call-k1')));
+        await settle(tester);
+        await tester.pump(const Duration(seconds: 10));
+        expect(countdown, findsNothing);
+        expect(ct.confirmCard, findsOneWidget);
+        expect(app.calls.createRequests, isEmpty);
+      },
+    );
+
     testWidgets('no call time: today\'s countdown', (tester) async {
       await ct.pumpChat(
         tester,

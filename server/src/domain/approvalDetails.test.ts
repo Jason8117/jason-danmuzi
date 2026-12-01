@@ -14,6 +14,14 @@ describe("amountAppearsIn (SPEC-SRV-001 AC-015, design.md §4.3)", () => {
     ["The deposit is 10,000 WON. OK?", 10000],
     ["할인 뒤 월 요금은 44,000원이고 12개월 약정이 붙습니다. 진행할까요?", 44000],
     ["수수료 5천 원이 붙어요", 5000],
+    // Sync audit 1 N1: what may follow 원 directly (a particle or counter word) or after a space.
+    ["예약금 1만 원 결제할까요?", 10000],
+    ["10,000원어치", 10000],
+    ["1만 원권", 10000],
+    ["1인당 2만원씩 결제할까요?", 20000],
+    ["예약금은 5천원입니다", 5000],
+    ["총 3만원까지 괜찮아요?", 30000],
+    ["예약금 1만원.", 10000],
   ])("finds %j as %d", (question, amount) => {
     expect(amountAppearsIn(question, amount)).toBe(true);
   });
@@ -31,6 +39,12 @@ describe("amountAppearsIn (SPEC-SRV-001 AC-015, design.md §4.3)", () => {
     ["예약금 30,000이 필요해요", 30000],
     ["1억5000만원", 5000],
     ["1천500원", 500],
+    // Sync audit 1 N1: 원 opening a word such as 원하다 is not the unit.
+    ["몇 개 원하시나요? 2 원하시면 결제할까요?", 2],
+    ["주문 수량 2 원하시나요?", 2],
+    ["3 원해요", 3],
+    ["2원한다면 바로 진행할게요", 2],
+    ["The deposit is 10 wonderful", 10],
   ])("does not find %j as %d", (question, amount) => {
     expect(amountAppearsIn(question, amount)).toBe(false);
   });
