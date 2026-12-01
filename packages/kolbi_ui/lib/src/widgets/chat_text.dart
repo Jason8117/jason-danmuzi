@@ -49,7 +49,9 @@ class KolbiLinkedText extends StatelessWidget {
       spans.add(
         WidgetSpan(
           alignment: PlaceholderAlignment.middle,
+          // Its own node, so a chip stays a separate button inside a merged bubble or row.
           child: Semantics(
+            container: true,
             button: true,
             label: _chipLabel(
               token.kind,

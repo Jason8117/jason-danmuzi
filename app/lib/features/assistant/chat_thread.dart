@@ -32,6 +32,18 @@ String? _copyText(StoredChatEntry entry) => switch (entry) {
   ChatTaskStatus() => null,
 };
 
+/// Lets the screen bring a task's card into view (SPEC-CHAT-005 design.md §4.5); the thread attaches itself.
+class ChatThreadScroller {
+  bool Function(String taskId)? _has;
+  void Function(String taskId)? _show;
+
+  /// The conversation has a card for [taskId].
+  bool hasTask(String taskId) => _has?.call(taskId) ?? false;
+
+  /// Scrolls the history until the card of [taskId] is in view.
+  void showTask(String taskId) => _show?.call(taskId);
+}
+
 /// SPEC-CHAT-001 REQ-002, design.md §7: the conversation layout — the history (oldest first), the "지금 할 일"
 /// slot fixed above the input, and the input area. The slot and the input stay out of the scroll, so a
 /// pending card never scrolls away and its buttons stay on screen.
@@ -50,6 +62,9 @@ class ChatThread extends StatefulWidget {
     required this.onDelete,
     required this.onDeleteDay,
     this.afterEntry,
+    this.scroller,
+    this.entitiesFor,
+    this.onEntity,
   });
 
   final ConversationState state;
@@ -75,6 +90,12 @@ class ChatThread extends StatefulWidget {
   /// draws nothing extra.
   final Widget? Function(StoredChatEntry entry)? afterEntry;
 
+  final ChatThreadScroller? scroller;
+
+  /// Chip spans for an assistant line (REQ-018); none when null.
+  final List<ChatEntity> Function(String text)? entitiesFor;
+  final void Function(ChatEntity entity)? onEntity;
+
   @override
   State<ChatThread> createState() => _ChatThreadState();
 }
@@ -92,15 +113,67 @@ class _ChatThreadState extends State<ChatThread> {
 
   static const _bottomSlack = 48.0;
 
+  /// Status entry ID → the key of its card, to find it again (a GlobalObjectKey would not match a new string).
+  final _taskKeys = <String, GlobalKey>{};
+
+  /// The drawn items of the last build, for a card not built yet.
+  List<ChatThreadItem> _items = const [];
+
   @override
   void initState() {
     super.initState();
+    _attach();
     _toBottom();
+  }
+
+  void _attach() {
+    final scroller = widget.scroller;
+    if (scroller == null) return;
+    scroller._has = (id) =>
+        widget.state.entries.any((e) => e is ChatTaskStatus && e.taskId == id);
+    scroller._show = _showTask;
+  }
+
+  // @MX:NOTE: [AUTO] The list builds lazily, so a card far off screen has no context yet: jump near it by its
+  // place among the items, then bring it into view on the next frame (audit 1 N4).
+  void _showTask(String taskId) {
+    if (!_scroll.hasClients) return;
+    final entryId = widget.state.entries
+        .whereType<ChatTaskStatus>()
+        .where((e) => e.taskId == taskId)
+        .lastOrNull
+        ?.id;
+    if (entryId == null) return;
+    void reveal() {
+      final context = _taskKeys[entryId]?.currentContext;
+      if (context != null) {
+        Scrollable.ensureVisible(
+          context,
+          alignment: 0.3,
+          duration: motionDuration(this.context, AppMotion.medium),
+        );
+      }
+    }
+
+    if (_taskKeys[entryId]?.currentContext != null) {
+      reveal();
+      return;
+    }
+    final index = _items.indexWhere(
+      (i) => i is ChatEntryItem && i.entry.id == entryId,
+    );
+    if (index < 0) return;
+    final p = _scroll.position;
+    _scroll.jumpTo(p.maxScrollExtent * index / _items.length);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) reveal();
+    });
   }
 
   @override
   void didUpdateWidget(ChatThread oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _attach();
     final before = oldWidget.state;
     final now = widget.state;
     final known = {for (final e in before.entries) e.id};
@@ -209,11 +282,16 @@ class _ChatThreadState extends State<ChatThread> {
         text,
         group: item.group,
         time: item.time,
+        entities: widget.entitiesFor?.call(text) ?? const [],
+        onEntity: widget.onEntity,
       ),
       Summary(template: SummaryKind.started, :final text) =>
         KolbiChatBubble.assistant(text, group: item.group, time: item.time),
       Summary(:final text) => KolbiChatNote(text),
-      ChatTaskStatus() => widget.taskStatus(context, entry),
+      ChatTaskStatus() => KeyedSubtree(
+        key: _taskKeys.putIfAbsent(entry.id, GlobalKey.new),
+        child: widget.taskStatus(context, entry),
+      ),
     };
     return ChatHistoryItem(
       key: ValueKey('chat-entry-${entry.id}'),
@@ -227,7 +305,7 @@ class _ChatThreadState extends State<ChatThread> {
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
-    final items = chatThreadItems(state.entries);
+    final items = _items = chatThreadItems(state.entries);
     final highContrast = MediaQuery.highContrastOf(context);
     final surface = Theme.of(context).colorScheme.surface;
     return LayoutBuilder(

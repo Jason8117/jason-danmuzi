@@ -89,6 +89,13 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   final _announcedApprovals = <String>{};
   final _shownApprovals = <String, String>{};
 
+  /// SPEC-CHAT-005: brings a task's card into view.
+  final _scroller = ChatThreadScroller();
+
+  /// SPEC-CHAT-005 REQ-017: chat tasks seen unfinished on this screen, and the ones whose end was announced.
+  final _seenOpenTasks = <String>{};
+  final _announcedEnds = <String>{};
+
   bool get _canSend => !_sending && _input.text.trim().length >= 2;
 
   static const _interpretingText = '부탁을 살펴보고 있어요. 끝나면 다시 말씀해 주세요';
@@ -133,6 +140,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     }
     _foreground = _inFront(WidgetsBinding.instance.lifecycleState);
     ref.listenManual(chatApprovalQueueProvider, (_, next) => _onQueue(next));
+    // SPEC-CHAT-005 REQ-017: tasks already finished when the screen opens are never announced.
+    _onTasks(announce: false);
+    ref.listenManual(chatTaskListProvider, (_, _) => _onTasks());
     // SPEC-CHAT-004 REQ-002 / REQ-008: opening the assistant purges what is past the retention. After the
     // frame, because providers may not change while the tree builds.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -225,6 +235,66 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       );
     }
   }
+
+  /// SPEC-CHAT-005 REQ-017: a chat task seen unfinished here that ended is announced once, politely.
+  void _onTasks({bool announce = true}) {
+    if (!mounted) return;
+    final tasks = ref.read(chatTaskListProvider);
+    for (final entry
+        in ref.read(conversationProvider).entries.whereType<ChatTaskStatus>()) {
+      final task = tasks[entry.taskId];
+      if (task == null) continue;
+      if (!task.status.isTerminal) {
+        _seenOpenTasks.add(task.id);
+        continue;
+      }
+      if (!_seenOpenTasks.contains(task.id) || !_announcedEnds.add(task.id)) {
+        continue;
+      }
+      if (!announce) continue;
+      final result = task.outcome?.result.label;
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        '${task.targetName} 통화가 끝났어요${result == null ? '' : '. $result'}',
+        TextDirection.ltr,
+        assertiveness: Assertiveness.polite,
+      );
+    }
+  }
+
+  /// SPEC-CHAT-005 REQ-019: a chip's sheet — copy, or a confirm card with the number (no request by itself).
+  Future<void> _onEntity(ChatEntity entity) async {
+    final action = await showChatTokenSheet(context, entity);
+    if (!mounted) return;
+    switch (action) {
+      case ChatTokenAction.copy:
+        await copyChatText(context, entity.value);
+      case ChatTokenAction.call:
+        _chat.openConfirm(PlanDraft(goal: '', phoneNumber: entity.value));
+      case null:
+        break;
+    }
+  }
+
+  /// SPEC-CHAT-005 REQ-013: the approval comes to the slot; its card takes the keyboard focus after the frame.
+  void _goToApproval(String taskId, String approvalId) {
+    ref.read(chatApprovalFocusProvider.notifier).set((
+      taskId: taskId,
+      approvalId: approvalId,
+    ));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _approvalLink.highlight();
+    });
+  }
+
+  ChatTaskActions _taskActions(List<ChatApprovalItem> queue) => ChatTaskActions(
+    redial: _chat.openConfirm,
+    goToApproval: _goToApproval,
+    onEntity: _onEntity,
+    entitiesFor: ref.read(chatEntitySourceProvider),
+    isChatApproval: (taskId) => queue.any((i) => i.taskId == taskId),
+    onHungUp: _chat.hungUp,
+  );
 
   /// The head approval when the user starts a sentence (typing or listening), once per sentence.
   void _markSeenApproval() {
@@ -810,6 +880,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
           link: _approvalLink,
           onDecided: (approve) =>
               _onApprovalDecided(controller, head.approval.id, approve),
+          onShowTask:
+              chat.entries.any(
+                (e) => e is ChatTaskStatus && e.taskId == head.taskId,
+              )
+              ? () => _scroller.showTask(head.taskId)
+              : null,
         ),
       );
     } else if (view != null) {
@@ -837,8 +913,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       onDelete: _deleteEntry,
       onDeleteDay: _deleteDay,
       pendingCard: card,
+      scroller: _scroller,
+      entitiesFor: ref.watch(chatEntitySourceProvider),
+      onEntity: _onEntity,
       taskStatus: (context, entry) =>
-          registry.taskStatus?.call(context, entry) ?? const SizedBox.shrink(),
+          registry.taskStatus?.call(context, entry, _taskActions(queue)) ??
+          const SizedBox.shrink(),
       // SPEC-CHAT-002 REQ-005: the read-back under a spoken approval's summary (memory only).
       afterEntry: (entry) => switch (chat.spokenEchoes[entry.id]) {
         final line? => KolbiChatNote(

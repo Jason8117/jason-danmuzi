@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:kolbi_core/kolbi_core.dart' show ChatEntity, ChatEntityKind;
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -167,3 +168,36 @@ class ChatTimeDividerLine extends StatelessWidget {
     );
   }
 }
+
+/// What a chip's sheet returned.
+enum ChatTokenAction { copy, call }
+
+/// design.md §6.3: [복사] for every chip, and [콜비에게 이 번호로 전화 부탁] for a phone number.
+Future<ChatTokenAction?> showChatTokenSheet(
+  BuildContext context,
+  ChatEntity entity,
+) => showModalBottomSheet<ChatTokenAction>(
+  context: context,
+  builder: (context) => SafeArea(
+    child: Column(
+      key: const Key('chat-token-sheet'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ListTile(
+          key: const Key('chat-token-copy'),
+          leading: const Icon(Icons.copy_rounded),
+          title: const Text(chatCopyLabel),
+          subtitle: Text(entity.value),
+          onTap: () => Navigator.of(context).pop(ChatTokenAction.copy),
+        ),
+        if (entity.kind == ChatEntityKind.phone)
+          ListTile(
+            key: const Key('chat-token-call'),
+            leading: const Icon(Icons.call_rounded),
+            title: const Text('콜비에게 이 번호로 전화 부탁'),
+            onTap: () => Navigator.of(context).pop(ChatTokenAction.call),
+          ),
+      ],
+    ),
+  ),
+);
