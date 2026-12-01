@@ -4,8 +4,8 @@
 
 ```yaml
 plan_status: audit-ready
-plan_audit: review-1 FAIL 0.79 → 0.1.2 applied
-spec_version: "0.1.2"
+plan_audit: review-1 FAIL 0.79 → 0.1.2; review-2 PASS 0.87 → 0.1.3 applied
+spec_version: "0.1.3"
 plan_complete_at: 2026-12-01
 base_sha: 3e75e5c   # main, Merge pull request #11 (CHAT-005 completed 뒤)
 branch: feat/SPEC-SRV-001
@@ -53,3 +53,15 @@ committed: true
 - S1~S12, N1~N8, N10~N12 반영(spec HISTORY 0.1.2). N9는 spec §5 아래 소유자 확인 사항으로만 남김(OD-1 결정 그대로).
 - 확인하지 못한 것: 시험 실행(대조는 단언문 읽기), KAT 미디어 소켓 시점, `env -i` 형식이 run 도구 가드를 지나는지(막히면 plan §A.1의 `unset` 형식).
 - 다음: plan-auditor 2회차.
+
+## plan-audit 2회차 반영 (2026-12-01, spec v0.1.3)
+
+- 입력: `.moai/reports/plan-audit/SPEC-SRV-001-review-2.md`(PASS 0.87, must-fix 없음, should-fix S-1~S-6, nit N-1~N-8). REQ 25 / AC 25 그대로.
+- S-1: 해석 프롬프트 `callAt` 규칙 문장 고정(이 전화를 걸 때만, 부탁할 일의 시각·"지금"은 null, design §2.3), 평가 두 방향 행 각 5개 이상과 오탐·놓침 따로 채점(design §9), AC-009·AC-024 행, plan R5 남는 위험.
+- S-2: 터널 단서의 KAT `answered`/`in-progress` 의존을 design §8.2·research R9·R11에 적음. 받지 않은 `completed`+미디어 없음은 KAT 제공자가 `DIAL_UNCONFIRMED`(터널 단서를 남긴 문장)+`dial_failed`로 끝냄. AC-022 (d), plan §D.1 katProvider (c) 행, plan R2·R13, spec §5 소유자 확인 사항.
+- S-3: 금액 경계 규칙 = 앞 글자가 숫자·쉼표·`.`·`만`·`천`·`백`·`억`이 아니고, 꼴 바로 뒤가 `원`/`won`일 때만 인정(design §4.3), AC-015 행. 감사 표의 "1인당 … 1만 원"의 1은 뒤 단위만 막아서는 통과하므로(앞뒤가 비숫자) `원` 꼬리 조건을 더함. 스크래치 폴더에서 node로 규칙을 옮겨 21행을 돌려 모두 기대와 같음을 확인하고 파일을 지움.
+- S-4: 시뮬레이터 요금제 승인 = "할인 뒤 월 요금은 44,000원이고 12개월 약정이 붙습니다. 진행할까요?"(`contract`, 44000), 상대 답 줄도 맞춤(design §8.3, AC-015).
+- S-5: plan §D.2에 `autopilot_test.dart:520-528` 행과 표 밖 단언 정지 규칙.
+- S-6: plan §D.1 "(1) 계획 중 취소" 행 = 바뀌지 않음(`flush` 전 취소, 발신 0번), design §7 설명, AC-008 행.
+- N-1 `callService.ts:612`, N-2 plan §E R1~R13 차례, N-3 출구 여덟과 `publicTask`(design §2.2, AC-004), N-4 `flush`~`dialing` 저장 창은 남는 위험으로 기록(design §2.2, plan R11), N-5 앱은 `intakeRoute`를 읽지 않음(AC-021, plan §B.3), N-6 plan §D.3 `:319`·`:324`, N-7 `Random.secure()` UUID v4(plan §B.3), N-8 `Idempotent-Replayed`는 앱이 읽지 않음(design §2.2). design 인용 `place_candidates_card.dart:129-151`.
+- 다음: run(M1부터).

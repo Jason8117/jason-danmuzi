@@ -1,7 +1,7 @@
 ---
 id: SPEC-SRV-001
 title: "서버 고도화 1단계 — 모델 계층, 중복 없는 생성, 해석·승인·개체·실패 이유"
-version: "0.1.2"
+version: "0.1.3"
 status: draft
 created: 2026-12-01
 updated: 2026-12-01
@@ -25,6 +25,7 @@ related_specs: [SPEC-CHAT-002, SPEC-CHAT-005, SPEC-AUTOPILOT-001, SPEC-PLACE-001
 | 0.1.0 | 2026-12-01 | jason (manager-spec) | 처음 작성. 근거: `docs/product/12_IMPLEMENTATION_PLAN.md` §1.2(AI 우선 원칙과 "AI로 옮길 직접 구현 규칙" 표, 2026-12-01 소유자 결정), §2.10, §4 R-21, §5, `10_PRODUCT_PLAN.md` P-9, 서버 검토(12 §2.10에 반영된 내용). base `3e75e5c`(main, CHAT-005 completed). 요구사항 25개, 인수 기준 25개, 열린 결정 9개(모두 권장 기본값을 적고 소유자 결정 대기). 새 의존 패키지 없음(세 제공자 모두 `fetch`) |
 | 0.1.1 | 2026-12-01 | jason (manager-spec) | 소유자 결정 반영(2026-12-01): OD-1~OD-9 모두 권장값으로 결정. OD-1 (B) 돈 종류(`payment`·`fee`·`contract`) 승인은 버튼만, 말 승인 안내 줄 "돈이 걸린 승인은 [승인] 버튼으로 확정해 주세요"(CHAT-002 OD-1 (C)를 좁힘). OD-2 (A)·OD-3 (B)·OD-4 (A)·OD-5 (A)·OD-6 (A)·OD-7 (A)·OD-8 (A)·OD-9 (A). §5 표를 결정됨으로 바꾸고 REQ-008·012·017·019, §6 표, AC-008·017·019의 "권장값/결정 대기" 표현을 결정값으로 고침 |
 | 0.1.2 | 2026-12-01 | jason (manager-spec) | plan-audit 1회차(`.moai/reports/plan-audit/SPEC-SRV-001-review-1.md`, FAIL 0.79) 반영. M1: 기존 시험 변경표를 코드 대조로 다시 씀(plan §D, 서버 스물한 행(바뀜 14)·kolbi_core 여섯 행·앱 열 행), 해석 새 필드는 해석기가 값이 있을 때만 내고 기본값은 서비스가 채움, 작업 이름을 로그 `op`와 같게(`summarize`). M2: 승인 인자를 필드마다 따로 관대하게 읽음(REQ-015, AC-015 (f)(g)). M3: `callAtRequested` 신호, `PlaceSearchStart`로 걸 시각 전달과 장소 직접 고르기 뒤 확인 카드, 걸 시각이 모든 자동 시작보다 앞섬(REQ-009·011·012). M4: 키 찾기와 만들기를 한 동기 구간에, 자동 시작은 저장을 끝까지 쓴 뒤 발신(REQ-004·008, AC-004). S1~S12와 N1~N8·N10~N12 반영(검사 차례·지문 기준, KAT 순서와 `dial_failed`, `failureCode`는 `failed`에만, 막힌 자동 시작의 계획 교체, 모르는 `kind`는 버튼만, 시뮬레이터 승인 세부, 새 서버의 문장 규칙 건너뛰기, 재전송의 같은 요청 객체, 조건 화면 표시, `brain` 뜻 유지와 `intakeRoute`, 확인 서버의 환경 비우기, 머리 정보 시험과 가짜 저장소, 예시 구간·행 수·평가 실행기 위치·금액 경계). N9(OD-1을 `amountWon`까지 넓히기)는 바꾸지 않고 소유자 확인 사항으로 남김 |
+| 0.1.3 | 2026-12-01 | jason (manager-spec) | plan-audit 2회차(`.moai/reports/plan-audit/SPEC-SRV-001-review-2.md`, PASS 0.87)의 권고 반영. S-1: 해석 프롬프트의 `callAt` 규칙 문장 고정(이 전화를 걸 때만, 부탁할 일의 시각은 null, design §2.3), 평가 세트 두 방향 행과 오탐·놓침 따로 채점(design §9), AC-009·AC-024 행. S-2: 터널 점검 단서가 KAT `answered`/`in-progress` 알림에 기댄다는 의존을 적고(design §8.2, research R9·R11), 받지 않은 `completed`+미디어 없음은 터널 단서를 남긴 안전한 문장 `DIAL_UNCONFIRMED`로 끝냄(AC-022 (d), plan §D.1), 실제 통화 확인 항목(plan R2·R13, §5 소유자 확인 사항). S-3: 금액 경계 규칙에 앞 글자 `.`·`천`·`백`·`억`과 "꼴 바로 뒤가 `원`/`won`"을 더해 뒤 단위·소수점·금액 아닌 숫자를 막음(design §4.3, node로 확인), AC-015 행. S-4: 시뮬레이터 요금제 승인을 월 청구액 44,000원(`contract`, 44000)으로(design §8.3, AC-015). S-5: plan §D.2에 `autopilot_test.dart:520-528` 행과 정지 규칙. S-6: plan §D.1 "계획 중 취소" 행 정정(`flush` 전 취소라 그대로 통과, 강한 단언 유지), design §7, AC-008 행. N-1 `callService.ts:616`→`:612`, N-2 plan §E 번호 차례, N-3 키·지문을 빼야 할 출구 여덟(design §2.2, AC-004), N-4 `flush`와 `dialing` 저장 사이 창(design §2.2, plan R11), N-5 앱은 `intakeRoute`를 읽지 않음, N-6·N-7·N-8. REQ 25 / AC 25 그대로 |
 
 ## 1. 배경과 목적
 
@@ -113,7 +114,7 @@ related_specs: [SPEC-CHAT-002, SPEC-CHAT-005, SPEC-AUTOPILOT-001, SPEC-PLACE-001
 ### 3.7 서버 정보와 실패 이유
 
 - **REQ-021** [Ubiquitous] `GET /v1/config`는 기존 `provider`·`brain`·`realCalls`에 더해 `intakeRoute`(REQ-003), `mode`(`live`는 실제 전화, 아니면 `practice`)와 `features`(이 서버가 지원하는 새 동작 이름 목록: `idempotency`, `task_conditions`, `intake_target`, `approval_details`, `entities`, `failure_code`, `place_relevance`)를 돌려줘야 하며(**shall**), 앱은 이 SPEC의 새 동작 가운데 서버 지원이 있어야 안전한 것(다시 보내기, 사람·걸 시각 분기, 관련성 요청)을 `features`로만 켠다. `isPracticeServer`(`autopilot.dart:50-51`)는 `mode`가 있으면 `mode == practice`로, 없으면 지금 규칙으로 판정한다.
-- **REQ-022** [Event-driven] **When** 통화가 `failed`로 끝나면, 서버는 업무에 `failureCode`(`busy`·`no_answer`·`rejected`·`dial_failed`·`media_failed`·`ai_failed`·`no_conversation`·`interrupted`)를 남겨야 하며(**shall**), `error` 문장은 둔다. 대화가 있어 `completed`로 끝난 업무에는 그 사이에 정해진 코드가 있어도 `failureCode`를 남기지 않는다(`callService.ts:616`의 판정 그대로, 이유 줄은 실패에만). KAT 상태 알림은 `busy`·`no-answer`·`rejected` → 상대가 받았는데(`connectedAt` 있음) 미디어가 붙지 않음 → `canceled`·`failed` → `completed` 차례로 판단한다: 받은 뒤 미디어 없음만 "받았지만 음성이 연결되지 않음" 문장(`katProvider.ts:261-265`)과 `media_failed`를 쓰고, 받지 않은 채 미디어 없이 온 `completed`는 정상 끝으로 넘겨 요약의 "통화가 연결되지 않았습니다."(`callService.ts:604-605`)와 `dial_failed`가 된다. 시뮬레이터는 끝 네 자리가 `0486`·`0487`·`0488`인 연습 번호로 각각 `busy`·`no_answer`·`rejected`를 낸다(OD-7 (A) 결정, `design.md` §8.3).
+- **REQ-022** [Event-driven] **When** 통화가 `failed`로 끝나면, 서버는 업무에 `failureCode`(`busy`·`no_answer`·`rejected`·`dial_failed`·`media_failed`·`ai_failed`·`no_conversation`·`interrupted`)를 남겨야 하며(**shall**), `error` 문장은 둔다. 대화가 있어 `completed`로 끝난 업무에는 그 사이에 정해진 코드가 있어도 `failureCode`를 남기지 않는다(`callService.ts:612`의 판정 그대로, 이유 줄은 실패에만). KAT 상태 알림은 `busy`·`no-answer`·`rejected` → 상대가 받았는데(`connectedAt` 있음) 미디어가 붙지 않음 → `canceled`·`failed` → `completed` 차례로 판단한다: 받은 뒤 미디어 없음만 "받았지만 음성이 연결되지 않음" 문장(`katProvider.ts:261-265`)과 `media_failed`를 쓰고, 받지 않은 채 미디어 없이 온 `completed`는 정상 끝으로 넘겨 요약의 "통화가 연결되지 않았습니다."(`callService.ts:604-605`)와 `dial_failed`가 된다. 시뮬레이터는 끝 네 자리가 `0486`·`0487`·`0488`인 연습 번호로 각각 `busy`·`no_answer`·`rejected`를 낸다(OD-7 (A) 결정, `design.md` §8.3).
 - **REQ-023** [State-driven] **While** 끝난 업무에 `failureCode`가 있으면, 앱은 대화 업무 카드에 그 이유 줄(예 `busy` "상대가 통화 중이었어요")을 결과 표지 아래에 보여야 하며(**shall**), 모르는 값은 "전화를 마치지 못했어요"로 읽는다. 결과 요약 말풍선과 실패 틀 문장(`chat_layout.dart:256-260`)은 그대로다.
 
 ### 3.8 평가와 지운 규칙
@@ -146,6 +147,8 @@ related_specs: [SPEC-CHAT-002, SPEC-CHAT-005, SPEC-AUTOPILOT-001, SPEC-PLACE-001
 | OD-9 | 승인 `options`를 어디에 | **결정됨 2026-12-01: (A)** | (A) 금액 칩 뒤, 고정 빠른 답 앞의 칩(최대 3) (B) 고정 빠른 답을 대신함 (C) 보이지 않음(저장만) | **(A)**. 고정 빠른 답(SPEC-APPROVAL-001)의 시험과 습관을 지키면서 통화 맥락의 조건을 한 번에 고를 수 있게 한다 | REQ-016, AC-016 |
 
 소유자 확인 사항(결정을 바꾸지 않음, plan-audit 1회차 N9): OD-1 (B)는 `kind`만 본다. 통화 모델이 예약금 결제를 `booking_confirm`으로 잘못 분류하고 `amountWon`을 주면 말 승인이 허용된다. "`kind`가 돈 종류이거나 `amountWon`이 있으면 버튼만"으로 넓힐지는 소유자가 정한다. 이 SPEC은 결정값 (B) 그대로 구현한다.
+
+소유자 확인 사항(plan-audit 2회차 S-2, 병합 뒤 첫 실제 통화): KAT가 상대가 받은 전화에 `media_stream.call.answered` 또는 `in-progress` 알림을 보내는지 확인한다. 보내지 않으면 터널 고장으로 음성이 붙지 않은 통화가 `media_failed`로 구분되지 않으므로, 그동안 받지 않은 `completed`의 문장에 터널 단서를 남긴다(design §8.2). 같은 확인에서 KAT 미디어 소켓 시점(R13)도 본다.
 
 ## 6. 기획 원칙에서 달라지는 점
 

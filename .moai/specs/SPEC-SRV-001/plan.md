@@ -53,7 +53,7 @@ OD-1~OD-9는 소유자가 2026-12-01에 모두 권장값으로 결정했다(spec
 
 ### §B.3 kolbi_core — 고치는 파일 (11) · 새 파일 (2)
 
-고침: `lib/src/models/call_models.dart`(ServerInfo `mode`·`features`·`intakeRoute`·`has`, CallTask `conditions`·`failureCode`·`displayGoal`, ApprovalRequest `kind`(모르는 값은 `unrecognized`)·`amountWon`·`options`, CallOutcome·TranscriptEntry `entities`, NewCallRequest `conditions`·`idempotencyKey`), `models/intake_models.dart`(`targetKind`·`placeQuerySource`·`nearby`·`callAt`·`callAtRequested`·`entities`, `PlanDraft.fromTask`의 조건), `models/place_models.dart`(`firstRelevance`, `PlaceSearchStart.targetKind`·`scheduled`), `network/api_client.dart`(`post(…, headers:)`, `idempotency_key_reused` 문장), `data/calls_repository.dart`(키 머리), `data/places_repository.dart`(`judgeFirst`), `autopilot/autopilot.dart`(지역 규칙 지움, 새 `autoPickFor`, `isPracticeServer`의 `mode`), `places/place_intent.dart`(서버 `nearby`·`targetKind`·`scheduled`, 새 서버면 문장 규칙 건너뜀), `chat/chat_approval.dart`(금액 읽기 지움, `needsButton`), `chat/chat_layout.dart`(`failureText`), `lib/kolbi_core.dart`(내보내기).
+고침: `lib/src/models/call_models.dart`(ServerInfo `mode`·`features`·`has`(`intakeRoute`는 읽지 않음, 감사 2회차 N-5), CallTask `conditions`·`failureCode`·`displayGoal`, ApprovalRequest `kind`(모르는 값은 `unrecognized`)·`amountWon`·`options`, CallOutcome·TranscriptEntry `entities`, NewCallRequest `conditions`·`idempotencyKey`(UUID v4는 새 의존 없이 이미 쓰는 `Random.secure()`(`device_conversation_store.dart:19`)로 16바이트를 만들고 버전·변형 비트를 맞춰 만든다. `uuid` 패키지는 없고 더하지 않는다)), `models/intake_models.dart`(`targetKind`·`placeQuerySource`·`nearby`·`callAt`·`callAtRequested`·`entities`, `PlanDraft.fromTask`의 조건), `models/place_models.dart`(`firstRelevance`, `PlaceSearchStart.targetKind`·`scheduled`), `network/api_client.dart`(`post(…, headers:)`, `idempotency_key_reused` 문장), `data/calls_repository.dart`(키 머리), `data/places_repository.dart`(`judgeFirst`), `autopilot/autopilot.dart`(지역 규칙 지움, 새 `autoPickFor`, `isPracticeServer`의 `mode`), `places/place_intent.dart`(서버 `nearby`·`targetKind`·`scheduled`, 새 서버면 문장 규칙 건너뜀), `chat/chat_approval.dart`(금액 읽기 지움, `needsButton`), `chat/chat_layout.dart`(`failureText`), `lib/kolbi_core.dart`(내보내기).
 새: `lib/src/chat/chat_entity_source.dart`(`entitiesForText`), `lib/src/models/entity_json.dart`(서버 구간 → `ChatEntity` 읽기).
 
 ### §B.4 app — 고치는 파일 (13)
@@ -88,14 +88,14 @@ OD-1~OD-9는 소유자가 2026-12-01에 모두 권장값으로 결정했다(spec
 | `src/http/app.test.ts:699` | 해석 응답 키 여섯 `toEqual` | `callAt`·`callAtRequested`·`entities`·`nearby`·`placeQuerySource`·`targetKind`를 더한 열두 키(정렬). `:700` `draft` 키는 그대로 | REQ-009·018 |
 | `src/brain/openaiBrain.test.ts:287` | 해석 사용자 메시지 `toEqual({language, request})` | 고정 시계를 준 해석기로 `{language, request, now, timezone: "Asia/Seoul"}` | REQ-007 |
 | `src/services/callService.test.ts:167` | `agentInstructions()`를 `buildAgentInstructions(task)`와 `toBe` | 서비스에 준 같은 시계로 `buildAgentInstructions(task, now)`를 부름(분 경계에서 흔들리지 않게) | REQ-007 |
-| `src/providers/kat/katProvider.test.ts:441-445` (c) | 미디어 전 `completed` → `{error: MEDIA_FAILURE}` | 가짜 업무에 `connectedAt`이 있을 때만 `{error: MEDIA_FAILURE, failureCode: "media_failed"}`, 받은 적 없으면 인자 없는 `end()`(정상 끝 → 요약이 `dial_failed`) 새 행 | REQ-022, R9 |
+| `src/providers/kat/katProvider.test.ts:441-445` (c) | 미디어 전 `completed` → `{error: MEDIA_FAILURE}` | 가짜 업무에 `connectedAt`이 있을 때만 `{error: MEDIA_FAILURE, failureCode: "media_failed"}`, 받은 적 없으면 `{error: DIAL_UNCONFIRMED, failureCode: "dial_failed"}`(터널 단서를 남긴 문장, design §8.2) 새 행 | REQ-022, R9 |
 | `src/providers/kat/katProvider.test.ts:465` (e) | `toHaveBeenCalledWith({error: message})` | `{error: message, failureCode}`(busy·no_answer·rejected·dial_failed·dial_failed), 미디어 없이 받지 않은 경우도 같은 결과 행 더하기 | REQ-022 |
 | `src/providers/kat/katProvider.test.ts:528` | 미디어 인증 실패 `{error: …}` | `failureCode: "media_failed"`를 더함 | REQ-022 |
 | `src/providers/realtimeBridge.test.ts:204` (g) | 과금 오류 `{error: message}` | `failureCode: "ai_failed"`를 더함 | REQ-022 |
 | `src/providers/realtimeBridge.test.ts:224` (h) | 두 번째 거절 `{error: …}` | `failureCode: "ai_failed"`를 더함 | REQ-022 |
 | `src/services/callService.test.ts:762-793` (AC-014 자동 시작) | AI 계획이 끝난 뒤 걸림 | 규칙 계획으로 `flush` 뒤 바로 걸림, AI 계획은 울리는 동안 교체 | REQ-008, OD-4 (A) |
 | `src/services/callService.test.ts:794-877` (AC-015 막힌 자동 시작 넷, `:806`·`:864`의 `autoStartBlocked` `toEqual`) | 막는 시점이 "계획 끝" | 같은 막힘 기록(값 그대로)을 규칙 계획 직후 시점으로 다시 맞춤(`gatedBrain` 대신 가짜 제공자·저장소 시점) | REQ-008 |
-| `src/services/callService.test.ts:879-943` (AC-016 범위) | 계획 중 취소·계획 실패면 걸지 않음 | (1) 만들기와 같은 차례에서 이미 걸림 → 취소는 걸린 뒤 끊기로, (2) AI 계획 실패는 통화에 영향 없음 | REQ-008 |
+| `src/services/callService.test.ts:879-943` (AC-016 범위) | 계획 중 취소·계획 실패면 걸지 않음 | (1) 바뀌지 않음: 시험은 `create` 직후 같은 동기 흐름에서 `cancel`을 불러(`:884-885`) `flush`가 끝나기 전에 `canceled`가 되므로 `approvePlan`은 409, `autoStart`는 기록 없이 끝나 발신 0번(design §7). 이 강한 단언을 약하게 고치지 않는다. (2) AI 계획 실패는 통화에 영향 없음으로 바뀜 | REQ-008 |
 | `src/brain/openaiBrain.test.ts:311`, `:522` | `draftIntake` 결과 `toEqual` | 바뀌지 않음(해석기는 모델이 준 새 필드만 냄, 기본값은 서비스) | REQ-009, M1 |
 | `src/brain/openaiBrain.test.ts:106`·`:143`·`:174`·`:189`·`:247`·`:258`·`:344`·`:363`·`:497` | 로그 `op` | 바뀌지 않음(작업 이름 = `op`, `summarize`) | REQ-001·002 |
 | `src/brain/openaiBrain.test.ts:341`, `:404` | 해석 대체 결과 = 규칙 결과, 요약 `toEqual` | 바뀌지 않음(구간이 없으면 `outcome.entities` 키 없음) | REQ-018 |
@@ -108,8 +108,11 @@ OD-4는 (A)로 결정되어(2026-12-01) 위 표대로 바뀐다.
 
 ### §D.2 kolbi_core(dart test)
 
+표에 없는 기존 `kolbi_core` 시험은 고치지 않고 통과해야 하며, run이 표 밖의 단언을 고쳐야 하면 멈추고 보고한다(§D.1과 같은 규칙).
+
 | 파일:줄 | 바뀜 | 이유 |
 |---|---|---|
+| `test/autopilot_test.dart:520-528`(`newCallRequestFor matches an untouched plan card`, `:500-528`) `toJson` 전체 비교 | `'conditions': ['8시도 괜찮아요']` 한 줄 더함(§D.3 `plan_card_test.dart:181-189` 행과 같은 이유) | REQ-006 |
 | `test/autopilot_test.dart:179-206` 지역 낱말 표 | 지움(함수 지움) | REQ-014, REQ-025 |
 | `test/autopilot_test.dart:208-463` 자동 고르기 표 | 서버 `firstRelevance`·`targetKind`·`nearby` 기준 표로 다시 씀(관문 0~2·5·6 행은 유지) | REQ-014 |
 | `test/chat_approval_rules_test.dart:317-370` 금액 읽기 묶음(26행 표, `:356`) | `approvalAmountFor` 행 지움, `approvalAmountLabel` 행(`:359-363`)은 유지 | REQ-016 |
@@ -122,7 +125,7 @@ OD-4는 (A)로 결정되어(2026-12-01) 위 표대로 바뀐다.
 | 파일:줄 | 바뀜 | 이유 |
 |---|---|---|
 | `test/plan_card_test.dart:181-189` `toJson` 전체 비교 | `'conditions': ['8시도 괜찮음']` 한 줄 더함 | REQ-006 |
-| `test/chat_approval_test.dart:1286-1320`, `:1906` 금액 칩 | 시험용 승인 도우미가 `amountWon`을 실음(질문은 그대로). "두 금액이면 칩 없음" 행은 "amountWon 없으면 칩 없음"으로 | REQ-016 |
+| `test/chat_approval_test.dart:1286-1320`, `:1906` 금액 칩 | 시험용 승인 도우미가 `amountWon`을 실음(질문은 그대로). "두 금액이면 칩 없음" 행은 "amountWon 없으면 칩 없음"으로. `:319`·`:324`(AC-001의 칩 넷)도 같은 도우미 변경으로 함께 지켜지며 따로 고치지 않음 | REQ-016 |
 | `test/chat_countdown_test.dart:407-420`(`kakao` 도우미), `:1608-1963` 장소 경로 묶음 | 자동 고르기를 기대하는 행은 가짜 결과에 `firstRelevance: relevant`와 서버 정보에 `place_relevance`를 실음, 규칙 때문에 목록이던 행은 `not_relevant`로 | REQ-014 |
 | `test/autopilot_test.dart:236-249`(`kakao` 도우미)와 그 사용처 | 위와 같음 | REQ-014 |
 | `test/support/fakes.dart:89-101` `FakeCallsRepository` | `createError`(매번 던짐)는 그대로 두고 차례별 오류 목록 `createErrors`(앞에서부터 하나씩 꺼내 던짐, 비면 성공)를 더함 — "첫 요청만 실패"를 만들 수 있게. `:146` 가짜 서버 정보를 시험마다 바꿀 수 있게(기본값은 지금 그대로) | REQ-005, S12 |
@@ -141,18 +144,18 @@ OD-4는 (A)로 결정되어(2026-12-01) 위 표대로 바뀐다.
 | ID | 위험 | 대응 |
 |---|---|---|
 | R1 | 개발 서버 충돌(D-11): 기본 체크아웃으로 병합하면 `tsx watch`가 다시 켜져 진행 중 실제 통화가 끊김 | run은 작업 트리와 따로 띄운 시뮬레이터 서버만 씀. 병합(PR 머지 뒤 기본 체크아웃 갱신) 때는 오케스트레이터가 소유자와 시각을 맞춤 |
-| R2 | 실제 통화 서버의 동작 변화: 빠른 계획(OD-4)·승인 도구 정의·KAT 순서가 실제 통화에 바로 영향 | 모두 시뮬레이터·가짜 제공자 시험으로 덮고, 병합 뒤 첫 실제 통화는 소유자가 연습 번호 아닌 아는 번호로 확인(sync 항목): 통화 중·안 받음의 실패 이유 줄, AI 계획 질문이 통화에 쓰였는지(KAT 미디어 시점, R13) |
+| R2 | 실제 통화 서버의 동작 변화: 빠른 계획(OD-4)·승인 도구 정의·KAT 순서가 실제 통화에 바로 영향 | 모두 시뮬레이터·가짜 제공자 시험으로 덮고, 병합 뒤 첫 실제 통화는 소유자가 연습 번호 아닌 아는 번호로 확인(sync 항목): 통화 중·안 받음의 실패 이유 줄, AI 계획 질문이 통화에 쓰였는지(KAT 미디어 시점, R13), KAT가 받은 전화에 `answered`/`in-progress` 알림을 보내는지(터널 점검 단서가 이에 기댐, design §8.2. 보내지 않으면 받은 뒤 음성 없는 통화가 `DIAL_UNCONFIRMED` 문장으로 보임) |
 | R3 | 비용 증가(12 R-21): 대신 쓸 제공자 재시도, 관련성, 통화 글 개체 | 새 호출은 셋뿐(§4 of spec). 관련성은 자동 진행 첫 검색에만, 짧은 예산. 통화 글 개체는 OD-3. 시작 로그에 작업별 경로를 남겨 소유자가 비용을 볼 수 있게 함. 평가 `--live`가 토큰 수를 냄 |
 | R4 | 제공자 응답 꼴 차이(Anthropic JSON, Gemini 안전 차단 등) | 제공자별 파서 시험(기록된 꼴), 스키마 불일치는 다음 제공자로, 기본 경로는 OpenAI 하나(OD-2) |
-| R5 | AI 분류 흔들림: `targetKind`·`callAt`·관련성이 틀리면 잘못 걸거나 막음 | 틀리는 방향을 늘 안전한 쪽으로: 관련성 `unknown`이면 목록, `callAt`이면 자동 막음, 사람이면 묻기. 평가 세트로 바꾸기 전후 비교 |
+| R5 | AI 분류 흔들림: `targetKind`·`callAt`·관련성이 틀리면 잘못 걸거나 막음 | 틀리는 방향을 늘 안전한 쪽으로: 관련성 `unknown`이면 목록, `callAt`이면 자동 막음, 사람이면 묻기. 평가 세트로 바꾸기 전후 비교. `callAt` 오탐은 프롬프트 규칙 문장(design §2.3)과 두 방향 평가 행으로 줄이지만, OD-2 (A)로 평가 전에는 실제 모델의 오탐률을 재지 않은 채 들어간다(남는 위험: 예약 부탁이 자동 진행 대신 확인 카드로 감). 소유자 `--live` 평가에서 잰다 |
 | R6 | 개체 위치 어긋남(가림·잘림) | 정확히 같은 글에만 구간, `chatEntitiesFor`가 다시 다듬음 |
 | R7 | 같은 키 재생이 다른 요청을 삼킴, 또는 같은 키 두 요청이 업무 둘을 만듦 | 지문 비교로 422, 키는 시작 누름마다 새로. 키 찾기와 만들기는 `await` 없는 한 동기 구간(AC-004 동시 요청 행) |
-| R11 | 저장 모아 쓰기(300ms) 창에서 서버가 죽음 | 자동 시작은 `flush` 뒤에만 발신하므로 걸린 전화의 업무·키는 디스크에 있음. 직접 확인 업무는 창 안에서 사라질 수 있으나 전화가 걸리지 않았으므로 재전송이 한 번만 건다. 남는 위험: `flush` 뒤 `provider.start` 앞에서 죽으면 업무는 `awaiting_approval`로 남고(재시작 복구 규칙), 재전송은 그 업무를 재생하므로 두 번째 전화는 없음 |
-| R12 | 다시 보내기의 기다림: 두 번 모두 20초 제한에 걸리면 최대 40초 | 다시 보내기도 같은 20초(서버 해석 예산 15초와 맞춤). 그동안 진행 줄을 그대로 둠. 줄일지는 실제 사용 뒤 판단 |
 | R8 | KAT 받지 않은 전화 알림 꼴을 모름(R9) | 상태 먼저 판단으로 어느 꼴이든 맞게, 소유자 실제 통화 확인을 sync 항목으로 |
 | R9 | INTAKE-001 자동 시작 시험의 시점 가정이 바뀜(§D.1) | OD-4 (A) 결정(2026-12-01), §D.1 표대로 |
 | R10 | 웹 CORS가 `Idempotency-Key`를 막음 | M2에서 사전 요청 확인, 필요하면 `allowedHeaders` 더함 |
-| R13 | KAT 미디어 소켓을 여는 시점이 가정(받은 뒤)과 다름 | 다르면 AI 계획이 통화에 덜 쓰일 뿐 통화는 규칙 계획으로 안전하게 진행. 병합 뒤 실제 통화 확인 항목(R2)에 넣음 |
+| R11 | 저장 모아 쓰기(300ms) 창에서 서버가 죽음 | 자동 시작은 `flush` 뒤에만 발신하므로 걸린 전화의 업무·키는 디스크에 있음. 직접 확인 업무는 창 안에서 사라질 수 있으나 전화가 걸리지 않았으므로 재전송이 한 번만 건다. 남는 위험: `flush` 뒤 `provider.start` 앞에서 죽으면 업무는 `awaiting_approval`로 남고(재시작 복구 규칙), 재전송은 그 업무를 재생하므로 두 번째 전화는 없음. 남는 짧은 창(감사 2회차 N-4): `flush` 뒤 `dialing` 저장은 다시 300ms 모아 쓰기라, KAT 발신이 나간 뒤 그 저장 전에 죽으면 디스크는 `awaiting_approval`. 자동 두 번째 전화는 없고(재전송은 재생만, 재시작 복구는 건너뜀), 사용자가 그 카드에서 직접 [시작]을 누를 때만 두 번째 시작 요청이 되며 그 요청의 KAT `Idempotency-Key`는 같은 `task.id`다(KAT가 지키는지는 확인 못 함). 이 SPEC 전부터 있던 창이라 닫지 않음(design §2.2) |
+| R12 | 다시 보내기의 기다림: 두 번 모두 20초 제한에 걸리면 최대 40초 | 다시 보내기도 같은 20초(서버 해석 예산 15초와 맞춤). 그동안 진행 줄을 그대로 둠. 줄일지는 실제 사용 뒤 판단 |
+| R13 | KAT 미디어 소켓을 여는 시점이 가정(받은 뒤)과 다름, KAT가 받은 전화에 `answered`/`in-progress` 알림을 보내는지 모름 | 소켓 시점이 다르면 AI 계획이 통화에 덜 쓰일 뿐 통화는 규칙 계획으로 안전하게 진행. 알림이 없으면 터널 고장이 `media_failed`로 구분되지 않으므로 받지 않은 `completed` 문장에 터널 단서를 남김(design §8.2). 둘 다 병합 뒤 실제 통화 확인 항목(R2, spec §5 소유자 확인 사항)에 넣음 |
 
 ## §F 실행 방식
 

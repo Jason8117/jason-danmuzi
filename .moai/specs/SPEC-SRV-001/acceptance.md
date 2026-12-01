@@ -24,7 +24,7 @@
 **AC-004** (REQ-004)
 - Given 시뮬레이터 서버와 `Idempotency-Key: k-1`,
 - When 같은 본문으로 `POST /v1/tasks`를 두 번 보내면,
-- Then 처음은 201, 두 번째는 200 + `Idempotent-Replayed: true` + 같은 `id`이고 업무는 하나, 계획·발신도 한 번이다. 같은 키 두 요청을 `Promise.all`로 동시에 보내도 업무는 하나이고 응답은 201 하나와 200 하나다. 같은 키에 다른 본문(번호만 다름 포함)이면 422 `idempotency_key_reused`이고 업무는 늘지 않는다. `language`를 뺀 본문과 `"ko"`를 넣은 본문은 같은 지문이다(zod 기본값 뒤 계산). 키 `""`·129자·제어 문자는 400 `invalid_idempotency_key`, 키가 맞고 본문이 틀리면 400 본문 오류. `JsonFileTaskStore`로 저장·다시 열기 뒤에도 재생된다. 자동 시작 업무는 `store.flush()`가 끝나기 전에 `provider.start`가 불리지 않는다(가짜 저장소가 `flush`를 붙잡아 둠). 저장이 끝나기 전에 서버가 죽은 경우(붙잡힌 `flush`를 버리고 디스크 내용으로 새 서비스를 엶) 발신은 0번이고, 같은 키로 다시 보내면 업무 하나·발신 한 번이다. `flush`가 실패하면 발신 0번, `autoStartBlocked.code`는 `store_unavailable`이다. 가짜 시계로 24시간 1초 뒤에는 같은 키로 새 업무가 생긴다. 키 없는 요청은 지금과 같다. 응답과 스트림의 업무에 키·지문 필드가 없다. 종료 중이면 키와 상관없이 503이다. KAT 시작 요청의 `Idempotency-Key`는 지금처럼 `task.id`다.
+- Then 처음은 201, 두 번째는 200 + `Idempotent-Replayed: true` + 같은 `id`이고 업무는 하나, 계획·발신도 한 번이다. 같은 키 두 요청을 `Promise.all`로 동시에 보내도 업무는 하나이고 응답은 201 하나와 200 하나다. 같은 키에 다른 본문(번호만 다름 포함)이면 422 `idempotency_key_reused`이고 업무는 늘지 않는다. `language`를 뺀 본문과 `"ko"`를 넣은 본문은 같은 지문이다(zod 기본값 뒤 계산). 키 `""`·129자·제어 문자는 400 `invalid_idempotency_key`, 키가 맞고 본문이 틀리면 400 본문 오류. `JsonFileTaskStore`로 저장·다시 열기 뒤에도 재생된다. 자동 시작 업무는 `store.flush()`가 끝나기 전에 `provider.start`가 불리지 않는다(가짜 저장소가 `flush`를 붙잡아 둠). 저장이 끝나기 전에 서버가 죽은 경우(붙잡힌 `flush`를 버리고 디스크 내용으로 새 서비스를 엶) 발신은 0번이고, 같은 키로 다시 보내면 업무 하나·발신 한 번이다. `flush`가 실패하면 발신 0번, `autoStartBlocked.code`는 `store_unavailable`이다. 가짜 시계로 24시간 1초 뒤에는 같은 키로 새 업무가 생긴다. 키 없는 요청은 지금과 같다. 응답과 스트림의 업무에 키·지문 필드가 없다: design §2.2의 출구 여덟(`GET /v1/tasks`·`/:id`, `POST /v1/tasks` 201·재생 200, `approve-plan`·`cancel`·승인 결정 응답, WebSocket `snapshot`·`task.updated`)마다 `idempotencyKey`·`requestFingerprint` 키가 없다. 종료 중이면 키와 상관없이 503이다. KAT 시작 요청의 `Idempotency-Key`는 지금처럼 `task.id`다.
 
 **AC-005** (REQ-005) — 위젯 시험과 `kolbi_core` 단위 시험
 - Given 가짜 서버 정보 `features: ['idempotency']`와 첫 `create`만 `ApiException('network')`를 던지는 가짜 저장소(`fakes.dart`의 차례별 오류 목록),
@@ -44,14 +44,14 @@
 **AC-008** (REQ-008, OD-4 (A) 결정)
 - Given 계획을 늦게(울리는 동안) 돌려주는 가짜 AI 해석기와 가짜 제공자,
 - When `autoStart: true` 업무를 만들면,
-- Then AI 계획을 기다리지 않고 저장 `flush` 뒤 `dialing`이 되며 그때 `plan`은 규칙 계획(인사말은 자동 시작 틀)이다. AI 계획이 `ringing` 중 도착하면 `questionsToAsk` 등이 바뀌고 `openingLine`은 그대로이며, 그 뒤 만든 지시문에 AI 질문이 있다. 지시문을 만든 뒤 도착한 AI 계획은 버려진다. AI 계획이 실패해도 통화는 계속된다. 막힌 자동 시작(동시 한도·하루 한도·종료 중·저장 실패)은 `autoStartBlocked`로 남고, 그 뒤 도착한 AI 계획은 그 업무의 `plan`을 바꿔 사용자가 직접 시작할 때 AI 계획으로 건다. 계획 교체는 저장 전에 `store.get`으로 업무가 아직 있는지 본다. `autoStart` 없는 업무는 지금처럼 AI 계획을 기다린다.
+- Then AI 계획을 기다리지 않고 저장 `flush` 뒤 `dialing`이 되며 그때 `plan`은 규칙 계획(인사말은 자동 시작 틀)이다. AI 계획이 `ringing` 중 도착하면 `questionsToAsk` 등이 바뀌고 `openingLine`은 그대로이며, 그 뒤 만든 지시문에 AI 질문이 있다. 지시문을 만든 뒤 도착한 AI 계획은 버려진다. AI 계획이 실패해도 통화는 계속된다. 만든 직후(`flush`가 끝나기 전) 취소하면 업무는 `canceled`이고 `provider.start`는 0번이다(`callService.test.ts:880-890` (1) 고치지 않고 통과, 가짜 저장소가 `flush`를 붙잡아 둔 행도 같음). 막힌 자동 시작(동시 한도·하루 한도·종료 중·저장 실패)은 `autoStartBlocked`로 남고, 그 뒤 도착한 AI 계획은 그 업무의 `plan`을 바꿔 사용자가 직접 시작할 때 AI 계획으로 건다. 계획 교체는 저장 전에 `store.get`으로 업무가 아직 있는지 본다. `autoStart` 없는 업무는 지금처럼 AI 계획을 기다린다.
 
 ## 해석
 
 **AC-009** (REQ-009) — 서버 계약 시험
 - Given 모델이 `{targetName:"엄마", goal:"모닝콜", targetKind:"person", nearby:false, callAt:"2026-12-02T10:00:00+09:00", placeQuery:null}`을 돌려주는 가짜 `fetch`와 가짜 시계 2026-12-01T14:05+09:00,
 - When "내일 오전 10시에 엄마한테 전화해 줘"를 해석하면,
-- Then 응답에 `targetKind:"person"`, `placeQuerySource:null`, `nearby:false`, `callAt` 그 값, `callAtRequested:true`가 있다. `callAt`이 지금보다 30초 뒤·지난 시각(같은 날 오전 9시)·400일 뒤·오프셋 없음·읽을 수 없는 글이면 `callAt`은 null이고 `callAtRequested`는 참이다. 모델이 `callAt`을 주지 않거나 null이면 둘 다 null·거짓이다. `targetKind:"shop"`은 `unknown`, `nearby:"yes"`는 false, 이 값들이 틀려도 `source`는 `llm`이다. 해석기 단독 결과(`brain.draftIntake`)에는 모델이 주지 않았거나 틀린 새 필드가 없다(기본값은 서비스가 채움). 규칙 해석기 경로는 `unknown`·false·null·false·(`placeQuery`가 있으면) `rule`이다.
+- Then 응답에 `targetKind:"person"`, `placeQuerySource:null`, `nearby:false`, `callAt` 그 값, `callAtRequested:true`가 있다. `callAt`이 지금보다 30초 뒤·지난 시각(같은 날 오전 9시)·400일 뒤·오프셋 없음·읽을 수 없는 글이면 `callAt`은 null이고 `callAtRequested`는 참이다. 모델이 `callAt`을 주지 않거나 null이면 둘 다 null·거짓이다. `targetKind:"shop"`은 `unknown`, `nearby:"yes"`는 false, 이 값들이 틀려도 `source`는 `llm`이다. 해석기 단독 결과(`brain.draftIntake`)에는 모델이 주지 않았거나 틀린 새 필드가 없다(기본값은 서비스가 채움). 규칙 해석기 경로는 `unknown`·false·null·false·(`placeQuery`가 있으면) `rule`이다. 해석 시스템 프롬프트(`INTAKE_SYSTEM_PROMPT`, `prompts.ts:64`)에 design §2.3의 `callAt` 규칙 문장이 그대로 있다(`ONLY when the user says WHEN THIS CALL should be made`와 반대 예 "내일 7시 예약해 줘"를 품음). 모델이 "내일 7시 예약해 줘"에 `callAt: null`을 주면 `callAt` null·`callAtRequested` 거짓이고 앱은 지금처럼 자동 진행한다(AC-012 끝 문장).
 
 **AC-010** (REQ-010)
 - Given 모델이 `placeQuery`를 주지 않는(또는 공백) 가짜 `fetch`,
@@ -85,7 +85,7 @@
 **AC-015** (REQ-015) — 서버 시험
 - Given 가짜 실시간 소켓이 `request_user_approval` 인자를 보냄,
 - When 인자가 (a) `{question:"예약금 1만 원을 결제할까요?", kind:"payment", amountWon:10000, options:["1만 원까지만"]}` (b) `amountWon: 20000`(질문에 없음) (c) `kind:"tip"` (d) `options`에 카드 번호가 든 말·40자 말·네 개 (e) `{question}`만 (f) `{question:"예약금 1만 원을 결제할까요?", kind:"payment", amountWon:"10000", options:"카드로만"}` (g) `amountWon: 10000.5`·`-1`·`100000000` (h) `question` 없이 `{kind:"fee"}`,
-- Then (a) 승인 기록에 세 값이 그대로, (b) `amountWon`만 없음, (c) `kind`만 없음(질문·다른 필드 그대로), (d) 카드 번호는 가림 표시로 바뀌고 30자 넘는 말은 빠지고 최대 3개, (e) 세부 필드 없음이며 `requestApproval`은 인자 하나로 불린다(`realtimeBridge.test.ts:155-181`·`:277-280` 그대로), (f) 질문은 원래 질문 그대로이고 `kind:"payment"`만 남으며 `amountWon`·`options`는 없음, (g) `amountWon` 없음, (h) 질문은 "진행해도 될까요?"이고 `kind:"fee"`가 남는다. `amountAppearsIn`은 "30,000원"·"30000원"·"3만 원"·"1만 5천 원"을 찾고, "130000원"에서 30000을, "1만 5천 원"에서 5000을, "15,000원"에서 5000을 찾지 않는다. 세션 업데이트의 도구 정의에 `kind` enum 여섯 값이 있다. 시뮬레이터 예약 시나리오의 승인은 `kind:"payment"`·`amountWon:10000`, 요금제 시나리오는 `kind:"contract"`·`amountWon:5500`, 취소 시나리오는 `kind:"fee"`(금액 없음)로 기록된다(같은 서비스 검사를 지남).
+- Then (a) 승인 기록에 세 값이 그대로, (b) `amountWon`만 없음, (c) `kind`만 없음(질문·다른 필드 그대로), (d) 카드 번호는 가림 표시로 바뀌고 30자 넘는 말은 빠지고 최대 3개, (e) 세부 필드 없음이며 `requestApproval`은 인자 하나로 불린다(`realtimeBridge.test.ts:155-181`·`:277-280` 그대로), (f) 질문은 원래 질문 그대로이고 `kind:"payment"`만 남으며 `amountWon`·`options`는 없음, (g) `amountWon` 없음, (h) 질문은 "진행해도 될까요?"이고 `kind:"fee"`가 남는다. `amountAppearsIn`은 "30,000원"·"30000원"·"3만 원"·"1만 5천 원"·"30만 원"(300000)·"10,000 won"을 찾고, "130000원"에서 30000을, "1만 5천 원"에서 5000을, "15,000원"에서 5000을 찾지 않는다. 단위 꼬리·소수점·금액 아닌 숫자도 찾지 않는다(design §4.3): "예약금 30만 원을 결제할까요?"에서 30, "예약금 3만 원"에서 3, "1천만 원 계약"에서 1000, "1.5만 원"에서 5(그리고 15000), "1인당 예약금 1만 원을 결제할까요?"에서 1, "예약금 30,000이 필요해요"에서 30000. 이 행들에서 모델이 그 값을 주면 승인 기록에 `amountWon`이 없다. 세션 업데이트의 도구 정의에 `kind` enum 여섯 값이 있다. 시뮬레이터 예약 시나리오의 승인은 `kind:"payment"`·`amountWon:10000`, 요금제 시나리오는 질문 "할인 뒤 월 요금은 44,000원이고 12개월 약정이 붙습니다. 진행할까요?"와 `kind:"contract"`·`amountWon:44000`(할인액 5,500원이 아니라 동의하는 월 청구액), 취소 시나리오는 `kind:"fee"`(금액 없음)로 기록된다(같은 서비스 검사를 지남).
 
 **AC-016** (REQ-016) — 위젯 시험
 - Given 대화 승인 카드,
@@ -119,12 +119,12 @@
 **AC-021** (REQ-021)
 - Given 시뮬레이터·KAT 설정(가짜 값),
 - When `GET /v1/config`를 부르면,
-- Then 시뮬레이터는 `mode: "practice"`, KAT은 `"live"`이고 `features`는 design §2.1 목록(키가 없으면 `entities`·`place_relevance` 빠짐), `intakeRoute`는 REQ-003대로다(`app.test.ts:455-491`·`places.test.ts:285-289`·`routines.test.ts:320` 기대값 바뀜, plan §D.1). 앱 `ServerInfo.fromJson`은 `mode`·`features`·`intakeRoute`를 읽고 모르는 이름은 무시한다. `isPracticeServer`는 `mode: practice`면 참, `mode: live`면 `provider`와 상관없이 거짓, `mode`가 없으면 지금 규칙이다(기존 시험 `autopilot_test.dart:143-168` 그대로).
+- Then 시뮬레이터는 `mode: "practice"`, KAT은 `"live"`이고 `features`는 design §2.1 목록(키가 없으면 `entities`·`place_relevance` 빠짐), `intakeRoute`는 REQ-003대로다(`app.test.ts:455-491`·`places.test.ts:285-289`·`routines.test.ts:320` 기대값 바뀜, plan §D.1). 앱 `ServerInfo.fromJson`은 `mode`·`features`를 읽고 모르는 이름은 무시한다. `intakeRoute`는 앱이 쓰는 곳이 없어 읽지 않는다(감사 2회차 N-5, 서버 응답에만 있음). `isPracticeServer`는 `mode: practice`면 참, `mode: live`면 `provider`와 상관없이 거짓, `mode`가 없으면 지금 규칙이다(기존 시험 `autopilot_test.dart:143-168` 그대로).
 
 **AC-022** (REQ-022)
 - Given 가짜 KAT 상태 알림과 시뮬레이터,
 - When (a) 미디어 없이 `failed`+`busy` (b) 미디어 없이 `failed`+`no-answer` (c) 받은 뒤(`connectedAt` 있음) 미디어 없이 `completed` (d) 받지 않고 미디어 없이 `completed` (e) `provider.start` 예외 (f) 서버 재시작 복구 (g) 받았지만 대화 없음 (h) 대화 전 실시간 과금 오류 (i) 시뮬레이터 번호 끝 `0486`·`0487`·`0488` (j) 받지 않고 미디어 없이 `failed`+`failed` (k) 대화가 오간 뒤 실시간 과금 오류 (l) 미디어 인증 실패,
-- Then 업무 `failureCode`와 `error`는 (a) `busy`·"상대방이 통화 중입니다." (b) `no_answer`·"상대방이 전화를 받지 않았습니다." (c) `media_failed`·지금 미디어 문장(`katProvider.ts:261-265`) (d) `dial_failed`·"통화가 연결되지 않았습니다." (e) `dial_failed`·지금 걸기 실패 문장 (f) `interrupted`·지금 재시작 문장 (g) `no_conversation`·지금 문장(`callService.ts:604`) (h) `ai_failed`·지금 음성 AI 문장 (i) `busy`·`no_answer`·`rejected`와 KAT 표와 같은 문장 (j) `dial_failed`·"전화 연결에 실패했습니다." (k) 상태 `completed`, `failureCode` 없음 (l) `media_failed`·지금 인증 실패 문장이다. 미디어 붙은 뒤의 다섯 상태 시험(`katProvider.test.ts:455-466`)은 문장 그대로이고 코드 단언만 더한다. 성공한 통화에는 `failureCode`가 없다. 바뀌는 기존 단언은 plan §D.1의 `session.end` 행뿐이다.
+- Then 업무 `failureCode`와 `error`는 (a) `busy`·"상대방이 통화 중입니다." (b) `no_answer`·"상대방이 전화를 받지 않았습니다." (c) `media_failed`·지금 미디어 문장(`katProvider.ts:261-265`) (d) `dial_failed`·"통화가 연결되지 않았습니다. 상대가 받았는데도 이 문장이 보이면 음성 연결(PUBLIC_BASE_URL 터널·WSS /kat/media) 문제일 수 있어요."(KAT 제공자가 정한 문장, 터널 단서 보존 — design §8.2. 시뮬레이터의 연결 안 됨은 지금 문장 "통화가 연결되지 않았습니다.") (e) `dial_failed`·지금 걸기 실패 문장 (f) `interrupted`·지금 재시작 문장 (g) `no_conversation`·지금 문장(`callService.ts:604`) (h) `ai_failed`·지금 음성 AI 문장 (i) `busy`·`no_answer`·`rejected`와 KAT 표와 같은 문장 (j) `dial_failed`·"전화 연결에 실패했습니다." (k) 상태 `completed`, `failureCode` 없음 (l) `media_failed`·지금 인증 실패 문장이다. 미디어 붙은 뒤의 다섯 상태 시험(`katProvider.test.ts:455-466`)은 문장 그대로이고 코드 단언만 더한다. 성공한 통화에는 `failureCode`가 없다. 바뀌는 기존 단언은 plan §D.1의 `session.end` 행뿐이다.
 
 **AC-023** (REQ-023) — 위젯 시험
 - Given `failed`로 끝난 업무에 `failureCode: busy`와 요약,
@@ -134,9 +134,9 @@
 ## 평가와 지운 규칙
 
 **AC-024** (REQ-024)
-- Given `server/eval/fixtures/` 다섯 파일(각 10행 이상, 해석은 사람·걸 시각 행 포함)과 `recorded/synthetic/`,
+- Given `server/eval/fixtures/` 다섯 파일(각 10행 이상, 해석은 사람·걸 시각 행 포함, 그리고 `callAt` 두 방향 행: 걸 시각 행 5개 이상과 부탁할 일의 시각만 있는 반대 행 5개 이상 — 기대 `callAt: null`, 예 "내일 7시 예약해 줘"·"3시에 가능한지 물어봐 줘")과 `recorded/synthetic/`,
 - When `npm --prefix server run eval -- --offline`을 돌리면,
-- Then 네트워크 호출 없이(가짜 `fetch`가 불리지 않음) 작업별 맞은 수·필드별 틀린 수 표가 나오고 종료 코드 0이다. vitest가 같은 오프라인 실행과 채점 규칙(design §9)을 시험한다. 실행기 `src/brain/models/evalCli.ts`는 `npm --prefix server run typecheck` 범위 안이다. `--live`는 키가 없는 제공자를 건너뛰고 그 사실만 적으며, 출력·저장 파일 어디에도 키 값과 요청 원문이 없다(시험은 가짜 `fetch`로 `--live` 경로를 돌려 확인). 응답 저장은 `recorded/<provider>-<model>/`에만 한다.
+- Then 네트워크 호출 없이(가짜 `fetch`가 불리지 않음) 작업별 맞은 수·필드별 틀린 수 표가 나오고 종료 코드 0이다. 해석 표는 `callAt` 오탐(기대 null인데 값)과 놓침(기대 값인데 null)을 따로 적고, `recorded/synthetic/`에는 두 방향 모두 맞은 응답과 일부러 틀린 응답이 있어 vitest가 오탐 1·놓침 1을 센다. vitest가 같은 오프라인 실행과 채점 규칙(design §9)을 시험한다. 실행기 `src/brain/models/evalCli.ts`는 `npm --prefix server run typecheck` 범위 안이다. `--live`는 키가 없는 제공자를 건너뛰고 그 사실만 적으며, 출력·저장 파일 어디에도 키 값과 요청 원문이 없다(시험은 가짜 `fetch`로 `--live` 경로를 돌려 확인). 응답 저장은 `recorded/<provider>-<model>/`에만 한다.
 
 **AC-025** (REQ-025)
 - Given run이 끝난 트리,

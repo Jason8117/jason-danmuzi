@@ -139,7 +139,7 @@ base `3e75e5c`(main, `Merge pull request #11 from Jason8117/feat/SPEC-CHAT-002`)
 
 `handleStatusWebhook`(`katProvider.ts:228-279`)은 `media_stream.call.completed`·`failed`에서 **먼저** 미디어가 붙었는지를 보고(`:260`), 붙지 않았으면 상태와 상관없이 "상대가 전화를 받았지만 음성 스트림이 연결되지 않아…" 문장으로 끝낸다(`:261-265`). 실패 상태 표(`:271-273`)는 미디어가 붙은 뒤에만 닿는다. 시험도 실패 상태 다섯은 미디어를 붙인 뒤에만 확인한다(`katProvider.test.ts:455-466`), 붙기 전 `completed`는 미디어 문장을 기대한다(`:441-445`).
 
-받지 않은 전화(통화 중·안 받음·거절)는 미디어가 붙지 않으므로, KAT가 이때도 `media_stream.call.failed`를 보낸다면 사용자는 통화 중인데도 터널 확인 문장을 본다. 이것은 코드를 읽어 세운 가설이다. KAT가 받지 않은 전화에 어떤 `type`을 보내는지는 이 저장소에서 확인하지 못했고 실제 통화로 재현하지 않았다. REQ-022는 순서를 바꾸고(실패 상태 먼저, 미디어 문장은 받은 뒤에만), 붙기 전 `completed`의 기존 시험(`:441-445`)은 받은 적이 있을 때만 미디어 문장이라는 조건으로 바뀐다(`plan.md` §D).
+받지 않은 전화(통화 중·안 받음·거절)는 미디어가 붙지 않으므로, KAT가 이때도 `media_stream.call.failed`를 보낸다면 사용자는 통화 중인데도 터널 확인 문장을 본다. 이것은 코드를 읽어 세운 가설이다. KAT가 받지 않은 전화에 어떤 `type`을 보내는지는 이 저장소에서 확인하지 못했고 실제 통화로 재현하지 않았다. 새 순서에서 "받은 뒤"는 `connectedAt`으로 판단하는데, 미디어가 붙지 않은 통화에서 `connectedAt`을 쓰는 길은 KAT의 `media_stream.call.answered`·`in-progress` 알림(`katProvider.ts:254-257` → `markConnected`, `callService.ts:495-499`)뿐이다. KAT가 받은 전화에 이 알림을 보내는지도 확인하지 못했다(감사 2회차 S-2). 그래서 받지 않은 `completed`+미디어 없음의 문장은 터널 단서를 남긴 꼴로 둔다(design §8.2). REQ-022는 순서를 바꾸고(실패 상태 먼저, 미디어 문장은 받은 뒤에만), 붙기 전 `completed`의 기존 시험(`:441-445`)은 받은 적이 있을 때만 미디어 문장이라는 조건으로 바뀐다(`plan.md` §D).
 
 ## R10. 기존 시험 기준선(기록에서 옮김, run에서 다시 잼)
 
@@ -150,6 +150,7 @@ SPEC-CHAT-005 `progress.md` §E(같은 main 상태): 서버 `Test Files 23 passe
 - Anthropic·Gemini 응답의 JSON 꼴이 계획한 파서와 맞는지(실제 호출은 소유자 `--live` 평가에서). 요청 꼴은 각 공식 문서 기준으로 run M1에서 다시 확인한다.
 - `@fastify/cors`가 `Idempotency-Key`를 기본으로 허용하는지(설정이 `methods`만 정함, `app.ts:136-141`). run M2에서 웹 앱으로 사전 요청을 확인하고, 막히면 `allowedHeaders`에 더한다.
 - KAT의 받지 않은 전화 알림 모양(R9).
+- KAT가 상대가 받은 전화에 `media_stream.call.answered` 또는 `in-progress` 알림을 보내는지(R9, 감사 2회차 S-2). 터널 점검 단서(`media_failed`)가 이 알림에 기댄다. 병합 뒤 실제 통화로 확인한다(`plan.md` R2·R13, spec §5 소유자 확인 사항). 확인 전까지는 받지 않은 `completed` 문장에 터널 단서를 남긴다.
 - KAT가 미디어 소켓을 여는 시점(상대가 받은 뒤인지 울리기 전인지). 지금 코드는 미디어 시작 때 `markConnected`와 다리 생성을 함께 한다(`katProvider.ts:384-395`). 받은 뒤라는 가정이 틀리면 OD-4 (A)의 AI 계획은 통화에 거의 쓰이지 않는다(통화는 규칙 계획으로 안전하게 진행). 병합 뒤 실제 통화로 확인한다(`plan.md` R2·R13).
 - 통화 글 줄 수와 개체 호출 비용의 실제 크기.
 
