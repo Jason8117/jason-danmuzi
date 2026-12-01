@@ -148,8 +148,8 @@ committed: true
 4. **[복사] 동작의 자리**: 화면 낭독기의 "복사"는 말풍선 글 노드에, "이 메시지 지우기"는 행 노드에 둔다. 행 노드에 둘 다 두면 기존 `chat_storage_test.dart`(AC-011·012, 행 노드의 동작이 지우기 하나)를 고쳐야 해서다.
 5. **칩의 의미 노드**: 칩을 자기 노드(`container`)로 두었다. 기록 행이 글을 하나로 합쳐 칩 단추가 따로 읽히지 않았다.
 6. **첨부 안내 문구의 자리**: 너무 큼·개수·합계·거절 문구는 입력 막대 위 한 줄(`chat-attach-notice`, 공손한 알림)로 보인다. 처음 쓴 SnackBar가 입력 막대를 가렸다.
-7. **승인 카드 강조 움직임**: [승인하러 가기]는 대기열 머리 바꾸기와 키보드 초점(`chat-approval-focus`)만 한다. `AppMotion.slow` 테두리 한 번 밝히기는 넣지 않았다(시험 대상 아님, 웹 검토에서 필요하면 후속).
-8. **올림 단추의 초점**: 항목의 ⋯ 단추는 마우스 올림에만 나타난다. 키보드 초점으로 보이게 하는 부분은 넣지 않았다(키보드 사용자는 화면 낭독기 동작이나 길게 누르기 대체 없음 → 남은 위험).
+7. **승인 카드 강조 움직임** — sync 감사 1차 후속(`054bdda`)에서 해소: [승인하러 가기]가 자리 승인 카드에 테두리를 1.5초 한 번 두르고(움직임 줄이기에서는 흐려지는 움직임 없이) 지운다. 아래는 run 때 기록: [승인하러 가기]는 대기열 머리 바꾸기와 키보드 초점(`chat-approval-focus`)만 한다. `AppMotion.slow` 테두리 한 번 밝히기는 넣지 않았다(시험 대상 아님, 웹 검토에서 필요하면 후속).
+8. **올림 단추의 초점** — sync 감사 1차 후속(`054bdda`)에서 해소: 기록 행과 하루 머리줄에 키보드 초점이 들어오면 ⋯ 단추가 보이고 Tab 한 번 더로 단추에 닿는다. 아래는 run 때 기록: 항목의 ⋯ 단추는 마우스 올림에만 나타난다. 키보드 초점으로 보이게 하는 부분은 넣지 않았다(키보드 사용자는 화면 낭독기 동작이나 길게 누르기 대체 없음 → 남은 위험).
 9. **통화 끝 알림 조건**: "이전 스냅숏에서 live"가 아니라 "이 화면에서 끝나지 않은 상태로 본 대화 업무가 끝나면"으로 셌다(통화 중 → 정리 중 → 완료처럼 중간 단계를 거쳐도 한 번 알림).
 10. **카드 안 통화 글 창의 흐림**: 흐림 띠(24) 안에는 글자가 없도록 창 위쪽 여백을 24로 두었다(흐린 글자가 대비 지침에 걸리지 않게).
 11. **`file_picker` 13.4.1 API**: plan의 `FilePicker.platform.clearTemporaryFiles()`·`withData: true`는 13에서 없어져 정적 `FilePicker.clearTemporaryFiles()`·`PlatformFile.readAsBytes()`를 썼다.
@@ -206,7 +206,7 @@ committed: true
 
 - 브라우저에서 보는 법: `cd app && flutter run -d chrome`(또는 `build/web`) → 비서 화면에서 글 하나를 보내 대화 모드로. 위 막대(✕ · Orb+콜비 · ⋯)와 알약 입력 막대([+] · 입력칸 · 🎤 · 전화/보내기)를 본다. 전화 단추 → 빈 확인 카드. ⋯ → 비서 설정·대화 모두 지우기. 말풍선을 길게 누르거나 마우스를 올려 ⋯ → 복사·지우기. 기록을 위로 올리고 새 비서 말이 오면 "새 메시지 N" 단추. 업무를 하나 만들면 시작 요약이 카드 위에, 연습 서버의 통화 중 카드에 파형·지난 시간·카드 안 통화 글 창, 끝나면 결과 표지·통화 시간·[다시 걸기]·결과 말풍선. 승인이 오면 카드 테두리와 [승인하러 가기], 자리 카드의 "{곳} 통화" 머리줄을 누르면 카드로 이동. [+] → 사진·동영상/파일(웹은 카메라 없음) → 미리보기 줄 → 보내기 → 오른쪽 첨부 말풍선, 새로 고침하면 "파일이 이 기기에 없어요". [+] → 앱·서비스 연결 → 위치 줄과 접힌 일곱 줄.
 - 막대 밑을 지나는 기록은 화면 낭독기에서 화면 밖으로 읽힌다(스크롤해야 읽음).
-- 키보드 사용자는 기록 항목 메뉴를 열 길이 없다(마우스 올림·길게 누르기·화면 낭독기 동작뿐).
+- ~~키보드 사용자는 기록 항목 메뉴를 열 길이 없다~~ → sync 감사 1차 후속에서 해소(Tab으로 ⋯ 단추).
 - 업무 카드 번호 칩은 48 높이라 머리줄이 조금 높아진다.
 - 자유 글 칩은 SRV-001 전까지 없다.
 - 첨부를 고른 직후 아주 큰 동영상 복사가 끝나기 전에 비서 화면을 닫고 다시 열면, 플러그인 임시 정리는 그 다음 닫기로 미뤄진다(`openScreens`).
@@ -244,8 +244,8 @@ owner_checks_pending: [M5 device and Chrome pick checks, Android 12- emulator fi
 sync_complete_at: 2026-12-01
 sync_commit_sha: 389a292   # 뒤 커밋에서 채움
 sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
-sync_audit: pending
-spec_version: 0.1.6
+sync_audit: "audit-1 PASS-with-debt 0.874, S1·S2 fixed"
+spec_version: 0.1.7   # 0.1.6 sync, 0.1.7 sync 감사 1차 후속
 run_start_sha: a5f3e15   # 코드 기준선(CHAT-002 후속 병합). 계획 커밋은 3a1026c까지
 run_commit_sha: c56319d   # 칩 요구사항 고침(문서만, spec 0.1.5). 코드는 0a61a76에서 끝남. 이 sync 커밋 직전 HEAD
 milestone_commits: [d96e170 (M1), f2a2576 (M2), c0ea739 (M3), a36cfad (M4), 5215416 (M5), 0a61a76 (M6), e136923 (run 증거), c56319d (칩 요구사항 고침)]
@@ -307,7 +307,7 @@ known_limits:
   - "Android 12 이하 에뮬레이터의 [파일]을 돌리지 않음(꼴 A는 플러그인 소스와 병합 매니페스트로만 정함)"
   - "flutter build apk 실패: permission_handler_android가 compileSdk 37 요구, 앱은 36(이 SPEC 밖의 기존 문제)"
   - "자유 글(비서 말·결과 요약·통화 글 줄)의 칩은 SPEC-SRV-001의 서버 AI 추출을 기다림. 지금 칩은 업무 카드의 번호뿐"
-  - "§E.2 남은 위험: 막대 밑 기록은 화면 낭독기에서 스크롤해야 읽힘, 키보드 사용자는 기록 항목 메뉴를 열 길이 없음, 업무 카드 번호 칩 48 높이로 머리줄이 조금 높아짐, 큰 동영상 복사 중 화면을 다시 열면 플러그인 임시 정리가 다음 닫기로 미뤄짐"
+  - "§E.2 남은 위험: 막대 밑 기록은 화면 낭독기에서 스크롤해야 읽힘, 업무 카드 번호 칩 48 높이로 머리줄이 조금 높아짐, 큰 동영상 복사 중 화면을 다시 열면 플러그인 임시 정리가 다음 닫기로 미뤄짐"
 debt_carried:
   - "M5 손 확인(iOS·Android 실제 기기 한 대씩, 웹 Chrome의 실제 고르기) 미완. 완료 정의 넷째 줄"
   - "휴대폰 너비의 소유자 검토 기록 없음(1456x839만)"
@@ -319,6 +319,17 @@ handoff:
   - "SPEC-CHAT-003: 대화를 첫 화면으로, 떠 있는 알약 탭 막대"
   - "앱 compileSdk 36 -> 37(apk 빌드 복구), 이 SPEC 밖"
 owner_checks_pending: ["실제 기기(iOS·Android)에서 사진·파일 고르기와 카메라", "Android 12 이하 에뮬레이터의 [파일]", "휴대폰 너비 화면 검토"]
+sync_audit_1_followup:   # sync 감사 1차 후속(.moai/reports/sync-audit/SPEC-CHAT-005-audit-1.md, PASS-with-debt 0.874)
+  note: "요구사항·인수 기준 본문은 그대로 두고 코드를 본문에 맞춤. 증거는 .moai/state/verify/SPEC-CHAT-005/audit1-fix/, RED는 red/audit1-*.txt"
+  code_commit: 054bdda
+  S1: "첨부 복사 중 보내기 잠금(_attaching): 끝 단추는 꺼지고 돌기 표시, Enter·마이크도 막히며 끝난 받아쓰기는 입력칸으로 돌아감. 복사·첨부 저장 뒤에 글이 한 번만 접수로 감(AC-024 (4) 순서). 시험 chat_attachment_test.dart 'a second tap or Enter while the copy waits ...'"
+  S2: "REQ-008 기록 행·하루 머리줄에 Focus를 두어 키보드 초점이면 ⋯ 단추를 보임(시험 chat_design_test.dart 'Tab onto an entry or a day header ...'). REQ-013 ChatApprovalLink.highlights로 자리 승인 카드에 테두리 1.5초 한 번, 움직임 줄이기면 duration 0(시험 chat_task_card_test.dart '... highlights the slot card once' 두 경우). §E.2 계획과 다른 점 7·8 해소"
+  N1: "비서 화면 dispose에서 ChatApprovalLink.dispose()(초점 노드·강조 알림 버림)"
+  N3: "spec §1.1·§2 칩 문구를 구조화 개체 구간 기준으로, HISTORY 행 차례(0.1.3 → 0.1.4), acceptance 제목 0.1.7"
+  N5: "UserAttachment를 읽을 때 file이 '{항목 ID}-'로 시작하지 않으면 항목 전체를 버림(kolbi_core 시험 17b)"
+  N6: "DeviceAttachmentFileStore._folder가 실패하면 _dir을 비워 다음에 다시 시도(시험 없음: path_provider를 위젯 시험에서 돌리지 않음)"
+  left: ["N2 웹 고르기가 크기 검사 전에 바이트를 모두 읽음 → SRV-002 때", "N4 이미지 말풍선이 그릴 때마다 원본 바이트를 읽음 → SRV-002 때"]
+  tests_after_fix: "app flutter test 00:42 +441: All tests passed! (기존 +437에 4개 더함), flutter analyze 기준선 info 1건만, kolbi_core dart test 00:01 +324: All tests passed!, dart analyze No issues found!, kolbi_ui flutter test 00:01 +92: All tests passed!"
 docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,dependencies,data-flow,entry-points}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", "docs/product/11_ARCHITECTURE.md", "docs/product/12_IMPLEMENTATION_PLAN.md", "README.md"]
 ```
 
