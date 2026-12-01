@@ -201,7 +201,7 @@ describe("bridgeToRealtime (SPEC-ARCH-001 AC-015)", () => {
 
     const message = "음성 AI 오류로 통화를 종료합니다: You exceeded your current quota, check billing";
     expect(session.appendTranscript).toHaveBeenCalledWith("system", message);
-    expect(session.end).toHaveBeenCalledWith({ error: message });
+    expect(session.end).toHaveBeenCalledWith({ error: message, failureCode: "ai_failed" });
     expect(hangup).toHaveBeenCalledTimes(1);
   });
 
@@ -221,7 +221,7 @@ describe("bridgeToRealtime (SPEC-ARCH-001 AC-015)", () => {
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect(sockets).toHaveLength(2);
-    expect(session.end).toHaveBeenCalledWith({ error: "음성 AI 연결이 거절되었습니다 (401)." });
+    expect(session.end).toHaveBeenCalledWith({ error: "음성 AI 연결이 거절되었습니다 (401).", failureCode: "ai_failed" });
     expect(hangup).toHaveBeenCalledTimes(1);
     const rejected = warns.filter((w) => w.msg === "Realtime handshake rejected");
     expect(rejected.map((w) => w.obj)).toEqual([
@@ -413,5 +413,50 @@ describe("bridgeToRealtime approval tool output (SPEC-APPROVAL-001)", () => {
       expect(output.instruction).toContain(phrase);
     }
     expect(create).toEqual({ type: "response.create" });
+  });
+});
+
+
+describe("approval tool details (SPEC-SRV-001 AC-015)", () => {
+  async function callTool(args: unknown) {
+    const { ai, session } = setup();
+    ai().open();
+    ai().receive({
+      type: "response.function_call_arguments.done",
+      name: "request_user_approval",
+      call_id: "call-1",
+      arguments: JSON.stringify(args),
+    });
+    await flush();
+    return session.requestApproval as unknown as { mock: { calls: unknown[][] } };
+  }
+
+  it("declares kind, amountWon and options on the tool", () => {
+    const { ai } = setup();
+    ai().open();
+    const update = ai().sent.find((m) => m.type === "session.update") as { session: { tools: { name: string; parameters: { properties: Record<string, { enum?: string[] }> } }[] } };
+    const tool = update.session.tools.find((t) => t.name === "request_user_approval")!;
+    expect(tool.parameters.properties.kind!.enum).toEqual(["payment", "fee", "contract", "booking_confirm", "personal_info", "other"]);
+    expect(Object.keys(tool.parameters.properties).sort()).toEqual(["amountWon", "kind", "options", "question"]);
+  });
+
+  it("(a) passes the raw details on as a second argument", async () => {
+    const mock = await callTool({ question: "예약금 1만 원을 결제할까요?", kind: "payment", amountWon: 10000, options: ["1만 원까지만"] });
+    expect(mock.mock.calls[0]).toEqual(["예약금 1만 원을 결제할까요?", { kind: "payment", amountWon: 10000, options: ["1만 원까지만"] }]);
+  });
+
+  it("(f) reads each field on its own: a bad amount or options never costs the question or kind", async () => {
+    const mock = await callTool({ question: "예약금 1만 원을 결제할까요?", kind: "payment", amountWon: "10000", options: "카드로만" });
+    expect(mock.mock.calls[0]).toEqual(["예약금 1만 원을 결제할까요?", { kind: "payment" }]);
+  });
+
+  it("(h) no question: the default question, and kind still kept", async () => {
+    const mock = await callTool({ kind: "fee" });
+    expect(mock.mock.calls[0]).toEqual(["진행해도 될까요?", { kind: "fee" }]);
+  });
+
+  it("(e) a question alone is a one-argument call as before", async () => {
+    const mock = await callTool({ question: "진행할까요?", kind: "tip" });
+    expect(mock.mock.calls[0]).toEqual(["진행할까요?"]);
   });
 });

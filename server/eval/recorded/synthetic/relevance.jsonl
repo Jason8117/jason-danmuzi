@@ -1,0 +1,10 @@
+{"id": "r01", "raw": {"relevant": true, "located": true}}
+{"id": "r02", "raw": {"relevant": true, "located": true}}
+{"id": "r03", "raw": {"relevant": true, "located": false}}
+{"id": "r04", "raw": {"relevant": false, "located": true}}
+{"id": "r05", "raw": {"relevant": true, "located": false}}
+{"id": "r06", "raw": {"relevant": true, "located": true}}
+{"id": "r07", "raw": {"relevant": true, "located": true}}
+{"id": "r08", "raw": {"relevant": true, "located": true}}
+{"id": "r09", "raw": {"relevant": true, "located": false}}
+{"id": "r10", "raw": {"relevant": false, "located": true}}

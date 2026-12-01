@@ -68,9 +68,28 @@ class Place {
   bool get callable => phoneCheck == PlacePhoneCheck.ok && phoneNumber != null;
 }
 
+/// The server's judgement of the first callable place (SPEC-SRV-001 REQ-013).
+enum PlaceRelevance {
+  relevant,
+  notRelevant,
+  unknown;
+
+  /// Null when absent (an older server, or no `judgeFirst`); unknown strings read as [unknown].
+  static PlaceRelevance? parse(Object? value) => switch (value) {
+    null => null,
+    'relevant' => relevant,
+    'not_relevant' => notRelevant,
+    _ => unknown,
+  };
+}
+
 @immutable
 class PlaceSearchResult {
-  const PlaceSearchResult({required this.source, this.places = const []});
+  const PlaceSearchResult({
+    required this.source,
+    this.places = const [],
+    this.firstRelevance,
+  });
 
   factory PlaceSearchResult.fromJson(Map<String, dynamic> json) {
     final places = json['places'];
@@ -86,11 +105,15 @@ class PlaceSearchResult {
       places: places is List
           ? places.map(Place.tryParse).nonNulls.toList(growable: false)
           : const [],
+      firstRelevance: PlaceRelevance.parse(json['firstRelevance']),
     );
   }
 
   final PlaceSearchSource source;
   final List<Place> places;
+
+  /// Only when the app asked (`judgeFirst`) and the server could judge; the auto pick needs [PlaceRelevance.relevant].
+  final PlaceRelevance? firstRelevance;
 }
 
 /// Where the first search term came from (SPEC-AUTOPILOT-001 plan.md §A.3): the server's `placeQuery`,
@@ -106,6 +129,8 @@ class PlaceSearchStart {
     required this.keyword,
     required this.nearby,
     this.keywordFrom = PlaceKeywordFrom.sentence,
+    this.targetKind = TargetKind.unknown,
+    this.scheduled = false,
   });
 
   final PlanDraft draft;
@@ -119,4 +144,10 @@ class PlaceSearchStart {
 
   /// Defaults to the least trusted source, so a start built elsewhere is never auto-picked from.
   final PlaceKeywordFrom keywordFrom;
+
+  /// Who the call is for (SPEC-SRV-001 REQ-009); a person is never auto-picked.
+  final TargetKind targetKind;
+
+  /// The call-time signal (REQ-012): no auto pick, and choosing a place opens the confirm card.
+  final bool scheduled;
 }

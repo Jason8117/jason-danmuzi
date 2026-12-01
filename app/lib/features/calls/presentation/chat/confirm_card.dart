@@ -125,15 +125,11 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
     startCallFromChat(
       context,
       ref,
-      request: (settings) => NewCallRequest(
-        targetName: _target.text.trim(),
-        phoneNumber: _phoneValue,
-        goal: _fullGoal,
-        context: _draft.context?.trim() ?? '',
-        language: _draft.language,
+      // SPEC-SRV-001 REQ-006: one builder for every chat start, so conditions travel the same way.
+      request: (settings) => newCallRequestFor(
+        _currentDraft(),
         requesterName: settings.requesterName,
         callbackNumber: settings.callbackNumber,
-        autoStart: true,
       ),
       callbacks: widget.callbacks,
     );
@@ -200,6 +196,8 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
   TextField _phoneField({String? helper}) => TextField(
     key: const Key('plan-phone-field'),
     controller: _phone,
+    // SPEC-SRV-001 REQ-011: asked for a person's number, the field takes the focus.
+    autofocus: widget.prompt.focusNumber && _askNumber,
     keyboardType: TextInputType.phone,
     inputFormatters: [
       FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-() ]')),

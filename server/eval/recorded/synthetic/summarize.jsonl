@@ -1,0 +1,10 @@
+{"id": "s01", "raw": {"result": "success", "summary": "금요일 7시 2명 예약을 확정했어요. 예약금 1만 원.", "keyFacts": [], "followUps": [], "summaryMentions": [{"kind": "time", "text": "금요일 7시", "value": "2026-12-04T19:00:00+09:00"}, {"kind": "amount", "text": "1만 원", "value": 10000}]}}
+{"id": "s02", "raw": {"result": "success", "summary": "오늘 오전 10시부터 오후 9시까지 영업해요.", "keyFacts": [], "followUps": [], "summaryMentions": [{"kind": "time", "text": "오전 10시", "value": "2026-12-01T10:00:00+09:00"}, {"kind": "time", "text": "오후 9시", "value": "2026-12-01T21:00:00+09:00"}]}}
+{"id": "s03", "raw": {"result": "failed", "summary": "그 시간엔 자리가 없어 예약하지 못했어요.", "keyFacts": [], "followUps": [], "summaryMentions": []}}
+{"id": "s04", "raw": {"result": "partial", "summary": "내일 오후 3시는 가능하지만 확정은 전화로 다시 해야 해요.", "keyFacts": [], "followUps": [], "summaryMentions": [{"kind": "time", "text": "내일 오후 3시", "value": "2026-12-02T15:00:00+09:00"}]}}
+{"id": "s05", "raw": {"result": "success", "summary": "월 44,000원 요금제로 바꾸었어요.", "keyFacts": [], "followUps": [], "summaryMentions": [{"kind": "amount", "text": "44,000원", "value": 44000}]}}
+{"id": "s06", "raw": {"result": "success", "summary": "취소했고 수수료 5천 원이 차감돼요.", "keyFacts": [], "followUps": [], "summaryMentions": [{"kind": "amount", "text": "5천 원", "value": 5000}]}}
+{"id": "s07", "raw": {"result": "success", "summary": "토요일 오후 2시 커트를 예약했어요.", "keyFacts": [], "followUps": [], "summaryMentions": [{"kind": "time", "text": "토요일 오후 2시", "value": "2026-12-05T14:00:00+09:00"}]}}
+{"id": "s08", "raw": {"result": "failed", "summary": "상대가 응답하지 않았어요.", "keyFacts": [], "followUps": [], "summaryMentions": []}}
+{"id": "s09", "raw": {"result": "success", "summary": "다음 주 월요일 오전 9시 진료로 잡았어요. 진료비는 1만 5천 원이에요.", "keyFacts": [], "followUps": [], "summaryMentions": [{"kind": "time", "text": "다음 주 월요일 오전 9시", "value": "2026-12-07T09:00:00+09:00"}, {"kind": "amount", "text": "1만 5천 원", "value": 15000}]}}
+{"id": "s10", "raw": {"result": "partial", "summary": "보증금 10만 원이 필요하다고 해서 결정하지 않았어요.", "keyFacts": [], "followUps": [], "summaryMentions": [{"kind": "amount", "text": "10만 원", "value": 100000}]}}

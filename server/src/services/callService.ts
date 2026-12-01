@@ -3,6 +3,8 @@ import { HeuristicBrain } from "../brain/heuristicBrain.js";
 import { buildAgentInstructions, openingLine } from "../brain/prompts.js";
 import type { CallBrain } from "../brain/types.js";
 import { sanitizeApprovalComment } from "../domain/approvalComment.js";
+import { checkApprovalDetails } from "../domain/approvalDetails.js";
+import { entitySpans } from "../domain/entities.js";
 import {
   answeredHistory,
   findHistoryNumber,
@@ -12,7 +14,9 @@ import {
   normalizeName,
   stripPhoneNumbers,
 } from "../domain/intake.js";
+import { stripConditionsTail, withinIdempotencyWindow } from "../domain/idempotency.js";
 import { checkTargetNumber } from "../domain/phone.js";
+import { usableCallAt } from "../domain/seoulTime.js";
 import { cleanPlaceQuery, placeQueryFor } from "../domain/placeQuery.js";
 import { assertTransition } from "../domain/stateMachine.js";
 import {
@@ -24,6 +28,7 @@ import {
   type CallTask,
   type CallTaskInput,
   type CreateTaskOptions,
+  type EntitySpan,
   type IntakeMissingField,
   type IntakeResult,
   type Language,
@@ -34,7 +39,7 @@ import {
 } from "../domain/types.js";
 import type { EventBus } from "../events/eventBus.js";
 import { logger as defaultLogger, type Logger } from "../logger.js";
-import type { CallProvider, CallSession, EndOptions } from "../providers/types.js";
+import type { ApprovalToolDetails, CallProvider, CallSession, EndOptions } from "../providers/types.js";
 import type { TaskStore } from "../store/taskStore.js";
 
 export class ServiceError extends Error {
@@ -53,6 +58,8 @@ export interface CallServiceOptions {
   approvalTimeoutMs: number;
   maxCallDurationMs: number;
   logger?: Logger;
+  /** Injectable clock: task timestamps, the Idempotency-Key window and the agent's Today line (SPEC-SRV-001). */
+  clock?: () => Date;
 }
 
 interface PendingApproval {
@@ -79,6 +86,9 @@ const INVALID_PHONE_MESSAGE = "전화번호 형식이 올바르지 않습니다.
 const BLOCKED_NUMBER_MESSAGE = "긴급·특수번호에는 전화할 수 없습니다.";
 /** Recorded when an auto start fails outside the ServiceError checks (SPEC-INTAKE-001 design.md §5). */
 const AUTO_START_FAILED_MESSAGE = "자동으로 통화를 시작하지 못했어요.";
+/** The auto start never dials before the task is on disk (SPEC-SRV-001 REQ-004, REQ-008). */
+const STORE_UNAVAILABLE_MESSAGE = "작업을 저장하지 못해 자동으로 전화를 걸지 않았어요. 확인하고 시작해 주세요.";
+const IDEMPOTENCY_REUSED_MESSAGE = "같은 Idempotency-Key로 다른 요청이 이미 처리되었습니다.";
 /** Deterministic intake for brains that do not implement draftIntake (REQ-010). */
 const INTAKE_RULES = new HeuristicBrain();
 /** Upper bound on how long startup waits for restart-recovery hang-ups. */
@@ -95,6 +105,9 @@ export class CallService {
   private readonly pendingApprovals = new Map<string, PendingApproval>();
   private readonly sessions = new Map<string, RunningSession>();
   private readonly log: Logger;
+  private readonly clock: () => Date;
+  /** Auto-start tasks whose AI plan may still replace the rule plan (SPEC-SRV-001 REQ-008, design.md §7). */
+  private readonly refinable = new Set<string>();
   private shuttingDown = false;
 
   constructor(
@@ -105,6 +118,7 @@ export class CallService {
     private readonly options: CallServiceOptions,
   ) {
     this.log = options.logger ?? defaultLogger;
+    this.clock = options.clock ?? (() => new Date());
   }
 
   /**
@@ -164,6 +178,7 @@ export class CallService {
   private markInterrupted(task: CallTask): void {
     task.status = "failed";
     task.error = "서버가 재시작되어 작업이 중단되었습니다.";
+    task.failureCode = "interrupted";
     task.endedAt ??= now();
     for (const approval of task.approvals) if (approval.status === "pending") approval.status = "expired";
     this.persist(task);
@@ -223,6 +238,7 @@ export class CallService {
       if (!current || !isActiveCall(current.status)) continue;
       for (const approval of current.approvals) if (approval.status === "pending") approval.status = "expired";
       current.error = SHUTDOWN_CALL_ERROR;
+      current.failureCode ??= "interrupted";
       this.finishWithoutCall(current, "failed");
     }
   }
@@ -237,15 +253,49 @@ export class CallService {
     return task;
   }
 
+  /** Throws 503 while shutting down; the HTTP layer checks this before anything else (SPEC-SRV-001 REQ-004 (1)). */
+  ensureAcceptingWork(): void {
+    this.assertNotShuttingDown();
+  }
+
+  // @MX:WARN: [AUTO] Must stay synchronous from the key lookup to create(): an await in between lets two requests
+  // with the same Idempotency-Key both create a task (and both dial).
+  // @MX:REASON: SPEC-SRV-001 REQ-004 / AC-004 concurrent-request row; the fingerprint is computed with createHash for the same reason.
+  // @MX:SPEC: SPEC-SRV-001
+  /** Creates the task once per Idempotency-Key within 24 hours; a replay returns the same task (REQ-004 (4)(5)). */
+  createOnce(
+    input: CallTaskInput,
+    options: CreateTaskOptions & { idempotency: { key: string; fingerprint: string } },
+  ): { task: CallTask; replayed: boolean } {
+    this.assertNotShuttingDown();
+    const { key, fingerprint } = options.idempotency;
+    const at = this.clock();
+    const earlier = this.store
+      .list()
+      .find((task) => task.idempotencyKey === key && withinIdempotencyWindow(task.createdAt, at));
+    if (earlier) {
+      if (earlier.requestFingerprint !== fingerprint) {
+        throw new ServiceError(422, "idempotency_key_reused", IDEMPOTENCY_REUSED_MESSAGE);
+      }
+      return { task: earlier, replayed: true };
+    }
+    return { task: this.create(input, options), replayed: false };
+  }
+
   create(input: CallTaskInput, options: CreateTaskOptions = {}): CallTask {
     this.assertNotShuttingDown();
     // Nothing is stored, published or planned before the number passes the policy (SPEC-POLICY-001 REQ-001..003).
+    const conditions = input.conditions ?? [];
+    const { conditions: _ignored, ...rest } = input;
     const checked: CallTaskInput = {
-      ...input,
+      ...rest,
+      // SPEC-SRV-001 REQ-006: the goal keeps the app's "\n조건: …" tail only when no separate conditions match it.
+      goal: stripConditionsTail(input.goal, conditions),
       phoneNumber: this.requireDialableNumber(input.phoneNumber),
       callbackNumber: this.allowedCallbackNumber(input.callbackNumber),
+      ...(conditions.length > 0 && { conditions }),
     };
-    const timestamp = now();
+    const timestamp = this.clock().toISOString();
     const task: CallTask = {
       ...checked,
       id: randomUUID(),
@@ -257,6 +307,7 @@ export class CallService {
       createdAt: timestamp,
       updatedAt: timestamp,
       ...(options.autoStart === true && { autoStart: true }),
+      ...(options.idempotency && { idempotencyKey: options.idempotency.key, requestFingerprint: options.idempotency.fingerprint }),
     };
     this.persist(task);
     void this.plan(task.id, checked);
@@ -299,8 +350,14 @@ export class CallService {
     if (!phoneNumber) missing.push("phoneNumber");
     if (!goal) missing.push("goal");
 
-    // SPEC-PLACE-001 REQ-023: the brain's term, cleaned, or the deterministic rule shared with the app's fallback.
-    const placeQuery = cleanPlaceQuery(content.placeQuery) || placeQueryFor(masked, targetName || null);
+    // SPEC-SRV-001 REQ-010: an AI interpretation uses only the model's term; the sentence rule is the rules path's.
+    const fromModel = content.source === "llm";
+    const placeQuery = fromModel
+      ? cleanPlaceQuery(content.placeQuery) || null
+      : cleanPlaceQuery(content.placeQuery) || placeQueryFor(masked, targetName || null);
+    const placeQuerySource: IntakeResult["placeQuerySource"] = placeQuery ? (fromModel ? "llm" : "rule") : null;
+    // REQ-009: any non-empty call time blocks auto start, even when it cannot be read or is in the past.
+    const callAtRequested = typeof content.callAt === "string" && content.callAt.trim() !== "";
 
     return {
       draft: {
@@ -316,7 +373,19 @@ export class CallService {
       numberIssue: fromText.numberIssue,
       source: content.source,
       placeQuery,
+      targetKind: content.targetKind ?? "unknown",
+      placeQuerySource,
+      nearby: content.nearby ?? false,
+      callAt: callAtRequested ? this.usableCallAt(content.callAt as string) : null,
+      callAtRequested,
+      // REQ-018: phone spans by rule on the original text, plus the model's time and amount mentions.
+      entities: entitySpans(text, content.mentions),
     };
+  }
+
+  /** A call time is kept only when it names its offset and lies between one minute and 366 days ahead. */
+  private usableCallAt(raw: string): string | null {
+    return usableCallAt(raw, this.clock());
   }
 
   /** User reviewed the plan (optionally edited it) and wants the call placed now. */
@@ -333,6 +402,8 @@ export class CallService {
     this.assertWithinLimits();
 
     task.plan = { ...task.plan, ...planOverride };
+    // A user-edited plan is never replaced by a late AI plan (design.md §7).
+    if (planOverride?.questionsToAsk) this.refinable.delete(id);
     // A successful start, manual or automatic, supersedes an earlier blocked auto start (SPEC-INTAKE-001 REQ-015).
     delete task.autoStartBlocked;
     task.startedAt = now();
@@ -342,7 +413,7 @@ export class CallService {
     try {
       await this.provider.start(session);
     } catch (error) {
-      session.end({ error: `전화 연결에 실패했습니다: ${(error as Error).message}` });
+      session.end({ error: `전화 연결에 실패했습니다: ${(error as Error).message}`, failureCode: "dial_failed" });
     }
     return this.get(id);
   }
@@ -385,10 +456,12 @@ export class CallService {
       throw new ServiceError(409, "invalid_state", "Finish or cancel the call before deleting it");
     }
     this.store.delete(id);
+    this.refinable.delete(id);
     this.bus.publish({ type: "task.deleted", taskId: id });
   }
 
   private async plan(id: string, input: CallTaskInput): Promise<void> {
+    if (this.store.get(id)?.autoStart) return this.planForAutoStart(id, input);
     let planned: CallTask | undefined;
     try {
       const plan = await this.brain.createPlan(input);
@@ -406,6 +479,61 @@ export class CallService {
     // Outside the try: an auto-start error must never reach the catch above, which would swallow it silently.
     // This is the only auto-start trigger, so loaded, canceled or failed tasks never start (SPEC-INTAKE-001 REQ-016).
     if (planned?.autoStart) await this.autoStart(planned);
+  }
+
+  // @MX:WARN: [AUTO] Runs unawaited from create(); the AI plan keeps running after the call was placed.
+  // @MX:REASON: OD-4 (A): dial at once with the rule plan, swap in the AI plan only while it can still reach the call.
+  // @MX:SPEC: SPEC-SRV-001
+  /**
+   * SPEC-SRV-001 REQ-008 (OD-4 (A)): the rule plan goes in at once, the task is written to disk, then the call is
+   * placed through the usual auto-start checks. The AI plan is asked for first and swapped in later (refinePlan).
+   */
+  private async planForAutoStart(id: string, input: CallTaskInput): Promise<void> {
+    // Asked first, so the AI has the most time; a failure only means the call keeps the rule plan.
+    let aiPlan: Promise<CallPlan | undefined>;
+    try {
+      aiPlan = this.brain.createPlan(input).catch(() => undefined);
+    } catch {
+      aiPlan = Promise.resolve(undefined);
+    }
+
+    const plan = await INTAKE_RULES.createPlan(input);
+    const task = this.store.get(id);
+    if (!task || task.status !== "planning") return;
+    task.plan = plan;
+    this.transition(task, "awaiting_approval");
+    this.refinable.add(id);
+    void aiPlan.then((ai) => this.refinePlan(id, ai));
+
+    try {
+      await this.store.flush();
+    } catch {
+      const current = this.store.get(id);
+      if (!current || current.status !== "awaiting_approval") return;
+      current.autoStartBlocked = { code: "store_unavailable", message: STORE_UNAVAILABLE_MESSAGE };
+      this.persist(current);
+      return;
+    }
+    await this.autoStart(task);
+  }
+
+  /** Replaces the rule plan's body with the AI plan while no agent instructions were built yet (design.md §7). */
+  private refinePlan(id: string, plan: CallPlan | undefined): void {
+    const allowed = this.refinable.delete(id);
+    if (!plan || !allowed) return;
+    const task = this.store.get(id);
+    if (!task?.plan) return;
+    const live = task.status === "dialing" || task.status === "ringing";
+    const waiting = task.status === "awaiting_approval";
+    if (!live && !waiting) return;
+    task.plan = {
+      ...task.plan,
+      steps: plan.steps,
+      questionsToAsk: plan.questionsToAsk,
+      approvalPoints: plan.approvalPoints,
+      fallback: plan.fallback,
+    };
+    this.persist(task);
   }
 
   /**
@@ -487,7 +615,11 @@ export class CallService {
       taskId,
       signal: controller.signal,
       task: () => this.get(taskId),
-      agentInstructions: () => buildAgentInstructions(this.get(taskId)),
+      agentInstructions: () => {
+        // From here on the call uses these instructions; a later AI plan would only make the record disagree.
+        this.refinable.delete(taskId);
+        return buildAgentInstructions(this.get(taskId), this.clock());
+      },
       markRinging: () =>
         updateActive((task) => {
           if (task.status === "dialing") this.transition(task, "ringing");
@@ -505,7 +637,8 @@ export class CallService {
           task.transcript.push({ id: randomUUID(), speaker, text: trimmed, at: now() });
           this.persist(task);
         }),
-      requestApproval: (question: string) => this.requestApproval(taskId, question, controller.signal),
+      requestApproval: (question: string, details?: ApprovalToolDetails) =>
+        this.requestApproval(taskId, question, controller.signal, details),
       recordProviderCallId: (providerCallId: string) =>
         updateActive((task) => {
           if (!providerCallId || task.providerCallId === providerCallId) return;
@@ -516,7 +649,12 @@ export class CallService {
     };
   }
 
-  private requestApproval(taskId: string, question: string, signal: AbortSignal): Promise<ApprovalDecision> {
+  private requestApproval(
+    taskId: string,
+    question: string,
+    signal: AbortSignal,
+    raw?: ApprovalToolDetails,
+  ): Promise<ApprovalDecision> {
     const declined: ApprovalDecision = { approved: false, reason: "canceled" };
     const task = this.store.get(taskId);
     if (!task || !isActiveCall(task.status) || signal.aborted || this.shuttingDown) return Promise.resolve(declined);
@@ -528,6 +666,8 @@ export class CallService {
       status: "pending",
       requestedAt: requestedAt.toISOString(),
       expiresAt: new Date(requestedAt.getTime() + this.options.approvalTimeoutMs).toISOString(),
+      // SPEC-SRV-001 REQ-015: the same check for every provider; a bad detail is dropped alone.
+      ...(raw && checkApprovalDetails(question, raw)),
     };
     task.approvals.push(approval);
     this.persist(task);
@@ -590,6 +730,8 @@ export class CallService {
     if (!task || !isActiveCall(task.status)) return;
     task.endedAt = now();
     if (options.error) task.error = options.error;
+    // The first code decided is kept; summarize() only fills a missing one (design.md §8.1).
+    if (options.failureCode) task.failureCode ??= options.failureCode;
     this.transition(task, "summarizing");
     void this.summarize(taskId);
   }
@@ -604,12 +746,38 @@ export class CallService {
         ? "상대가 전화를 받았지만 대화가 기록되지 않았습니다. 음성 AI/미디어 스트림 연결을 확인해 주세요."
         : "통화가 연결되지 않았습니다.";
     }
+    if (!hadSpeech) task.failureCode ??= task.connectedAt ? "no_conversation" : "dial_failed";
     try {
       task.outcome = await this.brain.summarize(task);
     } catch (error) {
       task.error ??= `요약에 실패했습니다: ${(error as Error).message}`;
     }
-    this.transition(task, task.error && !hadSpeech ? "failed" : "completed");
+    const status = task.error && !hadSpeech ? "failed" : "completed";
+    // The reason line is for failed tasks only: a call with a conversation completed (callService.ts:612 rule).
+    if (status === "completed") delete task.failureCode;
+    this.transition(task, status);
+    if (hadSpeech) await this.attachTranscriptEntities(taskId);
+  }
+
+  /** SPEC-SRV-001 REQ-019 (OD-3 (B)): one entities call after the summary, then one more save. Failure leaves no spans. */
+  private async attachTranscriptEntities(taskId: string): Promise<void> {
+    const task = this.store.get(taskId);
+    if (!task || !this.brain.extractEntities) return;
+    let spans: Map<string, EntitySpan[]> | undefined;
+    try {
+      spans = await this.brain.extractEntities(task);
+    } catch {
+      spans = undefined;
+    }
+    if (!spans || spans.size === 0) return;
+    // Deleted meanwhile: never brought back.
+    const current = this.store.get(taskId);
+    if (!current) return;
+    for (const entry of current.transcript) {
+      const found = spans.get(entry.id);
+      if (found) entry.entities = found;
+    }
+    this.persist(current);
   }
 
   private finishWithoutCall(task: CallTask, status: "canceled" | "failed"): void {

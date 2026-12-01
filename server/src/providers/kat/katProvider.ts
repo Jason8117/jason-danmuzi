@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type WebSocket from "ws";
 import { maskPhoneNumber, toDomesticDialString } from "../../domain/phone.js";
-import type { ProviderId } from "../../domain/types.js";
+import type { FailureCode, ProviderId } from "../../domain/types.js";
 import type { CallProvider, CallSession, ProviderRoutes } from "../types.js";
 import { type BridgeParams, bridgeToRealtime, type RealtimeOptions } from "../realtimeBridge.js";
 import { ApiErrorBody, CreateCallResponse, parseJson, StartFrame, StatusWebhook } from "./schemas.js";
@@ -66,6 +66,26 @@ interface ActiveCall {
   /** True once KAT media WebSocket was accepted and bridged to Realtime. */
   mediaBridged: boolean;
 }
+
+/** design.md §8.2: KAT statuses that have their own code; everything else that is not a normal end is dial_failed. */
+const FAILURE_CODES: Record<string, FailureCode> = {
+  busy: "busy",
+  "no-answer": "no_answer",
+  rejected: "rejected",
+  canceled: "dial_failed",
+  failed: "dial_failed",
+};
+
+/** Answered audio never arrived: usually the tunnel or WSS (kept word for word; operators search for it). */
+const MEDIA_FAILURE_MESSAGE =
+  "상대가 전화를 받았지만 음성 스트림이 연결되지 않아 통화가 종료되었습니다. PUBLIC_BASE_URL(터널)과 WSS(/kat/media)를 확인해 주세요.";
+
+/**
+ * Never answered and no audio. If KAT does not send `answered`/`in-progress` for an answered call, a tunnel failure
+ * also lands here, so the sentence keeps the tunnel hint (SPEC-SRV-001 design.md §8.2, owner check after merge).
+ */
+export const DIAL_UNCONFIRMED =
+  "통화가 연결되지 않았습니다. 상대가 받았는데도 이 문장이 보이면 음성 연결(PUBLIC_BASE_URL 터널·WSS /kat/media) 문제일 수 있어요.";
 
 const FAILURE_MESSAGES: Record<string, string> = {
   busy: "상대방이 통화 중입니다.",
@@ -256,25 +276,26 @@ export class KatCallProvider implements CallProvider {
       return;
     }
     if (type === "media_stream.call.completed" || type === "media_stream.call.failed") {
+      // SPEC-SRV-001 design.md §8.2 order: the callee's own status first, so a busy line is never a "media problem".
+      if (status === "busy" || status === "no-answer" || status === "rejected") {
+        active.session.end({ error: FAILURE_MESSAGES[status], failureCode: FAILURE_CODES[status] });
+        return;
+      }
       // Answered but never bridged audio → not a successful hang-up; usually tunnel/WSS failure.
-      if (!active.mediaBridged) {
-        active.session.end({
-          error:
-            "상대가 전화를 받았지만 음성 스트림이 연결되지 않아 통화가 종료되었습니다. PUBLIC_BASE_URL(터널)과 WSS(/kat/media)를 확인해 주세요.",
-        });
+      if (!active.mediaBridged && active.session.task().connectedAt) {
+        active.session.end({ error: MEDIA_FAILURE_MESSAGE, failureCode: "media_failed" });
+        return;
+      }
+      if (status === "canceled" || status === "failed") {
+        active.session.end({ error: FAILURE_MESSAGES[status], failureCode: "dial_failed" });
         return;
       }
       if (status === "completed") {
-        active.session.end();
+        if (active.mediaBridged) active.session.end();
+        else active.session.end({ error: DIAL_UNCONFIRMED, failureCode: "dial_failed" });
         return;
       }
-      if (status in FAILURE_MESSAGES) {
-        active.session.end({ error: FAILURE_MESSAGES[status] });
-        return;
-      }
-      active.session.end({
-        error: status === "failed" ? FAILURE_MESSAGES.failed : "전화가 비정상 종료되었습니다.",
-      });
+      active.session.end({ error: "전화가 비정상 종료되었습니다.", failureCode: "dial_failed" });
     }
   }
 
@@ -372,7 +393,7 @@ export class KatCallProvider implements CallProvider {
         socket.close();
         if (active) {
           const pstnCallId = active.callId || callId;
-          active.session.end({ error: "미디어 스트림 인증에 실패해 통화를 종료했습니다." });
+          active.session.end({ error: "미디어 스트림 인증에 실패해 통화를 종료했습니다.", failureCode: "media_failed" });
           void this.terminateCall(pstnCallId, taskId);
         } else if (callId) {
           // No session owns this signed call (start-frame call id): hang it up too.

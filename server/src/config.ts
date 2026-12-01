@@ -1,5 +1,7 @@
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
+import { resolveRouteSpecs } from "./brain/models/routes.js";
+import { MODEL_TASKS, type ModelTask, type RouteSpec } from "./brain/models/types.js";
 
 const optional = z
   .string()
@@ -32,6 +34,21 @@ const EnvSchema = z.object({
   OPENAI_MODEL: z.string().default("gpt-4.1-mini"),
   OPENAI_REALTIME_MODEL: z.string().default("gpt-realtime"),
   OPENAI_REALTIME_VOICE: z.string().default("marin"),
+  /** SPEC-SRV-001: optional text-model providers; names only, never logged or sent anywhere but their own API. */
+  ANTHROPIC_API_KEY: optional,
+  GEMINI_API_KEY: optional,
+  /** `provider:model,provider:model` per task; unset means `openai:${OPENAI_MODEL}` (OD-2 (A)). */
+  AI_ROUTE_INTAKE: optional,
+  AI_ROUTE_PLAN: optional,
+  AI_ROUTE_SUMMARIZE: optional,
+  AI_ROUTE_ENTITIES: optional,
+  AI_ROUTE_RELEVANCE: optional,
+  /** Whole-task budget per task in ms (design.md §1.3 defaults). */
+  AI_TIMEOUT_INTAKE_MS: z.coerce.number().int().positive().optional(),
+  AI_TIMEOUT_PLAN_MS: z.coerce.number().int().positive().optional(),
+  AI_TIMEOUT_SUMMARIZE_MS: z.coerce.number().int().positive().optional(),
+  AI_TIMEOUT_ENTITIES_MS: z.coerce.number().int().positive().optional(),
+  AI_TIMEOUT_RELEVANCE_MS: z.coerce.number().int().positive().optional(),
   KAT_API_KEY: optional,
   KAT_GROUP_ID: optional,
   KAT_FROM_NUMBER: optional,
@@ -55,7 +72,12 @@ const EnvSchema = z.object({
 
 export type AppConfig = z.infer<typeof EnvSchema> & {
   provider: "simulated" | "kat";
+  /** /v1/config `brain`: "openai" means "an AI model interprets requests" (the old value name), whichever provider. */
   llm: "openai" | "heuristic";
+  /** Each task's providers in order, without the ones that have no key (SPEC-SRV-001 REQ-001). */
+  aiRoutes: Record<ModelTask, RouteSpec[]>;
+  /** AI_TIMEOUT_<TASK>_MS values that were set. */
+  aiTimeouts: Partial<Record<ModelTask, number>>;
   /** The routines file actually used; computed once here, never again elsewhere (SPEC-ROUTINE-001 design.md D2). */
   routinesFile: string;
 };
@@ -91,10 +113,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error("the routines file must differ from DATA_FILE");
   }
 
+  // A malformed AI_ROUTE_* stops the start; the message names the key, never the value.
+  const aiRoutes = resolveRouteSpecs(parsed, parsed.OPENAI_MODEL, {
+    openai: parsed.OPENAI_API_KEY,
+    anthropic: parsed.ANTHROPIC_API_KEY,
+    gemini: parsed.GEMINI_API_KEY,
+  });
+  const aiTimeouts: Partial<Record<ModelTask, number>> = {};
+  for (const task of MODEL_TASKS) {
+    const budget = parsed[`AI_TIMEOUT_${task.toUpperCase()}_MS` as `AI_TIMEOUT_${Uppercase<ModelTask>}_MS`];
+    if (budget !== undefined) aiTimeouts[task] = budget;
+  }
+
   return {
     ...parsed,
     routinesFile,
     provider,
-    llm: parsed.OPENAI_API_KEY ? "openai" : "heuristic",
+    llm: aiRoutes.intake.length > 0 ? "openai" : "heuristic",
+    aiRoutes,
+    aiTimeouts,
   };
 }

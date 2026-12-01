@@ -6,7 +6,9 @@ import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { ZodError } from "zod";
 import type { AppConfig } from "../config.js";
+import { isValidIdempotencyKey, requestFingerprint } from "../domain/idempotency.js";
 import { InvalidTransitionError } from "../domain/stateMachine.js";
+import type { CallTask, PlaceJudgeInput, PlaceRelevance } from "../domain/types.js";
 import type { EventBus } from "../events/eventBus.js";
 import type { PlaceSearch } from "../places/placeSearch.js";
 import { PlaceSearchError } from "../places/types.js";
@@ -39,11 +41,25 @@ export interface AppDeps {
   places?: PlaceSearch | null;
   /** Reminder routines (SPEC-ROUTINE-001); absent means the /v1/routines routes are not registered (404, like an older server). */
   routines?: RoutineService;
+  /** The intake route as `provider:model` names (SPEC-SRV-001 REQ-003); absent means none. */
+  intakeRoute?: string[];
+  /** Judges the first callable place (SPEC-SRV-001 REQ-013); absent when no relevance route exists. */
+  placeJudge?: (input: PlaceJudgeInput) => Promise<PlaceRelevance>;
+  /** True when an entities route exists, so tasks get transcript spans (SPEC-SRV-001 REQ-019). */
+  entitiesEnabled?: boolean;
   /** `{ stream }` keeps the production log settings and only redirects the output (tests capture it). */
   logger?: boolean | { stream: NodeJS.WritableStream };
 }
 
 type RequestWithRawBody = FastifyRequest & { rawBody?: string };
+
+// @MX:ANCHOR: [AUTO] Every task that leaves the server (eight exits, design.md §2.2) goes through publicTask.
+// @MX:REASON: The Idempotency-Key and request fingerprint are internal (SPEC-SRV-001 REQ-004, AC-004).
+/** The task as clients see it: without the internal idempotency fields. */
+export function publicTask(task: CallTask): CallTask {
+  const { idempotencyKey: _key, requestFingerprint: _fingerprint, ...rest } = task;
+  return rest;
+}
 
 function tokenMatches(expected: string, provided: string | undefined): boolean {
   if (!provided) return false;
@@ -183,17 +199,45 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     provider: config.provider,
     brain: config.llm,
     realCalls: deps.realCalls ?? false,
+    intakeRoute: deps.intakeRoute ?? [],
+    // SPEC-SRV-001 REQ-021: the app turns new behaviour on only for what this list names.
+    mode: deps.realCalls ? "live" : "practice",
+    features: [
+      "idempotency",
+      "task_conditions",
+      "intake_target",
+      "approval_details",
+      ...(deps.entitiesEnabled ? ["entities"] : []),
+      "failure_code",
+      ...(deps.placeJudge ? ["place_relevance"] : []),
+    ],
   }));
 
-  app.get("/v1/tasks", async () => ({ tasks: calls.list() }));
+  app.get("/v1/tasks", async () => ({ tasks: calls.list().map(publicTask) }));
 
-  app.get("/v1/tasks/:id", async (request) => calls.get(TaskParams.parse(request.params).id));
+  app.get("/v1/tasks/:id", async (request) => publicTask(calls.get(TaskParams.parse(request.params).id)));
 
   app.post("/v1/tasks", async (request, reply) => {
+    // SPEC-SRV-001 REQ-004 check order: 503 shutting down -> 400 key shape -> 400 body -> same key (200/422) -> 201.
+    calls.ensureAcceptingWork();
+    const rawKey = request.headers["idempotency-key"];
+    if (rawKey !== undefined && !isValidIdempotencyKey(rawKey)) {
+      return reply
+        .status(400)
+        .send({ error: "invalid_idempotency_key", message: "Idempotency-Key must be 1-128 visible ASCII characters" });
+    }
+    const body = CreateTaskBody.parse(request.body);
+    const { autoStart, ...input } = body;
     // Number normalization and the emergency-number block live in CallService (SPEC-POLICY-001 REQ-008).
-    const { autoStart, ...input } = CreateTaskBody.parse(request.body);
-    const task = calls.create(input, { autoStart });
-    return reply.status(201).send(task);
+    if (rawKey === undefined) return reply.status(201).send(publicTask(calls.create(input, { autoStart })));
+
+    // No await from here to the creation: the lookup and create share one synchronous step.
+    const { task, replayed } = calls.createOnce(input, {
+      autoStart,
+      idempotency: { key: rawKey, fingerprint: requestFingerprint(body) },
+    });
+    if (replayed) return reply.status(200).header("idempotent-replayed", "true").send(publicTask(task));
+    return reply.status(201).send(publicTask(task));
   });
 
   // Interpretation, masking and number rules live in CallService; this route only validates and delegates.
@@ -209,7 +253,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (!deps.places) {
       return reply.status(503).send({ error: "place_search_unavailable", message: "Place search is not available" });
     }
-    return deps.places.search(PlaceSearchBody.parse(request.body));
+    const { judgeFirst, ...search } = PlaceSearchBody.parse(request.body);
+    const result = await deps.places.search(search);
+    if (!judgeFirst || !deps.placeJudge) return result;
+    // SPEC-SRV-001 REQ-013: the first callable place in the provider's order; only its name, category and address go out.
+    const first = result.places.find((place) => place.phoneCheck === "ok");
+    const firstRelevance: PlaceRelevance = first
+      ? await deps.placeJudge({
+          query: search.query,
+          usedNear: search.near !== undefined,
+          first: { name: first.name, category: first.category, address: first.address },
+        }).catch((): PlaceRelevance => "unknown")
+      : "unknown";
+    return { ...result, firstRelevance };
   });
 
   // SPEC-ROUTINE-001 design.md D1: validate and delegate; GET, POST and DELETE only (the CORS list and ApiClient).
@@ -240,18 +296,20 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post("/v1/tasks/:id/approve-plan", async (request) => {
     const { id } = TaskParams.parse(request.params);
     const { plan } = ApprovePlanBody.parse(request.body ?? {});
-    return calls.approvePlan(id, plan);
+    return publicTask(await calls.approvePlan(id, plan));
   });
 
-  app.post("/v1/tasks/:id/cancel", async (request) => calls.cancel(TaskParams.parse(request.params).id));
+  app.post("/v1/tasks/:id/cancel", async (request) => publicTask(await calls.cancel(TaskParams.parse(request.params).id)));
 
   app.post("/v1/tasks/:id/approvals/:approvalId", async (request) => {
     const { id, approvalId } = ApprovalParams.parse(request.params);
     const { decision, comment } = ApprovalDecisionBody.parse(request.body ?? {});
-    return calls.respondToApproval(id, approvalId, {
-      approve: decision === "approve",
-      comment,
-    });
+    return publicTask(
+      calls.respondToApproval(id, approvalId, {
+        approve: decision === "approve",
+        comment,
+      }),
+    );
   });
 
   app.delete("/v1/tasks/:id", async (request, reply) => {
@@ -263,8 +321,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const send = (payload: object) => {
       if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload));
     };
-    send({ type: "snapshot", tasks: calls.list() });
-    const unsubscribe = bus.subscribe(send);
+    send({ type: "snapshot", tasks: calls.list().map(publicTask) });
+    const unsubscribe = bus.subscribe((event) => send(event.type === "task.updated" ? { ...event, task: publicTask(event.task) } : event));
     const ping = setInterval(() => socket.ping(), 25_000);
     socket.on("close", () => {
       unsubscribe();

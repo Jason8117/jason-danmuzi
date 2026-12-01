@@ -1,0 +1,10 @@
+{"id": "e01", "input": {"lines": ["네, 금요일 7시에 자리 있습니다.", "예약금은 1만 원입니다."]}, "expect": {"items": [{"i": 0, "kind": "time", "value": "2026-12-04T19:00:00+09:00"}, {"i": 1, "kind": "amount", "value": 10000}]}}
+{"id": "e02", "input": {"lines": ["취소 수수료는 5천 원입니다."]}, "expect": {"items": [{"i": 0, "kind": "amount", "value": 5000}]}}
+{"id": "e03", "input": {"lines": ["02-111-0000으로 연락 주세요."]}, "expect": {"items": []}}
+{"id": "e04", "input": {"lines": ["내일 오후 3시에 다시 전화 주세요."]}, "expect": {"items": [{"i": 0, "kind": "time", "value": "2026-12-02T15:00:00+09:00"}]}}
+{"id": "e05", "input": {"lines": ["월 요금은 44,000원이고", "12개월 약정입니다."]}, "expect": {"items": [{"i": 0, "kind": "amount", "value": 44000}]}}
+{"id": "e06", "input": {"lines": ["네, 알겠습니다.", "감사합니다."]}, "expect": {"items": []}}
+{"id": "e07", "input": {"lines": ["토요일 오전 11시 커트 가능해요.", "가격은 2만 5천 원이에요."]}, "expect": {"items": [{"i": 0, "kind": "time", "value": "2026-12-05T11:00:00+09:00"}, {"i": 1, "kind": "amount", "value": 25000}]}}
+{"id": "e08", "input": {"lines": ["모레 저녁 6시 30분에 2명이요."]}, "expect": {"items": [{"i": 0, "kind": "time", "value": "2026-12-03T18:30:00+09:00"}]}}
+{"id": "e09", "input": {"lines": ["보증금 10만 원이 있어요."]}, "expect": {"items": [{"i": 0, "kind": "amount", "value": 100000}]}}
+{"id": "e10", "input": {"lines": ["다음 주 월요일 오전 9시 진료 가능합니다."]}, "expect": {"items": [{"i": 0, "kind": "time", "value": "2026-12-07T09:00:00+09:00"}]}}

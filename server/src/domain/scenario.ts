@@ -1,4 +1,4 @@
-import type { Language } from "../domain/types.js";
+import type { ApprovalKind, Language } from "../domain/types.js";
 
 export type Scenario = "reservation" | "billing" | "cancellation" | "inquiry";
 
@@ -21,6 +21,9 @@ interface ScenarioTemplate {
   approvalPoints: string[];
   calleeAnswers: string[];
   approvalAsk: string;
+  /** SPEC-SRV-001 design.md §8.3: what the simulator tells the service about its approval (checked like any provider). */
+  approvalKind?: ApprovalKind;
+  approvalAmountWon?: number;
 }
 
 export const SCENARIO_TEMPLATES: Record<Language, Record<Scenario, ScenarioTemplate>> = {
@@ -30,14 +33,23 @@ export const SCENARIO_TEMPLATES: Record<Language, Record<Scenario, ScenarioTempl
       questions: ["요청한 날짜와 시간에 예약이 가능한가요?", "예약금이나 노쇼 위약금이 있나요?", "예약자 이름과 연락처로 확정할 수 있나요?"],
       approvalPoints: ["예약금·보증금 결제가 필요한 경우"],
       calleeAnswers: ["네, 그 시간에 자리 있습니다.", "1인당 1만 원 예약금이 있고, 당일 취소 시 환불이 안 됩니다.", "네, 성함하고 연락처 남겨주시면 확정해 드릴게요."],
-      approvalAsk: "예약금 결제가 필요합니다. 진행할까요?",
+      approvalAsk: "1인당 예약금 1만 원을 결제할까요?",
+      approvalKind: "payment",
+      approvalAmountWon: 10000,
     },
     billing: {
       steps: ["AI 비서임을 밝히고 본인 확인 범위 안내", "현재 요금제와 사용 기간 기준으로 할인 가능 여부 문의", "제안 조건(금액·약정·위약금) 확인", "조건 변경은 사용자 승인 후에만 진행"],
       questions: ["지금 적용 가능한 할인이나 프로모션이 있나요?", "약정이나 위약금 조건이 바뀌나요?", "변경 시 언제부터 적용되나요?"],
       approvalPoints: ["약정 기간이 늘어나거나 위약금 조건이 생기는 경우"],
-      calleeAnswers: ["장기 고객 할인으로 월 5,500원 할인이 가능합니다.", "다만 12개월 약정이 새로 걸립니다.", "다음 달 청구분부터 적용됩니다."],
-      approvalAsk: "월 5,500원 할인에 12개월 약정이 붙습니다. 진행할까요?",
+      calleeAnswers: [
+        "장기 고객 할인으로 월 5,500원 할인이 가능합니다.",
+        "다만 12개월 약정이 새로 걸리고, 할인 뒤 월 요금은 44,000원입니다.",
+        "다음 달 청구분부터 적용됩니다.",
+      ],
+      // The amount the user agrees to is the monthly bill, not the discount (the chip reads "4만 4천 원까지만").
+      approvalAsk: "할인 뒤 월 요금은 44,000원이고 12개월 약정이 붙습니다. 진행할까요?",
+      approvalKind: "contract",
+      approvalAmountWon: 44000,
     },
     cancellation: {
       steps: ["AI 비서임을 밝히고 취소·환불 요청", "취소 가능 여부와 환불 금액 확인", "수수료가 있으면 사용자에게 확인", "처리 번호와 환불 일정 받아두기"],
@@ -45,6 +57,7 @@ export const SCENARIO_TEMPLATES: Record<Language, Record<Scenario, ScenarioTempl
       approvalPoints: ["취소 수수료가 발생하는 경우"],
       calleeAnswers: ["네, 취소 가능합니다.", "다만 취소 수수료 10%가 차감됩니다.", "결제하신 카드로 3~5 영업일 안에 환불됩니다."],
       approvalAsk: "취소 수수료 10%가 차감됩니다. 그래도 취소할까요?",
+      approvalKind: "fee",
     },
     inquiry: {
       steps: ["AI 비서임을 밝히고 문의 내용 전달", "필요한 정보를 하나씩 확인", "답변 내용을 복창해 정확히 기록", "감사 인사 후 종료"],
@@ -61,13 +74,20 @@ export const SCENARIO_TEMPLATES: Record<Language, Record<Scenario, ScenarioTempl
       approvalPoints: ["A deposit or prepayment is required"],
       calleeAnswers: ["Yes, we have a table at that time.", "There is a $10 deposit per person, non-refundable on the day.", "Sure, I can confirm it under that name."],
       approvalAsk: "A deposit is required. Should I go ahead?",
+      approvalKind: "payment",
     },
     billing: {
       steps: ["Disclose AI assistant", "Ask about available discounts for the current plan", "Confirm amount, contract and fees", "Only accept changes after user approval"],
       questions: ["Are there any discounts or promotions available?", "Does it change the contract or add fees?", "When would it take effect?"],
       approvalPoints: ["The offer adds a contract or early-termination fee"],
-      calleeAnswers: ["We can offer a $5 monthly loyalty discount.", "It does come with a new 12-month contract.", "It starts with the next billing cycle."],
-      approvalAsk: "$5/month off with a new 12-month contract. Accept?",
+      calleeAnswers: [
+        "We can offer a $5 monthly loyalty discount.",
+        "It does come with a new 12-month contract, and your monthly fee becomes 44,000 won.",
+        "It starts with the next billing cycle.",
+      ],
+      approvalAsk: "Your monthly fee becomes 44,000 won with a new 12-month contract. Shall I proceed?",
+      approvalKind: "contract",
+      approvalAmountWon: 44000,
     },
     cancellation: {
       steps: ["Disclose AI assistant and request the cancellation", "Check eligibility and refund amount", "Ask the user before accepting any fee", "Get a reference number and refund timeline"],
@@ -75,6 +95,7 @@ export const SCENARIO_TEMPLATES: Record<Language, Record<Scenario, ScenarioTempl
       approvalPoints: ["A cancellation fee applies"],
       calleeAnswers: ["Yes, it can be canceled.", "A 10% cancellation fee will be deducted.", "The refund goes back to the original card in 3–5 business days."],
       approvalAsk: "A 10% cancellation fee applies. Cancel anyway?",
+      approvalKind: "fee",
     },
     inquiry: {
       steps: ["Disclose AI assistant and state the question", "Collect the needed information one item at a time", "Read the answers back to confirm", "Thank them and close"],

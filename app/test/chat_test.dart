@@ -69,9 +69,14 @@ class HoldingCallsRepository extends CountingCallsRepository {
   /// What `/v1/config` answers; the existing fake's default (no provider) when null.
   ServerInfo? serverInfoResult;
 
+  /// When set, `/v1/config` fails with it, so the server info stays unknown (SPEC-SRV-001 sync audit 1 S1).
+  Object? serverInfoError;
+
   @override
-  Future<ServerInfo> serverInfo() async =>
-      serverInfoResult ?? await super.serverInfo();
+  Future<ServerInfo> serverInfo() async {
+    if (serverInfoError case final error?) throw error;
+    return serverInfoResult ?? await super.serverInfo();
+  }
 
   @override
   Future<List<CallTask>> list() async {

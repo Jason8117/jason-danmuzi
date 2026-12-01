@@ -18,7 +18,6 @@ export 'src/autopilot/autopilot.dart'
         AutoDialStart,
         isPracticeServer,
         autoDialReady,
-        isRegionWord,
         autoPickFor,
         newCallRequestFor;
 export 'src/chat/chat_approval.dart'
@@ -38,7 +37,6 @@ export 'src/chat/chat_approval.dart'
         chatApprovalCommandFor,
         SpokenApproveGate,
         spokenApproveGate,
-        approvalAmountFor,
         approvalAmountLabel;
 export 'src/chat/chat_commands.dart'
     show
@@ -90,6 +88,7 @@ export 'src/chat/chat_attachments.dart'
         attachmentFilesToSweep;
 export 'src/chat/chat_entities.dart'
     show ChatEntityKind, ChatEntity, chatEntitiesFor;
+export 'src/chat/chat_entity_source.dart' show entitiesForText;
 export 'src/chat/chat_layout.dart'
     show
         ChatSide,
@@ -104,7 +103,8 @@ export 'src/chat/chat_layout.dart'
         ChatResultTone,
         ChatTaskCard,
         chatElapsedLabel,
-        chatTaskCardOf;
+        chatTaskCardOf,
+        failureReasonText;
 export 'src/chat/chat_retention.dart'
     show
         ChatRetention,
@@ -171,11 +171,19 @@ export 'src/models/call_models.dart'
         CallTask,
         AutoStartBlocked,
         NewCallRequest,
-        ServerInfo;
+        ServerInfo,
+        ApprovalKind,
+        newIdempotencyKey;
 export 'src/models/counterparties.dart'
     show normalizeName, Counterparty, recentCounterparties;
 export 'src/models/intake_models.dart'
-    show PhoneSource, IntakeSource, PlanDraft, IntakeResult, goalWithConditions;
+    show
+        PhoneSource,
+        IntakeSource,
+        TargetKind,
+        PlanDraft,
+        IntakeResult,
+        goalWithConditions;
 export 'src/models/place_models.dart'
     show
         PlacePhoneCheck,
@@ -183,7 +191,8 @@ export 'src/models/place_models.dart'
         Place,
         PlaceSearchResult,
         PlaceSearchStart,
-        PlaceKeywordFrom;
+        PlaceKeywordFrom,
+        PlaceRelevance;
 export 'src/models/routine_models.dart'
     show RoutineFreq, RoutineSchedule, Routine, RoutineDraft, RoutinePatch;
 export 'src/network/api_client.dart' show ApiException, ApiClient;

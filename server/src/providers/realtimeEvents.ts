@@ -65,8 +65,19 @@ export function parseRealtimeEvent(text: string): ParsedRealtimeEvent {
   return parsed.success ? { kind: "event", event: parsed.data } : { kind: "malformed", type };
 }
 
-/** Arguments of the request_user_approval tool. */
-export const ApprovalToolArgs = z.object({ question: z.string() });
+/** The six approval kinds the tool declares (SPEC-SRV-001 design.md §4.1). */
+export const APPROVAL_TOOL_KINDS = ["payment", "fee", "contract", "booking_confirm", "personal_info", "other"] as const;
+
+/**
+ * Arguments of the request_user_approval tool, read field by field: a bad field becomes undefined on its own and
+ * never costs the question or the other fields (SPEC-SRV-001 REQ-015). The service checks the values afterwards.
+ */
+export const ApprovalToolArgs = z.object({
+  question: z.string().optional().catch(undefined),
+  kind: z.enum(APPROVAL_TOOL_KINDS).optional().catch(undefined),
+  amountWon: z.number().int().optional().catch(undefined),
+  options: z.array(z.string()).optional().catch(undefined),
+});
 
 /** Arguments of the end_call tool. */
 export const EndCallToolArgs = z.object({ reason: z.string() });

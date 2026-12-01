@@ -278,13 +278,13 @@ describe("OpenAiBrain intake (SPEC-INTAKE-001)", () => {
     const fetchMock = stubFetch(async () =>
       completion(JSON.stringify({ targetName: null, goal: "예약", conditions: [], context: null })),
     );
-    const { brain } = setup();
+    const brain = new OpenAiBrain(API_KEY, "gpt-test", recordingLogger(), { clock: () => new Date("2026-12-01T05:05:00Z") });
     const text = "라 파스타에 010-1234-5678로 \"전화\"해서\n예약";
 
     await brain.draftIntake(text, "ko");
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(userMessage(fetchMock))).toEqual({ language: "ko", request: text });
+    expect(JSON.parse(userMessage(fetchMock))).toEqual({ language: "ko", request: text, now: "2026-12-01T14:05:00+09:00", timezone: "Asia/Seoul" });
   });
 
   // AC-008, brain side / REQ-008: schema-validated values come back untouched.

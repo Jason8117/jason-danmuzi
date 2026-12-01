@@ -1,7 +1,7 @@
 import WebSocket from "ws";
 import type { ApprovalDecision } from "../domain/types.js";
 import { parseMediaStreamFrame } from "./kat/schemas.js";
-import { ApprovalToolArgs, EndCallToolArgs, parseRealtimeEvent } from "./realtimeEvents.js";
+import { APPROVAL_TOOL_KINDS, ApprovalToolArgs, EndCallToolArgs, parseRealtimeEvent } from "./realtimeEvents.js";
 import type { CallSession } from "./types.js";
 
 export interface RealtimeOptions {
@@ -24,9 +24,21 @@ const TOOLS = [
     parameters: {
       type: "object",
       properties: {
-        question: { type: "string", description: "One short yes/no question for the requester, including amounts and conditions." },
+        question: {
+          type: "string",
+          description:
+            "One short yes/no question for the requester, including amounts and conditions. Write any amount in won as digits (30000원 or 30,000원) or as 3만 원.",
+        },
+        kind: { type: "string", enum: [...APPROVAL_TOOL_KINDS] },
+        amountWon: { type: "integer", description: "The one amount in won the question asks about; omit when none or more than one." },
+        options: {
+          type: "array",
+          maxItems: 3,
+          items: { type: "string" },
+          description: "Up to 3 short conditions the requester might add, in the call language.",
+        },
       },
-      required: ["question"],
+      required: ["question", "kind"],
     },
   },
   {
@@ -106,7 +118,7 @@ export function bridgeToRealtime(params: BridgeParams): void {
     if (failed || session.signal.aborted) return;
     failed = true;
     session.appendTranscript("system", message);
-    session.end({ error: message });
+    session.end({ error: message, failureCode: "ai_failed" });
     void hangup();
   };
 
@@ -124,8 +136,15 @@ export function bridgeToRealtime(params: BridgeParams): void {
     }
 
     if (name === "request_user_approval") {
-      const question = ApprovalToolArgs.safeParse(args).data?.question ?? DEFAULT_APPROVAL_QUESTION;
-      const decision = await session.requestApproval(question);
+      const parsed = ApprovalToolArgs.safeParse(typeof args === "object" && args !== null ? args : {});
+      const { question = DEFAULT_APPROVAL_QUESTION, kind, amountWon, options } = parsed.success ? parsed.data : {};
+      const details = {
+        ...(kind !== undefined && { kind }),
+        ...(amountWon !== undefined && { amountWon }),
+        ...(options !== undefined && { options }),
+      };
+      // No details left: the same one-argument call as before SPEC-SRV-001.
+      const decision = Object.keys(details).length > 0 ? await session.requestApproval(question, details) : await session.requestApproval(question);
       if (session.signal.aborted) return;
       // user_comment is guidance only; never overrides safety / payment / PII policy.
       answerTool(callId, {

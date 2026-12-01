@@ -103,6 +103,27 @@
 | `logger.ts` | `Logger` 인터페이스, `logger` | `index.ts`, `container.ts` |
 | `index.ts` | 없음(진입점) | — |
 
+### SPEC-SRV-001 추가분(서버, 2026-12-02)
+
+`CallBrain`(`brain/types.ts`)의 `name`이 `"ai" | "openai" | "heuristic"`이 되고 선택 메서드 `extractEntities?(task)`·`judgePlace?(input)`가 더해졌다. 새 패키지는 없다.
+
+| 파일 | 공개 인터페이스 | 사용처 |
+|---|---|---|
+| `brain/models/types.ts` | `MODEL_TASKS`(`intake`·`plan`·`summarize`·`entities`·`relevance`), `ModelTask`, `PROVIDER_NAMES`, `ProviderName`, `FailureReason`, `Completion`, `CompletionRequest`(선택 `onUsage`), `TextModel`, `RouteStep`, `TaskRoute`, `RouteSpec`, `ModelLogger` | 모델 계층 전체, `config.ts` |
+| `brain/models/openaiText.ts`·`anthropicText.ts`·`geminiText.ts` | `TextModel` 구현 셋(`completeJson`, 예외 없이 `Completion`을 돌려줌, 키는 요청 머리에만) | `routes.ts` `createTextModel` |
+| `brain/models/routes.ts` | `TASK_TIMEOUTS`, `parseRouteValue`, `resolveRouteSpecs`(키 없는 제공자 뺌), `createTextModel`, `taskRoute`, `buildRoutes` | `config.ts`, `container.ts`, `evalCli.ts` |
+| `brain/models/router.ts` | `ModelRouter`(`has`, `describe`, `run`: 차례대로 부르고 실패 종류만 로그) | `container.ts`, `aiBrain.ts` |
+| `brain/models/eval.ts`·`evalCli.ts` | `EVAL_TASKS`(`intake`·`entities`·`relevance`·`approval`·`summarize`), `RecordedModel`, `scoreTask`, `runOffline`, `runLive`, `formatScores`, `APPROVAL_EVAL_PROMPT`, CLI `main` | `npm run eval`, `eval.test.ts` |
+| `brain/aiBrain.ts` | `AiBrain`(라우터 위 `CallBrain`: 해석·계획·요약·`extractEntities`·`judgePlace`, 실패하면 `HeuristicBrain`) | `container.ts`, `openaiBrain.ts`(`OpenAiBrain extends AiBrain`) |
+| `domain/idempotency.ts` | `IDEMPOTENCY_WINDOW_MS`(24시간), `isValidIdempotencyKey`, `requestFingerprint`, `withinIdempotencyWindow`, `stripConditionsTail` | `http/app.ts`, `services/callService.ts` |
+| `domain/approvalDetails.ts` | `amountAppearsIn`, `checkApprovalDetails`(필드마다 따로 검사) | `services/callService.ts`, `eval.ts` |
+| `domain/entities.ts` | `phoneSpans`, `locateMentions`, `entitySpans` | `services/callService.ts`, `aiBrain.ts` |
+| `domain/seoulTime.ts` | `seoulIso`, `seoulTodayLine`, `usableCallAt` | `brain/prompts.ts`, `services/callService.ts`, `aiBrain.ts` |
+| `domain/types.ts` 더한 것 | `EntitySpan`, `Mention`, `ApprovalKind`, `ApprovalDetails`, `FailureCode`, `TargetKind`, `PlaceRelevance`, `PlaceJudgeInput`; `CallTask`의 `conditions`·`failureCode`·내부 `idempotencyKey`·`requestFingerprint`, `ApprovalRequest`의 `kind`·`amountWon`·`options`, `IntakeResult`의 새 필드 여섯, `TranscriptEntry`·`CallOutcome`의 `entities` | 서버 전체 |
+| `services/callService.ts` 더한 것 | `createOnce(input, {autoStart, idempotency})`(같은 키 다시 주기, 다른 본문 422 `idempotency_key_reused`), 빠른 계획, `failureCode` 기록, 요약 뒤 통화 글 줄 개체 구간 | `http/app.ts` |
+| `http/app.ts`·`schemas.ts` 더한 것 | `/v1/config`의 `intakeRoute`·`mode`·`features`, `POST /v1/tasks`의 `Idempotency-Key`와 `idempotent-replayed`, `PlaceSearchBody.judgeFirst` → `firstRelevance`, `CreateTaskBody.conditions`, `AppDeps.placeJudge`·`entitiesEnabled`·`intakeRoute` | `index.ts` |
+| `providers/` 더한 것 | `request_user_approval` 도구 인자 `kind`·`amountWon`·`options`(`realtimeEvents.ts` `ApprovalToolArgs`), KAT 상태 순서로 `failureCode`, 시뮬레이터 끝 번호 `0486`·`0487`·`0488` 실패와 예약 시나리오 승인 세부(`domain/scenario.ts`) | `callService.ts` |
+
 ## Flutter 앱 (`app/lib/`)
 
 SPEC-MODULE-001 이후 아래 표에서 "다시 내보내기"로 표시한 파일은 본문이 공용 패키지로 옮겨졌고, 옛 경로에는 `export` 줄만 남아 있다(테스트 import를 고치지 않기 위함). 앱 소스는 배럴 `package:kolbi_core/kolbi_core.dart`·`package:kolbi_ui/kolbi_ui.dart`를 가져오며, 공개 인터페이스는 각 배럴의 `show` 목록과 같다. 패키지 쪽 위치는 아래 「공용 패키지」 절에 있다.
@@ -295,7 +316,7 @@ SPEC-AUTOPILOT-001 추가분(`kolbi_core`, Flutter 의존 없음):
 |---|---|---|
 | `CallStartMode`(`auto`, `confirm`), `CallStartMode.parse` | `autopilot/autopilot.dart` | 없음 → `auto`, 모르는 값 → `confirm` |
 | `autoDialCountdown`, `AutoDialOrigin`(`intake`, `place`), `AutoDialStart` | `autopilot/autopilot.dart` | 5초, 카운트다운에 넘기는 값(초안·출처·고른 곳 주소). SPEC-CHAT-001부터는 대화의 `CountdownPrompt.start`가 담음 |
-| `isPracticeServer(server)` | `autopilot/autopilot.dart` | `provider == 'simulated' && !realCalls` |
+| `isPracticeServer(server)` | `autopilot/autopilot.dart` | SPEC-SRV-001부터 `mode`가 있으면 `mode == 'practice'`, 없으면 `provider == 'simulated' && !realCalls` |
 | `autoDialReady(result, server)` | `autopilot/autopilot.dart` | 접수 결과가 정해졌는지(규칙 1~6, 예시 표 15줄). 연습 서버의 휴리스틱 해석은 `missing` 빔·이름·E.164 번호·막히지 않음·번호 출처 부탁 문장 또는 지난 통화·부탁 5~1,000자 |
 | `isRegionWord(word)` | `autopilot/autopilot.dart` | 끝말 `역`·`동`·`구`·`로`·`길`(업종 예외 목록 제외) 또는 고정 지역 이름 목록 |
 | `autoPickFor(start, result, server, usedPosition:)` | `autopilot/autopilot.dart` | 걸 수 있는 첫 후보 또는 `null`(규칙 0~7, 예시 표 28줄). 실제 전화 서버(`realCalls == true`)·AI 해석·검색어 출처·4낱말 이하 30자 미만·지역/위치·카카오·관련성 |
@@ -353,12 +374,32 @@ SPEC-CHAT-005 추가분(대화 화면 디자인):
 | `KolbiLinkedText(text, entities:, onTap:)` | kolbi_ui `widgets/chat_text.dart` | 주어진 구간을 칩 글자로(점선 밑줄, 누를 곳 48, 칩마다 자기 의미 노드) |
 | `KolbiAttachmentView`, `KolbiAttachmentTile`, `KolbiAttachmentStrip`, `KolbiAttachmentBubble`, `kAttachmentNotice` | kolbi_ui `widgets/chat_attachments.dart` | 첨부 타일·미리보기 줄·첨부 말풍선, "AI는 아직 첨부를 읽지 못해요" |
 | `KolbiChatBubble`(묶음 모양·시각·`entities`), `TranscriptView(lineBuilder:)` | kolbi_ui `widgets/chat_bubble.dart`, `transcript_view.dart` | 기존 생성자 그대로 선택 인자만 더함 |
-| `ChatTaskActions`, `chatEntitySourceProvider`, `chatTaskListProvider`, `ChatLocationPort`, `chatLocationPortProvider` | 앱 `shell/chat_cards.dart` | 업무 카드 손잡이, 칩 구간 원천(지금 빈 목록, 자유 글은 SPEC-SRV-001), 비서가 읽는 업무 목록, 연결 시트의 위치 읽기(묻지 않음) |
+| `ChatTaskActions`, `chatEntitySourceProvider`, `chatTaskListProvider`, `ChatLocationPort`, `chatLocationPortProvider` | 앱 `shell/chat_cards.dart` | 업무 카드 손잡이, 칩 구간 원천(SPEC-SRV-001부터 서버 구간, 처음엔 빈 목록이었음), 비서가 읽는 업무 목록, 연결 시트의 위치 읽기(묻지 않음) |
 | `AttachmentFileStore`(`MemoryAttachmentFileStore`·`DeviceAttachmentFileStore`), `attachmentFileStoreProvider` | 앱 `core/chat/attachment_files.dart` | 첨부 파일 저장소(기기: 앱 캐시 `chat_attachments/`, 웹·데스크톱·시험: 메모리) |
 | `AttachmentPicker`, `PlatformAttachmentPicker`, `attachmentPickerProvider` | 앱 `features/assistant/attachments/attachment_picker.dart` | 고르기 포트와 `image_picker`·`file_picker` 어댑터 |
 | `showChatEntryMenu`, `showChatPlusSheet`, `showChatMenuSheet`, `showChatTokenSheet`, `showChatConnectionsSheet`, `copyChatText` | 앱 `features/assistant/chat_menus.dart` | 항목 메뉴, [+] 시트, 메뉴 시트, 칩 시트, 연결 시트 |
 
 테스트(SPEC-CHAT-005): `kolbi_core` `test/chat_layout_test.dart`, `chat_entities_test.dart`, `chat_attachments_test.dart`; `kolbi_ui` `test/chat_chrome_test.dart`; 앱 `test/chat_design_test.dart`(위 막대·입력 막대·메뉴·스크롤·세 크기 배치), `chat_task_card_test.dart`(업무 카드·승인 연결·결과 말풍선·통화 끝 알림·주입한 구간의 칩), `chat_attachment_test.dart`(첨부·정리·연결 시트), `architecture_test.dart`의 시험 셋(고르기·`path_provider` 경계, 플랫폼 문구와 Android 권한 빼는 줄).
+
+SPEC-SRV-001 추가분(서버 새 필드를 읽는 쪽):
+
+| 이름 | 위치 | 내용 |
+|---|---|---|
+| `ServerInfo.mode`·`features`·`has(feature)` | kolbi_core `models/call_models.dart` | 앱은 `features`에 있는 기능만 켬(`idempotency`·`task_conditions`·`intake_target`·`approval_details`·`entities`·`failure_code`·`place_relevance`) |
+| `NewCallRequest.conditions`·`idempotencyKey`·`withIdempotencyKey`, `newIdempotencyKey()` | 같은 파일 | 조건을 따로 싣고(옛 서버용 `goal` 꼬리도 그대로), 키는 `CallsRepository.create`가 `Idempotency-Key` 머리로만 보냄 |
+| `ApprovalKind`(`needsButton`), `ApprovalRequest.kind`·`amountWon`·`options`, `CallTask.failureCode`·`conditions`, `TranscriptEntry`·`CallOutcome`의 `entities` | 같은 파일 | 옛 서버면 모두 null·빈 값 |
+| `IntakeResult.targetKind`·`placeQuerySource`·`nearby`·`callAt`·`callAtRequested`·`entities`·`scheduled` | kolbi_core `models/intake_models.dart` | 비서 갈래(사람·걸 시각)의 입력 |
+| `PlaceRelevance`, `PlaceSearchResult.firstRelevance`, `PlacesRepository.search(judgeFirst:)` | kolbi_core `models/place_models.dart`, `data/places_repository.dart` | 서버 관련성 판단 |
+| `entitiesFromJson` | kolbi_core `models/entity_json.dart` | 서버 `EntitySpan` 목록을 `ChatEntity`로 |
+| `entitiesForText(text, tasks:, intake:)` | kolbi_core `chat/chat_entity_source.dart` | 한 글의 칩 구간을 업무(요약·통화 글)와 해석 응답에서 찾음 |
+| `failureReasonText(code)` | kolbi_core `chat/chat_layout.dart` | 이유 줄(모르는 값은 "전화를 마치지 못했어요") |
+| `SpokenApproveGate.needsButton` | kolbi_core `chat/chat_approval.dart` | 돈 종류는 말·글 승인 대신 안내 줄(OD-1 (B)). `approvalAmountFor`는 지움 |
+| `autoPickFor` | kolbi_core `autopilot/autopilot.dart` | 지역 낱말·업종 줄기 규칙 대신 사람·걸 시각·`firstRelevance` |
+| `createWithOneResend`, `idempotencyReusedLine` | 앱 `features/calls/presentation/chat/chat_call_start.dart` | 같은 키 한 번 다시 보내기 |
+| `ChatIntakeEntities`, `chatIntakeEntitiesProvider` | 앱 `shell/chat_cards.dart` | 해석 응답 구간을 화면 메모리에만 |
+| `KolbiLinkedText(inlineColor:)` | kolbi_ui `widgets/chat_text.dart` | 사용자 말풍선의 글 안 칩(말풍선 글자색·밑줄, 웹 검토 수정 `a0db2fb`) |
+
+테스트(SPEC-SRV-001): 서버 `brain/models/{routes,router,providers,eval}.test.ts`, `brain/aiBrain.test.ts`, `http/idempotency.test.ts`·`srvIntake.test.ts`, `domain/{idempotency,approvalDetails,entities,seoulTime}.test.ts`, `services/{fastPlan,failureCode,approvalDetails.service}.test.ts`; `kolbi_core` `test/server_info_test.dart`·`calls_repository_headers_test.dart`·`chat_entity_source_test.dart`; 앱 `test/srv_features_test.dart`; `kolbi_ui` `test/chat_chrome_test.dart`의 사용자 말풍선 칩 시험.
 
 테스트(SPEC-CHAT-002): `kolbi_core` `test/chat_approval_rules_test.dart`(대기열, 승인 말 표 40줄, 말 승인 조건, 금액 읽기 26줄), `chat_commands_test.dart`(끊기 말 12줄, 요약 틀 왕복), `chat_store_test.dart`(표시 가림 12줄, 밑줄), 앱 `test/chat_approval_test.dart`(AC-001~AC-007, AC-010~AC-017, AC-019, 웹 검토 셋), `test/chat_call_test.dart`(AC-008, AC-009, 통화 글 저장 안 함).
 
@@ -372,4 +413,4 @@ SPEC-CHAT-005 추가분(대화 화면 디자인):
 
 ---
 
-Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-UX-001 (state at c2e732d). Updated by /moai sync on 2026-11-27 for SPEC-MODULE-001 (state at 6cdf8af). Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (state at 5ee6eef). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (chat entries, command table, conversation store port, chat cards, SCR-A02 removed; state at 6edb151). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-004 (chat retention rules, widened ConversationStore, device adapter, change signal, ChatHistory, settings section, delete UI; state at 1d0e01f). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-002 (chat approval rules, shell chat approvals, approval card and call text cards; state at 8026b9e). Updated by /moai sync on 2026-12-01 for SPEC-CHAT-005 (chat layout, entity spans, attachments, chat chrome widgets, shell task actions; state at c56319d).
+Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-UX-001 (state at c2e732d). Updated by /moai sync on 2026-11-27 for SPEC-MODULE-001 (state at 6cdf8af). Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (state at 5ee6eef). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (chat entries, command table, conversation store port, chat cards, SCR-A02 removed; state at 6edb151). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-004 (chat retention rules, widened ConversationStore, device adapter, change signal, ChatHistory, settings section, delete UI; state at 1d0e01f). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-002 (chat approval rules, shell chat approvals, approval card and call text cards; state at 8026b9e). Updated by /moai sync on 2026-12-01 for SPEC-CHAT-005 (chat layout, entity spans, attachments, chat chrome widgets, shell task actions; state at c56319d). Updated by /moai sync on 2026-12-02 for SPEC-SRV-001 (model layer, idempotency, approval details, entity spans, failure codes, eval; app-side server fields; state at 3d60b6c).

@@ -26,8 +26,14 @@ class NewCallScreen extends ConsumerStatefulWidget {
 class _NewCallScreenState extends ConsumerState<NewCallScreen> {
   final _formKey = GlobalKey<FormState>();
   late final _target = TextEditingController(text: widget.redial?.targetName);
-  late final _phone = TextEditingController(text: widget.redial == null ? null : formatPhone(widget.redial!.phoneNumber));
-  late final _goal = TextEditingController(text: widget.redial?.goal ?? widget.template?.goal);
+  late final _phone = TextEditingController(
+    text: widget.redial == null
+        ? null
+        : formatPhone(widget.redial!.phoneNumber),
+  );
+  late final _goal = TextEditingController(
+    text: widget.redial?.displayGoal ?? widget.template?.goal,
+  );
   late final _context = TextEditingController(text: widget.redial?.context);
   late CallLanguage _language = widget.redial?.language ?? CallLanguage.ko;
   late String _targetHint = widget.template?.targetHint ?? '예: 라 파스타 강남점';
@@ -55,7 +61,9 @@ class _NewCallScreenState extends ConsumerState<NewCallScreen> {
 
     late CallTask created;
     final ok = await runWithFeedback(context, () async {
-      created = await ref.read(callsControllerProvider.notifier).create(
+      created = await ref
+          .read(callsControllerProvider.notifier)
+          .create(
             NewCallRequest(
               targetName: _target.text.trim(),
               phoneNumber: _phone.text.trim(),
@@ -73,7 +81,8 @@ class _NewCallScreenState extends ConsumerState<NewCallScreen> {
     if (ok) openTask(GoRouter.of(context), created.id);
   }
 
-  String? _required(String? value, String message) => (value == null || value.trim().isEmpty) ? message : null;
+  String? _required(String? value, String message) =>
+      (value == null || value.trim().isEmpty) ? message : null;
 
   @override
   Widget build(BuildContext context) {
@@ -85,7 +94,12 @@ class _NewCallScreenState extends ConsumerState<NewCallScreen> {
         child: Form(
           key: _formKey,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(AppSpace.xl, AppSpace.sm, AppSpace.xl, AppSpace.xxxl),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpace.xl,
+              AppSpace.sm,
+              AppSpace.xl,
+              AppSpace.xxxl,
+            ),
             children: [
               Text('자주 하는 부탁', style: theme.textTheme.labelLarge),
               const SizedBox(height: 8),
@@ -109,7 +123,11 @@ class _NewCallScreenState extends ConsumerState<NewCallScreen> {
               TextFormField(
                 controller: _target,
                 textInputAction: TextInputAction.next,
-                decoration: InputDecoration(labelText: '어디에 전화할까요?', hintText: _targetHint, prefixIcon: const Icon(Icons.storefront_outlined)),
+                decoration: InputDecoration(
+                  labelText: '어디에 전화할까요?',
+                  hintText: _targetHint,
+                  prefixIcon: const Icon(Icons.storefront_outlined),
+                ),
                 validator: (v) => _required(v, '전화할 곳의 이름을 입력해 주세요.'),
               ),
               const SizedBox(height: 14),
@@ -117,8 +135,14 @@ class _NewCallScreenState extends ConsumerState<NewCallScreen> {
                 controller: _phone,
                 keyboardType: TextInputType.phone,
                 textInputAction: TextInputAction.next,
-                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-() ]'))],
-                decoration: const InputDecoration(labelText: '전화번호', hintText: '예: 02-123-4567', prefixIcon: Icon(Icons.phone_outlined)),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-() ]')),
+                ],
+                decoration: const InputDecoration(
+                  labelText: '전화번호',
+                  hintText: '예: 02-123-4567',
+                  prefixIcon: Icon(Icons.phone_outlined),
+                ),
                 validator: (v) {
                   final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
                   if (digits.isEmpty) return '전화번호를 입력해 주세요.';
@@ -137,7 +161,9 @@ class _NewCallScreenState extends ConsumerState<NewCallScreen> {
                   hintText: '예: 금요일 저녁 7시 2명 예약. 안 되면 8시도 괜찮아요.',
                   alignLabelWithHint: true,
                 ),
-                validator: (v) => (v == null || v.trim().length < 5) ? '목적을 조금 더 자세히 알려주세요.' : null,
+                validator: (v) => (v == null || v.trim().length < 5)
+                    ? '목적을 조금 더 자세히 알려주세요.'
+                    : null,
               ),
               const SizedBox(height: 6),
               TextFormField(
@@ -155,7 +181,10 @@ class _NewCallScreenState extends ConsumerState<NewCallScreen> {
               Text('통화 언어', style: theme.textTheme.labelLarge),
               const SizedBox(height: 8),
               SegmentedButton<CallLanguage>(
-                segments: [for (final l in CallLanguage.values) ButtonSegment(value: l, label: Text(l.label))],
+                segments: [
+                  for (final l in CallLanguage.values)
+                    ButtonSegment(value: l, label: Text(l.label)),
+                ],
                 selected: {_language},
                 onSelectionChanged: (s) => setState(() => _language = s.first),
               ),
@@ -169,7 +198,11 @@ class _NewCallScreenState extends ConsumerState<NewCallScreen> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.shield_outlined, size: 18, color: theme.colorScheme.primary),
+                    Icon(
+                      Icons.shield_outlined,
+                      size: 18,
+                      color: theme.colorScheme.primary,
+                    ),
                     const SizedBox(width: 10),
                     Expanded(
                       // SPEC-FOLLOWUP-001 REQ-015: instructions given to the AI, not guarantees (same constants as the notice).
@@ -185,7 +218,11 @@ class _NewCallScreenState extends ConsumerState<NewCallScreen> {
               FilledButton.icon(
                 onPressed: _submitting ? null : _submit,
                 icon: _submitting
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
                     : const Icon(Icons.auto_awesome),
                 label: const Text('통화 계획 만들기'),
               ),

@@ -15,6 +15,7 @@
   - 2026-11-30: 소유자가 승인한 로드맵을 반영했다. 근거는 "콜비 서버 고도화 검토와 적용 계획"(https://claude.ai/artifact/522dxUT2pAjvQsNTRjufif, 이하 "서버 검토")과 "콜비 AI 비서 대행 기능 검토와 추가 계획"(https://claude.ai/artifact/Pfk2gw4uGjKBgpmrW7R8bc, 이하 "대행 검토")이다. §1 표에 6.9차 CHAT-005와 예정 SPEC 11개를 정한 순서대로 더하고(CHAT-003 행은 그 순서 자리로 옮김), §1.1에 순서 이유를, §2.9~§2.20에 계획 SPEC 요약을 더했다. §2.8에서 이제 계획에 들어온 항목을 뺐고, §4 위험과 §5 소유자 확인 항목을 더했다. HUB-001·SDK-001은 차수 번호를 그대로 두고 실행은 DOC-001 뒤로 둔다(§1 표 아래 설명). 위 CHAT-002 sync 줄에서 미뤄 둔 예약 통화·사람 대상 SPEC은 SPEC-SCHED-001이다.
   - 2026-12-01: 소유자의 AI 우선 원칙(두 문장, §1.2에 원문)을 반영했다. §1.2에 원칙, 결정적으로 남기는 것, "AI로 옮길 직접 구현 규칙" 표(이미 구현된 규칙을 대체하기로 한 결정)를 더하고, §2.9 CHAT-005(칩은 화면만), §2.10 SRV-001·§2.14 SRV-002 범위, §4 R-21, §5 확인 항목을 고쳤다.
   - 2026-12-01: SPEC-CHAT-005 sync. §1 표에 6.9차 CHAT-005(implemented) 행을 더했다.
+  - 2026-12-02: SPEC-SRV-001 sync. §1 표의 예정 SRV-001 행을 6.10차(implemented)로 바꾸고, §1.2 "AI로 옮길 직접 구현 규칙" 표의 SRV-001 행 여섯에 반영 결과를 적었으며, §2.10에 상태 줄을 더했다.
 
 ---
 
@@ -33,7 +34,7 @@
 | 6.7 | SPEC-CHAT-004 대화 기록 기기 저장(Tier M, 2026-11-30 implemented) | High | CHAT-001 | 앱을 다시 켜도 남는 대화 기록(카운트다운은 다시 시작하지 않음), 말풍선·날짜별 지우기와 설정의 모두 지우기, 보존 기간 7·30·90일·지울 때까지(기본 30일), 13자리 이상 숫자 가림 | 기기 `shared_preferences`(서버 변경 없음) | 웹은 암호화 없는 `localStorage` |
 | 6.8 | SPEC-CHAT-002 대화 중심 비서 2단계(Tier L, 2026-11-30 implemented) | High | CHAT-001, CHAT-004 | 통화 중 승인이 대화의 "지금 할 일" 자리에 승인 카드로 옴(빠른 조건 칩·금액 칩·조건 칸·[거절]/[승인]·남은 초, 글·말 "승인"/"거절"), 진행 상태 카드 아래 실시간 통화 글과 [통화 끊기], 알림 띠 [답하기]와 업무 탭 승인 행이 대화 승인 카드로 감, 대화 카드의 카드 번호 화면 가림 | `/v1`(서버 변경 없음) | 카드 번호는 화면만 가리고 서버로는 원문 |
 | 6.9 | SPEC-CHAT-005 대화 화면 디자인(Tier L, 2026-12-01 completed) | High | CHAT-002 | 참고 화면 기준의 대화 화면: 떠 있는 위 막대(닫기 · Orb + "콜비" · 메뉴), 알약 입력 막대와 전화 단추, 묶음 말풍선·점 세 개·똑똑한 스크롤, 업무 카드 한 장의 생애(통화 중 파형·지난 시간·카드 안 통화 글, 승인 연결, 결과·[다시 걸기]·결과 말풍선), [+] 첨부(기기 안 저장)·연결 시트, 구조화 개체 구간만 칩 | `/v1`(서버 변경 없음), 새 의존 `file_picker`·`image_picker`·`path_provider` | 첨부는 AI가 아직 읽지 못함(SRV-002), 자유 글 칩은 SRV-001 |
-| 예정 | SPEC-SRV-001 서버 고도화 1단계 | — | CHAT-002 | 같은 부탁이 두 번 만들어지지 않음, 날짜·조건을 아는 통화, 실패 이유별 안내, 자동 진행에서 더 빠른 계획 | `/v1` 더하기만 | 연습 서버 |
+| 6.10 | SPEC-SRV-001 서버 고도화 1단계(Tier L, 2026-12-02 completed) | High | CHAT-002, CHAT-005 | 같은 부탁이 두 번 만들어지지 않음(같은 키 한 번 다시 보내기), 날짜·조건을 아는 통화, 실패 이유별 안내 줄("상대가 통화 중이었어요" 등), 자동 진행에서 빠른 계획, 서버가 준 금액·조건 칩과 돈 승인은 버튼만, 사람 상대면 번호를 묻고 걸 시각을 말하면 자동으로 걸지 않음, 서버 개체 구간의 칩 | `/v1` 더하기만, 글 작업 모델은 OpenAI·Anthropic·Gemini 가운데 `AI_ROUTE_*`로 고름(새 패키지 없음) | 연습 서버(키가 없으면 규칙 해석기, 끝 번호 0486·0487·0488로 실패 이유) |
 | 예정 | SPEC-SCHED-001 예약 전화와 사람 상대(연락처) | — | SRV-001 | "내일 오전 10시에 ○○에게 전화해 줘"가 정한 시각에 걸림, 사람 상대는 기기 연락처에서 번호를 찾고 없으면 물음 | 기기 연락처, `/v1` | 연습 서버 |
 | 예정 | SPEC-INTG-001 연결 서비스 | — | SRV-001(실행은 SCHED-001 다음) | 기기 연락처·캘린더·메일·위치·지도, Google 캘린더·Gmail·지도, Outlook 메일·캘린더 연결과 연결 관리 | 각 서비스(연결했을 때) | 가짜 연결 |
 | 예정 | SPEC-CHAT-003 대화 중심 비서 3단계(결과·후속·알림, 대화를 첫 화면으로, 요약 문서) | — | CHAT-002(실행은 INTG-001 다음) | 결과·후속 행동을 대화 안에서, 대화가 첫 화면 | — | — |
@@ -97,13 +98,13 @@ ROUTINE-001은 PLACE-001과 서로 기대지 않는다. 다만 두 SPEC이 홈·
 |---|---|---|---|---|
 | 대화 명령 낱말표(취소·수정·시작·저장·고르기·끊기 등) | `packages/kolbi_core/lib/src/chat/chat_commands.dart:74-110`(낱말 집합), `:160` `chatCommandFor` | 대화 맥락 해석의 `intent`(앞 턴을 함께 보냄). "걸어"가 카운트다운만 여는 규칙은 그대로 | SRV-002 | 정확히 일치하는 짧은 명령 몇 개(취소·걸어·끊어)만(오프라인에서도 걸기 취소·통화 끊기는 되어야 함) |
 | 승인 중 문장 뜻 가르기(승인·거절·조건·끊기·질문) | `chat_approval.dart:105-121`(정해진 승인 말·낱말 집합), `:132` `chatApprovalCommandFor` | SRV-002 `intent`(확신도 포함)로 분류. 돈 승인을 실제로 보내는 판단은 `spokenApproveGate`(`:179`)와 의문·조건·부정이 섞이면 승인 아님 규칙이 그대로 한다 | SRV-002 | 정해진 승인 말 목록(OD-1 (C))만(옛 서버에서 말 승인이 안전한 쪽으로만 되게) |
-| 승인 질문 금액 읽기 | `chat_approval.dart:193-207`(꼴·단서 목록), `:243-290` `approvalAmountFor`, 사용처 `app/lib/features/calls/presentation/chat/chat_approval_card.dart:39` | 통화 모델의 승인 도구 인자에서 받은 승인 `kind`·`amountWon`. 지금 `request_user_approval` 도구는 `question` 하나뿐이다(`server/src/providers/realtimeBridge.ts:18-31`) | SRV-001 | 없음(옛 서버면 금액 칩을 보이지 않음. 승인·조건 칸은 그대로 됨) |
-| 자동 고르기의 지역 낱말·관련성 규칙 | `packages/kolbi_core/lib/src/autopilot/autopilot.dart:82-146`(지역 접미사·예외·업종 줄기·지역 이름, `isRegionWord`), `:153-196` `autoPickFor`의 3·4·7번 | intake의 `targetKind`·`placeQuerySource`·`nearby`와, 서버가 AI로 판단한 첫 결과의 관련성. 0~2·5·6번(실제 통화 서버, AI 해석, 카카오, 서버 순서의 첫 걸 수 있는 곳)은 관문이라 남긴다 | SRV-001 | 없음(옛 서버면 자동으로 고르지 않고 목록을 보임) |
+| 승인 질문 금액 읽기 | `chat_approval.dart:193-207`(꼴·단서 목록), `:243-290` `approvalAmountFor`, 사용처 `app/lib/features/calls/presentation/chat/chat_approval_card.dart:39` | 통화 모델의 승인 도구 인자에서 받은 승인 `kind`·`amountWon`. 지금 `request_user_approval` 도구는 `question` 하나뿐이다(`server/src/providers/realtimeBridge.ts:18-31`) | SRV-001(**완료 2026-12-02**: 도구 인자 `kind`·`amountWon`·`options`를 서버가 검사, 앱 금액 칩은 `amountWon`만, `approvalAmountFor` 지움) | 없음(옛 서버면 금액 칩을 보이지 않음. 승인·조건 칸은 그대로 됨) |
+| 자동 고르기의 지역 낱말·관련성 규칙 | `packages/kolbi_core/lib/src/autopilot/autopilot.dart:82-146`(지역 접미사·예외·업종 줄기·지역 이름, `isRegionWord`), `:153-196` `autoPickFor`의 3·4·7번 | intake의 `targetKind`·`placeQuerySource`·`nearby`와, 서버가 AI로 판단한 첫 결과의 관련성. 0~2·5·6번(실제 통화 서버, AI 해석, 카카오, 서버 순서의 첫 걸 수 있는 곳)은 관문이라 남긴다 | SRV-001(**완료 2026-12-02**: 지역 낱말·업종 줄기 규칙 지움, 서버 `firstRelevance`와 해석 필드를 씀) | 없음(옛 서버면 자동으로 고르지 않고 목록을 보임) |
 | 반복 알림 낱말 규칙 | `packages/kolbi_core/lib/src/routines/reminder_intent.dart:8-18`(부탁 말), `:17-19`, `:91` `reminderDraftFor` | SRV-002 `intent`(알림)와 요일·시각 엔티티. ROUTINE-001 D10(OD-3)의 "문장은 기기 밖으로 나가지 않음"을 이 결정이 바꾼다(다른 부탁처럼 가린 문장만 서버로) | SRV-002 | 지금 규칙(오프라인에서도 알림은 기기에서 만들 수 있어야 함. 알림 시트에서 사용자가 모든 칸을 고침) |
-| 서버 문장 규칙 장소 검색어 | `server/src/domain/placeQuery.ts:6-35`(낱말 목록), `:116` `placeQueryFor`, 사용처 `server/src/services/callService.ts:303` | 해석 모델이 늘 `placeQuery`와 `placeQuerySource`를 돌려줌 | SRV-001 | 없음(모델이 모두 실패하면 아래 규칙 해석기 경로의 일부로만) |
-| 앱 문장 규칙 장소 검색어 | `packages/kolbi_core/lib/src/places/place_intent.dart:183` `_keywordFromSentence`, `:234-238` | 서버 `placeQuery` | SRV-001 | 지금 규칙(옛 서버용. 자동 고르기는 이미 이 값을 쓰지 않음, `autopilot.dart:162`) |
-| 규칙 해석기(해석·계획·요약) | `server/src/brain/heuristicBrain.ts:22-46`, 선택 `server/src/container.ts:43-44`, 실패 대체 `server/src/brain/openaiBrain.ts:130`, `callService.ts:83`·`:281` | 모델 계층의 대신 쓸 제공자가 1차 대체 경로 | SRV-001 | 규칙 해석기(모든 제공자가 실패하거나 키가 없을 때, 그리고 가짜만 쓰는 테스트 D-6) |
-| 대화 글 칩 찾기(전화번호·시각·금액) | CHAT-005 계획의 `chatTokensFor`(CHAT-005 design §6, 아직 만들지 않음) | intake 응답·`outcome.summary`·통화 글 줄에 서버가 붙이는 엔티티 범위(spans) | SRV-001(CHAT-005는 칩 화면만) | 없음(범위가 없으면 보통 글) |
+| 서버 문장 규칙 장소 검색어 | `server/src/domain/placeQuery.ts:6-35`(낱말 목록), `:116` `placeQueryFor`, 사용처 `server/src/services/callService.ts:303` | 해석 모델이 늘 `placeQuery`와 `placeQuerySource`를 돌려줌 | SRV-001(**완료 2026-12-02**: AI 해석이면 모델 값만, `placeQueryFor`는 규칙 해석 경로 한 곳 `callService.ts:357`) | 없음(모델이 모두 실패하면 아래 규칙 해석기 경로의 일부로만) |
+| 앱 문장 규칙 장소 검색어 | `packages/kolbi_core/lib/src/places/place_intent.dart:183` `_keywordFromSentence`, `:234-238` | 서버 `placeQuery` | SRV-001(**반영 2026-12-02**: 서버 `placeQuery`가 먼저, 문장 규칙은 옛 서버용으로 남음) | 지금 규칙(옛 서버용. 자동 고르기는 이미 이 값을 쓰지 않음, `autopilot.dart:162`) |
+| 규칙 해석기(해석·계획·요약) | `server/src/brain/heuristicBrain.ts:22-46`, 선택 `server/src/container.ts:43-44`, 실패 대체 `server/src/brain/openaiBrain.ts:130`, `callService.ts:83`·`:281` | 모델 계층의 대신 쓸 제공자가 1차 대체 경로 | SRV-001(**완료 2026-12-02**: `ModelRouter`·`AiBrain`, 규칙 해석기는 모든 제공자 실패·키 없음·규칙 해석 경로에서만) | 규칙 해석기(모든 제공자가 실패하거나 키가 없을 때, 그리고 가짜만 쓰는 테스트 D-6) |
+| 대화 글 칩 찾기(전화번호·시각·금액) | CHAT-005 계획의 `chatTokensFor`(CHAT-005 design §6, 아직 만들지 않음) | intake 응답·`outcome.summary`·통화 글 줄에 서버가 붙이는 엔티티 범위(spans) | SRV-001(CHAT-005는 칩 화면만. **완료 2026-12-02**: 서버 `entities`, 앱 `chatEntitySourceProvider`가 그 구간만) | 없음(범위가 없으면 보통 글) |
 
 ---
 
@@ -196,6 +197,7 @@ ROUTINE-001은 PLACE-001과 서로 기대지 않는다. 다만 두 SPEC이 홈·
 
 #### 2.10 SPEC-SRV-001 서버 고도화 1단계
 
+- **상태(2026-12-02)**: completed(spec 0.1.5, sync 감사 1차 PASS-with-debt 0.887). AC 25/25, 소유자 웹 검토(연습 서버) "확인했어". 구현 모양은 `11_ARCHITECTURE.md` §4.6, 기록은 `.moai/specs/SPEC-SRV-001/progress.md` §E.2~§E.4. 작업별 기본 모델(OD-2)과 KAT 실제 통화 확인은 소유자 몫으로 남음.
 - **목표**: 서버 검토의 1단계 묶음. 같은 부탁의 중복 생성을 막고, 해석과 통화 지시를 정확하게 하고, 실패 이유를 앱이 구분하게 한다.
 - **범위**: `POST /v1/tasks`의 `Idempotency-Key`, 통화 에이전트 지시문에 오늘 날짜와 `conditions` 필드, intake 응답에 `targetKind`·`placeQuerySource`·`nearby`·`callAt`, 승인에 `kind`·`amountWon`·`options`, `/v1/config`의 `mode`·`features`, `failureCode`, 자동 진행 방식에서 빠른 계획.
 - **AI 우선 원칙에 따른 범위(2026-12-01, §1.2)**:

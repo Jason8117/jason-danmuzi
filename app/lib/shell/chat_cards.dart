@@ -312,13 +312,32 @@ final chatCardRegistryProvider = Provider<ChatCardRegistry>(
   ),
 );
 
-// @MX:NOTE: [AUTO] Owner principle 2026-12-01: no on-device finder over free text. SPEC-SRV-001 will provide the
-// spans the server's AI extracts (outcome summaries, transcript lines); until then nothing in free text is a chip.
-/// The chip spans for a piece of conversation text (SPEC-CHAT-005 REQ-018). Empty today.
+// @MX:NOTE: [AUTO] Owner principle 2026-12-01: no on-device finder over free text. The spans come from the server's
+// AI (SPEC-SRV-001 REQ-018/019): request texts, outcome summaries and transcript lines, each only for its exact text.
+/// The chip spans for a piece of conversation text (SPEC-CHAT-005 REQ-018, SPEC-SRV-001 REQ-020).
 final chatEntitySourceProvider =
-    Provider<List<ChatEntity> Function(String text)>(
-      (ref) =>
-          (_) => const [],
+    Provider<List<ChatEntity> Function(String text)>((ref) {
+      final tasks = ref.watch(chatTaskListProvider);
+      final intake = ref.watch(chatIntakeEntitiesProvider);
+      return (text) =>
+          entitiesForText(text, tasks: tasks.values, intake: intake);
+    });
+
+/// The request texts' spans from `/v1/intake`, in screen memory only; never written to the conversation store
+/// (SPEC-CHAT-005 REQ-020, SPEC-SRV-001 design.md §6.3).
+class ChatIntakeEntities extends Notifier<Map<String, List<ChatEntity>>> {
+  @override
+  Map<String, List<ChatEntity>> build() => const {};
+
+  void remember(String text, List<ChatEntity> entities) {
+    if (entities.isEmpty) return;
+    state = {...state, text: entities};
+  }
+}
+
+final chatIntakeEntitiesProvider =
+    NotifierProvider<ChatIntakeEntities, Map<String, List<ChatEntity>>>(
+      ChatIntakeEntities.new,
     );
 
 /// SPEC-CHAT-005 REQ-017: the task list as the assistant reads it (the assistant never imports the calls

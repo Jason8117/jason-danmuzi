@@ -160,9 +160,19 @@ stateDiagram-v2
 
 1. **표시 항목**: `ChatThread`가 저장 항목을 `chatThreadItems`로 바꿔 하루 머리줄·시간 구분선·묶음 말풍선으로 그린다. 시작 요약은 업무 카드 위 비서 말로 놓인다. 새 사용자 말·첨부는 늘 맨 아래로, 그 밖은 맨 아래에 있을 때만 따라가고 아니면 "새 메시지 N".
 2. **업무 카드**: `ChatTaskStatus` 항목은 등록부 `taskStatus(context, entry, ChatTaskActions)`로 `ChatTaskStatusCard`가 된다. 카드는 작업 스냅숏에서 `chatTaskCardOf(task, now)`를 만들어 통화 중 파형·지난 시간(1초 시계)·카드 안 통화 글 창, 승인 대기의 테두리와 [승인하러 가기](`goToApproval` → 초점 쌍 + 자리 승인 카드의 키보드 초점), 끝난 뒤 결과 표지·통화 시간·[다시 걸기](`redial` → 대화 제어기 `openConfirm`, 요청 없음)·결과 말풍선(서버 요약, 화면 가림)을 보인다. 이 화면에서 끝나지 않은 상태로 본 업무가 끝나면 비서 화면이 공손한 알림을 한 번 낸다.
-3. **칩**: 비서 말풍선·결과 말풍선·카드 안 통화 글 줄은 `chatEntitySourceProvider`에 구간을 묻고(지금 빈 목록), 업무 카드의 번호는 자기 글 전체를 구간으로 넘긴다. `KolbiLinkedText`가 `chatEntitiesFor`로 다듬은 구간만 칩으로 그리고, 누르면 칩 시트 → [복사](구간 값) 또는 [콜비에게 이 번호로 전화 부탁](`PlanDraft(goal: '', phoneNumber: value)` 확인 카드, 요청 없음). 자유 글 구간은 SPEC-SRV-001의 서버 AI 추출에서 온다.
+3. **칩**: 비서 말풍선·결과 말풍선·카드 안 통화 글 줄은 `chatEntitySourceProvider`에 구간을 묻고(CHAT-005 때는 빈 목록, SPEC-SRV-001부터 서버 구간), 업무 카드의 번호는 자기 글 전체를 구간으로 넘긴다. `KolbiLinkedText`가 `chatEntitiesFor`로 다듬은 구간만 칩으로 그리고, 누르면 칩 시트 → [복사](구간 값) 또는 [콜비에게 이 번호로 전화 부탁](`PlanDraft(goal: '', phoneNumber: value)` 확인 카드, 요청 없음). 자유 글 구간은 SPEC-SRV-001의 서버 AI 추출에서 온다.
 4. **첨부**: [+] → `AttachmentPicker`(고르기 창) → `AttachmentFileStore`에 `{항목 ID}-…` 이름으로 복사(플러그인 임시 사본은 지움) → 입력 막대 위 미리보기 줄 → 보내기 → 저장 항목 `UserAttachment`(메타데이터만)와 오른쪽 첨부 말풍선. 파일 정리(폴더 500MB 넘음, 지운 항목의 파일)와 보내기는 저장소의 한 줄에서 차례로 돈다. 서버로는 아무것도 가지 않는다.
 5. **연결 시트**: 위치 줄은 `ChatLocationPort`가 권한을 묻지 않고 읽은 상태(켜짐·물어봐야 함·꺼짐·쓸 수 없음)를 보이고 설정 열기만 한다. 나머지 일곱 줄은 접힌 "곧 연결할 수 있어요 (7)"이며 아무것도 저장·전송하지 않는다.
+
+## 모델 계층·중복 없는 생성·서버 새 필드 (SPEC-SRV-001)
+
+1. **글 작업**: 해석·계획·요약·개체·관련성은 `AiBrain` → `ModelRouter.run(task, …)`이 `AI_ROUTE_<TASK>`의 제공자를 차례로 부른다. 시도마다 제한 시간, 작업 전체 예산이 있고 실패는 종류만 로그에 남긴다. 모두 실패하면 `HeuristicBrain`으로 내려가고, 키가 하나도 없으면 조립이 처음부터 `HeuristicBrain`이다. 모델은 번호를 가린 글만 받는다(`maskPhoneNumbers`).
+2. **해석**: `/v1/intake` → `draftIntake`가 해석 새 필드를 만든다. 모델 값은 있을 때만 쓰고 서비스가 기본값을 채운다(`targetKind: unknown`, `nearby: false`, `callAt`은 `usableCallAt`이 확인한 값만, 비지 않은 걸 시각이면 `callAtRequested: true`). `entities`는 번호 구간(규칙) + 모델이 말한 시각·금액의 위치. 앱은 `intake_target` 기능이 있을 때 걸 시각 → 안내와 확인 카드(또는 자동 고르기 없는 장소 후보), 번호 없는 사람 → 번호를 묻는 확인 카드, 아니면 지금 갈래. 해석 구간은 `ChatIntakeEntities`(화면 메모리)에만 두어 사용자 말풍선의 칩이 된다.
+3. **장소**: 자동 고르기가 남아 있으면 앱이 `search(judgeFirst: true)`를 보내고, 서버가 첫 걸 수 있는 곳의 이름·분류·주소만 관련성 작업에 넘겨 `firstRelevance`를 붙인다(3초 예산, 실패는 `unknown`). `autoPickFor`는 `relevant`일 때만 고른다.
+4. **만들기**: 대화 출입구가 `features`에 `idempotency`가 있으면 새 키를 붙여 `POST /v1/tasks`를 보낸다. 서버는 키 찾기와 만들기를 한 동기 구간에서 하고(같은 키·같은 본문 → 200 + `idempotent-replayed: true`, 다른 본문 → 422), 키·지문은 업무 내부 필드로 저장된다(24시간, 응답에 없음). 네트워크 오류면 앱이 같은 요청 객체를 한 번 다시 보내고, 그래도 실패하면 "전화가 걸렸을 수도 있어요"와 목록 새로 읽기. 조건은 `conditions`로 따로 가고 옛 서버용 `goal` 꼬리는 서버가 같을 때만 뗀다.
+5. **자동 시작**: `autoStart` 업무는 규칙 계획을 바로 넣고 저장을 끝까지 쓴 뒤 건다(OD-4 (A)). AI 계획은 뒤에서 만들어 통화 지시문을 만들기 전이면 `steps` 등만 바꾼다. 지시문에는 `# Today` 줄(서울)과 조건이 실린다. KAT 시작 요청의 `Idempotency-Key`는 `task.id`.
+6. **승인**: 통화 모델의 `request_user_approval` 인자 `kind`·`amountWon`·`options`를 `checkApprovalDetails`가 필드마다 검사해 승인에 저장한다. 앱 승인 카드는 `amountWon`으로 "{금액}까지만" 칩, `options`로 조건 칩을 만들고, 돈 종류면 말·글 "승인"에 `needsButton` 안내 줄만 낸다(결정 0개).
+7. **끝**: `failed`로 끝나면 `failureCode`를 남기고(KAT 상태 순서, 시뮬레이터 끝 번호 `0486`·`0487`·`0488`), 앱 업무 카드가 `failureReasonText`로 이유 줄을 보인다. AI 요약에는 `outcome.entities`, 대화가 오간 통화는 요약 뒤 `entities` 작업 한 번으로 통화 글 줄마다 `entities`가 붙고 한 번 더 저장된다. 앱 `chatEntitySourceProvider`가 이 구간만 칩으로 넘긴다.
 
 ## 재시작 복구 (`CallService.recoverInterruptedTasks`)
 

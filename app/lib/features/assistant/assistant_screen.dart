@@ -372,6 +372,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
           settled: _settledApprovalId == head.approval.id,
           sameAsSeen: sameAsSeen,
           busy: _approvalLink.busy,
+          // SPEC-SRV-001 REQ-017 (OD-1 (B)): money kinds need the button.
+          kind: head.approval.kind,
         );
         if (gate == SpokenApproveGate.allowed) {
           final condition = _approvalLink.condition;
@@ -645,9 +647,13 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         mounted &&
         result != null &&
         ref.read(settingsProvider).callStartMode == CallStartMode.auto;
+    // SPEC-SRV-001 REQ-011: the person branch needs `intake_target`; the already-read server info is enough
+    // (an unknown server keeps today's flow). REQ-012: the call-time branch does not (see _targetBranch).
     final server = auto && result.draft.source == IntakeSource.heuristic
         ? await serverInfoWithin(ref, const Duration(seconds: 2))
         : null;
+    final targetAware =
+        (server ?? currentServerInfo(ref))?.has('intake_target') ?? false;
     chat.doneWorking();
     // Closed meanwhile: nothing opens, so no countdown starts unseen.
     if (!mounted) return;
@@ -658,6 +664,11 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       return;
     }
     _finish(spoken: spoken);
+    // SPEC-SRV-001 REQ-018: the request's spans, for the user's bubble; screen memory only.
+    ref
+        .read(chatIntakeEntitiesProvider.notifier)
+        .remember(text, result.entities);
+    if (_targetBranch(text, result, targetAware: targetAware)) return;
     if (auto && autoDialReady(result, server)) {
       chat.show(
         (id, at) => CountdownPrompt(
@@ -687,6 +698,71 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         (id, at) => ConfirmPrompt(id: id, createdAt: at, draft: result.draft),
       );
     }
+  }
+
+  // @MX:NOTE: [AUTO] design.md §2.6 order: a blocked number keeps today's flow; the call-time signal comes before
+  // every automatic start (REQ-012, OD-6 (A)); a person without a number is asked for it (REQ-011).
+  // The call-time signal is honoured whatever `/v1/config` says: only a new server sends `callAt`/`callAtRequested`,
+  // so a late or failed config read must not let it auto-start (sync audit 1 S1). The person branch alone needs
+  // `intake_target` ([targetAware]).
+  // @MX:SPEC: SPEC-SRV-001 REQ-011, REQ-012
+  /// Handles the person and call-time branches; false leaves today's flow.
+  bool _targetBranch(
+    String text,
+    IntakeResult result, {
+    required bool targetAware,
+  }) {
+    final draft = result.draft;
+    if (draft.numberBlocked) return false;
+    final person =
+        targetAware &&
+        result.targetKind == TargetKind.person &&
+        draft.phoneNumber == null;
+    final chat = _chat;
+    if (result.scheduled) {
+      chat.say('정한 시각에 거는 전화는 아직 못 해요. 지금 걸려면 확인하고 시작해 주세요');
+      if (draft.phoneNumber == null && !person) {
+        if (placeSearchStartFor(text, result) case final start?) {
+          chat.show(
+            (id, at) => PlacesPrompt(
+              id: id,
+              createdAt: at,
+              start: start,
+              autoPick: false,
+            ),
+          );
+          return true;
+        }
+      }
+      if (person) chat.say(_askNumberLine(draft));
+      chat.show(
+        (id, at) => ConfirmPrompt(
+          id: id,
+          createdAt: at,
+          draft: draft,
+          focusNumber: person,
+        ),
+      );
+      return true;
+    }
+    if (person) {
+      chat.say(_askNumberLine(draft));
+      chat.show(
+        (id, at) => ConfirmPrompt(
+          id: id,
+          createdAt: at,
+          draft: draft,
+          focusNumber: true,
+        ),
+      );
+      return true;
+    }
+    return false;
+  }
+
+  String _askNumberLine(PlanDraft draft) {
+    final name = draft.targetName?.trim() ?? '';
+    return name.isEmpty ? '전화할 분의 번호를 알려 주세요' : '$name의 전화번호를 알려 주세요';
   }
 
   void _sendTyped() {

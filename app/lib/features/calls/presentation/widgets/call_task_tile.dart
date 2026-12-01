@@ -52,7 +52,7 @@ class CallTaskTile extends StatelessWidget {
                       Text(task.targetName, style: theme.textTheme.titleMedium),
                       const SizedBox(height: AppSpace.xs),
                       Text(
-                        subtitle ?? task.outcome?.summary ?? task.goal,
+                        subtitle ?? task.outcome?.summary ?? task.displayGoal,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodyMedium?.copyWith(

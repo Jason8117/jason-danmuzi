@@ -1,0 +1,255 @@
+import { z } from "zod";
+import { entitySpans, locateMentions, phoneSpans } from "../domain/entities.js";
+import { SEOUL_TIMEZONE, seoulIso } from "../domain/seoulTime.js";
+import type {
+  Appointment,
+  CallOutcome,
+  CallPlan,
+  CallTask,
+  CallTaskInput,
+  EntitySpan,
+  IntakeContent,
+  Language,
+  Mention,
+  PlaceJudgeInput,
+  PlaceRelevance,
+} from "../domain/types.js";
+import { HeuristicBrain } from "./heuristicBrain.js";
+import type { ModelRouter } from "./models/router.js";
+import type { ModelLogger } from "./models/types.js";
+import {
+  ENTITIES_SYSTEM_PROMPT,
+  INTAKE_SYSTEM_PROMPT,
+  PLAN_SYSTEM_PROMPT,
+  RELEVANCE_SYSTEM_PROMPT,
+  SUMMARY_SYSTEM_PROMPT,
+} from "./prompts.js";
+import type { CallBrain } from "./types.js";
+
+const PlanSchema = z.object({
+  openingLine: z.string().min(1),
+  steps: z.array(z.string()).max(8),
+  questionsToAsk: z.array(z.string()).max(8),
+  approvalPoints: z.array(z.string()).max(5),
+  fallback: z.string(),
+});
+
+/** A list the model may omit or send as null when it has nothing to report; both mean "none". */
+const OptionalList = z
+  .array(z.string())
+  .nullish()
+  .transform((items) => items ?? []);
+
+// @MX:NOTE: [AUTO] Lenient only where the meaning is unambiguous: missing/null lists become [] and unknown keys
+// are stripped. `result` stays strict (no casing or synonym mapping) so nothing unvalidated becomes "success".
+const OutcomeSchema = z.object({
+  result: z.enum(["success", "partial", "failed"]),
+  summary: z.string(),
+  keyFacts: OptionalList,
+  followUps: OptionalList,
+  // Unknown on purpose: a malformed appointment must not fail the whole outcome (SPEC-FOLLOWUP-001 REQ-002).
+  appointment: z.unknown().optional(),
+  // Unknown on purpose: bad mentions only cost the spans, never the summary (SPEC-SRV-001 REQ-018).
+  summaryMentions: z.unknown().optional(),
+});
+
+/** Time zone the summary prompt resolves relative dates in (SPEC-FOLLOWUP-001 REQ-003). */
+export const SUMMARY_TIMEZONE = SEOUL_TIMEZONE;
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const TITLE_MAX_CODE_POINTS = 80;
+/** ISO 8601 date-time that names its offset; a local time without `Z`/`±hh:mm` is ambiguous and rejected. */
+export const ZONED_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+
+export function zonedTime(value: unknown): number | undefined {
+  if (typeof value !== "string" || !ZONED_DATE_TIME.test(value)) return undefined;
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? undefined : time;
+}
+
+// @MX:NOTE: [AUTO] REQ-002 (b)-(e) of SPEC-FOLLOWUP-001: keep the appointment only when every check holds; otherwise
+// return undefined so the caller drops just this field. No log line: a bad appointment is not an LLM failure.
+function confirmedAppointment(raw: unknown, referenceTime: number, targetName: string): Appointment | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const candidate = raw as Record<string, unknown>;
+  const startsAt = zonedTime(candidate.startsAt);
+  if (startsAt === undefined) return undefined;
+  if (startsAt < referenceTime - DAY_MS || startsAt > referenceTime + 366 * DAY_MS) return undefined;
+
+  const hasEnd = candidate.endsAt !== undefined && candidate.endsAt !== null;
+  if (hasEnd) {
+    const endsAt = zonedTime(candidate.endsAt);
+    if (endsAt === undefined || endsAt <= startsAt || endsAt - startsAt > DAY_MS) return undefined;
+  }
+
+  if (candidate.title !== undefined && candidate.title !== null && typeof candidate.title !== "string") return undefined;
+  const trimmed = Array.from(((candidate.title as string | null | undefined) ?? "").trim())
+    .slice(0, TITLE_MAX_CODE_POINTS)
+    .join("");
+  return {
+    title: trimmed || `${targetName} 일정`,
+    startsAt: candidate.startsAt as string,
+    ...(hasEnd && { endsAt: candidate.endsAt as string }),
+  };
+}
+
+// The intake draft has no phone number field: the LLM never receives one and is never asked for one (SPEC-INTAKE-001 REQ-007 (b)).
+const IntakeSchema = z.object({
+  targetName: z
+    .string()
+    .max(80)
+    .nullish()
+    .transform((value) => value ?? null),
+  goal: z.string().min(1).max(1000),
+  conditions: z
+    .array(z.string().min(1).max(200))
+    .max(5)
+    .nullish()
+    .transform((items) => items ?? []),
+  context: z
+    .string()
+    .max(1000)
+    .nullish()
+    .transform((value) => value ?? null),
+  // Lenient on purpose: a bad search term must not send the whole intake to the heuristic (SPEC-PLACE-001 D10).
+  placeQuery: z.string().max(100).optional().catch(undefined),
+  // SPEC-SRV-001 REQ-009: each new key is read on its own; a bad one is left out, never the whole intake.
+  targetKind: z.enum(["business", "person", "unknown"]).optional().catch(undefined),
+  nearby: z.boolean().optional().catch(undefined),
+  callAt: z.string().nullable().optional().catch(undefined),
+  mentions: z
+    .array(z.object({ kind: z.enum(["time", "amount"]), text: z.string().min(1).max(100), value: z.union([z.string(), z.number()]) }))
+    .max(8)
+    .optional()
+    .catch(undefined),
+});
+
+const EntitiesSchema = z.object({
+  items: z
+    .array(z.object({ i: z.number().int().nonnegative(), kind: z.string(), text: z.string(), value: z.union([z.string(), z.number()]) }))
+    .max(200),
+});
+
+const RelevanceSchema = z.object({ relevant: z.boolean(), located: z.boolean() });
+
+/** design.md §6.2: at most 80 lines of 300 characters each go to the entities task. */
+const ENTITY_LINES = 80;
+const ENTITY_LINE_CHARS = 300;
+
+export interface AiBrainOptions {
+  /** "openai" only for the OpenAiBrain facade; the container's brain is "ai". */
+  name?: "ai" | "openai";
+  /** Injectable clock for the `now` the prompts carry (SPEC-SRV-001 REQ-007). */
+  clock?: () => Date;
+}
+
+/**
+ * The CallBrain on top of the model layer. Any failure of every provider degrades to the heuristic brain instead of
+ * failing the task; the router logs the fallback by category and the heuristic outcome carries `source: "heuristic"`.
+ */
+export class AiBrain implements CallBrain {
+  readonly name: "ai" | "openai";
+  protected readonly fallback = new HeuristicBrain();
+  protected readonly clock: () => Date;
+
+  constructor(
+    protected readonly router: ModelRouter,
+    protected readonly log: ModelLogger,
+    options: AiBrainOptions = {},
+  ) {
+    this.name = options.name ?? "ai";
+    this.clock = options.clock ?? (() => new Date());
+  }
+
+  /**
+   * Sends the text exactly as given; the caller (CallService) masks numbers first and post-processes the answer,
+   * so the validated values are returned unchanged (SPEC-INTAKE-001 REQ-008). No task id: none exists yet.
+   */
+  async draftIntake(maskedText: string, language: Language): Promise<IntakeContent> {
+    const user = JSON.stringify({ language, request: maskedText, now: seoulIso(this.clock()), timezone: SEOUL_TIMEZONE });
+    const answer = await this.router.run("intake", { system: INTAKE_SYSTEM_PROMPT, user }, IntakeSchema);
+    if (!answer.ok) return this.fallback.draftIntake(maskedText, language);
+    const { placeQuery, targetKind, nearby, callAt, mentions, ...rest } = answer.value;
+    return {
+      ...rest,
+      ...(placeQuery !== undefined && { placeQuery }),
+      ...(targetKind !== undefined && { targetKind }),
+      ...(nearby !== undefined && { nearby }),
+      ...(callAt !== undefined && { callAt }),
+      ...(mentions !== undefined && { mentions: mentions as Mention[] }),
+      source: "llm",
+    };
+  }
+
+  async createPlan(input: CallTaskInput): Promise<CallPlan> {
+    const user = JSON.stringify({
+      language: input.language,
+      requesterName: input.requesterName,
+      calleeName: input.targetName,
+      goal: input.goal,
+      conditions: input.conditions ?? [],
+      shareableInfo: input.context ?? "",
+      now: seoulIso(this.clock()),
+      timezone: SEOUL_TIMEZONE,
+    });
+    const answer = await this.router.run("plan", { system: PLAN_SYSTEM_PROMPT, user }, PlanSchema);
+    return answer.ok ? answer.value : this.fallback.createPlan(input);
+  }
+
+  async summarize(task: CallTask): Promise<CallOutcome> {
+    const referenceTime = Date.parse(task.endedAt ?? "") || Date.now();
+    const user = JSON.stringify({
+      language: task.language,
+      referenceTime: new Date(referenceTime).toISOString(),
+      timezone: SUMMARY_TIMEZONE,
+      goal: task.goal,
+      approvals: task.approvals.map((a) => ({
+        question: a.question,
+        status: a.status,
+        userComment: a.userComment,
+      })),
+      transcript: task.transcript.map((t) => `${t.speaker}: ${t.text}`),
+    });
+    const answer = await this.router.run("summarize", { system: SUMMARY_SYSTEM_PROMPT, user }, OutcomeSchema, { taskId: task.id });
+    if (!answer.ok) return this.fallback.summarize(task);
+    const { appointment: raw, summaryMentions, ...rest } = answer.value;
+    const appointment = rest.result === "failed" ? undefined : confirmedAppointment(raw, referenceTime, task.targetName);
+    // Same call, no extra request: the model repeats the words, the server places them (design.md §6.2).
+    const entities = entitySpans(rest.summary, summaryMentions);
+    return { ...rest, source: "llm", ...(appointment && { appointment }), ...(entities.length > 0 && { entities }) };
+  }
+
+  /** SPEC-SRV-001 REQ-019 (OD-3 (B)): one call per finished call; phone numbers by rule. Undefined on failure. */
+  async extractEntities(task: CallTask): Promise<Map<string, EntitySpan[]> | undefined> {
+    if (!this.router.has("entities")) return undefined;
+    const lines = task.transcript.filter((entry) => entry.speaker !== "system").slice(0, ENTITY_LINES);
+    if (lines.length === 0) return new Map();
+    const referenceTime = Date.parse(task.endedAt ?? "") || this.clock().getTime();
+    const user = JSON.stringify({
+      language: task.language,
+      timezone: SEOUL_TIMEZONE,
+      referenceTime: seoulIso(new Date(referenceTime)),
+      lines: lines.map((entry, i) => ({ i, text: entry.text.slice(0, ENTITY_LINE_CHARS) })),
+    });
+    const answer = await this.router.run("entities", { system: ENTITIES_SYSTEM_PROMPT, user }, EntitiesSchema, { taskId: task.id });
+    if (!answer.ok) return undefined;
+    const spans = new Map<string, EntitySpan[]>();
+    lines.forEach((entry, i) => {
+      const phones = phoneSpans(entry.text);
+      const mentions = answer.value.items.filter((item) => item.i === i);
+      const found = [...phones, ...locateMentions(entry.text, mentions, phones)].sort((a, b) => a.start - b.start);
+      if (found.length > 0) spans.set(entry.id, found);
+    });
+    return spans;
+  }
+
+  /** SPEC-SRV-001 REQ-013: relevant only when the model says both relevant and located; any failure is unknown. */
+  async judgePlace(input: PlaceJudgeInput): Promise<PlaceRelevance> {
+    if (!this.router.has("relevance")) return "unknown";
+    const user = JSON.stringify({ query: input.query, usedNear: input.usedNear, first: input.first });
+    const answer = await this.router.run("relevance", { system: RELEVANCE_SYSTEM_PROMPT, user }, RelevanceSchema);
+    if (!answer.ok) return "unknown";
+    return answer.value.relevant && answer.value.located ? "relevant" : "not_relevant";
+  }
+}

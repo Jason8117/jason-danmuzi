@@ -26,6 +26,7 @@ class PlaceResults extends PlaceSearchState {
     this.places, {
     this.automatic = false,
     this.usedPosition = false,
+    this.firstRelevance,
   });
   final String keyword;
   final PlaceSearchSource source;
@@ -37,6 +38,9 @@ class PlaceResults extends PlaceSearchState {
 
   /// The search was near the device position (REQ-007 rule 4 (a)); the position itself is never kept.
   final bool usedPosition;
+
+  /// The server's judgement of the first callable place, when this search asked for it (SPEC-SRV-001 REQ-013).
+  final PlaceRelevance? firstRelevance;
 
   bool get anyCallable => places.any((place) => place.callable);
 }
@@ -65,7 +69,11 @@ class PlaceSearchController extends ValueNotifier<PlaceSearchState> {
     required this.repository,
     required this.location,
     required this.start,
+    this.judgeAutomatic,
   }) : super(const PlaceIdle());
+
+  /// Asked at each automatic search: whether to send `judgeFirst` (SPEC-SRV-001 REQ-014). Null never asks.
+  final bool Function()? judgeAutomatic;
 
   final PlacesRepository repository;
   final LocationReader location;
@@ -163,13 +171,19 @@ class PlaceSearchController extends ValueNotifier<PlaceSearchState> {
     value = PlaceLoading(query);
     PlaceSearchState next;
     try {
-      final result = await repository.search(query, near: near);
+      final judge = automatic && (judgeAutomatic?.call() ?? false);
+      final result = await repository.search(
+        query,
+        near: near,
+        judgeFirst: judge,
+      );
       next = PlaceResults(
         query,
         result.source,
         result.places,
         automatic: automatic,
         usedPosition: near != null,
+        firstRelevance: result.firstRelevance,
       );
     } on ApiException catch (error) {
       next = PlaceFailed(query, unavailable: error.statusCode == 503);

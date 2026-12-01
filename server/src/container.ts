@@ -1,7 +1,11 @@
+import { AiBrain } from "./brain/aiBrain.js";
 import { HeuristicBrain } from "./brain/heuristicBrain.js";
-import { OpenAiBrain } from "./brain/openaiBrain.js";
+import { ModelRouter } from "./brain/models/router.js";
+import { buildRoutes } from "./brain/models/routes.js";
+import { MODEL_TASKS } from "./brain/models/types.js";
 import type { CallBrain } from "./brain/types.js";
 import type { AppConfig } from "./config.js";
+import type { PlaceJudgeInput, PlaceRelevance } from "./domain/types.js";
 import { EventBus } from "./events/eventBus.js";
 import type { Logger } from "./logger.js";
 import { KakaoLocalPlaceSearch } from "./places/kakaoLocalPlaceSearch.js";
@@ -26,6 +30,14 @@ export interface Container {
   places?: PlaceSearch;
   /** Reminder routines (SPEC-ROUTINE-001). */
   routines: RoutineService;
+  /** The intake route as `provider:model` names, in order; empty when no provider has a key (SPEC-SRV-001 REQ-003). */
+  intakeRoute: string[];
+  /** Every task's route, for the start log (names only). */
+  aiRoutes: Record<string, string[]>;
+  /** SPEC-SRV-001 REQ-013: wired only when a relevance route exists. */
+  placeJudge?: (input: PlaceJudgeInput) => Promise<PlaceRelevance>;
+  /** SPEC-SRV-001 REQ-019: true when an entities route exists. */
+  entitiesEnabled: boolean;
 }
 
 /** Wires concrete implementations from configuration. The only place that knows which ones exist. */
@@ -38,10 +50,18 @@ export function createContainer(
 ): Container {
   const bus = new EventBus();
 
-  const brain: CallBrain =
-    config.llm === "openai" && config.OPENAI_API_KEY
-      ? new OpenAiBrain(config.OPENAI_API_KEY, config.OPENAI_MODEL, log)
-      : new HeuristicBrain();
+  // SPEC-SRV-001 REQ-001: one model layer for every text task; the rules brain only when no task has a provider.
+  const router = new ModelRouter(
+    buildRoutes(
+      config.aiRoutes,
+      { openai: config.OPENAI_API_KEY, anthropic: config.ANTHROPIC_API_KEY, gemini: config.GEMINI_API_KEY },
+      config.aiTimeouts,
+    ),
+    log,
+  );
+  const ai = MODEL_TASKS.some((task) => router.has(task)) ? new AiBrain(router, log) : undefined;
+  const brain: CallBrain = ai ?? new HeuristicBrain();
+  const aiRoutes = Object.fromEntries(MODEL_TASKS.map((task) => [task, router.describe(task)]));
 
   let provider: CallProvider;
   let realCalls: boolean;
@@ -89,5 +109,16 @@ export function createContainer(
 
   const routines = new RoutineService(routineStore, bus);
 
-  return { calls, bus, providerRoutes: provider.routes?.(), realCalls, places, routines };
+  return {
+    calls,
+    bus,
+    providerRoutes: provider.routes?.(),
+    realCalls,
+    places,
+    routines,
+    intakeRoute: router.describe("intake"),
+    aiRoutes,
+    ...(ai && router.has("relevance") && { placeJudge: (input: PlaceJudgeInput) => ai.judgePlace(input) }),
+    entitiesEnabled: router.has("entities"),
+  };
 }

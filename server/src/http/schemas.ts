@@ -13,6 +13,8 @@ export const CreateTaskBody = z.object({
   callbackNumber: z.string().trim().max(32).optional(),
   /** Start the call as soon as the plan is ready (SPEC-INTAKE-001 REQ-013). */
   autoStart: z.boolean().optional(),
+  /** The user's conditions, apart from the goal (SPEC-SRV-001 REQ-006). Old apps send them inside goal only. */
+  conditions: z.array(text(200)).max(5).optional(),
 });
 
 /** One-line request for POST /v1/intake; 1-1000 UTF-16 units after trimming, like CreateTaskBody.goal (REQ-001). */
@@ -30,6 +32,8 @@ export const PlaceSearchBody = z.object({
       lng: z.number().min(-180).max(180),
     })
     .optional(),
+  /** Ask the server to judge the first callable place (SPEC-SRV-001 REQ-013); never forwarded to the place provider. */
+  judgeFirst: z.boolean().optional(),
 });
 
 export const ApprovePlanBody = z

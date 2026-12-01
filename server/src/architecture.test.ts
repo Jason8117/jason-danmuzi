@@ -182,3 +182,19 @@ describe("routine boundaries (SPEC-ROUTINE-001)", () => {
     expect(offending).toEqual([]);
   });
 });
+
+describe("model layer boundaries (SPEC-SRV-001)", () => {
+  // plan.md §B.2: the model layer only talks to providers' HTTP APIs; it never reaches services, store or call providers.
+  it("brain/models/ does not import services, store or providers", () => {
+    const files = readdirSync(new URL("./brain/models/", import.meta.url), { recursive: true, encoding: "utf8" })
+      .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
+      .map((file) => `brain/models/${file.split(sep).join("/")}`);
+    expect(files).toContain("brain/models/router.ts");
+    const bad = files.flatMap((file) =>
+      importedModules(source(file))
+        .filter((specifier) => /\/(services|store|providers)\//.test(specifier))
+        .map((specifier) => `${file}: ${specifier}`),
+    );
+    expect(bad).toEqual([]);
+  });
+});

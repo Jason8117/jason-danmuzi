@@ -52,6 +52,16 @@ export function findPhoneNumberInText(text: string): TextNumber {
   return { phoneNumber: null, numberIssue: blocked ? "blocked" : null };
 }
 
+/** Every dialable Korean number in text order, with its UTF-16 position (SPEC-SRV-001 REQ-018). Blocked ones are skipped. */
+export function dialableNumberSpans(text: string): { start: number; end: number; e164: string }[] {
+  const spans: { start: number; end: number; e164: string }[] = [];
+  for (const match of text.matchAll(DOMESTIC)) {
+    const check = checkTargetNumber(`0${match[1]}${match[2]}${match[3]}`);
+    if (check.kind === "ok") spans.push({ start: match.index, end: match.index + match[0].length, e164: check.e164 });
+  }
+  return spans;
+}
+
 /** Lower-cased with every whitespace removed; the app uses the same rule (design.md §3.1). No NFC. */
 export function normalizeName(name: string): string {
   return name.toLowerCase().replace(/\s/g, "");

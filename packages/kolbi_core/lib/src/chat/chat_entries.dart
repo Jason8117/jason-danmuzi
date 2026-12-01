@@ -307,9 +307,13 @@ final class ConfirmPrompt extends PendingEntry {
     required super.id,
     required super.createdAt,
     required this.draft,
+    this.focusNumber = false,
   });
 
   final PlanDraft draft;
+
+  /// SPEC-SRV-001 REQ-011: a person without a number; the empty number field takes the focus.
+  final bool focusNumber;
 
   @override
   ChatPromptKind get promptKind => ChatPromptKind.confirm;

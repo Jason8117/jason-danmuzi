@@ -166,7 +166,10 @@ enum SpokenApproveGate {
   tooMany('승인 요청이 여러 개예요. 카드의 [승인]을 눌러 주세요'),
   changed('새 승인 요청이 왔어요. 카드를 확인하고 다시 말해 주세요'),
   tooSoon('방금 온 승인 요청이에요. 카드를 확인하고 다시 말해 주세요'),
-  busy('이미 답을 보내고 있어요');
+  busy('이미 답을 보내고 있어요'),
+
+  /// SPEC-SRV-001 REQ-017 (OD-1 (B)): money kinds, and kinds this app does not know, need the button.
+  needsButton('돈이 걸린 승인은 [승인] 버튼으로 확정해 주세요');
 
   const SpokenApproveGate(this.text);
 
@@ -174,119 +177,21 @@ enum SpokenApproveGate {
   final String? text;
 }
 
-/// The first broken condition in the order of design.md §5.2: one approval, the same head as when the input
-/// started, two seconds as the shown head, not sending.
+/// The first broken condition in the order of design.md §5.2: one approval, a kind that may be approved by voice
+/// (SPEC-SRV-001 design.md §4.4), the same head as when the input started, two seconds as the shown head, not sending.
 SpokenApproveGate spokenApproveGate({
   required int queueLength,
   required bool settled,
   required bool sameAsSeen,
   required bool busy,
+  ApprovalKind? kind,
 }) {
   if (queueLength != 1) return SpokenApproveGate.tooMany;
+  if (kind != null && kind.needsButton) return SpokenApproveGate.needsButton;
   if (!sameAsSeen) return SpokenApproveGate.changed;
   if (!settled) return SpokenApproveGate.tooSoon;
   if (busy) return SpokenApproveGate.busy;
   return SpokenApproveGate.allowed;
-}
-
-// design.md §3.3: one won amount read from the question, or null when unsure.
-final _manForm = RegExp(r'(\d+) ?만(?: ?(\d+) ?천)?(?: ?(\d+))?');
-final _cheonForm = RegExp(r'(\d+) ?천');
-final _arabicForm = RegExp(r'\d{1,3}(?:,\d{3})+|\d+');
-final _won = RegExp(r' ?원');
-final _unitOutsideCandidates = RegExp(r'\d+ ?(?:만|천)');
-const _wonParticles = [
-  '이에요', '예요', '입니다', '으로', '까지', //
-  '을', '를', '이', '가', '은', '는', '의', '에', '로', '과', '와', '도', '만',
-];
-const _beforeHedges = ['약', '대략', '최대', '최소'];
-const _afterHedges = [
-  '이상', '이하', '미만', '초과', '정도', '쯤', '내외', '안팎', '넘', '부터', '에서', //
-];
-const _perUnitAnywhere = ['인당', '개당', '시간당', '마다'];
-const _rangeAnywhere = ['~', '∼', '〜', '사이'];
-
-bool _endsWord(String rest) =>
-    rest.isEmpty ||
-    RegExp(r'^[\s.,!?？~。、！，)(\]\[]').hasMatch(rest) ||
-    _wonParticles.any(rest.startsWith);
-
-String _skipOneSpace(String s) => s.startsWith(' ') ? s.substring(1) : s;
-
-/// The candidate starting at [i] as (value, end after "원"), trying ② → ③ → ①.
-(int, int)? _candidateAt(String text, int i) {
-  for (final (form, value) in <(RegExp, int Function(Match))>[
-    (
-      _manForm,
-      (m) =>
-          int.parse(m[1]!) * 10000 +
-          int.parse(m[2] ?? '0') * 1000 +
-          int.parse(m[3] ?? '0'),
-    ),
-    (_cheonForm, (m) => int.parse(m[1]!) * 1000),
-    (_arabicForm, (m) => int.parse(m[0]!.replaceAll(',', ''))),
-  ]) {
-    final m = form.matchAsPrefix(text, i);
-    if (m == null) continue;
-    final won = _won.matchAsPrefix(text, m.end);
-    if (won == null) continue;
-    if (!_endsWord(text.substring(won.end))) continue;
-    return (value(m), won.end);
-  }
-  return null;
-}
-
-// @MX:NOTE: [AUTO] Reads one amount or gives up: two values, a range, an approximation, a limit, a per-unit
-// price, 억 or anything outside the three forms is null, so a wrong chip is never shown (OD-8 (B)).
-// @MX:SPEC: SPEC-CHAT-002 REQ-019
-/// The single won amount in [question] (design.md §3.3), or null when not sure.
-int? approvalAmountFor(String question) {
-  final text = question
-      .replaceAllMapped(
-        RegExp('[０-９]'),
-        (m) => String.fromCharCode(m[0]!.codeUnitAt(0) - 0xFF10 + 0x30),
-      )
-      .replaceAll(RegExp(r'\s+'), ' ');
-  if (text.contains('억')) return null;
-  if (_rangeAnywhere.any(text.contains)) return null;
-  if (_perUnitAnywhere.any(text.contains)) return null;
-
-  final candidates = <(int, int, int)>[]; // (value, start, end)
-  var i = 0;
-  while (i < text.length) {
-    final c = text[i];
-    final prev = i == 0 ? '' : text[i - 1];
-    if (RegExp(r'\d').hasMatch(c) && !RegExp(r'[\d,.]').hasMatch(prev)) {
-      if (_candidateAt(text, i) case (final value, final end)) {
-        candidates.add((value, i, end));
-        i = end;
-        continue;
-      }
-    }
-    i++;
-  }
-  if (candidates.isEmpty) return null;
-  if ({for (final (v, _, _) in candidates) v}.length != 1) return null;
-
-  for (final unit in _unitOutsideCandidates.allMatches(text)) {
-    final inside = candidates.any(
-      (c) => unit.start >= c.$2 && unit.end <= c.$3,
-    );
-    if (!inside) return null;
-  }
-  for (final (_, start, end) in candidates) {
-    final before = text.substring(0, start);
-    final trimmedBefore = before.endsWith(' ')
-        ? before.substring(0, before.length - 1)
-        : before;
-    if (_beforeHedges.any(trimmedBefore.endsWith)) return null;
-    final after = _skipOneSpace(text.substring(end));
-    if (_afterHedges.any(after.startsWith)) return null;
-    if (text.substring(end).startsWith('씩')) return null;
-  }
-  final value = candidates.first.$1;
-  if (value < 100 || value >= 100000000) return null;
-  return value;
 }
 
 String _grouped(int n) =>

@@ -14,6 +14,9 @@ String _chipLabel(ChatEntityKind kind, String shown) => switch (kind) {
 
 /// [text] with each of [entities] drawn as a tappable chip (primary colour, dotted underline, 48 to tap).
 /// Spans that do not fit the text are dropped ([chatEntitiesFor]). Chip `i` carries the key `chat-token-i`.
+///
+/// With [inlineColor] (a filled bubble whose fill is the primary colour), a chip is drawn in that colour with a
+/// solid underline and sized like the text, so the line reads and flows exactly as the plain sentence.
 class KolbiLinkedText extends StatelessWidget {
   const KolbiLinkedText(
     this.text, {
@@ -21,24 +24,29 @@ class KolbiLinkedText extends StatelessWidget {
     required this.entities,
     required this.onTap,
     this.style,
+    this.inlineColor,
   });
 
   final String text;
   final List<ChatEntity> entities;
   final void Function(ChatEntity entity) onTap;
   final TextStyle? style;
+  final Color? inlineColor;
 
   @override
   Widget build(BuildContext context) {
     final base = style ?? DefaultTextStyle.of(context).style;
     final tokens = chatEntitiesFor(text, entities);
     if (tokens.isEmpty) return Text(text, style: base);
-    final scheme = Theme.of(context).colorScheme;
+    final inline = inlineColor;
+    final chipColor = inline ?? Theme.of(context).colorScheme.primary;
     final chipStyle = base.copyWith(
-      color: scheme.primary,
+      color: chipColor,
       decoration: TextDecoration.underline,
-      decorationStyle: TextDecorationStyle.dotted,
-      decorationColor: scheme.primary,
+      decorationStyle: inline == null
+          ? TextDecorationStyle.dotted
+          : TextDecorationStyle.solid,
+      decorationColor: chipColor,
     );
     final spans = <InlineSpan>[];
     var at = 0;
@@ -48,7 +56,11 @@ class KolbiLinkedText extends StatelessWidget {
       }
       spans.add(
         WidgetSpan(
-          alignment: PlaceholderAlignment.middle,
+          // Inline chips sit on the text baseline, so the line keeps its height.
+          alignment: inline == null
+              ? PlaceholderAlignment.middle
+              : PlaceholderAlignment.baseline,
+          baseline: inline == null ? null : TextBaseline.alphabetic,
           // Its own node, so a chip stays a separate button inside a merged bubble or row.
           child: Semantics(
             container: true,
@@ -62,19 +74,24 @@ class KolbiLinkedText extends StatelessWidget {
               key: Key('chat-token-$i'),
               borderRadius: BorderRadius.circular(AppRadius.sm),
               onTap: () => onTap(token),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  minWidth: kMinTapTarget,
-                  minHeight: kMinTapTarget,
-                ),
-                child: Center(
-                  widthFactor: 1,
-                  child: Text(
-                    text.substring(token.start, token.end),
-                    style: chipStyle,
-                  ),
-                ),
-              ),
+              child: inline != null
+                  ? Text(
+                      text.substring(token.start, token.end),
+                      style: chipStyle,
+                    )
+                  : ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: kMinTapTarget,
+                        minHeight: kMinTapTarget,
+                      ),
+                      child: Center(
+                        widthFactor: 1,
+                        child: Text(
+                          text.substring(token.start, token.end),
+                          style: chipStyle,
+                        ),
+                      ),
+                    ),
             ),
           ),
         ),

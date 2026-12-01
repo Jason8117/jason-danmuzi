@@ -1,0 +1,323 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { z } from "zod";
+import { checkApprovalDetails } from "../../domain/approvalDetails.js";
+import { locateMentions, phoneSpans } from "../../domain/entities.js";
+import { maskPhoneNumbers } from "../../domain/intake.js";
+import { cleanPlaceQuery } from "../../domain/placeQuery.js";
+import { usableCallAt } from "../../domain/seoulTime.js";
+import type { CallTask, EntitySpan, PlaceJudgeInput, Speaker } from "../../domain/types.js";
+import { AiBrain } from "../aiBrain.js";
+import { ModelRouter } from "./router.js";
+import { createTextModel, taskRoute } from "./routes.js";
+import type { Completion, CompletionRequest, ModelTask, ProviderName, RouteSpec, TextModel } from "./types.js";
+
+/** The eval tasks: the five model tasks except plan, plus approval classification (design.md §9). */
+export const EVAL_TASKS = ["intake", "entities", "relevance", "approval", "summarize"] as const;
+export type EvalTask = (typeof EVAL_TASKS)[number];
+
+export interface Fixture {
+  id: string;
+  input: Record<string, unknown>;
+  expect: Record<string, unknown>;
+}
+
+export interface TaskScore {
+  task: EvalTask;
+  label: string;
+  rows: number;
+  correct: number;
+  /** Wrong answers per field. */
+  fieldErrors: Record<string, number>;
+  /** intake only: callAt set where none was expected / missing where one was expected (design.md §9). */
+  callAt?: { falsePositive: number; miss: number };
+  latencyMs?: { p50: number; p95: number };
+  tokens?: number;
+}
+
+const quiet = { warn: () => {} };
+
+/** Approval classification for eval only: the live call uses the realtime tool, eval checks a text model instead. */
+export const APPROVAL_EVAL_PROMPT = `You classify an approval question an AI phone assistant asks its user.
+Return JSON {"kind": "payment" | "fee" | "contract" | "booking_confirm" | "personal_info" | "other", "amountWon": integer or null}:
+amountWon is the one amount in won the question asks about, null when none or more than one.`;
+
+const ApprovalAnswer = z.object({ kind: z.unknown().optional(), amountWon: z.unknown().optional() });
+
+// ---- scoring (pure) -------------------------------------------------------------------------------------------
+
+const normalizeQuery = (value: unknown) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim() : null) || null;
+
+/** Times are equal when they name the same instant; null equals null. */
+export function sameTime(a: unknown, b: unknown): boolean {
+  if (a === null || a === undefined || b === null || b === undefined) return (a ?? null) === (b ?? null);
+  return typeof a === "string" && typeof b === "string" && Date.parse(a) === Date.parse(b);
+}
+
+function mentionKey(kind: unknown, value: unknown): string {
+  if (kind === "time" && typeof value === "string") return `time:${Date.parse(value)}`;
+  return `${String(kind)}:${Number(value)}`;
+}
+
+/** Precision and recall of (kind, value) pairs; both 1 when both sides are empty. */
+export function mentionScore(expected: { kind: unknown; value: unknown }[], actual: { kind: unknown; value: unknown }[]) {
+  const want = new Set(expected.map((m) => mentionKey(m.kind, m.value)));
+  const got = new Set(actual.map((m) => mentionKey(m.kind, m.value)));
+  const hit = [...got].filter((key) => want.has(key)).length;
+  return { precision: got.size === 0 ? (want.size === 0 ? 1 : 0) : hit / got.size, recall: want.size === 0 ? 1 : hit / want.size };
+}
+
+function percentile(values: number[], p: number): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)]!;
+}
+
+// ---- models used by the runner ---------------------------------------------------------------------------------
+
+/** Answers each request with the recorded raw response of the current fixture. Never touches the network. */
+export class RecordedModel implements TextModel {
+  readonly provider: ProviderName = "openai";
+  readonly model = "recorded";
+  current = "";
+  constructor(private readonly raws: Map<string, unknown>) {}
+  async completeJson(): Promise<Completion<unknown>> {
+    return this.raws.has(this.current) ? { ok: true, value: this.raws.get(this.current) } : { ok: false, reason: "empty_content" };
+  }
+}
+
+/** Wraps a model to keep each fixture's raw answer, its latency and its token count. */
+class MeasuredModel implements TextModel {
+  readonly raws: { id: string; raw: unknown }[] = [];
+  readonly latencies: number[] = [];
+  tokens = 0;
+  current = "";
+  constructor(private readonly inner: TextModel) {}
+  get provider() {
+    return this.inner.provider;
+  }
+  get model() {
+    return this.inner.model;
+  }
+  async completeJson(req: CompletionRequest): Promise<Completion<unknown>> {
+    if (this.inner instanceof RecordedModel) this.inner.current = this.current;
+    const started = performance.now();
+    const answer = await this.inner.completeJson({ ...req, onUsage: (tokens) => (this.tokens += tokens) });
+    this.latencies.push(performance.now() - started);
+    if (answer.ok) this.raws.push({ id: this.current, raw: answer.value });
+    return answer;
+  }
+}
+
+function brainFor(task: ModelTask, model: TextModel, now: Date): AiBrain {
+  return new AiBrain(new ModelRouter({ [task]: taskRoute(task, [model]) }, quiet), quiet, { clock: () => now });
+}
+
+const kindValue = (spans: EntitySpan[]) => spans.filter((s) => s.kind !== "phone").map((s) => ({ kind: s.kind, value: s.value }));
+
+// ---- one fixture per task --------------------------------------------------------------------------------------
+
+type Graded = Record<string, boolean>;
+
+async function gradeIntake(fixture: Fixture, model: MeasuredModel, score: TaskScore): Promise<Graded> {
+  const text = String(fixture.input.text);
+  const now = new Date(String(fixture.input.now));
+  const content = await brainFor("intake", model, now).draftIntake(maskPhoneNumbers(text), "ko");
+  const fromModel = content.source === "llm";
+  const requested = typeof content.callAt === "string" && content.callAt.trim() !== "";
+  const callAt = requested ? usableCallAt(content.callAt as string, now) : null;
+  const expected = fixture.expect;
+  const wantCall = expected.callAt !== null && expected.callAt !== undefined;
+  if (!wantCall && requested) score.callAt!.falsePositive++;
+  if (wantCall && !requested) score.callAt!.miss++;
+  const mentions = mentionScore(
+    (expected.mentions as { kind: string; value: unknown }[]) ?? [],
+    kindValue(locateMentions(text, content.mentions, phoneSpans(text))),
+  );
+  return {
+    source: fromModel,
+    targetKind: (content.targetKind ?? "unknown") === expected.targetKind,
+    placeQuery: normalizeQuery(fromModel ? cleanPlaceQuery(content.placeQuery) : null) === normalizeQuery(expected.placeQuery),
+    nearby: (content.nearby ?? false) === expected.nearby,
+    callAt: sameTime(callAt, expected.callAt),
+    mentions: mentions.precision === 1 && mentions.recall === 1,
+  };
+}
+
+function taskWithLines(lines: { speaker?: Speaker; text: string }[], extra: Partial<CallTask> = {}): CallTask {
+  return {
+    id: "eval",
+    version: 1,
+    status: "summarizing",
+    targetName: "상대",
+    phoneNumber: "+8221110000",
+    goal: "",
+    language: "ko",
+    requesterName: "평가",
+    transcript: lines.map((line, i) => ({ id: `l${i}`, speaker: line.speaker ?? "callee", text: line.text, at: "2026-12-01T05:05:00Z" })),
+    approvals: [],
+    provider: "simulated",
+    createdAt: "2026-12-01T05:00:00Z",
+    updatedAt: "2026-12-01T05:05:00Z",
+    endedAt: "2026-12-01T05:05:00Z",
+    ...extra,
+  };
+}
+
+async function gradeEntities(fixture: Fixture, model: MeasuredModel): Promise<Graded> {
+  const lines = (fixture.input.lines as string[]).map((text) => ({ text }));
+  const spans = await brainFor("entities", model, new Date("2026-12-01T05:05:00Z")).extractEntities(taskWithLines(lines));
+  const actual: { kind: string; value: string }[] = [];
+  lines.forEach((_line, i) => {
+    for (const span of kindValue(spans?.get(`l${i}`) ?? [])) actual.push({ kind: `${i}/${span.kind}`, value: span.value });
+  });
+  const expected = (fixture.expect.items as { i: number; kind: string; value: unknown }[]).map((item) => ({ kind: `${item.i}/${item.kind}`, value: item.value }));
+  // Times compare as instants; the line number travels in the kind.
+  const norm = (items: { kind: string; value: unknown }[]) =>
+    new Set(items.map((m) => `${m.kind}:${m.kind.endsWith("time") ? Date.parse(String(m.value)) : Number(m.value)}`));
+  const a = norm(actual);
+  const e = norm(expected);
+  return { answered: spans !== undefined, items: a.size === e.size && [...a].every((key) => e.has(key)) };
+}
+
+async function gradeRelevance(fixture: Fixture, model: MeasuredModel): Promise<Graded> {
+  const verdict = await brainFor("relevance", model, new Date()).judgePlace(fixture.input as unknown as PlaceJudgeInput);
+  const expected = fixture.expect.relevant === true && fixture.expect.located === true ? "relevant" : "not_relevant";
+  return { firstRelevance: verdict === expected };
+}
+
+async function gradeApproval(fixture: Fixture, model: MeasuredModel): Promise<Graded> {
+  const question = String(fixture.input.question);
+  const answer = await model.completeJson({
+    system: APPROVAL_EVAL_PROMPT,
+    user: JSON.stringify({ question }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  const raw = answer.ok ? ApprovalAnswer.safeParse(answer.value) : undefined;
+  const details = raw?.success ? checkApprovalDetails(question, raw.data) : {};
+  return {
+    kind: (details.kind ?? null) === (fixture.expect.kind ?? null),
+    amountWon: (details.amountWon ?? null) === (fixture.expect.amountWon ?? null),
+  };
+}
+
+async function gradeSummarize(fixture: Fixture, model: MeasuredModel): Promise<Graded> {
+  const transcript = fixture.input.transcript as { speaker: Speaker; text: string }[];
+  const outcome = await brainFor("summarize", model, new Date("2026-12-01T05:05:00Z")).summarize(
+    taskWithLines(transcript, { goal: String(fixture.input.goal), connectedAt: "2026-12-01T05:00:00Z" }),
+  );
+  const mentions = mentionScore((fixture.expect.mentions as { kind: string; value: unknown }[]) ?? [], kindValue(outcome.entities ?? []));
+  return {
+    source: outcome.source === "llm",
+    result: outcome.result === fixture.expect.result,
+    mentions: mentions.precision === 1 && mentions.recall === 1,
+  };
+}
+
+const GRADERS: Record<EvalTask, (fixture: Fixture, model: MeasuredModel, score: TaskScore) => Promise<Graded>> = {
+  intake: gradeIntake,
+  entities: gradeEntities,
+  relevance: gradeRelevance,
+  approval: gradeApproval,
+  summarize: gradeSummarize,
+};
+
+// ---- runner ----------------------------------------------------------------------------------------------------
+
+/** Scores one task's fixtures with one model; returns the score and each fixture's raw answer. */
+export async function scoreTask(task: EvalTask, fixtures: Fixture[], model: TextModel, label: string) {
+  const measured = new MeasuredModel(model);
+  const score: TaskScore = { task, label, rows: fixtures.length, correct: 0, fieldErrors: {} };
+  if (task === "intake") score.callAt = { falsePositive: 0, miss: 0 };
+  for (const fixture of fixtures) {
+    measured.current = fixture.id;
+    const graded = await GRADERS[task](fixture, measured, score);
+    let ok = true;
+    for (const [field, right] of Object.entries(graded)) {
+      if (!right) {
+        ok = false;
+        score.fieldErrors[field] = (score.fieldErrors[field] ?? 0) + 1;
+      }
+    }
+    if (ok) score.correct++;
+  }
+  if (!(model instanceof RecordedModel)) {
+    score.latencyMs = { p50: Math.round(percentile(measured.latencies, 50)), p95: Math.round(percentile(measured.latencies, 95)) };
+    score.tokens = measured.tokens;
+  }
+  return { score, raws: measured.raws };
+}
+
+async function readJsonl<T>(path: string): Promise<T[]> {
+  const text = await readFile(path, "utf8");
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "")
+    .map((line) => JSON.parse(line) as T);
+}
+
+export function readFixtures(evalDir: string, task: EvalTask): Promise<Fixture[]> {
+  return readJsonl<Fixture>(join(evalDir, "fixtures", `${task}.jsonl`));
+}
+
+/** `--offline`: recorded responses through the real parsers and post-processing; no network. */
+export async function runOffline(evalDir: string, tasks: readonly EvalTask[] = EVAL_TASKS, recordedName = "synthetic"): Promise<TaskScore[]> {
+  const scores: TaskScore[] = [];
+  for (const task of tasks) {
+    const fixtures = await readFixtures(evalDir, task);
+    const recorded = await readJsonl<{ id: string; raw: unknown }>(join(evalDir, "recorded", recordedName, `${task}.jsonl`));
+    const model = new RecordedModel(new Map(recorded.map((row) => [row.id, row.raw])));
+    scores.push((await scoreTask(task, fixtures, model, `recorded/${recordedName}`)).score);
+  }
+  return scores;
+}
+
+const KEY_NAMES: Record<ProviderName, string> = { openai: "OPENAI_API_KEY", anthropic: "ANTHROPIC_API_KEY", gemini: "GEMINI_API_KEY" };
+
+// @MX:WARN: [AUTO] The only code path that reaches real providers outside a call; owner-run only, never from tests or CI.
+// @MX:REASON: Real calls cost money; keys come from the environment and must never be printed or saved (SPEC-SRV-001 REQ-024).
+/**
+ * `--live`: calls each route step's provider with the key from `env`. Steps without a key are skipped by name only.
+ * Raw answers are saved to `recorded/<provider>-<model>/<task>.jsonl` (ids and answers only, never request text or keys).
+ */
+export async function runLive(options: {
+  evalDir: string;
+  task: EvalTask;
+  route: RouteSpec[];
+  env: Partial<Record<string, string | undefined>>;
+  out: (line: string) => void;
+}): Promise<TaskScore[]> {
+  const fixtures = await readFixtures(options.evalDir, options.task);
+  const scores: TaskScore[] = [];
+  for (const spec of options.route) {
+    const key = options.env[KEY_NAMES[spec.provider]]?.trim();
+    if (!key) {
+      options.out(`skip ${spec.provider}:${spec.model} (${KEY_NAMES[spec.provider]} is not set)`);
+      continue;
+    }
+    const model = createTextModel(spec, { [spec.provider]: key });
+    const { score, raws } = await scoreTask(options.task, fixtures, model, `${spec.provider}:${spec.model}`);
+    const dir = join(options.evalDir, "recorded", `${spec.provider}-${spec.model.replace(/[^A-Za-z0-9._-]/g, "_")}`);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, `${options.task}.jsonl`), raws.map((row) => JSON.stringify(row)).join("\n") + "\n", "utf8");
+    scores.push(score);
+  }
+  return scores;
+}
+
+/** One line per task: correct/rows, field errors, callAt false positives and misses, latency, tokens. */
+export function formatScores(scores: TaskScore[]): string {
+  const lines = ["task       | source               | correct | field errors | callAt fp/miss | p50/p95 ms | tokens"];
+  for (const s of scores) {
+    const errors = Object.entries(s.fieldErrors)
+      .map(([field, n]) => `${field}=${n}`)
+      .join(" ") || "-";
+    const callAt = s.callAt ? `${s.callAt.falsePositive}/${s.callAt.miss}` : "-";
+    const latency = s.latencyMs ? `${s.latencyMs.p50}/${s.latencyMs.p95}` : "-";
+    lines.push(
+      `${s.task.padEnd(10)} | ${s.label.padEnd(20)} | ${`${s.correct}/${s.rows}`.padEnd(7)} | ${errors.padEnd(12)} | ${callAt.padEnd(14)} | ${latency.padEnd(10)} | ${s.tokens ?? "-"}`,
+    );
+  }
+  return lines.join("\n");
+}

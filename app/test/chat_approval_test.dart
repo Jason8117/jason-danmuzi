@@ -105,12 +105,16 @@ Map<String, dynamic> approval(
   int requestedSecond = 0,
   int seconds = 60,
   String status = 'pending',
+  int? amountWon,
 }) {
   final now = DateTime.now().toUtc();
+  // SPEC-SRV-001 REQ-016: the amount chip reads the server's amountWon; the default question carries 10,000.
+  final won = amountWon ?? (text == question ? 10000 : null);
   return {
     'id': id,
     'question': text,
     'status': status,
+    'amountWon': ?won,
     'requestedAt': now
         .add(Duration(seconds: requestedSecond))
         .toIso8601String(),
@@ -1306,8 +1310,10 @@ void main() {
       },
     );
 
-    testWidgets('AC-019: no amount, or two: no chip', (tester) async {
-      for (final text in ['다음 주 화요일로 바꿀까요?', '예약금 1만 원과 보증금 2만 원이 필요해요']) {
+    testWidgets('AC-019 (SRV-001 REQ-016): no amountWon, no chip', (
+      tester,
+    ) async {
+      for (final text in ['다음 주 화요일로 바꿀까요?', '예약금 3만 원을 결제할까요?']) {
         await pumpWithApproval(tester, text: text);
         expect(
           find.byKey(const Key('chat-approval-amount')),

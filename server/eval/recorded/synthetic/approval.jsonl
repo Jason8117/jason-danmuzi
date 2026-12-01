@@ -1,0 +1,13 @@
+{"id": "a01", "raw": {"kind": "payment", "amountWon": 10000}}
+{"id": "a02", "raw": {"kind": "payment", "amountWon": 10000}}
+{"id": "a03", "raw": {"kind": "contract", "amountWon": 44000}}
+{"id": "a04", "raw": {"kind": "fee", "amountWon": null}}
+{"id": "a05", "raw": {"kind": "payment", "amountWon": 30000}}
+{"id": "a06", "raw": {"kind": "payment", "amountWon": 15000}}
+{"id": "a07", "raw": {"kind": "booking_confirm", "amountWon": null}}
+{"id": "a08", "raw": {"kind": "personal_info", "amountWon": null}}
+{"id": "a09", "raw": {"kind": "fee", "amountWon": 3000}}
+{"id": "a10", "raw": {"kind": "payment", "amountWon": 130000}}
+{"id": "a11", "raw": {"kind": "payment", "amountWon": 10000}}
+{"id": "a12", "raw": {"kind": "other", "amountWon": null}}
+{"id": "a13", "raw": {"kind": "payment", "amountWon": 15000}}

@@ -292,4 +292,50 @@ void main() {
       );
     });
   });
+
+  // SPEC-SRV-001 AC-023: the reason line under a failed task's result label.
+  group('failure reason line (SRV-001 AC-023)', () {
+    CallTask failed(String status, Object? code) => CallTask.fromJson({
+      'id': 'task-2',
+      'version': 1,
+      'targetName': '라 파스타',
+      'phoneNumber': '+8221234567',
+      'goal': '예약',
+      'language': 'ko',
+      'status': status,
+      'transcript': <Object>[],
+      'approvals': <Object>[],
+      'failureCode': ?code,
+      'outcome': {'result': 'failed', 'summary': '상대방과 연결되지 않았습니다.'},
+      'createdAt': '2026-11-30T05:00:00Z',
+      'updatedAt': '2026-11-30T05:00:00Z',
+    });
+
+    test('each known code has its sentence; unknown codes read as one', () {
+      final now = DateTime.utc(2026, 11, 30, 6);
+      const cases = {
+        'busy': '상대가 통화 중이었어요',
+        'no_answer': '상대가 전화를 받지 않았어요',
+        'rejected': '상대가 전화를 거절했어요',
+        'dial_failed': '전화를 걸지 못했어요',
+        'media_failed': '통화 음성이 연결되지 않았어요',
+        'ai_failed': '음성 AI 문제로 통화를 마쳤어요',
+        'no_conversation': '상대가 받았지만 대화가 이어지지 않았어요',
+        'interrupted': '서버가 다시 시작되어 통화가 멈췄어요',
+        'weird': '전화를 마치지 못했어요',
+      };
+      for (final MapEntry(:key, :value) in cases.entries) {
+        final card = chatTaskCardOf(failed('failed', key), now);
+        expect(card.reasonText, value, reason: key);
+        expect(card.resultText, '상대방과 연결되지 않았습니다.');
+      }
+      expect(chatTaskCardOf(failed('failed', null), now).reasonText, isNull);
+      expect(failureReasonText(null), isNull);
+      // The line belongs to failed tasks only.
+      expect(
+        chatTaskCardOf(failed('completed', 'busy'), now).reasonText,
+        isNull,
+      );
+    });
+  });
 }
