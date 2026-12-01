@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+import 'package:flutter/semantics.dart'
+    show CustomSemanticsAction, OrdinalSortKey;
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -333,96 +334,140 @@ class _ChatThreadState extends State<ChatThread> {
           children: [
             Expanded(
               child: LayoutBuilder(
-                builder: (context, area) => Stack(
-                  children: [
-                    ResponsiveBody(
-                      child: Stack(
-                        children: [
-                          NotificationListener<ScrollMetricsNotification>(
-                            onNotification: _onMetrics,
-                            child: NotificationListener<ScrollNotification>(
-                              onNotification: _onScroll,
-                              child: KolbiCoveredListView(
-                                controller: _scroll,
-                                covered: KolbiChatTopBar.height,
-                                padding: const EdgeInsets.fromLTRB(
-                                  AppSpace.lg,
-                                  KolbiChatTopBar.height + AppSpace.sm,
-                                  AppSpace.lg,
-                                  AppSpace.lg,
-                                ),
-                                children: [
-                                  for (final item in items)
-                                    switch (item) {
-                                      ChatDayItem(:final day) => ChatDayHeader(
-                                        day: day,
-                                        now: widget.now,
-                                        onDelete: widget.onDeleteDay,
-                                      ),
-                                      ChatTimeDivider(:final label) =>
-                                        ChatTimeDividerLine(
-                                          label,
-                                          key: Key('chat-time-$label'),
+                builder: (context, area) {
+                  // design.md §3.1: under 160 the bar is compact; with no room to see through it, the list
+                  // starts below it instead of under it.
+                  final compact = area.maxHeight < 160;
+                  final top = compact ? KolbiChatTopBar.height : 0.0;
+                  return Stack(
+                    children: [
+                      Padding(
+                        padding: EdgeInsets.only(top: top),
+                        child: Semantics(
+                          sortKey: const OrdinalSortKey(1),
+                          container: true,
+                          child: ResponsiveBody(
+                            child: Stack(
+                              children: [
+                                NotificationListener<ScrollMetricsNotification>(
+                                  onNotification: _onMetrics,
+                                  child:
+                                      NotificationListener<ScrollNotification>(
+                                        onNotification: _onScroll,
+                                        child: KolbiCoveredListView(
+                                          controller: _scroll,
+                                          covered: compact
+                                              ? 0
+                                              : KolbiChatTopBar.height,
+                                          padding: EdgeInsets.fromLTRB(
+                                            AppSpace.lg,
+                                            (compact
+                                                    ? 0
+                                                    : KolbiChatTopBar.height) +
+                                                AppSpace.sm,
+                                            AppSpace.lg,
+                                            AppSpace.lg,
+                                          ),
+                                          children: [
+                                            for (final item in items)
+                                              switch (item) {
+                                                ChatDayItem(:final day) =>
+                                                  ChatDayHeader(
+                                                    day: day,
+                                                    now: widget.now,
+                                                    onDelete:
+                                                        widget.onDeleteDay,
+                                                  ),
+                                                ChatTimeDivider(:final label) =>
+                                                  ChatTimeDividerLine(
+                                                    label,
+                                                    key: Key(
+                                                      'chat-time-$label',
+                                                    ),
+                                                  ),
+                                                ChatEntryItem() => Column(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment
+                                                          .stretch,
+                                                  children: [
+                                                    _entry(item),
+                                                    ?widget.afterEntry?.call(
+                                                      item.entry,
+                                                    ),
+                                                  ],
+                                                ),
+                                              },
+                                            if (state.working
+                                                case final working?)
+                                              KolbiChatBubble.working(
+                                                working.text,
+                                                key: const Key('chat-typing'),
+                                              ),
+                                          ],
                                         ),
-                                      ChatEntryItem() => Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: [
-                                          _entry(item),
-                                          ?widget.afterEntry?.call(item.entry),
-                                        ],
                                       ),
-                                    },
-                                  if (state.working case final working?)
-                                    KolbiChatBubble.working(
-                                      working.text,
-                                      key: const Key('chat-typing'),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          if (_showJump)
-                            Positioned(
-                              right: AppSpace.lg,
-                              bottom: AppSpace.sm,
-                              child: KolbiJumpButton(
-                                key: const Key('chat-jump'),
-                                count: _unread,
-                                onPressed: _jump,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    // design.md §2.3: a 16 high fade where the history meets the input.
-                    if (!highContrast)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        height: AppSpace.lg,
-                        child: IgnorePointer(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [surface.withValues(alpha: 0), surface],
-                              ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
                       ),
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      child: widget.topBar(compact: area.maxHeight < 160),
-                    ),
-                  ],
-                ),
+                      // design.md §2.3: a 16 high fade where the history meets the input.
+                      if (!highContrast)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          height: AppSpace.lg,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    surface.withValues(alpha: 0),
+                                    surface,
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      // design.md §2.2: at the right end of the column, AppSpace.lg inside it.
+                      if (_showJump)
+                        Positioned(
+                          right:
+                              (area.maxWidth - math.min(area.maxWidth, 720)) /
+                                  2 +
+                              AppSpace.lg,
+                          bottom: AppSpace.sm,
+                          child: Semantics(
+                            sortKey: const OrdinalSortKey(2),
+                            container: true,
+                            child: KolbiJumpButton(
+                              key: const Key('chat-jump'),
+                              count: _unread,
+                              onPressed: _jump,
+                            ),
+                          ),
+                        ),
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        // design.md §9: read first although drawn last.
+                        child: Semantics(
+                          sortKey: const OrdinalSortKey(0),
+                          container: true,
+                          child: widget.topBar(compact: compact),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
             // The slot and the input share at most min(85%, height − 96): the input is measured first and the
@@ -437,13 +482,17 @@ class _ChatThreadState extends State<ChatThread> {
                       key: const Key('chat-pending-slot'),
                       // Only as tall as the card, so it sits on the input row (owner web review 2026-11-30:
                       // without it the Align filled the slot and drew the card at its top).
-                      child: ResponsiveBody(
-                        shrinkHeight: true,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpace.md,
+                      child: Semantics(
+                        sortKey: const OrdinalSortKey(3),
+                        container: true,
+                        child: ResponsiveBody(
+                          shrinkHeight: true,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpace.md,
+                            ),
+                            child: card,
                           ),
-                          child: card,
                         ),
                       ),
                     ),
@@ -739,91 +788,95 @@ class ChatInputArea extends StatelessWidget {
             ),
             icon: const Icon(Icons.call_rounded),
           );
-    return SafeArea(
-      top: false,
-      child: ResponsiveBody(
-        key: const Key('chat-input'),
-        shrinkHeight: true,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpace.md,
-            AppSpace.xs,
-            AppSpace.md,
-            AppSpace.sm,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ...notices,
-              if (listening && words.isNotEmpty)
-                Text(words, style: theme.textTheme.titleMedium),
-              ?above,
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(AppRadius.lg + 8),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(AppSpace.xs),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      IconButton(
-                        key: const Key('chat-plus'),
-                        tooltip: '더 보기',
-                        onPressed: onPlus,
-                        icon: const Icon(Icons.add_rounded),
-                      ),
-                      Expanded(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            minHeight: kMinTapTarget,
-                          ),
-                          child: KeyedSubtree(
-                            key: const Key('assistant-intake-field'),
-                            // Covered by another screen, the input is a look-alike, as in the request box.
-                            child: current
-                                ? TextField(
-                                    key: const Key('home-intake-field'),
-                                    controller: input,
-                                    minLines: 1,
-                                    maxLines: tight ? 2 : 4,
-                                    maxLength: 1000,
-                                    textInputAction: TextInputAction.send,
-                                    decoration: _decoration,
-                                    onChanged: (_) => onChanged(),
-                                    onSubmitted: (_) => onSend?.call(),
-                                  )
-                                : InputDecorator(
-                                    decoration: _decoration,
-                                    isEmpty: input.text.isEmpty,
-                                    child: Text(
-                                      input.text,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+    return Semantics(
+      sortKey: const OrdinalSortKey(4),
+      container: true,
+      child: SafeArea(
+        top: false,
+        child: ResponsiveBody(
+          shrinkHeight: true,
+          child: Padding(
+            key: const Key('chat-input'),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpace.md,
+              AppSpace.xs,
+              AppSpace.md,
+              AppSpace.sm,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ...notices,
+                if (listening && words.isNotEmpty)
+                  Text(words, style: theme.textTheme.titleMedium),
+                ?above,
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(AppRadius.lg + 8),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSpace.xs),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        IconButton(
+                          key: const Key('chat-plus'),
+                          tooltip: '더 보기',
+                          onPressed: onPlus,
+                          icon: const Icon(Icons.add_rounded),
+                        ),
+                        Expanded(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minHeight: kMinTapTarget,
+                            ),
+                            child: KeyedSubtree(
+                              key: const Key('assistant-intake-field'),
+                              // Covered by another screen, the input is a look-alike, as in the request box.
+                              child: current
+                                  ? TextField(
+                                      key: const Key('home-intake-field'),
+                                      controller: input,
+                                      minLines: 1,
+                                      maxLines: tight ? 2 : 4,
+                                      maxLength: 1000,
+                                      textInputAction: TextInputAction.send,
+                                      decoration: _decoration,
+                                      onChanged: (_) => onChanged(),
+                                      onSubmitted: (_) => onSend?.call(),
+                                    )
+                                  : InputDecorator(
+                                      decoration: _decoration,
+                                      isEmpty: input.text.isEmpty,
+                                      child: Text(
+                                        input.text,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ),
-                                  ),
+                            ),
                           ),
                         ),
-                      ),
-                      IconButton(
-                        key: const Key('chat-mic'),
-                        tooltip: listening ? '말하기 끝내고 보내기' : '말로 부탁하기',
-                        // Off while a request is interpreted; a running dictation can still be ended.
-                        onPressed: sending && !listening ? null : onMic,
-                        icon: Icon(
-                          listening
-                              ? Icons.stop_rounded
-                              : Icons.mic_none_rounded,
+                        IconButton(
+                          key: const Key('chat-mic'),
+                          tooltip: listening ? '말하기 끝내고 보내기' : '말로 부탁하기',
+                          // Off while a request is interpreted; a running dictation can still be ended.
+                          onPressed: sending && !listening ? null : onMic,
+                          icon: Icon(
+                            listening
+                                ? Icons.stop_rounded
+                                : Icons.mic_none_rounded,
+                          ),
                         ),
-                      ),
-                      end,
-                    ],
+                        end,
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

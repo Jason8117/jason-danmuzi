@@ -1,7 +1,7 @@
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/rendering.dart'
-    show RenderSliver, RenderViewport, ViewportOffset;
+    show RenderProxyBox, RenderSliver, RenderViewport, ViewportOffset;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/tokens.dart';
@@ -118,7 +118,11 @@ class KolbiChatTopBar extends StatelessWidget {
                               const SizedBox(width: AppSpace.xs),
                             ],
                             Flexible(
-                              child: _Pill(key: titleKey, text: title),
+                              // Its own node, so the name is read (and checked) on the pill alone.
+                              child: Semantics(
+                                container: true,
+                                child: _Pill(key: titleKey, text: title),
+                              ),
                             ),
                           ],
                         ),
@@ -352,6 +356,12 @@ class KolbiCoveredListView extends ListView {
 
   final double covered;
 
+  // The scrollable's own node starts below the bar too, so a button half under the bar touches the
+  // scrollable's edge and reads as partly scrolled away (as at any scroll edge).
+  @override
+  Widget build(BuildContext context) =>
+      _SemanticsInset(covered: covered, child: super.build(context));
+
   @override
   Widget buildViewport(
     BuildContext context,
@@ -425,4 +435,39 @@ class _RenderCoveredViewport extends RenderViewport {
       clip.bottom,
     );
   }
+}
+
+class _SemanticsInset extends SingleChildRenderObjectWidget {
+  const _SemanticsInset({required this.covered, super.child});
+
+  final double covered;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderSemanticsInset(covered);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderSemanticsInset renderObject,
+  ) => renderObject.covered = covered;
+}
+
+class _RenderSemanticsInset extends RenderProxyBox {
+  _RenderSemanticsInset(this._covered);
+
+  double _covered;
+  set covered(double value) {
+    if (value == _covered) return;
+    _covered = value;
+    markNeedsSemanticsUpdate();
+  }
+
+  @override
+  Rect? describeSemanticsClip(RenderObject? child) => Rect.fromLTRB(
+    0,
+    _covered.clamp(0, size.height).toDouble(),
+    size.width,
+    size.height,
+  );
 }

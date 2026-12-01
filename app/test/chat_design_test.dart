@@ -4,7 +4,9 @@
 import 'dart:async';
 
 import 'package:callmate/app.dart';
+import 'package:callmate/core/chat/attachment_files.dart';
 import 'package:callmate/core/chat/conversation_store.dart';
+import 'package:callmate/features/assistant/attachments/attachment_picker.dart';
 import 'package:callmate/core/clock.dart';
 import 'package:callmate/core/config/app_settings.dart';
 import 'package:callmate/features/assistant/conversation.dart';
@@ -23,6 +25,7 @@ import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'chat_attachment_test.dart' show FakeAttachmentPicker, picked;
 import 'support/fake_location_reader.dart';
 import 'support/fake_speech_recognizer.dart';
 import 'support/shell_support.dart';
@@ -32,6 +35,7 @@ const send = Key('home-intake-send');
 const callButton = Key('chat-call');
 const plus = Key('chat-plus');
 const close = Key('assistant-close');
+const close_ = close;
 const menu = Key('chat-menu');
 const orbKey = Key('assistant-orb');
 const nameKey = Key('chat-topbar-name');
@@ -907,6 +911,337 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.byKey(const Key('chat-jump')), findsNothing);
+    });
+  });
+
+  group('layout at three sizes (AC-021, AC-022)', () {
+    /// design.md §2: a live chat task with an approval, an ended task with a long result, an attachment
+    /// bubble (two pictures, one file) and three picked attachments in the preview.
+    Future<DesignApp> full(
+      WidgetTester tester, {
+      required Size size,
+      double textScale = 1,
+      bool highContrast = false,
+      bool preview = true,
+    }) async {
+      final files = MemoryAttachmentFileStore();
+      final picker = FakeAttachmentPicker();
+      final store = MemoryConversationStore();
+      final app = await pumpDesign(
+        tester,
+        size: size,
+        textScale: textScale,
+        highContrast: highContrast,
+        store: store,
+        seed: [
+          botLine('라 파스타에 예약 전화를 걸까요? 금요일 7시 2명으로 부탁할게요.', 8),
+          ChatTaskStatus(
+            id: 'e-done',
+            createdAt: ago(7),
+            taskId: 'task-2',
+            targetName: '파스타 하우스',
+          ),
+          UserAttachment(
+            id: 'att-1',
+            createdAt: ago(6),
+            items: const [
+              ChatAttachment(
+                kind: AttachmentKind.image,
+                name: 'IMG_1.jpg',
+                size: 1200000,
+                mime: 'image/jpeg',
+                file: 'att-1-0.jpg',
+              ),
+              ChatAttachment(
+                kind: AttachmentKind.image,
+                name: 'IMG_2.jpg',
+                size: 1200000,
+                mime: 'image/jpeg',
+                file: 'att-1-1.jpg',
+              ),
+              ChatAttachment(
+                kind: AttachmentKind.file,
+                name: '견적서.pdf',
+                size: 3400000,
+                mime: 'application/pdf',
+                file: 'att-1-2.pdf',
+              ),
+            ],
+          ),
+          ChatTaskStatus(
+            id: 'e-live',
+            createdAt: ago(5),
+            taskId: 'task-1',
+            targetName: '라 파스타',
+          ),
+        ],
+        tasks: [
+          CallTask.fromJson({
+            ...shellTaskJson(
+              'task-2',
+              '파스타 하우스',
+              status: 'completed',
+              outcome: successOutcome('금요일 7시 2명으로 예약했어요. ' * 12),
+            ),
+          }),
+          CallTask.fromJson({
+            ...shellTaskJson(
+              'task-1',
+              '라 파스타',
+              approvals: [pendingApproval(seconds: 300)],
+            ),
+          }),
+        ],
+        overrides: [
+          attachmentPickerProvider.overrideWithValue(picker),
+          attachmentFileStoreProvider.overrideWithValue(files),
+        ],
+      );
+      if (preview) {
+        picker.media = AttachmentPicked([
+          picked('A.jpg', 1000),
+          picked('B.jpg', 1000),
+        ]);
+        picker.files = AttachmentPicked([
+          picked(
+            '견적서.pdf',
+            3400000,
+            kind: AttachmentKind.file,
+            mime: 'application/pdf',
+          ),
+        ]);
+        for (final item in ['chat-attach-media', 'chat-attach-file']) {
+          await tester.tap(find.byKey(plus));
+          await settle(tester);
+          await tester.tap(find.byKey(Key(item)));
+          await settle(tester);
+        }
+      }
+      return app;
+    }
+
+    Future<void> guidelines(WidgetTester tester, String reason) async {
+      for (final g in [
+        androidTapTargetGuideline,
+        iOSTapTargetGuideline,
+        labeledTapTargetGuideline,
+        textContrastGuideline,
+      ]) {
+        await expectLater(
+          tester,
+          meetsGuideline(g),
+          reason: '$reason ${g.description}',
+        );
+      }
+    }
+
+    for (final (size, scale) in [
+      (const Size(1456, 839), 1.0),
+      (const Size(390, 844), 1.0),
+      (const Size(360, 640), 2.0),
+    ]) {
+      testWidgets(
+        '$size x$scale: no overflow, guidelines, the slot sits on the input',
+        (tester) async {
+          final handle = tester.ensureSemantics();
+          for (final contrast in [false, true]) {
+            await full(
+              tester,
+              size: size,
+              textScale: scale,
+              highContrast: contrast,
+            );
+            expect(tester.takeException(), isNull);
+            await guidelines(tester, '$size x$scale contrast=$contrast');
+          }
+          final input = tester.getRect(find.byKey(const Key('chat-input')));
+          expect(input.bottom, closeTo(size.height, 1));
+          final slot = tester.getRect(
+            find.byKey(const Key('chat-pending-slot')),
+          );
+          expect((input.top - slot.bottom).abs(), lessThan(1));
+          expect(
+            input.bottom - slot.top,
+            lessThanOrEqualTo(size.height * 0.85 + 0.5),
+          );
+          expect(tester.getRect(find.byType(KolbiChatTopBar)).top, 0);
+          handle.dispose();
+        },
+      );
+    }
+
+    testWidgets('the [+] and connections sheets fit and meet the guidelines', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      for (final (size, scale) in [
+        (const Size(390, 844), 1.0),
+        (const Size(360, 640), 2.0),
+      ]) {
+        await full(tester, size: size, textScale: scale, preview: false);
+        await tester.tap(find.byKey(plus));
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+        await guidelines(tester, 'plus $size');
+        await tester.tap(find.byKey(const Key('chat-attach-connections')));
+        await settle(tester);
+        await tester.tap(find.byKey(const Key('chat-connections-soon')));
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+        await guidelines(tester, 'connections $size');
+      }
+      handle.dispose();
+    });
+
+    testWidgets(
+      '1456 wide: the bar spans the screen, the column is centred, the jump button inside it',
+      (tester) async {
+        await full(tester, size: const Size(1456, 839), preview: false);
+        expect(tester.getSize(find.byType(KolbiChatTopBar)).width, 1456);
+        for (final key in [const Key('chat-input')]) {
+          final r = tester.getRect(find.byKey(key));
+          expect(r.width, lessThanOrEqualTo(720));
+          expect((r.left - (1456 - r.right)).abs(), lessThan(1));
+        }
+        final list = tester.getRect(find.byType(Scrollable).first);
+        expect(list.width, lessThanOrEqualTo(720));
+        expect((list.left - (1456 - list.right)).abs(), lessThan(1));
+        historyPosition(tester).jumpTo(0);
+        await tester.pump();
+        await tester.pump();
+        final jump = find.byKey(const Key('chat-jump'));
+        expect(jump, findsOneWidget);
+        expect(
+          tester.getRect(jump).right,
+          closeTo(list.right - AppSpace.lg, 1),
+        );
+      },
+    );
+
+    testWidgets('reading order: close, history, jump, slot, input', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await full(tester, size: const Size(390, 844), preview: false);
+      historyPosition(tester).jumpTo(0);
+      await tester.pump();
+      await tester.pump();
+      final order = tester.semantics.simulatedAccessibilityTraversal().toList();
+      int at(Finder f) {
+        final node = tester.getSemantics(f.first);
+        final i = order.indexWhere(
+          (n) => identical(n, node) || n.id == node.id,
+        );
+        expect(i, greaterThanOrEqualTo(0), reason: '$f');
+        return i;
+      }
+
+      final close = at(find.byKey(close_));
+      final first = at(find.text('라 파스타에 예약 전화를 걸까요? 금요일 7시 2명으로 부탁할게요.'));
+      final jump = at(find.byKey(const Key('chat-jump')));
+      final slot = at(find.byKey(const Key('chat-approval-detail')));
+      final input = at(find.byKey(field));
+      expect(
+        [close, first, jump, slot, input],
+        orderedEquals(
+          [
+            ...[close, first, jump, slot, input],
+          ]..sort(),
+        ),
+      );
+      handle.dispose();
+    });
+
+    testWidgets(
+      '360x640 x2 with an approval: compact bar; with a 280 keyboard the history keeps 96',
+      (tester) async {
+        await full(
+          tester,
+          size: const Size(360, 640),
+          textScale: 2,
+          preview: false,
+        );
+        final area = tester.getRect(
+          find
+              .ancestor(
+                of: find.byType(KolbiChatTopBar),
+                matching: find.byType(Stack),
+              )
+              .first,
+        );
+        final bar = tester.getRect(find.byType(KolbiChatTopBar));
+        expect(find.byKey(close_).hitTestable(), findsOneWidget);
+        expect(bar.height, lessThanOrEqualTo(56));
+        expect(bar.top >= area.top && bar.bottom <= area.bottom, isTrue);
+        expect(find.byKey(orbKey), findsNothing, reason: 'compact bar');
+        expect(area.height - bar.height, greaterThanOrEqualTo(40));
+
+        await tester.showKeyboard(find.byKey(field));
+        tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+        addTearDown(tester.view.resetViewInsets);
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+        final history = tester.getRect(
+          find
+              .ancestor(
+                of: find.byType(KolbiChatTopBar),
+                matching: find.byType(Stack),
+              )
+              .first,
+        );
+        expect(history.height, greaterThanOrEqualTo(96));
+        final bar2 = tester.getRect(find.byType(KolbiChatTopBar));
+        expect(
+          bar2.top >= history.top && bar2.bottom <= history.bottom,
+          isTrue,
+        );
+        expect(find.byKey(close_).hitTestable(), findsOneWidget);
+        // The pill's row (the input side scrolls within its share when tight, audit 3 S-A).
+        expect(
+          tester.getRect(find.byKey(plus)).bottom,
+          lessThanOrEqualTo(360.5),
+        );
+        expect(
+          tester.getRect(find.byKey(field)).bottom,
+          lessThanOrEqualTo(360.5),
+        );
+        expect(tester.widget<TextField>(find.byKey(field)).maxLines, 2);
+        final approve = find.widgetWithText(FilledButton, '승인');
+        await tester.ensureVisible(approve);
+        await tester.pump();
+        expect(approve.hitTestable(), findsOneWidget);
+      },
+    );
+
+    testWidgets('390x844: the orb is in the bar', (tester) async {
+      await full(tester, size: const Size(390, 844), preview: false);
+      expect(find.byKey(orbKey), findsOneWidget);
+    });
+
+    testWidgets('ten picked at 360x640 x2: one row, no overflow, within 85%', (
+      tester,
+    ) async {
+      final app = await full(
+        tester,
+        size: const Size(360, 640),
+        textScale: 2,
+        preview: false,
+      );
+      expect(app, isNotNull);
+      final picker = ProviderScope.containerOf(
+        tester.element(find.byType(CallMateApp)),
+      ).read(attachmentPickerProvider) as FakeAttachmentPicker;
+      picker.media = AttachmentPicked([
+        for (var i = 0; i < 10; i++) picked('P$i.jpg', 1000),
+      ]);
+      await tester.tap(find.byKey(plus));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('chat-attach-media')));
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      final input = tester.getRect(find.byKey(const Key('chat-input')));
+      final slot = tester.getRect(find.byKey(const Key('chat-pending-slot')));
+      expect(input.bottom - slot.top, lessThanOrEqualTo(640 * 0.85 + 0.5));
     });
   });
 }

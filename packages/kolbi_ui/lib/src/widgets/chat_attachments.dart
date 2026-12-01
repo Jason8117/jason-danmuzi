@@ -178,12 +178,15 @@ class KolbiAttachmentStrip extends StatelessWidget {
             ),
           ),
         ),
-        Text(
-          kAttachmentNotice,
-          maxLines: tight ? 1 : null,
-          overflow: tight ? TextOverflow.ellipsis : null,
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
+        Padding(
+          padding: const EdgeInsets.only(bottom: AppSpace.xs),
+          child: Text(
+            kAttachmentNotice,
+            maxLines: tight ? 1 : null,
+            overflow: tight ? TextOverflow.ellipsis : null,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
           ),
         ),
       ],
