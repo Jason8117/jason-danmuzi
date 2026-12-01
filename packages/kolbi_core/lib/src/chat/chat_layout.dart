@@ -182,6 +182,7 @@ class ChatTaskCard {
     this.resultLabel,
     this.resultTone,
     this.resultText,
+    this.reasonText,
   });
 
   final ChatTaskPhase phase;
@@ -203,6 +204,9 @@ class ChatTaskCard {
   /// The result bubble under the card, or null for none.
   final String? resultText;
 
+  /// Why a failed call failed, under the result label (SPEC-SRV-001 REQ-023); null for none.
+  final String? reasonText;
+
   bool get canRedial => phase == ChatTaskPhase.ended;
 }
 
@@ -222,6 +226,20 @@ String chatElapsedLabel(Duration d) =>
     '${d.inMinutes}:${d.inSeconds.remainder(60).toString().padLeft(2, '0')}';
 
 /// The task card for [task] at [now] (design.md §4.1).
+/// design.md §8.1: the reason line for a `failureCode`; unknown codes read as one sentence, none as null.
+String? failureReasonText(String? code) => switch (code) {
+  null => null,
+  'busy' => '상대가 통화 중이었어요',
+  'no_answer' => '상대가 전화를 받지 않았어요',
+  'rejected' => '상대가 전화를 거절했어요',
+  'dial_failed' => '전화를 걸지 못했어요',
+  'media_failed' => '통화 음성이 연결되지 않았어요',
+  'ai_failed' => '음성 AI 문제로 통화를 마쳤어요',
+  'no_conversation' => '상대가 받았지만 대화가 이어지지 않았어요',
+  'interrupted' => '서버가 다시 시작되어 통화가 멈췄어요',
+  _ => '전화를 마치지 못했어요',
+};
+
 ChatTaskCard chatTaskCardOf(CallTask task, DateTime now) {
   final phase = _phaseOf(task.status);
   String? elapsed;
@@ -257,6 +275,9 @@ ChatTaskCard chatTaskCardOf(CallTask task, DateTime now) {
         ? outcome!.summary
         : task.status == TaskStatus.failed
         ? '${task.targetName} 통화를 마치지 못했어요. [다시 걸기]로 다시 해 볼 수 있어요'
+        : null,
+    reasonText: task.status == TaskStatus.failed
+        ? failureReasonText(task.failureCode)
         : null,
   );
 }

@@ -314,60 +314,69 @@ void main() {
     });
   });
 
-  group(
-    'approvalAmountFor and approvalAmountLabel (AC-019, design.md §3.3)',
-    () {
-      const rows = <(String, int?, String?)>[
-        ('예약금 1만 원 결제가 필요합니다. 진행할까요?', 10000, '1만 원까지만'),
-        ('예약금 3만 원을 결제할까요?', 30000, '3만 원까지만'),
-        ('선결제 30,000원이 필요하대요', 30000, '3만 원까지만'),
-        ('1만5천원 결제해도 될까요?', 15000, '1만 5천 원까지만'),
-        ('1만 5천 원 결제해도 될까요?', 15000, '1만 5천 원까지만'),
-        ('보증금 5000원이 있어요', 5000, '5,000원까지만'),
-        ('5천 원이 추가돼요', 5000, '5,000원까지만'),
-        ('12,345원 결제할까요?', 12345, '12,345원까지만'),
-        ('예약금 ３만 원', 30000, '3만 원까지만'),
-        ('예약금 1만 원이고, 취소하면 1만 원은 돌려받지 못해요', 10000, '1만 원까지만'),
-        ('다음 주 화요일로 바꿀까요?', null, null),
-        ('7시에 2명 가능할까요?', null, null),
-        ('예약금 1만 원과 보증금 2만 원이 필요해요', null, null),
-        ('1만~2만 원 사이예요', null, null),
-        ('1만 원에서 2만 원 사이예요', null, null),
-        ('2만 원 이상 나올 수 있어요', null, null),
-        ('약 3만 원 정도예요', null, null),
-        ('1인당 2만 원이에요', null, null),
-        ('한 사람에 2만 원씩이에요', null, null),
-        ('1.5만 원이에요', null, null),
-        ('삼만 원 결제할까요?', null, null),
-        ('만 원 결제할까요?', null, null),
-        ('1억 5000만 원이에요', null, null),
-        ('50원이 더 나와요', null, null),
-        ('병원 예약을 확정할까요?', null, null),
-        (r'$30 결제할까요?', null, null),
-      ];
-      for (final (question, value, chip) in rows) {
-        test('"$question" → $value', () {
-          final read = approvalAmountFor(question);
-          expect(read, value);
-          expect(read == null ? null : '${approvalAmountLabel(read)}까지만', chip);
-        });
+  // SPEC-SRV-001 REQ-016: the amount now comes only from the server's amountWon; the reading table is gone.
+  group('approvalAmountLabel (AC-019, design.md §3.3)', () {
+    test('labels', () {
+      expect(approvalAmountLabel(30000), '3만 원');
+      expect(approvalAmountLabel(15000), '1만 5천 원');
+      expect(approvalAmountLabel(5000), '5,000원');
+      expect(approvalAmountLabel(12345), '12,345원');
+      expect(approvalAmountLabel(1200000), '120만 원');
+    });
+  });
+
+  // SPEC-SRV-001 AC-017 (OD-1 (B)): money kinds and kinds this app does not know need the button.
+  group('spokenApproveGate needsButton (SRV-001 AC-017)', () {
+    SpokenApproveGate gate(ApprovalKind? kind, {int queueLength = 1}) =>
+        spokenApproveGate(
+          queueLength: queueLength,
+          settled: true,
+          sameAsSeen: true,
+          busy: false,
+          kind: kind,
+        );
+
+    test('payment, fee, contract and unrecognized need the button', () {
+      for (final kind in [
+        ApprovalKind.payment,
+        ApprovalKind.fee,
+        ApprovalKind.contract,
+        ApprovalKind.unrecognized,
+      ]) {
+        expect(gate(kind), SpokenApproveGate.needsButton, reason: kind.name);
       }
+      expect(SpokenApproveGate.needsButton.text, '돈이 걸린 승인은 [승인] 버튼으로 확정해 주세요');
+    });
 
-      test('the table has 26 rows', () => expect(rows.length, 26));
+    test('other kinds and no kind keep the old rule', () {
+      for (final kind in [
+        null,
+        ApprovalKind.other,
+        ApprovalKind.bookingConfirm,
+        ApprovalKind.personalInfo,
+      ]) {
+        expect(gate(kind), SpokenApproveGate.allowed, reason: '$kind');
+      }
+    });
 
-      test('labels', () {
-        expect(approvalAmountLabel(30000), '3만 원');
-        expect(approvalAmountLabel(15000), '1만 5천 원');
-        expect(approvalAmountLabel(5000), '5,000원');
-        expect(approvalAmountLabel(12345), '12,345원');
-        expect(approvalAmountLabel(1200000), '120만 원');
-      });
+    test('a long queue is still tooMany first', () {
+      expect(
+        gate(ApprovalKind.payment, queueLength: 2),
+        SpokenApproveGate.tooMany,
+      );
+    });
 
-      test('more limits: 1만 2000원, 최대, 부터', () {
-        expect(approvalAmountFor('1만 2000원이에요'), 12000);
-        expect(approvalAmountFor('최대 3만 원이에요'), isNull);
-        expect(approvalAmountFor('3만 원부터예요'), isNull);
-      });
-    },
-  );
+    test('needsButton comes before changed, tooSoon and busy', () {
+      expect(
+        spokenApproveGate(
+          queueLength: 1,
+          settled: false,
+          sameAsSeen: false,
+          busy: true,
+          kind: ApprovalKind.fee,
+        ),
+        SpokenApproveGate.needsButton,
+      );
+    });
+  });
 }

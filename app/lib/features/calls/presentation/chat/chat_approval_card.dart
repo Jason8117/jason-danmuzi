@@ -43,7 +43,8 @@ class ChatApprovalCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final light = AppTheme.light();
-    final amount = approvalAmountFor(item.approval.question);
+    // SPEC-SRV-001 REQ-016: only the server-checked amount; the app no longer reads the question.
+    final amount = item.approval.amountWon;
     final label = amount == null ? null : approvalAmountLabel(amount);
     final title = Text(
       '${item.targetName} 통화',

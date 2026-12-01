@@ -232,6 +232,10 @@ PlaceSearchStart? placeSearchStartFor(String requestText, IntakeResult result) {
       : name != null && name.isNotEmpty
       ? PlaceKeywordFrom.name
       : PlaceKeywordFrom.sentence;
+  // SPEC-SRV-001 REQ-010: a newer server's AI path never falls back to the sentence rule; the confirm card opens.
+  if (from == PlaceKeywordFrom.sentence && result.servedPlaceQuerySource) {
+    return null;
+  }
   final keyword = switch (from) {
     PlaceKeywordFrom.served => served!,
     PlaceKeywordFrom.name => _words(name!).where((w) => !_isNear(w)).join(' '),
@@ -241,7 +245,9 @@ PlaceSearchStart? placeSearchStartFor(String requestText, IntakeResult result) {
     draft: result.draft,
     requestText: requestText,
     keyword: _cap(keyword),
-    nearby: _nearby(words),
+    nearby: result.nearby ?? _nearby(words),
     keywordFrom: from,
+    targetKind: result.targetKind,
+    scheduled: result.scheduled,
   );
 }

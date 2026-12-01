@@ -3,7 +3,11 @@ import 'dart:async';
 import 'package:kolbi_core/kolbi_core.dart';
 
 /// One request the fake received.
-typedef PlaceSearchCall = ({String query, ({double lat, double lng})? near});
+typedef PlaceSearchCall = ({
+  String query,
+  ({double lat, double lng})? near,
+  bool judgeFirst,
+});
 
 /// The acceptance.md "kakaoFour" answer: two callable places, one without a number, one emergency number.
 const kakaoFour = PlaceSearchResult(
@@ -69,8 +73,9 @@ class FakePlacesRepository extends PlacesRepository {
   Future<PlaceSearchResult> search(
     String query, {
     ({double lat, double lng})? near,
+    bool judgeFirst = false,
   }) async {
-    searchCalls.add((query: query, near: near));
+    searchCalls.add((query: query, near: near, judgeFirst: judgeFirst));
     if (error case final error?) throw error;
     await hold?.future;
     return result;

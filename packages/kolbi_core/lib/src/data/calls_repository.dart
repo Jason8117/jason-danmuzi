@@ -28,7 +28,8 @@ class CallsRepository {
 
   final ApiClient _api;
 
-  CallTask _task(dynamic json) => CallTask.fromJson(json as Map<String, dynamic>);
+  CallTask _task(dynamic json) =>
+      CallTask.fromJson(json as Map<String, dynamic>);
 
   Future<ServerInfo> serverInfo() async =>
       ServerInfo.fromJson(await _api.get('/v1/config') as Map<String, dynamic>);
@@ -38,21 +39,30 @@ class CallsRepository {
     return (json['tasks'] as List<dynamic>).map(_task).toList();
   }
 
-  Future<CallTask> create(NewCallRequest request) async => _task(await _api.post('/v1/tasks', request.toJson()));
+  /// The key goes in the `Idempotency-Key` header only when the request has one (SPEC-SRV-001 REQ-005).
+  Future<CallTask> create(NewCallRequest request) async => _task(
+    await _api.post('/v1/tasks', request.toJson(), {
+      if (request.idempotencyKey != null)
+        'Idempotency-Key': request.idempotencyKey!,
+    }),
+  );
 
   /// SPEC-INTAKE-001: a plan-card draft for a one-line request. Creates no task. An older server answers 404;
   /// callers tell that apart by `ApiException.statusCode`, because its body carries no error code of ours.
-  Future<IntakeResult> intake(String text, CallLanguage language) async => IntakeResult.fromJson(
-        await _api.post('/v1/intake', {'text': text, 'language': language.name}) as Map<String, dynamic>,
+  Future<IntakeResult> intake(String text, CallLanguage language) async =>
+      IntakeResult.fromJson(
+        await _api.post('/v1/intake', {'text': text, 'language': language.name})
+            as Map<String, dynamic>,
       );
 
   Future<CallTask> approvePlan(String id, {String? openingLine}) async => _task(
-        await _api.post('/v1/tasks/$id/approve-plan', {
-          if (openingLine != null) 'plan': {'openingLine': openingLine},
-        }),
-      );
+    await _api.post('/v1/tasks/$id/approve-plan', {
+      if (openingLine != null) 'plan': {'openingLine': openingLine},
+    }),
+  );
 
-  Future<CallTask> cancel(String id) async => _task(await _api.post('/v1/tasks/$id/cancel'));
+  Future<CallTask> cancel(String id) async =>
+      _task(await _api.post('/v1/tasks/$id/cancel'));
 
   Future<CallTask> decide(
     String taskId,
@@ -71,14 +81,19 @@ class CallsRepository {
 
   Future<void> delete(String id) => _api.delete('/v1/tasks/$id');
 
-  LiveConnection openLiveChannel() => LiveChannel(_api.webSocketUri('/v1/stream'));
+  LiveConnection openLiveChannel() =>
+      LiveChannel(_api.webSocketUri('/v1/stream'));
 
   static CallsEvent? parseEvent(Map<String, dynamic> json) {
     return switch (json['type']) {
       'snapshot' => TasksSnapshot(
-          (json['tasks'] as List<dynamic>).map((e) => CallTask.fromJson(e as Map<String, dynamic>)).toList(),
-        ),
-      'task.updated' => TaskUpdated(CallTask.fromJson(json['task'] as Map<String, dynamic>)),
+        (json['tasks'] as List<dynamic>)
+            .map((e) => CallTask.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      ),
+      'task.updated' => TaskUpdated(
+        CallTask.fromJson(json['task'] as Map<String, dynamic>),
+      ),
       'task.deleted' => TaskDeleted(json['taskId'] as String),
       _ => null,
     };
