@@ -4,6 +4,10 @@
 
 개정: 2026-11-26 디자인 검토 반영(`docs/planning/06_DESIGN_DECISIONS.md`). 3탭 → 5칸 셸, Midnight Indigo 토큰, SPEC-ASSIST-001 추가(SPEC 6개 → 7개), 공통 결정 D-13~D-15.
 
+개정: 2026-11-30 소유자 승인 로드맵 반영. 근거는 서버 고도화 검토(https://claude.ai/artifact/522dxUT2pAjvQsNTRjufif)와 AI 비서 대행 기능 검토(https://claude.ai/artifact/Pfk2gw4uGjKBgpmrW7R8bc). §2에 CHAT-005와 계획 SPEC 11개, 정한 실행 순서, HUB·SDK의 자리를 적었다. §5의 참조를 12 §2.8로 고치고 계획에 들어온 항목을 뺐다.
+
+개정: 2026-12-01 소유자 AI 우선 원칙. 원문: "AI 모델(Open AI, Claude, Google 등)을 사용하여 필요한 task 수행(의도확인, 엔티티 추출, 이미지/사진 확인 등)하고 최대한 AI가 잘하는 건 AI 모델을 사용하여 서비스 구성. 불필요한 복잡한 기능을 직접 구현하는 건 지양할 것", "기존 구현된 기능도 AI 모델로 대체 가능한 건 대체할 것". 이미 구현한 직접 규칙(명령 낱말표, 금액 읽기, 승인 문장 뜻 가르기, 자동 고르기 관련성 규칙, 반복 알림 규칙, 문장 규칙 장소 검색어, 규칙 해석기)은 SRV-001·SRV-002에서 AI 결과로 바꾸고 지운다. 안전·개인 정보·돈 관문(가리기, 승인 등급과 돈 확인, 카운트다운, 단일 통화 관문)은 결정적으로 둔다. 표와 대체 경로는 12 §1.2, 제품 원칙 P-9.
+
 관련 문서:
 
 - 제품 기획서: `docs/product/10_PRODUCT_PLAN.md`
@@ -48,9 +52,21 @@ SPEC-MODULE-001 ──► SPEC-DESIGN-001 ──► SPEC-SHELL-001 ──► SPE
 | 6.7 | SPEC-CHAT-004 대화 기록 기기 저장(지우기·보존 기간·계정 확장 자리) | completed(0.1.5, 2026-11-30, sync 감사 1차 PASS-with-debt) | High | SPEC-CHAT-001 | spec·plan·acceptance·progress | M(서버·의존 변경 없음, 18개 파일) |
 | 6.8 | SPEC-CHAT-002 대화 중심 비서 2단계(통화 중 진행과 승인을 대화 안에서) | completed(0.1.6, 2026-11-30, sync 감사 1차 PASS-with-debt) | High | SPEC-CHAT-001, SPEC-CHAT-004 | spec·plan·acceptance·design·research·progress | L(서버·의존·`kolbi_ui` 변경 없음, 28개 파일 = 계획 27 + 웹 검토의 `assistant_test.dart`) |
 | 6.9 | SPEC-CHAT-005 대화 화면 디자인(참고 화면 기준의 대화와 업무 카드, [+] 첨부·연결 시트) | implemented(0.1.6, 2026-12-01, sync 감사 대기) | High | SPEC-CHAT-002(순서: CHAT-002 다음, SRV-001·SCHED-001·INTG-001·CHAT-003보다 앞) | spec·plan·acceptance·design·research·progress | L(서버 변경 없음, 새 의존 셋 `image_picker`·`file_picker`·`path_provider`, 40개 파일 = 새 16 + 고침 24(계획 41에서 칩 찾기 대신 구조화 개체 구간, `chat_approval.dart` 고치지 않음), 바뀌는 기존 시험 네 파일 여섯 곳 + 경계 시험 더하기) |
-| — | SPEC-INTG-001 연결 서비스(기기 연락처·캘린더·메일·위치·지도, Google OAuth로 캘린더·Gmail·지도) | 예정(문서 없음, 2026-11-30 소유자 요청에서 생김) | — | SPEC-SCHED-001(순서: SCHED-001 다음. 연락처는 SCHED-001에서 먼저 열고, 나머지를 이 SPEC에서. CHAT-003과 같은 때 또는 그 앞) | — | — |
-| — | SPEC-SRV-002 첨부의 서버 올림·보관과 AI 읽기(그림·문서를 부탁 해석과 통화에 씀) | 예정(문서 없음, 2026-11-30) | — | SPEC-CHAT-005(나머지 앞뒤는 그 SPEC 계획 때 정함) | — | — |
-| — | SPEC-CHAT-003 대화 중심 비서 3단계(결과·후속·알림, 대화를 첫 화면으로) | 요약(0.0.2, §4.6) | High | SPEC-CHAT-002 | spec(요약) | L |
+| 예정 | SPEC-SRV-001 서버 고도화 1단계 | 계획 전(12 §2.10) | — | SPEC-CHAT-002 | 12 §2.10 | — |
+| 예정 | SPEC-SCHED-001 예약 전화와 사람 상대(연락처) | 계획 전(12 §2.11) | — | SPEC-SRV-001 | 12 §2.11 | — |
+| 예정 | SPEC-INTG-001 연결 서비스 | 계획 전(12 §2.12) | — | SPEC-SRV-001(실행은 SCHED-001 다음) | 12 §2.12 | — |
+| — | SPEC-CHAT-003 대화 중심 비서 3단계(결과·후속·알림, 대화를 첫 화면으로) | 요약(0.0.2, §4.6) | High | SPEC-CHAT-002(실행은 INTG-001 다음) | spec(요약) | L |
+| 예정 | SPEC-SRV-002 대화형 해석·통화 중 지시·첨부 읽기 | 계획 전(12 §2.14) | — | SPEC-SRV-001, SPEC-CHAT-003 | 12 §2.14 | — |
+| 예정 | SPEC-AGENT-001 작업 실행 기반(작업 모델, 승인 등급 R0~R3, 행동 기록) | 계획 전(12 §2.15) | — | SPEC-SRV-002 | 12 §2.15 | — |
+| 예정 | SPEC-WEB-001 웹 알아보기(서버 원격 브라우저, 공개 페이지 R0) | 계획 전(12 §2.16) | — | SPEC-AGENT-001 | 12 §2.16 | — |
+| 예정 | SPEC-MSG-001 문자와 메일(R1~R2) | 계획 전(12 §2.17) | — | SPEC-AGENT-001, SPEC-INTG-001 | 12 §2.17 | — |
+| 예정 | SPEC-WEB-002 로그인한 웹 작업(기기 안 브라우저, R1~R3) | 계획 전(12 §2.18) | — | SPEC-AGENT-001, SPEC-WEB-001 | 12 §2.18 | — |
+| 예정 | SPEC-ROUTINE-002 자동 출석 파일럿(G마켓, 법률 검토·동의 조건) | 계획 전(12 §2.19) | — | SPEC-WEB-001, SPEC-ROUTINE-001(실행은 WEB-002 다음) | 12 §2.19 | — |
+| 예정 | SPEC-DOC-001 문서 | 계획 전(12 §2.20) | — | SPEC-AGENT-001 | 12 §2.20 | — |
+
+**실행 순서(2026-11-30 소유자 결정).** CHAT-002 → CHAT-005 → SRV-001 → SCHED-001 → INTG-001 → CHAT-003 → SRV-002 → AGENT-001 → WEB-001 → MSG-001 → WEB-002 → ROUTINE-002 → DOC-001 → HUB-001 → SDK-001. 위 표는 6.5차부터 끼운 행이 아래에 붙어 있어 행 순서가 실행 순서와 다르다. 실행 순서는 이 줄과 12 §1 표의 행 순서를 따른다.
+
+HUB-001·SDK-001은 소유자가 정한 순서에 들어 있지 않다. 12 §1 표에서 두 SPEC은 CHAT-003 뒤에 있었으므로 그 자리를 지키되, CHAT-003과 SRV-002 사이에 끼우면 정한 순서가 끊기므로 DOC-001 뒤에 둔다. 차수 번호 7·8은 그대로 쓴다. 두 SPEC은 SHELL·PLACE·MODULE에만 기대므로 소유자가 앞당기기로 하면 순서만 바꾸면 된다.
 
 순서 이유는 `docs/product/12_IMPLEMENTATION_PLAN.md` §1.1. 5~8차 SPEC은 앞 SPEC이 끝난 뒤 이 문서의 요약을 바탕으로 전체 문서를 쓴다.
 
@@ -118,4 +134,4 @@ SPEC-AUTOPILOT-001 웹 검토(2026-11-29)에서 소유자가 정한 방향이다
 
 ## 5. 에픽 밖(후속)
 
-Phase 0 상용 기반(계정·로그인, 사용자별 저장소·다중 인스턴스, 서버 상태 이름 전환, 푸시, 법률 고지, 개발용 설정 숨김), Phase 1 나머지(앱 밖 승인 알림·잠금 화면, 금액 상한, 기기 캘린더, 지도 딥링크, 연락처), 허브 실연결, Phase 2 이후 기능, 앱 패키지 이름 변경. 목록과 막고 있는 결정은 `docs/product/12_IMPLEMENTATION_PLAN.md` §2.7.
+Phase 0 상용 기반(계정·로그인, 사용자별 저장소·다중 인스턴스, 서버 상태 이름 전환, 푸시, 법률 고지, 개발용 설정 숨김), Phase 1 나머지(앱 밖 승인 알림·잠금 화면, 수신 거부·AI 거절 대응), 지출 한도 위임, 허브 실연결, Phase 2 이후 기능(기억, 구독·요금 정리, 업무 도구 연결 등), 자동 출석 확대, 서버 검토에서 미루거나 하지 않기로 한 것, 앱 패키지 이름 변경. 기기 캘린더·지도 딥링크·연락처·웹 작업·메일 연동은 2026-11-30에 §2의 계획 SPEC으로 들어왔다. 목록과 막고 있는 결정은 `docs/product/12_IMPLEMENTATION_PLAN.md` §2.8.
