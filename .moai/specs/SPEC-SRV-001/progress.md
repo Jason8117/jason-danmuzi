@@ -233,7 +233,7 @@ owner_checks_pending: [KAT answered/in-progress events, KAT media socket timing,
 sync_complete_at: 2026-12-02
 sync_commit_sha: c8e02ba
 sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
-sync_audit: pending
+sync_audit: "audit-1 PASS-with-debt 0.887, S1·N1·N2·N4 fixed"   # .moai/reports/sync-audit/SPEC-SRV-001-audit-1.md, 고침 c638e8b
 spec_version: 0.1.4
 run_start_sha: 3e75e5c   # 코드 기준선(main, CHAT-005 completed). 계획 커밋은 0aa208f까지
 run_commit_sha: 3d60b6c   # 웹 검토 수정 기록(문서만). 코드는 a0db2fb에서 끝남. 이 sync 커밋 직전 HEAD
@@ -302,6 +302,27 @@ handoff:
 owner_checks_pending: ["실제 통화(KAT)의 answered/in-progress 알림과 미디어 소켓 시점", "KAT Idempotency-Key 중복 차단", "받지 않은 통화의 터널 문장", "--live 평가(callAt 오탐, 작업별 기본 모델)"]
 docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,dependencies,data-flow,entry-points}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", "docs/product/11_ARCHITECTURE.md", "docs/product/12_IMPLEMENTATION_PLAN.md", "README.md"]
 ```
+
+### sync 감사 1차 후속 (2026-12-02)
+
+감사 1차(`SPEC-SRV-001-audit-1.md`, PASS-with-debt 0.887, M# 0건)의 S1·N1·N2·N4를 PR 전에 고쳤다. 코드 커밋은 `c638e8b`(`fix(SPEC-SRV-001): honour the call-time signal on every auto-start path; tighten the 원 boundary`).
+
+- **S1 (걸 시각 신호를 기능 목록과 상관없이 따름)**: 원인은 `assistant_screen.dart`의 `_intake`가 사람 분기와 걸 시각 분기를 함께 `targetAware`(`/v1/config`에 `intake_target`이 있음)로 묶은 것. AI 해석이면 `server`가 null이라 `currentServerInfo`만 보는데, 설정을 아직 못 읽었거나 실패했거나 기능 목록에 `intake_target`이 없으면 걸 시각 분기를 건너뛰고 `autoDialReady`(걸 시각을 보지 않음)로 카운트다운이 열렸다. 고침: `_targetBranch`를 늘 부르고 `targetAware`는 사람 분기에만 쓴다. 옛 서버는 `callAt`·`callAtRequested`를 보내지 않으므로 이 신호 자체가 새 서버의 증거다. 장소 카드 쪽(`place_candidates_card.dart`의 자동 고르기와 직접 고른 장소)은 이미 `PlaceSearchStart.scheduled`(= `result.scheduled`)만 보아 기능 목록과 상관없이 막고 있었고, 이제 그 앞에 안내 줄도 나온다. 확인 카드의 "시작" 명령(사용자가 직접 누름)은 자동 시작이 아니라 그대로 둠.
+  - 시험(`app/test/srv_features_test.dart`): 서버 정보 모름(`/v1/config` 실패)·`features {}`·`features {idempotency}` 셋 × `callAt`+`callAtRequested`·`callAtRequested`만 둘 = 여섯 경우에서 10초 뒤 카운트다운 0, 시작 요청 0, 안내 줄 1, 확인 카드. `intake_target` 없는 장소 부탁 + `callAtRequested`: 안내 줄, 자동 고르기 없음, 직접 고른 장소는 확인 카드, 시작 요청 0. 시험 도구 `HoldingCallsRepository`에 `serverInfoError`를 더함(`app/test/chat_test.dart`).
+  - RED: `.moai/state/verify/SPEC-SRV-001/red/audit1-s1-app.txt`(두 시험 모두 안내 줄 `Expected: <1> Actual: <0>`로 실패).
+- **N1 (`원` 경계)**: 원인은 공백을 뺀 글에서 "꼴 바로 뒤가 `원`"만 본 것이라 "2 원하시면"이 "2원하시면"이 되어 2를 원 단위 금액으로 읽음. 고침(`server/src/domain/approvalDetails.ts`): 공백을 빼기 전 원문에서 `원` 다음 글자를 보아, 끝·공백·한글 아닌 글자이거나 붙는 조사·셈 낱말(`을`·`를`·`이`·`은`·`는`·`의`·`에`·`으로`·`로`·`까지`·`만`·`씩`·`도`·`과`·`와`·`부터`·`권`·`어치`·`짜리`·`입니다`·`인데`·`정도`)일 때만 단위로 인정. 영어 `won`도 뒤에 영문자가 오면 거절("wonderful"). 기존 경계 22행은 그대로 통과하고, 인정 7행("1만 원 결제", "원어치", "원권", "원씩", "원입니다", "원까지", "원.")과 거절 5행("2 원하시면", "2 원하시나요", "3 원해요", "2원한다면", "10 wonderful")을 더함. RED: `red/audit1-n1-server.txt`(거절 5행 실패).
+  - design.md §4.3의 경계 규칙 (2)는 "꼴 바로 뒤가 `원`"이라고만 적었다. 이번 고침은 그 안에서 더 좁히는(놓치는 쪽, 안전) 것이라 SPEC 본문(design·acceptance)은 바꾸지 않고 여기에만 기록한다. 붙여 쓴 "1만원결제"처럼 목록 밖 낱말이 바로 붙으면 이제 금액 칩이 생기지 않는다(놓치는 쪽).
+- **N2 (금액 상한 표현)**: SPEC REQ-015는 "1 이상 1억 미만", 코드는 `amount < MAX_AMOUNT`. 문서를 코드에 맞춤: `docs/product/11_ARCHITECTURE.md` §4.6 "1억 원 미만", `.moai/project/structure.md` "1억 미만".
+- **N3 (받은 뒤·미디어 전의 AI 계획을 버림)**: 고치지 않음. 지시문을 보낸 뒤 바꾸는 일이 없어 안전한 쪽이고 AC-008 범위 밖. KAT 미디어 시점(알려진 한계)과 함께 볼 일로 남김.
+- **N4 (버튼만 범위)**: 11 §4.6에 "앱이 모르는 승인 종류도" 말·글 승인을 받지 않고 버튼으로만 결정한다고 더함(코드 `ApprovalKind.needsButton`의 `unrecognized`, AC-017).
+
+측정(`.moai/state/verify/SPEC-SRV-001/audit1-fix/`, 고침 뒤 작업 트리):
+
+- `npm --prefix server test` → `Test Files  37 passed (37)`, `Tests  660 passed (660)`, exit 0 (648 + 12행)
+- `cd server && npx tsc --noEmit` → exit 0
+- `cd app && flutter test` → `00:44 +460: All tests passed!`, exit 0 (458 + 2)
+- `cd app && flutter analyze` → `1 issue found.` 기존 info `test/support/fakes.dart:67:5 use_null_aware_elements`뿐, 새 문제 0 (exit 1은 기준선과 같음)
+- `cd packages/kolbi_core && dart test` → `00:01 +320: All tests passed!`, exit 0
 
 ## §F Phase 4 Mode Selection
 

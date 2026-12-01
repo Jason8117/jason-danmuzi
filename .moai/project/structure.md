@@ -50,7 +50,7 @@
 | `domain/approvalComment.ts` | 승인 코멘트 정제(제어 문자·줄바꿈 제거)와 카드·주민번호 모양 숫자열 가리기(`sanitizeApprovalComment`, `SENSITIVE_PLACEHOLDER` = `[민감정보 삭제]`). SPEC-APPROVAL-001 |
 | `domain/placeQuery.ts` | 접수 응답 `placeQuery`의 결정적 규칙 `placeQueryFor(text, targetName)`(시간 낱말·사람 조사·인용 어미·동행 표현·관형형 동사를 건너뜀, `근처`·`주변` 빼기)와 두뇌 값 정리 `cleanPlaceQuery`(번호 지움, 30자). 예시 표는 앱 `kolbi_core` 대체 규칙과 같다(SPEC-PLACE-001 0.2.0 `design.md` D6·D10) |
 | `domain/idempotency.ts` | `Idempotency-Key` 꼴 검사, 본문 지문(키 정렬 JSON의 SHA-256), 24시간 창, `goal` 끝 조건 꼬리 떼기(SPEC-SRV-001) |
-| `domain/approvalDetails.ts` | 승인 도구 인자 `kind`·`amountWon`·`options`를 필드마다 따로 검사(금액은 질문 글에 보일 때만, 1억 이하, 선택지 3개·30자)(SPEC-SRV-001) |
+| `domain/approvalDetails.ts` | 승인 도구 인자 `kind`·`amountWon`·`options`를 필드마다 따로 검사(금액은 질문 글에 원 단위로 보일 때만, 1억 미만, 선택지 3개·30자)(SPEC-SRV-001) |
 | `domain/entities.ts` | 개체 구간 `EntitySpan`: 전화번호는 규칙(`phoneSpans`), 시각·금액은 모델이 말한 낱말의 위치 찾기(`locateMentions`, `entitySpans`)(SPEC-SRV-001) |
 | `domain/seoulTime.ts` | 서울 시각 ISO·`# Today` 줄·쓸 수 있는 `callAt` 판정(`usableCallAt`)(SPEC-SRV-001) |
 | `domain/intake.ts` | 한 줄 부탁의 번호 후보 찾기·가리기(`findPhoneNumberInText`, `maskPhoneNumbers`, `PHONE_PLACEHOLDER` = `[전화번호]`), 이름 정규화, 통화 기록에서 이름·번호 찾기(`answeredHistory`, `findKnownName`, `findHistoryNumber`). SPEC-INTAKE-001 |
