@@ -632,6 +632,43 @@ void main() {
       },
     );
 
+    // Sync audit 1 S2 (REQ-013): [승인하러 가기] highlights the slot card once; the highlight clears.
+    BoxBorder? highlight(WidgetTester tester) =>
+        (tester
+                    .widget<AnimatedContainer>(
+                      find.byKey(const Key('chat-approval-highlight')),
+                    )
+                    .foregroundDecoration
+                as BoxDecoration?)
+            ?.border;
+
+    for (final reduce in [false, true]) {
+      testWidgets(
+        '[승인하러 가기] highlights the slot card once (reduce motion: $reduce)',
+        (tester) async {
+          await twoApprovals(tester);
+          if (reduce) {
+            tester.platformDispatcher.accessibilityFeaturesTestValue =
+                const FakeAccessibilityFeatures(disableAnimations: true);
+            await tester.pump();
+          }
+          expect(highlight(tester), isNull);
+          await tapAndSettle(
+            tester,
+            find.byKey(const Key('chat-task-approval-task-2')),
+          );
+          expect(highlight(tester), isNotNull);
+          final frame = tester.widget<AnimatedContainer>(
+            find.byKey(const Key('chat-approval-highlight')),
+          );
+          expect(frame.duration, reduce ? Duration.zero : isNot(Duration.zero));
+          await tester.pump(const Duration(seconds: 2));
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(highlight(tester), isNull);
+        },
+      );
+    }
+
     testWidgets(
       'the header of the slot card brings an off-screen card into view',
       (tester) async {

@@ -167,6 +167,20 @@ void main() {
       expect(StoredChatEntry.fromJson(stored([raw(size: -1)])), isNull);
       expect(StoredChatEntry.fromJson(stored([raw(size: 1.5)])), isNull);
     });
+    // Sync audit 1 N5: a file must belong to its entry (the ID and a dash), or the whole entry goes.
+    test('17b: a file of another entry drops the entry', () {
+      for (final file in ['c-2-0-0.jpg', 'c-1-00.jpg', 'c-1-0.jpg', 'x.jpg']) {
+        expect(
+          StoredChatEntry.fromJson(stored([raw(), raw(file: file)])),
+          isNull,
+          reason: file,
+        );
+      }
+      expect(
+        StoredChatEntry.fromJson(stored([raw(), raw(file: 'c-1-0-1.pdf')])),
+        isA<UserAttachment>(),
+      );
+    });
     test(
       '18-20: the writer names files from the entry ID; they pass the reader',
       () {

@@ -133,8 +133,21 @@ class ChatApprovalLink {
   /// SPEC-CHAT-005 design.md §4.5: the slot's approval card wraps itself in a focus node with this node.
   final focusNode = FocusNode(debugLabel: 'chat-approval');
 
-  /// [승인하러 가기]: the keyboard focus moves to the slot's approval card (never to its buttons).
-  void highlight() => focusNode.requestFocus();
+  /// REQ-013: counts the [승인하러 가기] presses; the slot card highlights itself once per change.
+  final highlights = ValueNotifier<int>(0);
+
+  /// [승인하러 가기]: the keyboard focus moves to the slot's approval card (never to its buttons) and the card
+  /// is highlighted once.
+  void highlight() {
+    highlights.value++;
+    focusNode.requestFocus();
+  }
+
+  /// The owner (the assistant screen) releases the focus node and the counter (sync audit 1 N1).
+  void dispose() {
+    focusNode.dispose();
+    highlights.dispose();
+  }
 
   void attach(ChatApprovalTarget target) => _target = target;
 

@@ -561,6 +561,9 @@ class ChatHistoryItem extends StatefulWidget {
 class _ChatHistoryItemState extends State<ChatHistoryItem> {
   bool _hover = false;
 
+  /// REQ-008: the row (or its ⋯ button) has the keyboard focus, so keyboard users reach the menu too.
+  bool _focused = false;
+
   Future<void> _open() async {
     final copy = widget.copyText;
     final action = await showChatEntryMenu(context, canCopy: copy != null);
@@ -594,28 +597,31 @@ class _ChatHistoryItemState extends State<ChatHistoryItem> {
         const CustomSemanticsAction(label: chatDeleteEntryLabel): () =>
             widget.onDelete(widget.entry),
       },
-      // The screen reader uses the custom actions instead of the long press.
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          excludeFromSemantics: true,
-          onLongPress: _open,
-          child: Stack(
-            children: [
-              body,
-              if (_hover)
-                Positioned(
-                  top: 0,
-                  right: 0,
-                  child: _HoverMenuButton(
-                    key: Key('chat-entry-menu-${widget.entry.id}'),
-                    tooltip: '메시지 메뉴',
-                    onPressed: _open,
+      // The screen reader uses the custom actions instead of the long press; Tab stops on the row and shows ⋯.
+      child: Focus(
+        onFocusChange: (focused) => setState(() => _focused = focused),
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hover = true),
+          onExit: (_) => setState(() => _hover = false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onLongPress: _open,
+            child: Stack(
+              children: [
+                body,
+                if (_hover || _focused)
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    child: _HoverMenuButton(
+                      key: Key('chat-entry-menu-${widget.entry.id}'),
+                      tooltip: '메시지 메뉴',
+                      onPressed: _open,
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -644,6 +650,9 @@ class ChatDayHeader extends StatefulWidget {
 class _ChatDayHeaderState extends State<ChatDayHeader> {
   bool _hover = false;
 
+  /// REQ-008: the header (or its ⋯ button) has the keyboard focus.
+  bool _focused = false;
+
   DateTime get day => widget.day;
 
   String get _id =>
@@ -663,36 +672,39 @@ class _ChatDayHeaderState extends State<ChatDayHeader> {
         const CustomSemanticsAction(label: chatDeleteDayLabel): () =>
             widget.onDelete(day),
       },
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          excludeFromSemantics: true,
-          onLongPress: _open,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: kMinTapTarget),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpace.sm),
-                  child: Text(
-                    chatDayLabel(day, widget.now),
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.labelLarge,
-                  ),
-                ),
-                if (_hover)
-                  Positioned(
-                    right: 0,
-                    child: _HoverMenuButton(
-                      key: Key('chat-day-menu-$_id'),
-                      tooltip: '날짜 메뉴',
-                      onPressed: _open,
+      child: Focus(
+        onFocusChange: (focused) => setState(() => _focused = focused),
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hover = true),
+          onExit: (_) => setState(() => _hover = false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onLongPress: _open,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: kMinTapTarget),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpace.sm),
+                    child: Text(
+                      chatDayLabel(day, widget.now),
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.labelLarge,
                     ),
                   ),
-              ],
+                  if (_hover || _focused)
+                    Positioned(
+                      right: 0,
+                      child: _HoverMenuButton(
+                        key: Key('chat-day-menu-$_id'),
+                        tooltip: '날짜 메뉴',
+                        onPressed: _open,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

@@ -402,6 +402,51 @@ void main() {
         expect(a.files.files, hasLength(1));
       },
     );
+
+    // Sync audit 1 S1: the send stays locked while the copy waits, so the words go to intake once, after the
+    // attachment bubble.
+    testWidgets(
+      'a second tap or Enter while the copy waits sends nothing more; attachment first',
+      (tester) async {
+        final a = await pumpAttach(tester);
+        final hold = Completer<void>();
+        a.files.holdCopies = hold;
+        a.picker.media = AttachmentPicked([picked('A.jpg', 10)]);
+        await pick(tester, 'chat-attach-media');
+        await tester.enterText(
+          find.byKey(const Key('home-intake-field')),
+          '내일 예약해 줘',
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('home-intake-send')));
+        await tester.pump();
+        expect(
+          tester
+              .widget<IconButton>(find.byKey(const Key('home-intake-send')))
+              .onPressed,
+          isNull,
+        );
+        await tester.tap(
+          find.byKey(const Key('home-intake-send')),
+          warnIfMissed: false,
+        );
+        await tester.pump();
+        await tester.showKeyboard(find.byKey(const Key('home-intake-field')));
+        await tester.testTextInput.receiveAction(TextInputAction.send);
+        await tester.pump();
+        expect(a.app.calls.intakeCalls, isEmpty);
+        hold.complete();
+        await settle(tester);
+        expect(a.app.calls.intakeCalls, ['내일 예약해 줘']);
+        final kinds = [for (final e in a.app.store.entries) e.kind];
+        expect(kinds.where((k) => k == 'userSaid'), hasLength(1));
+        expect(kinds.where((k) => k == 'userAttachment'), hasLength(1));
+        expect(
+          kinds.indexOf('userAttachment'),
+          lessThan(kinds.indexOf('userSaid')),
+        );
+      },
+    );
   });
 
   group('sweeps racing sends (AC-024 (12))', () {

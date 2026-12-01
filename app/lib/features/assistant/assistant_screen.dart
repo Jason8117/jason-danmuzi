@@ -98,7 +98,11 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   final _seenOpenTasks = <String>{};
   final _announcedEnds = <String>{};
 
-  bool get _canSend => !_sending && _input.text.trim().length >= 2;
+  bool get _canSend =>
+      !_sending && !_attaching && _input.text.trim().length >= 2;
+
+  /// Sync audit 1 S1: attachments of a send are being copied; the send stays locked until the words left.
+  bool _attaching = false;
 
   /// SPEC-CHAT-005 REQ-024: attachments picked and not sent yet (screen only; dropped on close).
   final _picked = <PickedAttachment>[];
@@ -466,6 +470,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     _input.dispose();
+    _approvalLink.dispose();
     super.dispose();
   }
 
@@ -546,6 +551,11 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   // @MX:SPEC: SPEC-INTAKE-001 REQ-017, SPEC-CHAT-001 REQ-004
   Future<void> _submit(String text) async {
     final spoken = !_controller.value.isText;
+    // Sync audit 1 S1: a sentence finished while a send copies its attachments waits in the input.
+    if (_attaching) {
+      _finish(spoken: spoken, restore: text);
+      return;
+    }
     // SPEC-CHAT-002 REQ-005 .. REQ-007: an approval card in the slot comes first, before the user line.
     final queue = ref.read(chatApprovalQueueProvider);
     if (queue.firstOrNull case final head?) {
@@ -834,16 +844,25 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   }
 
   /// The end button: attachments first (to this device only), then the words on their usual path.
+  /// The send stays locked (end button, Enter, a finished dictation) until the attachment entry is stored and
+  /// the words started on their way, so the words go once and after the bubble (REQ-024, sync audit 1 S1).
   Future<void> _send() async {
+    if (_attaching || _sending) return;
     final text = _input.text.trim();
     final picked = List.of(_picked);
     if (picked.isNotEmpty) {
       setState(() {
+        _attaching = true;
         _picked.clear();
         _attachNotice = null;
       });
-      await _chat.addAttachments(picked);
+      try {
+        await _chat.addAttachments(picked);
+      } finally {
+        _attaching = false;
+      }
       if (!mounted) return;
+      setState(() {});
     }
     if (text.length >= 2 && !_sending) _submit(text);
   }
@@ -1083,9 +1102,11 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
           if (state.phase == AssistantPhase.settingsNeeded)
             MicSettingsNotice(onOpenSettings: _controller.openSettings),
         ],
-        sending: _sending,
+        sending: _sending || _attaching,
         onChanged: _inputChanged,
-        onSend: _canSend || (_picked.isNotEmpty && !_sending) ? _send : null,
+        onSend: _canSend || (_picked.isNotEmpty && !_sending && !_attaching)
+            ? _send
+            : null,
         onMic: _mic,
         hasAttachments: _picked.isNotEmpty,
         above: _picked.isEmpty

@@ -89,6 +89,8 @@ sealed class StoredChatEntry extends ChatEntry {
         if (items is! List || items.isEmpty) return null;
         final read = items.map(ChatAttachment.fromJson).toList();
         if (read.any((i) => i == null)) return null;
+        // Sync audit 1 N5: every file belongs to this entry ("{ID}-…"), never to another message.
+        if (read.any((i) => !i!.file.startsWith('$id-'))) return null;
         return UserAttachment(id: id, createdAt: at, items: read.cast());
     }
     return null;

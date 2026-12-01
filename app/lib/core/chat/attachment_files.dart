@@ -188,13 +188,19 @@ class DeviceAttachmentFileStore extends AttachmentFileStore {
 
   Future<Directory>? _dir;
 
-  Future<Directory> get _folder => _dir ??= () async {
-    final dir = Directory(
-      '${(await getApplicationCacheDirectory()).path}/chat_attachments',
-    );
-    await dir.create(recursive: true);
-    return dir;
-  }();
+  // Sync audit 1 N6: a failed lookup is not kept (the handler runs after the assignment), so the next copy or
+  // sweep tries again.
+  Future<Directory> get _folder => _dir ??=
+      () async {
+        final dir = Directory(
+          '${(await getApplicationCacheDirectory()).path}/chat_attachments',
+        );
+        await dir.create(recursive: true);
+        return dir;
+      }().catchError((Object error, StackTrace stack) {
+        _dir = null;
+        Error.throwWithStackTrace(error, stack);
+      });
 
   Future<File?> _file(String name) async {
     if (!isAttachmentFileName(name)) return null;

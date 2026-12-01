@@ -817,6 +817,46 @@ void main() {
       expect(button, findsNothing);
     });
 
+    // Sync audit 1 S2 (REQ-008): keyboard users without a screen reader reach the same ⋯ button with Tab.
+    testWidgets('Tab onto an entry or a day header shows its ⋯ button', (
+      tester,
+    ) async {
+      await pumpDesign(tester, seed: [botLine('키보드로 볼 말', 1)]);
+      final entry = find.ancestor(
+        of: find.text('키보드로 볼 말'),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith('chat-entry-'),
+        ),
+      );
+      final id = ((tester.widget(entry).key! as ValueKey<String>).value)
+          .substring('chat-entry-'.length);
+      final button = find.byKey(Key('chat-entry-menu-$id'));
+      final dayButton = find.byWidgetPredicate(
+        (w) =>
+            w.key is ValueKey<String> &&
+            (w.key! as ValueKey<String>).value.startsWith('chat-day-menu-'),
+      );
+      expect(button, findsNothing);
+      expect(dayButton, findsNothing);
+      var sawDay = false;
+      for (var i = 0; i < 40 && button.evaluate().isEmpty; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        if (dayButton.evaluate().isNotEmpty) sawDay = true;
+      }
+      expect(sawDay, isTrue);
+      expect(button, findsOneWidget);
+      // The next Tab lands on the button itself; Enter opens the menu.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(button, findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(tester);
+      expect(find.byKey(const Key('chat-entry-delete')), findsOneWidget);
+    });
+
     testWidgets('screen reader actions: 복사, 이 메시지 지우기, 이 날짜 지우기', (
       tester,
     ) async {
