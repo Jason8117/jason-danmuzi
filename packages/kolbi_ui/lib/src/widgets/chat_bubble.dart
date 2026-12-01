@@ -107,6 +107,8 @@ class KolbiChatBubble extends StatelessWidget {
         entities: entities,
         onTap: onEntity!,
         style: textStyle,
+        // On the user's filled bubble the chip takes the bubble's text colour (SPEC-SRV-001 review).
+        inlineColor: mine ? foreground : null,
       ),
       _ => Text(text, style: textStyle),
     };

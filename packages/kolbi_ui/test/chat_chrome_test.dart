@@ -509,4 +509,91 @@ void main() {
       },
     );
   });
+
+  // SPEC-SRV-001 review (owner web check 2026-12-02): on the periwinkle user bubble the number was drawn in the
+  // link colour (periwinkle on periwinkle) and the line opened a gap. The user's chip reads like the line.
+  group('KolbiChatBubble.user chips (review fix)', () {
+    const sentence = '라파스타 02-1234-5678에 내일 저녁 7시 2명 예약해 줘';
+    const phone = ChatEntity(
+      kind: ChatEntityKind.phone,
+      start: 5,
+      end: 17,
+      value: '+82212345678',
+    );
+    Widget bubble({bool chips = true}) => Align(
+      alignment: Alignment.topRight,
+      child: KolbiChatBubble.user(
+        sentence,
+        entities: chips ? const [phone] : const [],
+        onEntity: (_) {},
+      ),
+    );
+    Finder fill() => find
+        .descendant(
+          of: find.byType(KolbiChatBubble),
+          matching: find.byType(DecoratedBox),
+        )
+        .first;
+
+    testWidgets('the chip is drawn in the bubble text colour, underlined', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpFrame(tester, bubble(), size: const Size(1456, 839));
+      final chipText = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const Key('chat-token-0')),
+          matching: find.byType(Text),
+        ),
+      );
+      final background =
+          (tester.widget<DecoratedBox>(fill()).decoration as BoxDecoration)
+              .color!;
+      // Periwinkle fill, Midnight text: the bubble's own colours (AC-005).
+      expect(background, const Color(0xFFA6ACFF));
+      expect(chipText.style!.color, const Color(0xFF171B2E));
+      expect(chipText.style!.decoration, TextDecoration.underline);
+      expect(
+        contrastRatio(chipText.style!.color!, background),
+        greaterThanOrEqualTo(4.5),
+      );
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+      handle.dispose();
+    });
+
+    testWidgets('the line still reads as the whole sentence', (tester) async {
+      await pumpFrame(tester, bubble(), size: const Size(1456, 839));
+      expect(find.text('02-1234-5678'), findsOneWidget);
+      final line = tester.widget<RichText>(
+        find
+            .descendant(
+              of: find.byType(KolbiChatBubble),
+              matching: find.byType(RichText),
+            )
+            .first,
+      );
+      expect(
+        line.text.toPlainText().replaceAll('\uFFFC', '02-1234-5678'),
+        sentence,
+      );
+      // On the same line as the words around it, inside the bubble.
+      final chip = tester.getRect(find.byKey(const Key('chat-token-0')));
+      expect(tester.getRect(fill()).contains(chip.center), isTrue);
+    });
+
+    testWidgets('no gap: the bubble is the size of the plain sentence', (
+      tester,
+    ) async {
+      await pumpFrame(
+        tester,
+        bubble(chips: false),
+        size: const Size(1456, 839),
+      );
+      final plain = tester.getSize(fill());
+      await pumpFrame(tester, bubble(), size: const Size(1456, 839));
+      final linked = tester.getSize(fill());
+      expect((linked.width - plain.width).abs(), lessThanOrEqualTo(1));
+      expect((linked.height - plain.height).abs(), lessThanOrEqualTo(1));
+    });
+  });
 }
