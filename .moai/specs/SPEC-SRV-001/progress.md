@@ -233,7 +233,7 @@ owner_checks_pending: [KAT answered/in-progress events, KAT media socket timing,
 sync_complete_at: 2026-12-02
 sync_commit_sha: c8e02ba
 sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
-sync_audit: "audit-1 PASS-with-debt 0.887, S1·N1·N2·N4 fixed"   # .moai/reports/sync-audit/SPEC-SRV-001-audit-1.md, 고침 c638e8b
+sync_audit: "audit-1 PASS-with-debt 0.887, S1·N1·N2·N4 fixed → completed 0.1.5"   # .moai/reports/sync-audit/SPEC-SRV-001-audit-1.md, 고침 c638e8b
 spec_version: 0.1.4
 run_start_sha: 3e75e5c   # 코드 기준선(main, CHAT-005 completed). 계획 커밋은 0aa208f까지
 run_commit_sha: 3d60b6c   # 웹 검토 수정 기록(문서만). 코드는 a0db2fb에서 끝남. 이 sync 커밋 직전 HEAD
