@@ -4,6 +4,8 @@
 
 ```yaml
 plan_status: audit-ready
+plan_audit: review-1 FAIL 0.79 → 0.1.2 applied
+spec_version: "0.1.2"
 plan_complete_at: 2026-12-01
 base_sha: 3e75e5c   # main, Merge pull request #11 (CHAT-005 completed 뒤)
 branch: feat/SPEC-SRV-001
@@ -17,11 +19,11 @@ planned_files:
   server_new_source: 13
   server_new_tests: 11
   server_eval_data: 10
-  server_changed: 19
-  kolbi_core_new: 2   # + 시험 2
+  server_changed: 19   # heuristicBrain.ts 빠짐, domain/scenario.ts 들어옴
+  kolbi_core_new: 2   # + 시험 3
   kolbi_core_changed: 11
-  app_changed: 9      # + 새 시험 1
-existing_tests_changed: "plan.md §D (서버 6묶음, kolbi_core 3묶음, app 5묶음 + 가짜 지원 파일 2)"
+  app_changed: 13     # + 새 시험 1 (조건 표시 화면 넷 더함)
+existing_tests_changed: "plan.md §D (서버 14행 바뀜 + 7행 바뀌지 않음 확인, kolbi_core 6행, app 10행 + 가짜 지원 파일 2)"
 server_change: additive (/v1 더하기만, D-1)
 new_dependency: none   # 세 제공자 모두 fetch (OD-8)
 open_decisions: 0   # OD-1~OD-9 모두 2026-12-01 소유자 결정(권장값), spec v0.1.1
@@ -40,3 +42,14 @@ committed: true
 - OD-1~OD-9 모두 권장값으로 결정: OD-1 (B) 돈 종류(`payment`·`fee`·`contract`) 승인은 버튼만, 말 승인 안내 줄 "돈이 걸린 승인은 [승인] 버튼으로 확정해 주세요"(CHAT-002 OD-1 (C)를 좁힘). OD-2 (A) 평가 전까지 모든 작업 OpenAI. OD-3 (B) 통화 글 구간은 통화 뒤 한 번. OD-4 (A) 규칙 계획으로 바로 걸고 AI 계획은 준비되면 뒤에서 교체. OD-5 (A) 업무에 키·지문 24시간. OD-6 (A) `callAt`이면 자동 시작을 막고 안내 줄과 확인 카드. OD-7 (A) 시뮬레이터 번호 끝 `0486`·`0487`·`0488`. OD-8 (A) 세 제공자 모두 `fetch`. OD-9 (A) 승인 `options`는 금액 칩 뒤 칩, 최대 3개.
 - 바꾼 곳: spec.md(HISTORY, §1.1, §2.1, REQ-001·004·008·012·016·017·019·022, §5 표, §6 표), acceptance.md(AC-008·012·017·019), plan.md(§A 안내, §D.1 뒤 문단, R9), design.md §4.4.
 - 다음: plan-auditor 1회차.
+
+## plan-audit 1회차 반영 (2026-12-01, spec v0.1.2)
+
+- 입력: `.moai/reports/plan-audit/SPEC-SRV-001-review-1.md`(FAIL 0.79, must-fix M1~M4, should-fix S1~S12, nit N1~N12).
+- M1: 서버 시험의 `toEqual`·`toHaveBeenCalledWith`·키 목록·`/v1/config`·`/v1/intake` 단언을 grep으로 다시 대조해 plan §D.1을 다시 씀(바뀜 14행, 바뀌지 않음 확인 7행). 해석 새 필드는 해석기가 값이 있을 때만 내고 기본값은 서비스가 채움(`openaiBrain.test.ts:311`·`:522`, `heuristicBrain.test.ts:120` 그대로). 작업 이름 = 로그 `op` = `AI_ROUTE_*` 꼬리, 요약은 `summarize`. app §D.3도 `fakes.dart` 차례별 오류, 같은 요청 비교 시험을 더해 다시 씀.
+- M2: REQ-015 필드별 관대한 읽기, AC-015 (f)(g)(h).
+- M3: `callAtRequested`(서버가 읽지 못한 걸 시각도 신호로), `PlaceSearchStart.scheduled`, 장소 직접 고르기 뒤 확인 카드, 걸 시각 신호가 모든 자동 시작보다 앞섬(design §2.6 분기 표), REQ-011·012·AC-011·012.
+- M4: 키 찾기와 만들기를 `await` 없는 한 동기 구간에, 지문은 `createHash` 동기, 자동 시작은 `store.flush()` 뒤에만 발신, 저장 실패면 `store_unavailable`로 막음. AC-004에 동시 요청·저장 전 종료·저장 실패 행.
+- S1~S12, N1~N8, N10~N12 반영(spec HISTORY 0.1.2). N9는 spec §5 아래 소유자 확인 사항으로만 남김(OD-1 결정 그대로).
+- 확인하지 못한 것: 시험 실행(대조는 단언문 읽기), KAT 미디어 소켓 시점, `env -i` 형식이 run 도구 가드를 지나는지(막히면 plan §A.1의 `unset` 형식).
+- 다음: plan-auditor 2회차.

@@ -12,61 +12,61 @@
 **AC-002** (REQ-002)
 - Given 첫 제공자가 (a) 제한 시간 (b) 500 (c) JSON 아님 (d) 스키마 불일치를 내는 가짜 `fetch`,
 - When 해석·계획·요약·개체·관련성을 각각 한 번 하면,
-- Then 각 경우 두 번째 제공자로 넘어가 그 값이 쓰이고 중간 실패 로그는 `{op, provider, model, reason[, status]}`만 있다. 두 제공자 모두 실패하면 해석·계획·요약은 `HeuristicBrain`과 같은 결과, 개체는 구간 없음, 관련성은 `unknown`이다. 해석 전체는 15초 예산을 넘지 않는다(가짜 시계). 모든 로그를 합친 글에 요청 문장·응답 글·키 값이 없다. 제공자 하나 경로의 마지막 실패 로그는 지금 모양 그대로이며 `openaiBrain.test.ts`는 고치지 않고 통과한다.
+- Then 각 경우 두 번째 제공자로 넘어가 그 값이 쓰이고 중간 실패 로그는 `{op, provider, model, reason[, status][, taskId]}`만 있으며 `op`는 작업 이름(`intake`·`plan`·`summarize`·`entities`·`relevance`)이다. 두 제공자 모두 실패하면 해석·계획·요약은 `HeuristicBrain`과 같은 결과, 개체는 구간 없음, 관련성은 `unknown`이다. 해석 전체는 15초 예산을 넘지 않는다(가짜 시계). 모든 로그를 합친 글에 요청 문장·응답 글·키 값이 없다. 마지막 실패 로그는 지금 모양 그대로다. `openaiBrain.test.ts`는 `:287`의 해석 입력 JSON 기대값에 `now`·`timezone`을 더하는 것(REQ-007, 고정 시계) 밖에는 고치지 않고 통과한다(`:311`·`:522`의 `toEqual`과 로그 `op` 단언 `:106`·`:143`·`:174`·`:189`·`:247`·`:258`·`:344`·`:363`·`:497` 그대로).
 
 **AC-003** (REQ-003)
 - Given KAT 설정(가짜 값)과 `ANTHROPIC_API_KEY`만 있고 `OPENAI_API_KEY`가 없는 설정,
-- When `loadConfig`를 부르면,
-- Then 지금처럼 `CALL_PROVIDER=kat`은 거절되고, 시뮬레이터 설정에서 `/v1/config`의 `brain`은 `"anthropic"`이다. 키가 하나도 없으면 `"heuristic"`, OpenAI만 있으면 `"openai"`. 실시간 다리의 연결 주소·세션 모델은 `OPENAI_REALTIME_MODEL` 그대로다.
+- When `loadConfig`를 부르고 시뮬레이터 설정으로 `/v1/config`를 부르면,
+- Then 지금처럼 `CALL_PROVIDER=kat`은 거절되고, `AI_ROUTE_INTAKE=anthropic:m-a`인 시뮬레이터 설정에서 `brain`은 `"openai"`(AI 사용의 옛 값 이름), `intakeRoute`는 `["anthropic:m-a"]`이다. 키가 하나도 없으면 `brain: "heuristic"`, `intakeRoute: []`. 실시간 다리의 연결 주소·세션 모델은 `OPENAI_REALTIME_MODEL` 그대로다.
 
 ## 업무 만들기
 
 **AC-004** (REQ-004)
 - Given 시뮬레이터 서버와 `Idempotency-Key: k-1`,
 - When 같은 본문으로 `POST /v1/tasks`를 두 번 보내면,
-- Then 처음은 201, 두 번째는 200 + `Idempotent-Replayed: true` + 같은 `id`이고 업무는 하나, 계획·발신도 한 번이다. 같은 키에 다른 본문이면 422 `idempotency_key_reused`이고 업무는 늘지 않는다. 키 `""`·129자·제어 문자는 400 `invalid_idempotency_key`. `JsonFileTaskStore`로 저장·다시 열기 뒤에도 재생된다. 가짜 시계로 24시간 1초 뒤에는 같은 키로 새 업무가 생긴다. 키 없는 요청은 지금과 같다. 응답과 스트림의 업무에 키·지문 필드가 없다. 종료 중이면 키와 상관없이 503이다.
+- Then 처음은 201, 두 번째는 200 + `Idempotent-Replayed: true` + 같은 `id`이고 업무는 하나, 계획·발신도 한 번이다. 같은 키 두 요청을 `Promise.all`로 동시에 보내도 업무는 하나이고 응답은 201 하나와 200 하나다. 같은 키에 다른 본문(번호만 다름 포함)이면 422 `idempotency_key_reused`이고 업무는 늘지 않는다. `language`를 뺀 본문과 `"ko"`를 넣은 본문은 같은 지문이다(zod 기본값 뒤 계산). 키 `""`·129자·제어 문자는 400 `invalid_idempotency_key`, 키가 맞고 본문이 틀리면 400 본문 오류. `JsonFileTaskStore`로 저장·다시 열기 뒤에도 재생된다. 자동 시작 업무는 `store.flush()`가 끝나기 전에 `provider.start`가 불리지 않는다(가짜 저장소가 `flush`를 붙잡아 둠). 저장이 끝나기 전에 서버가 죽은 경우(붙잡힌 `flush`를 버리고 디스크 내용으로 새 서비스를 엶) 발신은 0번이고, 같은 키로 다시 보내면 업무 하나·발신 한 번이다. `flush`가 실패하면 발신 0번, `autoStartBlocked.code`는 `store_unavailable`이다. 가짜 시계로 24시간 1초 뒤에는 같은 키로 새 업무가 생긴다. 키 없는 요청은 지금과 같다. 응답과 스트림의 업무에 키·지문 필드가 없다. 종료 중이면 키와 상관없이 503이다. KAT 시작 요청의 `Idempotency-Key`는 지금처럼 `task.id`다.
 
-**AC-005** (REQ-005) — 위젯 시험
-- Given 가짜 서버 정보 `features: ['idempotency']`와 첫 `create`만 `ApiException('network')`를 던지는 가짜 저장소,
+**AC-005** (REQ-005) — 위젯 시험과 `kolbi_core` 단위 시험
+- Given 가짜 서버 정보 `features: ['idempotency']`와 첫 `create`만 `ApiException('network')`를 던지는 가짜 저장소(`fakes.dart`의 차례별 오류 목록),
 - When 확인 카드에서 [이대로 시작]을 누르면,
-- Then `createRequests`는 2개이고 두 요청의 `idempotencyKey`는 같은 UUID v4이며, 결과는 성공(진행 상태 카드, "걸렸을 수도" 줄 없음)이다. 두 번 모두 실패하면 "전화가 걸렸을 수도 있어요. 업무 탭에서 먼저 확인해 주세요"와 목록 읽기 한 번이다. 다시 누르면 새 키다. 계획 카드 시작도 같다. `features`가 없으면 요청 1개, 키 없음(기존 시험 `chat_test.dart:1053-1075`·`chat_countdown_test.dart:904-925`·`plan_card_test.dart:254` 그대로 통과). `.create(` 출입구 시험(`chat_test.dart:806-816`)이 그대로 통과한다.
+- Then `createRequests`는 2개이고 두 요청은 같은 객체(`identical`)이며 `idempotencyKey`는 UUID v4다. 결과는 성공(진행 상태 카드, "걸렸을 수도" 줄 없음)이다. 두 번 모두 실패하면 "전화가 걸렸을 수도 있어요. 업무 탭에서 먼저 확인해 주세요"와 목록 읽기 한 번이다. 다시 누르면 새 키다. 422 `idempotency_key_reused`면 요청 1개와 "같은 시작 요청이 이미 처리됐어요. 업무 탭에서 확인해 주세요" 줄이다. 계획 카드 시작도 같은 두 요청·같은 객체이고, 두 번 모두 실패하면 지금 스낵바(`plan_card_test.dart:249-256`)다. `features`가 없으면 요청 1개, 키 없음(기존 시험 `chat_test.dart:1053-1075`·`chat_countdown_test.dart:904-925`·`plan_card_test.dart:249-256` 그대로 통과). `.create(` 출입구 시험(`chat_test.dart:806-816`)이 그대로 통과한다. `kolbi_core` `MockClient` 시험: 키가 있으면 `POST /v1/tasks` 머리에 `Idempotency-Key`가 있고 본문(`toJson`)에는 없으며, 키가 없으면 머리도 없다.
 
 **AC-006** (REQ-006)
 - Given `goal: "예약\n조건: 8시도 괜찮음 / 창가"`, `conditions: ["8시도 괜찮음", "창가"]`,
 - When `POST /v1/tasks`를 보내면,
-- Then 저장된 업무는 `goal: "예약"`, `conditions` 둘이고, 계획 입력과 통화 지시문 "# Conditions" 칸에 둘이 줄마다 있다. `goal`이 그 꼴로 끝나지 않으면 `goal`은 그대로다. `conditions` 없는 옛 요청은 지금과 같다. 6개·201자는 400. 앱 `NewCallRequest.toJson()`은 조건이 있을 때 `conditions`를 싣고 `goal`은 지금처럼 꼬리를 붙인다(`plan_card_test.dart:181-189` 기대값에 한 줄 더함). `PlanDraft.fromTask`는 업무의 `conditions`를 옮긴다.
+- Then 저장된 업무는 `goal: "예약"`, `conditions` 둘이고, 계획 입력과 통화 지시문 "# Conditions" 칸에 둘이 줄마다 있다. `goal`이 그 꼴로 끝나지 않으면 `goal`은 그대로다. `conditions` 없는 옛 요청은 지금과 같다. 6개·201자는 400. 앱 `NewCallRequest.toJson()`은 조건이 있을 때만 `conditions`를 싣고 `goal`은 지금처럼 꼬리를 붙인다(`plan_card_test.dart:181-189` 기대값에 한 줄 더함). `PlanDraft.fromTask`는 업무의 `conditions`를 옮긴다. `CallTask.displayGoal`은 `"예약\n조건: 8시도 괜찮음 / 창가"`이고, 업무 상세·통화 중 화면·업무 목록 줄·다시 걸기 칸이 이 값을 보인다(조건 없는 업무는 지금 글 그대로).
 
 **AC-007** (REQ-007)
 - Given 가짜 시계 2026-12-01T05:05:00Z,
 - When 통화 지시문·계획 입력·해석 입력을 만들면,
-- Then 지시문에 "2026-12-01 (Tue) 14:05, Asia/Seoul" 칸이 있고, 계획·해석 입력 JSON에 `now: "2026-12-01T14:05:00+09:00"`, `timezone: "Asia/Seoul"`이 있다. `prompts.test.ts`는 고치지 않고 통과한다.
+- Then 지시문에 "2026-12-01 (Tue) 14:05, Asia/Seoul" 칸이 있고, 계획·해석 입력 JSON에 `now: "2026-12-01T14:05:00+09:00"`, `timezone: "Asia/Seoul"`이 있다. `prompts.test.ts`는 고치지 않고 통과한다. `callService.test.ts:167`은 서비스에 준 시계로 `buildAgentInstructions`를 부르도록 고친다(plan §D.1).
 
 **AC-008** (REQ-008, OD-4 (A) 결정)
 - Given 계획을 늦게(울리는 동안) 돌려주는 가짜 AI 해석기와 가짜 제공자,
 - When `autoStart: true` 업무를 만들면,
-- Then AI 계획을 기다리지 않고 `dialing`이 되며 그때 `plan`은 규칙 계획(인사말은 자동 시작 틀)이다. AI 계획이 `ringing` 중 도착하면 `questionsToAsk` 등이 바뀌고 `openingLine`은 그대로이며, 그 뒤 만든 지시문에 AI 질문이 있다. 지시문을 만든 뒤 도착한 AI 계획은 버려진다. AI 계획이 실패해도 통화는 계속된다. 막힌 자동 시작(동시 한도·하루 한도·종료 중)은 지금처럼 `autoStartBlocked`로 남는다. `autoStart` 없는 업무는 지금처럼 AI 계획을 기다린다.
+- Then AI 계획을 기다리지 않고 저장 `flush` 뒤 `dialing`이 되며 그때 `plan`은 규칙 계획(인사말은 자동 시작 틀)이다. AI 계획이 `ringing` 중 도착하면 `questionsToAsk` 등이 바뀌고 `openingLine`은 그대로이며, 그 뒤 만든 지시문에 AI 질문이 있다. 지시문을 만든 뒤 도착한 AI 계획은 버려진다. AI 계획이 실패해도 통화는 계속된다. 막힌 자동 시작(동시 한도·하루 한도·종료 중·저장 실패)은 `autoStartBlocked`로 남고, 그 뒤 도착한 AI 계획은 그 업무의 `plan`을 바꿔 사용자가 직접 시작할 때 AI 계획으로 건다. 계획 교체는 저장 전에 `store.get`으로 업무가 아직 있는지 본다. `autoStart` 없는 업무는 지금처럼 AI 계획을 기다린다.
 
 ## 해석
 
 **AC-009** (REQ-009) — 서버 계약 시험
 - Given 모델이 `{targetName:"엄마", goal:"모닝콜", targetKind:"person", nearby:false, callAt:"2026-12-02T10:00:00+09:00", placeQuery:null}`을 돌려주는 가짜 `fetch`와 가짜 시계 2026-12-01T14:05+09:00,
 - When "내일 오전 10시에 엄마한테 전화해 줘"를 해석하면,
-- Then 응답에 `targetKind:"person"`, `placeQuerySource:null`, `nearby:false`, `callAt` 그 값이 있다. `callAt`이 지금보다 30초 뒤·400일 뒤·오프셋 없음이면 null. `targetKind:"shop"`은 `unknown`, `nearby:"yes"`는 false, 이 값들이 틀려도 `source`는 `llm`이다. 규칙 해석기 경로는 `unknown`·false·null·(`placeQuery`가 있으면) `rule`이다.
+- Then 응답에 `targetKind:"person"`, `placeQuerySource:null`, `nearby:false`, `callAt` 그 값, `callAtRequested:true`가 있다. `callAt`이 지금보다 30초 뒤·지난 시각(같은 날 오전 9시)·400일 뒤·오프셋 없음·읽을 수 없는 글이면 `callAt`은 null이고 `callAtRequested`는 참이다. 모델이 `callAt`을 주지 않거나 null이면 둘 다 null·거짓이다. `targetKind:"shop"`은 `unknown`, `nearby:"yes"`는 false, 이 값들이 틀려도 `source`는 `llm`이다. 해석기 단독 결과(`brain.draftIntake`)에는 모델이 주지 않았거나 틀린 새 필드가 없다(기본값은 서비스가 채움). 규칙 해석기 경로는 `unknown`·false·null·false·(`placeQuery`가 있으면) `rule`이다.
 
 **AC-010** (REQ-010)
 - Given 모델이 `placeQuery`를 주지 않는(또는 공백) 가짜 `fetch`,
 - When "근처 치과 내일 오전 예약해 줘"를 해석하면,
-- Then `placeQuery`는 null이고 `placeQuerySource`는 null이다(문장 규칙을 쓰지 않음). 모델이 "근처 치과 010-1234-5678"을 주면 "치과"·`llm`. 규칙 해석기 경로의 `places.test.ts:311-341`은 고치지 않고 통과한다. 앱 `placeSearchStartFor`는 서버 `nearby`가 있으면 그 값을, 없으면 지금 규칙을 쓴다(단위 시험 두 행).
+- Then `placeQuery`는 null이고 `placeQuerySource`는 null이다(문장 규칙을 쓰지 않음). 모델이 "근처 치과 010-1234-5678"을 주면 "치과"·`llm`. 규칙 해석기 경로의 `places.test.ts:311-341`은 고치지 않고 통과한다. 앱 `placeSearchStartFor` 단위 시험 네 행: 서버 `nearby`가 있으면 그 값, 없으면 지금 규칙; `placeQuerySource` 키가 있고 검색어가 null이며 이름이 있으면 이름 검색어(`keywordFrom: name`), 이름도 없으면 null(문장 규칙 쓰지 않음); `placeQuerySource` 키가 없으면(옛 서버) 지금처럼 문장 규칙.
 
 **AC-011** (REQ-011) — 위젯 시험
 - Given `features: ['intake_target']`과 해석 결과 `targetKind: person`, `targetName: 엄마`, 번호 없음,
 - When 자동 진행 방식에서 "엄마한테 전화해 줘"를 보내면,
-- Then 장소 카드·장소 검색 요청이 없고, 비서 줄 "엄마의 전화번호를 알려 주세요"와 번호 칸이 빈 확인 카드가 있으며 카운트다운이 없다. 이름이 없으면 "전화할 분의 번호를 알려 주세요". `features`가 없으면 지금처럼 장소 카드가 열린다. 막힌 번호면 지금 동작 그대로다.
+- Then 장소 카드·장소 검색 요청이 없고, 비서 줄 "엄마의 전화번호를 알려 주세요"와 번호 칸이 비어 있고 포커스가 간 확인 카드가 있으며 카운트다운이 없다. 이름이 없으면 "전화할 분의 번호를 알려 주세요". 같은 결과에 `callAt`(또는 `callAtRequested: true`)이 있으면 같은 확인 카드 하나에 걸 시각 안내 줄이 먼저, 번호 묻는 줄이 뒤에 있다. `features`가 없으면 지금처럼 장소 카드가 열린다. 막힌 번호면 지금 동작 그대로다.
 
 **AC-012** (REQ-012, OD-6 (A) 결정) — 위젯 시험
-- Given `features: ['intake_target']`, 자동 진행 방식, 번호까지 정해진 해석 결과에 `callAt`이 있음,
-- When 부탁을 보내면,
-- Then 카운트다운이 없고 비서 줄 "정한 시각에 거는 전화는 아직 못 해요. 지금 걸려면 확인하고 시작해 주세요"와 확인 카드가 있다. 번호가 없으면 장소 카드가 열리되 자동으로 고르지 않는다(관련성 `relevant`여도). 확인 카드의 [이대로 시작]은 지금처럼 바로 건다. `callAt`이 없으면 지금처럼 카운트다운이다.
+- Given `features: ['intake_target']`, 자동 진행 방식,
+- When (a) 번호까지 정해진 해석 결과에 `callAt`이 있음 (b) `callAt: null`이고 `callAtRequested: true`(지난 시각) (c) 번호 없는 가게 부탁에 `callAt`이 있고 장소 결과의 `firstRelevance`가 `relevant` (d) (c)에서 사용자가 목록의 장소를 누름,
+- Then (a)(b) 카운트다운이 없고 비서 줄 "정한 시각에 거는 전화는 아직 못 해요. 지금 걸려면 확인하고 시작해 주세요"와 확인 카드가 있다. (c) 장소 카드가 열리되 자동으로 고르지 않는다. (d) 카운트다운이 아니라 고른 장소로 채운 확인 카드가 열린다. 확인 카드의 [이대로 시작]은 지금처럼 바로 건다. `callAt`이 없고 `callAtRequested`가 거짓이면 지금처럼 카운트다운이다(장소 직접 고르기도 지금처럼 카운트다운).
 
 ## 장소
 
@@ -78,14 +78,14 @@
 **AC-014** (REQ-014)
 - Given `autoPickFor` 새 예시 표,
 - When 표의 각 행을 돌리면,
-- Then 자동으로 고르는 행은 실제 통화 서버·AI 해석·서버/이름 검색어·카카오·첫 걸 수 있는 곳·`firstRelevance: relevant`·사람 아님·("근처"면 위치 씀)을 모두 갖춘 행뿐이고, 결과는 서버 순서의 첫 걸 수 있는 곳이다. `firstRelevance` 없음·`unknown`·`not_relevant`·`targetKind: person`이면 null이다. `isRegionWord`·지역 낱말 표가 소스에 없다(`grep -n "isRegionWord\|_regionNames\|_businessStems" packages/kolbi_core/lib` 0줄). 장소 후보 카드는 자동 진행의 첫 자동 검색에서만 `judgeFirst: true`를 보낸다(가짜 저장소 기록).
+- Then 자동으로 고르는 행은 실제 통화 서버·AI 해석·서버/이름 검색어·카카오·첫 걸 수 있는 곳·`firstRelevance: relevant`·사람 아님·걸 시각 신호 없음·("근처"면 위치 씀)을 모두 갖춘 행뿐이고, 결과는 서버 순서의 첫 걸 수 있는 곳이다. `firstRelevance` 없음·`unknown`·`not_relevant`·`targetKind: person`·`scheduled: true`이면 null이다. 지역 낱말 규칙이 소스에 없다(`grep -rn "isRegionWord\|_regionNames\|_regionSuffixes\|_businessStems" packages/kolbi_core/lib app/lib` 0줄). 장소 후보 카드는 자동 진행의 첫 자동 검색이고 서버가 `realCalls: true`·`place_relevance`일 때만 `judgeFirst: true`를 보낸다(가짜 저장소 기록: 연습 서버·`features` 없음·두 번째 검색은 `judgeFirst` 없음).
 
 ## 승인
 
 **AC-015** (REQ-015) — 서버 시험
 - Given 가짜 실시간 소켓이 `request_user_approval` 인자를 보냄,
-- When 인자가 (a) `{question:"예약금 1만 원을 결제할까요?", kind:"payment", amountWon:10000, options:["1만 원까지만"]}` (b) `amountWon: 20000`(질문에 없음) (c) `kind:"tip"` (d) `options`에 카드 번호가 든 말·40자 말·네 개 (e) `{question}`만,
-- Then (a) 승인 기록에 세 값이 그대로, (b) `amountWon` 없음, (c) `kind:"other"`, (d) 카드 번호는 가림 표시로 바뀌고 30자 넘는 말은 빠지고 최대 3개, (e) 세부 필드 없음이며 `requestApproval`은 인자 하나로 불린다(`realtimeBridge.test.ts:155-181`·`:277-280` 그대로). `amountAppearsIn`은 "30,000원"·"30000원"·"3만 원"·"1만 5천 원"을 찾고 "130000원"에서 30000을 찾지 않는다. 세션 업데이트의 도구 정의에 `kind` enum 여섯 값이 있다. 시뮬레이터 승인도 같은 검사를 지난다.
+- When 인자가 (a) `{question:"예약금 1만 원을 결제할까요?", kind:"payment", amountWon:10000, options:["1만 원까지만"]}` (b) `amountWon: 20000`(질문에 없음) (c) `kind:"tip"` (d) `options`에 카드 번호가 든 말·40자 말·네 개 (e) `{question}`만 (f) `{question:"예약금 1만 원을 결제할까요?", kind:"payment", amountWon:"10000", options:"카드로만"}` (g) `amountWon: 10000.5`·`-1`·`100000000` (h) `question` 없이 `{kind:"fee"}`,
+- Then (a) 승인 기록에 세 값이 그대로, (b) `amountWon`만 없음, (c) `kind`만 없음(질문·다른 필드 그대로), (d) 카드 번호는 가림 표시로 바뀌고 30자 넘는 말은 빠지고 최대 3개, (e) 세부 필드 없음이며 `requestApproval`은 인자 하나로 불린다(`realtimeBridge.test.ts:155-181`·`:277-280` 그대로), (f) 질문은 원래 질문 그대로이고 `kind:"payment"`만 남으며 `amountWon`·`options`는 없음, (g) `amountWon` 없음, (h) 질문은 "진행해도 될까요?"이고 `kind:"fee"`가 남는다. `amountAppearsIn`은 "30,000원"·"30000원"·"3만 원"·"1만 5천 원"을 찾고, "130000원"에서 30000을, "1만 5천 원"에서 5000을, "15,000원"에서 5000을 찾지 않는다. 세션 업데이트의 도구 정의에 `kind` enum 여섯 값이 있다. 시뮬레이터 예약 시나리오의 승인은 `kind:"payment"`·`amountWon:10000`, 요금제 시나리오는 `kind:"contract"`·`amountWon:5500`, 취소 시나리오는 `kind:"fee"`(금액 없음)로 기록된다(같은 서비스 검사를 지남).
 
 **AC-016** (REQ-016) — 위젯 시험
 - Given 대화 승인 카드,
@@ -94,15 +94,15 @@
 
 **AC-017** (REQ-017, OD-1 (B) 결정)
 - Given 승인 하나가 자리에 2초 넘게 있음,
-- When 사용자가 "승인"이라고 말하고 그 승인의 `kind`가 `payment`·`fee`·`contract`이면,
-- Then 결정이 보내지지 않고 비서 줄 "돈이 걸린 승인은 [승인] 버튼으로 확정해 주세요"가 있다. `booking_confirm`·`other`·`kind` 없음이면 지금처럼 승인된다. 대기열이 둘이면 지금처럼 `tooMany`가 먼저다. `spokenApproveGate` 기존 표 시험은 고치지 않고 통과한다.
+- When 사용자가 "승인"이라고 말하고 그 승인의 `kind`가 `payment`·`fee`·`contract`이거나 앱이 모르는 값(`"deposit"`)이면,
+- Then 결정이 보내지지 않고 비서 줄 "돈이 걸린 승인은 [승인] 버튼으로 확정해 주세요"가 있다. `booking_confirm`·`personal_info`·`other`·`kind` 없음이면 지금처럼 승인된다. 대기열이 둘이면 지금처럼 `tooMany`가 먼저다. `ApprovalRequest.fromJson`은 모르는 `kind` 문자열을 버리지 않고 "모르는 종류"로 읽는다. `spokenApproveGate` 기존 표 시험은 고치지 않고 통과한다. 연습 서버(시뮬레이터 예약 시나리오)에서 금액 칩과 이 관문을 화면으로 볼 수 있다.
 
 ## 개체 구간
 
 **AC-018** (REQ-018) — 서버 시험
 - Given 해석 모델이 `mentions: [{kind:"time", text:"금요일 7시", value:"2026-12-04T19:00:00+09:00"}, {kind:"amount", text:"없는 말", value:"1000"}]`을 돌려줌,
 - When "라 파스타 02-111-0000 금요일 7시 예약"을 해석하면,
-- Then `entities`는 전화번호(시작 6, 끝 17, `+8221110000`)와 시각(원문 위치) 둘이고 원문에 없는 말은 빠진다. 값이 틀린 시각(오프셋 없음)·금액(소수, 1억 이상)은 빠진다. 결과 요약의 구간은 요약 응답의 `summaryMentions`로 같은 규칙을 따르고 추가 호출이 없다(`fetch` 호출 수 그대로). 규칙 해석기 결과는 번호 구간뿐이다. 막힌 번호(119)는 구간이 없다.
+- Then `entities`는 전화번호(시작 6, 끝 17, `+8221110000`)와 시각(시작 18, 끝 24) 둘이고 원문에 없는 말은 빠진다. 값이 틀린 시각(오프셋 없음)·금액(소수, 1억 이상)은 빠진다. 결과 요약의 구간은 요약 응답의 `summaryMentions`로 같은 규칙을 따르고 추가 호출이 없다(`fetch` 호출 수 그대로). 요약에 구간이 없으면 `outcome`에 `entities` 키가 없다(`openaiBrain.test.ts:404` 그대로). 규칙 해석기 결과는 번호 구간뿐이다. 막힌 번호(119)는 구간이 없다.
 
 **AC-019** (REQ-019, OD-3 (B) 결정)
 - Given 통화 글 다섯 줄로 끝난 업무와 개체 경로,
@@ -119,12 +119,12 @@
 **AC-021** (REQ-021)
 - Given 시뮬레이터·KAT 설정(가짜 값),
 - When `GET /v1/config`를 부르면,
-- Then 시뮬레이터는 `mode: "practice"`, KAT은 `"live"`이고 `features`는 design §2.1 목록(키가 없으면 `entities`·`place_relevance` 빠짐)이다(`app.test.ts:455-491` 기대값 바뀜). 앱 `ServerInfo.fromJson`은 `mode`·`features`를 읽고 모르는 이름은 무시한다. `isPracticeServer`는 `mode: practice`면 참, `mode: live`면 `provider`와 상관없이 거짓, `mode`가 없으면 지금 규칙이다(기존 시험 `autopilot_test.dart:143-168` 그대로).
+- Then 시뮬레이터는 `mode: "practice"`, KAT은 `"live"`이고 `features`는 design §2.1 목록(키가 없으면 `entities`·`place_relevance` 빠짐), `intakeRoute`는 REQ-003대로다(`app.test.ts:455-491`·`places.test.ts:285-289`·`routines.test.ts:320` 기대값 바뀜, plan §D.1). 앱 `ServerInfo.fromJson`은 `mode`·`features`·`intakeRoute`를 읽고 모르는 이름은 무시한다. `isPracticeServer`는 `mode: practice`면 참, `mode: live`면 `provider`와 상관없이 거짓, `mode`가 없으면 지금 규칙이다(기존 시험 `autopilot_test.dart:143-168` 그대로).
 
 **AC-022** (REQ-022)
 - Given 가짜 KAT 상태 알림과 시뮬레이터,
-- When (a) 미디어 없이 `failed`+`busy` (b) 미디어 없이 `failed`+`no-answer` (c) 받은 뒤 미디어 없이 `completed` (d) 받지 않고 미디어 없이 `completed` (e) `provider.start` 예외 (f) 서버 재시작 복구 (g) 받았지만 대화 없음 (h) 실시간 과금 오류 (i) 시뮬레이터 번호 끝 `0486`·`0487`·`0488`,
-- Then 업무 `failureCode`는 (a) `busy` (b) `no_answer` (c) `media_failed` (d) `dial_failed` (e) `dial_failed` (f) `interrupted` (g) `no_conversation` (h) `ai_failed` (i) `busy`·`no_answer`·`rejected`이고 `error` 문장은 지금 문장이다. 미디어 붙은 뒤의 다섯 상태 시험(`katProvider.test.ts:455-466`)은 문장 그대로 통과한다. 성공한 통화에는 `failureCode`가 없다.
+- When (a) 미디어 없이 `failed`+`busy` (b) 미디어 없이 `failed`+`no-answer` (c) 받은 뒤(`connectedAt` 있음) 미디어 없이 `completed` (d) 받지 않고 미디어 없이 `completed` (e) `provider.start` 예외 (f) 서버 재시작 복구 (g) 받았지만 대화 없음 (h) 대화 전 실시간 과금 오류 (i) 시뮬레이터 번호 끝 `0486`·`0487`·`0488` (j) 받지 않고 미디어 없이 `failed`+`failed` (k) 대화가 오간 뒤 실시간 과금 오류 (l) 미디어 인증 실패,
+- Then 업무 `failureCode`와 `error`는 (a) `busy`·"상대방이 통화 중입니다." (b) `no_answer`·"상대방이 전화를 받지 않았습니다." (c) `media_failed`·지금 미디어 문장(`katProvider.ts:261-265`) (d) `dial_failed`·"통화가 연결되지 않았습니다." (e) `dial_failed`·지금 걸기 실패 문장 (f) `interrupted`·지금 재시작 문장 (g) `no_conversation`·지금 문장(`callService.ts:604`) (h) `ai_failed`·지금 음성 AI 문장 (i) `busy`·`no_answer`·`rejected`와 KAT 표와 같은 문장 (j) `dial_failed`·"전화 연결에 실패했습니다." (k) 상태 `completed`, `failureCode` 없음 (l) `media_failed`·지금 인증 실패 문장이다. 미디어 붙은 뒤의 다섯 상태 시험(`katProvider.test.ts:455-466`)은 문장 그대로이고 코드 단언만 더한다. 성공한 통화에는 `failureCode`가 없다. 바뀌는 기존 단언은 plan §D.1의 `session.end` 행뿐이다.
 
 **AC-023** (REQ-023) — 위젯 시험
 - Given `failed`로 끝난 업무에 `failureCode: busy`와 요약,
@@ -136,9 +136,9 @@
 **AC-024** (REQ-024)
 - Given `server/eval/fixtures/` 다섯 파일(각 10행 이상, 해석은 사람·걸 시각 행 포함)과 `recorded/synthetic/`,
 - When `npm --prefix server run eval -- --offline`을 돌리면,
-- Then 네트워크 호출 없이(가짜 `fetch`가 불리지 않음) 작업별 맞은 수·필드별 틀린 수 표가 나오고 종료 코드 0이다. vitest가 같은 오프라인 실행과 채점 규칙(design §9)을 시험한다. `--live`는 키가 없는 제공자를 건너뛰고 그 사실만 적으며, 출력·저장 파일 어디에도 키 값과 요청 원문이 없다(시험은 가짜 `fetch`로 `--live` 경로를 돌려 확인). 응답 저장은 `recorded/<provider>-<model>/`에만 한다.
+- Then 네트워크 호출 없이(가짜 `fetch`가 불리지 않음) 작업별 맞은 수·필드별 틀린 수 표가 나오고 종료 코드 0이다. vitest가 같은 오프라인 실행과 채점 규칙(design §9)을 시험한다. 실행기 `src/brain/models/evalCli.ts`는 `npm --prefix server run typecheck` 범위 안이다. `--live`는 키가 없는 제공자를 건너뛰고 그 사실만 적으며, 출력·저장 파일 어디에도 키 값과 요청 원문이 없다(시험은 가짜 `fetch`로 `--live` 경로를 돌려 확인). 응답 저장은 `recorded/<provider>-<model>/`에만 한다.
 
 **AC-025** (REQ-025)
 - Given run이 끝난 트리,
-- When 다음을 확인하면: `grep -rn "approvalAmountFor\|isRegionWord\|_regionSuffixes\|_businessStems" packages app/lib` 0줄, `grep -n "placeQueryFor" server/src/services/callService.ts`가 규칙 해석기 경로 한 곳뿐, `HeuristicBrain`은 라우터 실패·키 없음·시험에서만 생성, `maskPhoneNumbers`·`findPhoneNumberInText`·`sanitizeApprovalComment`·`spokenApproveGate`·`autoDialReady`·`autoDialCountdown`·`maskCardNumbersForDisplay` 시험이 고치지 않고 통과,
-- Then 모두 성립하고, 서버 `npm test`·`typecheck`, `kolbi_core` `dart test`·`dart analyze`, `kolbi_ui` `flutter test`, 앱 `flutter test`·`flutter analyze`(새 문제 없음)가 통과하며 `app/pubspec.yaml`·`server/package.json` 의존 목록이 바뀌지 않는다.
+- When 다음을 확인하면: `grep -rn "approvalAmountFor\|isRegionWord\|_regionNames\|_regionSuffixes\|_businessStems" packages app/lib` 0줄, `grep -n "placeQueryFor" server/src/services/callService.ts`가 규칙 해석기 경로 한 곳뿐, `HeuristicBrain`은 라우터 실패·키 없음·시험에서만 생성, `maskPhoneNumbers`·`findPhoneNumberInText`·`sanitizeApprovalComment`·`spokenApproveGate`·`autoDialReady`·`autoDialCountdown`·`maskCardNumbersForDisplay` 시험이 고치지 않고 통과,
+- Then 모두 성립하고, 서버 `npm test`·`typecheck`, `kolbi_core` `dart test`·`dart analyze`, `kolbi_ui` `flutter test`, 앱 `flutter test`·`flutter analyze`(새 문제 없음)가 통과하며 `app/pubspec.yaml`·`server/package.json` 의존 목록이 바뀌지 않는다. 하나라도 성립하지 않으면 run은 완료가 아니다.

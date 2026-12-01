@@ -36,9 +36,14 @@ base `3e75e5c`(main, `Merge pull request #11 from Jason8117/feat/SPEC-CHAT-002`)
 | 대화 출입구: 응답이 없으면 "걸렸을 수도" 줄, 목록 한 번 읽기, 다시 보내지 않음 | `app/lib/features/calls/presentation/chat/chat_call_start.dart:13`, `:21-62` |
 | 계획 카드의 시작도 `.create(`를 부름(대화 밖) | `app/lib/features/calls/presentation/plan_card_screen.dart:81-104` |
 | 대화 폴더 안 `.create(`는 `chat_call_start.dart` 하나라는 시험 | `app/test/chat_test.dart:806-816` |
-| 응답 없음 시험(요청 1번, "걸렸을 수도", 목록 +1) | `app/test/chat_test.dart:1053-1075`, `app/test/chat_countdown_test.dart:904-925`, `app/test/plan_card_test.dart:254` |
+| 응답 없음 시험(요청 1번, "걸렸을 수도", 목록 +1) | `app/test/chat_test.dart:1053-1075`, `app/test/chat_countdown_test.dart:904-925` |
+| 계획 카드는 네트워크 오류에 "걸렸을 수도"가 아니라 "서버에 연결할 수 없어요. 설정에서 서버 주소를 확인해 주세요." 스낵바를 띄우고 카드를 남김(0.1.1의 `:254` 설명은 틀렸음, 감사 1회차 S8) | `app/test/plan_card_test.dart:249-256`, 문장 `api_client.dart:17` |
+| 가짜 저장소의 `createError`는 매 `create`마다 던짐(첫 요청만 실패를 만들 수 없음) | `app/test/support/fakes.dart:92`, `:98` |
 | 가짜 저장소 `create(NewCallRequest)`는 요청 객체를 기록 | `app/test/support/fakes.dart:89-101` |
 | 가짜 서버 정보는 `realCalls: false, brain: 'heuristic'`뿐(새 필드 없음) | `app/test/support/fakes.dart:146` |
+
+| 저장 모아 쓰기 300ms, `flush()`는 기다릴 수 있음 | `server/src/store/taskStore.ts:40`, `:91`, `:120` |
+| 재시작 복구는 `awaiting_approval`을 그대로 두고, 진행 중이던 통화만 끊거나 중단 처리 | `callService.ts:118-135` |
 
 판단: 앱의 다시 보내기를 서버 `features`의 `idempotency`로만 켜면, 새 필드가 없는 가짜 서버 정보를 쓰는 기존 시험은 바뀌지 않는다. 키는 `NewCallRequest`의 필드로 실어 `toJson` 밖에서 머리 정보로 보내면 가짜 저장소의 메서드 꼴도 그대로다.
 
@@ -145,4 +150,24 @@ SPEC-CHAT-005 `progress.md` §E(같은 main 상태): 서버 `Test Files 23 passe
 - Anthropic·Gemini 응답의 JSON 꼴이 계획한 파서와 맞는지(실제 호출은 소유자 `--live` 평가에서). 요청 꼴은 각 공식 문서 기준으로 run M1에서 다시 확인한다.
 - `@fastify/cors`가 `Idempotency-Key`를 기본으로 허용하는지(설정이 `methods`만 정함, `app.ts:136-141`). run M2에서 웹 앱으로 사전 요청을 확인하고, 막히면 `allowedHeaders`에 더한다.
 - KAT의 받지 않은 전화 알림 모양(R9).
+- KAT가 미디어 소켓을 여는 시점(상대가 받은 뒤인지 울리기 전인지). 지금 코드는 미디어 시작 때 `markConnected`와 다리 생성을 함께 한다(`katProvider.ts:384-395`). 받은 뒤라는 가정이 틀리면 OD-4 (A)의 AI 계획은 통화에 거의 쓰이지 않는다(통화는 규칙 계획으로 안전하게 진행). 병합 뒤 실제 통화로 확인한다(`plan.md` R2·R13).
 - 통화 글 줄 수와 개체 호출 비용의 실제 크기.
+
+## R12. 바뀌는 기존 시험 대조(감사 1회차 M1, 0.1.2)
+
+서버 `src/**/*.test.ts`에서 `toEqual`·`toStrictEqual`·`toHaveBeenCalledWith`·`Object.keys(…).toEqual`과 `/v1/config`·`/v1/intake` 단언을 grep해 새 응답 모양과 대조했다. 결과는 `plan.md` §D.1 표다. 요점:
+
+| 단언 | 위치 | 판단 |
+|---|---|---|
+| `/v1/config` 전체 `toEqual` | `app.test.ts:455-491`, `places.test.ts:285-289`, `routines.test.ts:320` | 바뀜(`intakeRoute`·`mode`·`features`) |
+| 해석 응답 키 목록 | `app.test.ts:699` | 바뀜(새 키 여섯). `:700` `draft` 키는 그대로 |
+| 해석 입력 JSON | `openaiBrain.test.ts:287` | 바뀜(`now`·`timezone`) |
+| 해석기 결과 `toEqual` | `openaiBrain.test.ts:311`, `:522`, `heuristicBrain.test.ts:120` | 해석기가 모델이 준 새 필드만 내고 기본값을 서비스가 채우면 그대로 |
+| 로그 `op` | `openaiBrain.test.ts:106`·`:143`·`:174`·`:189`·`:247`·`:258`·`:344`·`:363`·`:497` | 작업 이름을 `summarize`로 두면 그대로 |
+| `session.end` 인자 | `katProvider.test.ts:444`·`:465`·`:528`, `realtimeBridge.test.ts:204`·`:224` | 바뀜(`failureCode`) |
+| 지시문 비교 | `callService.test.ts:167` | 시계 주입으로 바뀜 |
+| 요약 결과 `toEqual` | `openaiBrain.test.ts:404` | 구간 없으면 `entities` 키를 안 붙이면 그대로 |
+
+시험을 실행해 확인한 것은 아니다(단언문과 요구 모양의 대조). run M1 첫 단계에서 기준선을 재고, 표 밖의 단언이 깨지면 멈추고 보고한다.
+
+시뮬레이터 실패 번호 겹침(0.1.1 R11의 미확인 항목)은 닫았다: 장소 번호 끝 네 자리는 `1000 + hash % 9000`(`simulatedPlaceSearch.ts:24-25`)이라 `0486`~`0488`과 겹치지 않는다.
