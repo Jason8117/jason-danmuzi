@@ -1,8 +1,8 @@
 ---
 id: SPEC-CHAT-005
 title: "대화 화면 디자인 — 참고 화면 기준의 대화와 업무 카드"
-version: "0.1.7"
-status: implemented
+version: "0.1.8"
+status: completed
 created: 2026-11-30
 updated: 2026-12-01
 author: jason
@@ -30,6 +30,7 @@ related_specs: [SPEC-CHAT-001, SPEC-CHAT-003, SPEC-CHAT-004, SPEC-DESIGN-001, SP
 | 0.1.5 | 2026-12-01 | jason (manager-spec) | 소유자 결정(2026-12-01) 반영: 칩 요구사항을 구조화된 개체 구간으로 고침. 소유자 원칙 "AI 모델(Open AI, Claude, Google 등)을 사용하여 필요한 task 수행(의도확인, 엔티티 추출, 이미지/사진 확인 등)하고 최대한 AI가 잘하는 건 AI 모델을 사용하여 서비스 구성. 불필요한 복잡한 기능을 직접 구현하는 건 지양할 것"(2026-12-01)에 따라 기기 안 규칙 기반 찾기 `chatTokensFor`(design §6.1·§6.2 예시 표 13줄, `approvalAmountFor` 내부 나누기)를 없앰. REQ-018·AC-018: 칩은 `ChatEntity{kind, start, end, value}` 구간으로 주어진 곳에만, `chatEntitiesFor`가 다듬고 `KolbiLinkedText(entities:)`가 그림, 원천은 `chatEntitySourceProvider`(지금 빈 목록)이라 지금 칩은 업무 카드의 번호뿐이고 자유 글 구간은 SPEC-SRV-001의 서버 AI 추출. REQ-019·AC-019: 복사·전화 부탁은 구간의 값(`value`). design §6.1·§6.2를 원칙·부분·원천 표로 다시 씀, §8에 SRV-001 넘김 줄. plan §A.6·§B.1·§D·R7을 맞춤(파일 41 → 40, `chat_approval.dart` 범위 밖). run에서 이미 이렇게 구현됨(`f2a2576`·`a36cfad`, progress §E.2 "계획과 다른 점" 1). REQ·AC 25/25 그대로 |
 | 0.1.6 | 2026-12-01 | jason (manager-docs) | sync. 상태 in-progress → implemented. run 결과: AC 25/25 PASS(AC-018·019는 0.1.5에서 고친 범위, `progress.md` §E.2·§E.3). 앱 `flutter test` +437(기준 +357), `flutter analyze` 기준선 info 1건만, `kolbi_core` +323(기준 +286), `kolbi_ui` +92(기준 +75), 서버 469 그대로, 서버·`package.json` diff 빔, `app/pubspec.yaml`에 더한 의존은 `file_picker` 13.4.1·`image_picker` 1.2.4·`path_provider` 2.1.6 셋뿐, 병합된 Android 매니페스트에 `CAMERA`·`READ_MEDIA_*`·`READ_EXTERNAL_STORAGE` 없음, `flutter build web` 성공. 마일스톤 커밋 `d96e170` M1, `f2a2576` M2, `c0ea739` M3, `a36cfad` M4, `5215416` M5, `0a61a76` M6, run 증거 `e136923`, 칩 요구사항 고침 `c56319d`(0.1.5). 계획과 다르게 한 점 14개(`progress.md` §E.2 "계획과 다른 점"): 칩은 주어진 구간만(소유자 원칙), 막대 밑 기록의 화면 낭독기 구역, 좁은 꼴에서 목록을 막대 아래에서 시작, [복사] 동작의 자리, 칩의 의미 노드, 첨부 안내 문구를 입력 막대 위 한 줄로, 승인 카드 강조 움직임 뺌, 올림 단추의 키보드 초점 뺌, 통화 끝 알림 조건, 카드 안 통화 글 창의 흐림 여백, `file_picker` 13.4.1 API, APK 빌드 실패(기존 문제), 바뀐 파일 40개, review-3 N1~N5 처리. 소유자 웹 검토(2026-12-01, 연습 서버, 브라우저 1456×839): 새 위 막대(닫기 · Orb + "콜비" · 메뉴), 시각이 붙은 Periwinkle 사용자 말풍선, 알약 입력 막대(+, 입력칸, 마이크, 전화 단추), 통화 중 업무 카드(번호, 파형, 지난 시간, 카드 안 통화 글 창), 승인 때 카드의 노란 테두리·"승인 대기"·[승인하러 가기]와 입력 막대 바로 위의 승인 카드, 통화 뒤 접힌 카드(완료 · 통화 26초 · "통화 글 보기 (14줄)" · [다시 걸기]·[자세히 보기])와 서버 요약 결과 말풍선(연습 서버는 "자동 요약(검증되지 않음)"), [+] 시트(사진·동영상, 파일, 앱·서비스 연결, 웹이라 카메라 숨김), 연결 시트(위치 "지금은 쓸 수 없어요", 접힌 "곧 연결할 수 있어요 (7)")를 확인. 소유자는 "확인했어", 바꿀 것 없음. 알려진 한계: 데스크톱에서 마우스 올림 "⋯" 단추가 사용자 말풍선 글 끝과 겹침, 첨부·카메라는 실제 기기에서 확인하지 않음, Android 12 이하 에뮬레이터를 돌리지 않음, `flutter build apk`는 기존 문제로 실패(`permission_handler_android`가 compileSdk 37 요구, 앱은 36), 자유 글 칩은 SPEC-SRV-001을 기다림. 요구사항·인수 기준 본문은 바꾸지 않음 |
 | 0.1.7 | 2026-12-01 | jason (manager-develop) | sync 감사 1차(`.moai/reports/sync-audit/SPEC-CHAT-005-audit-1.md`, PASS-with-debt 0.874) 후속. 요구사항·인수 기준 본문은 그대로 두고 코드를 본문에 맞춤. S1: 첨부를 복사하는 동안 보내기(끝 단추·Enter·끝난 받아쓰기)를 잠가 같은 글이 접수로 두 번 가지 않고 첨부 항목이 사용자 말보다 먼저 저장됨(REQ-024, AC-024 (4)). S2: 기록 행과 하루 머리줄에 키보드 초점이 들어오면 ⋯ 단추가 보임(REQ-008), [승인하러 가기]가 자리 승인 카드를 한 번 테두리로 강조하고 움직임 줄이기에서는 흐려지는 움직임 없이 나타났다 사라짐(REQ-013). progress §E.2 "계획과 다른 점" 7·8은 해소. N1 승인 초점 노드 버림, N5 첨부 파일 이름이 항목 ID와 `-`로 시작해야 읽음, N6 캐시 폴더 찾기 실패 뒤 다시 시도. 문서: §1.1·§2의 칩 문구를 구조화 개체 구간 기준으로 고치고 HISTORY 행을 버전 차례로 맞춤 |
+| 0.1.8 | 2026-12-01 | jason (orchestrator) | sync 감사 1차 PASS-with-debt(조화 평균 0.874, 반드시 고칠 것 없음, 기본 체크아웃 `.moai/reports/sync-audit/SPEC-CHAT-005-audit-1.md`). S1(첨부 복사 중 보내기 다시 켜짐으로 같은 문장 두 번 접수·순서 뒤집힘)과 S2(키보드 초점의 메뉴 단추, 승인 카드 강조) `054bdda`에서 고침(시험 4개 추가, 앱 +441). N1·N3·N5·N6 처리, N2·N4는 SRV-002로. 로드맵 브랜치 병합 `084411a`. 상태 implemented → completed. 요구사항·AC 그대로 |
 
 ## 1. 배경과 목적
 

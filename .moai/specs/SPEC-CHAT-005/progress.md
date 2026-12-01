@@ -244,7 +244,7 @@ owner_checks_pending: [M5 device and Chrome pick checks, Android 12- emulator fi
 sync_complete_at: 2026-12-01
 sync_commit_sha: 389a292   # 뒤 커밋에서 채움
 sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
-sync_audit: "audit-1 PASS-with-debt 0.874, S1·S2 fixed"
+sync_audit: "audit-1 PASS-with-debt 0.874, S1·S2 fixed → completed 0.1.8"
 spec_version: 0.1.7   # 0.1.6 sync, 0.1.7 sync 감사 1차 후속
 run_start_sha: a5f3e15   # 코드 기준선(CHAT-002 후속 병합). 계획 커밋은 3a1026c까지
 run_commit_sha: c56319d   # 칩 요구사항 고침(문서만, spec 0.1.5). 코드는 0a61a76에서 끝남. 이 sync 커밋 직전 HEAD
