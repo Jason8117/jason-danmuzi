@@ -248,7 +248,7 @@ class _Header extends StatelessWidget {
                 Text(task.targetName, style: theme.textTheme.titleLarge),
                 const SizedBox(height: AppSpace.xs),
                 Text(
-                  task.goal,
+                  task.displayGoal,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),

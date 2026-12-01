@@ -182,6 +182,15 @@ class _ChatTaskStatusCardState extends ConsumerState<ChatTaskStatusCard> {
               ],
             ),
           ],
+          // SPEC-SRV-001 REQ-023: why a failed call failed, under the result label.
+          if (ended && model.reasonText != null) ...[
+            const SizedBox(height: AppSpace.xs),
+            Text(
+              model.reasonText!,
+              key: Key('chat-task-reason-${task.id}'),
+              style: muted,
+            ),
+          ],
           ChatCallTranscript(
             task: task,
             lineBuilder: (context, line, style) => Row(

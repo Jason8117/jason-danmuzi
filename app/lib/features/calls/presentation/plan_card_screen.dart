@@ -7,7 +7,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config/app_settings.dart';
 import '../../../shell/navigation.dart';
+import '../../../shell/server_info.dart';
 import '../application/calls_controller.dart';
+import 'chat/chat_call_start.dart'
+    show createWithOneResend, idempotencyReusedLine;
 import 'trust_notice.dart';
 
 /// Server limit on `goal`, in UTF-16 units like `CreateTaskBody` (SPEC-INTAKE-001 REQ-021).
@@ -27,14 +30,20 @@ class PlanCardScreen extends ConsumerStatefulWidget {
 }
 
 class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
-  late final _target = TextEditingController(text: widget.draft.targetName ?? '');
-  late final _phone = TextEditingController(text: _draftPhone == null ? '' : formatPhone(_draftPhone!));
+  late final _target = TextEditingController(
+    text: widget.draft.targetName ?? '',
+  );
+  late final _phone = TextEditingController(
+    text: _draftPhone == null ? '' : formatPhone(_draftPhone!),
+  );
   late final _goal = TextEditingController(text: widget.draft.goal);
   late final _context = TextEditingController(text: widget.draft.context ?? '');
   final _newCondition = TextEditingController();
   late final List<String> _conditions = [...widget.draft.conditions];
   late CallLanguage _language = widget.draft.language;
-  late final Set<_Field> _editing = {if (widget.draft.targetName == null) _Field.target};
+  late final Set<_Field> _editing = {
+    if (widget.draft.targetName == null) _Field.target,
+  };
   bool _phoneEdited = false;
   bool _addingCondition = false;
   bool _submitting = false;
@@ -46,7 +55,8 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
   bool get _askNumber => _draftPhone == null;
 
   /// The draft's E.164 value until the user types; the server normalizes whatever was typed.
-  String get _phoneValue => _askNumber || _phoneEdited ? _phone.text.trim() : _draftPhone!;
+  String get _phoneValue =>
+      _askNumber || _phoneEdited ? _phone.text.trim() : _draftPhone!;
 
   String get _fullGoal => goalWithConditions(_goal.text.trim(), _conditions);
 
@@ -88,26 +98,30 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
       _phoneError = null;
     });
     try {
-      final created = await ref
-          .read(callsControllerProvider.notifier)
-          .create(
-            NewCallRequest(
-              targetName: _target.text.trim(),
-              phoneNumber: _phoneValue,
-              goal: _fullGoal,
-              context: _context.text.trim(),
-              language: _language,
-              requesterName: settings.requesterName,
-              callbackNumber: settings.callbackNumber,
-              autoStart: true,
-            ),
-          );
+      final calls = ref.read(callsControllerProvider.notifier);
+      // SPEC-SRV-001 REQ-005/006: conditions apart from the goal tail; one keyed resend on a network error.
+      final created = await createWithOneResend(
+        calls,
+        NewCallRequest(
+          targetName: _target.text.trim(),
+          phoneNumber: _phoneValue,
+          goal: _fullGoal,
+          context: _context.text.trim(),
+          language: _language,
+          requesterName: settings.requesterName,
+          callbackNumber: settings.callbackNumber,
+          autoStart: true,
+          conditions: List.unmodifiable(_conditions),
+        ),
+        currentServerInfo(ref),
+      );
       HapticFeedback.lightImpact();
       // SPEC-SHELL-001 REQ-005: the new task opens on the tasks tab; back returns to the tasks list.
       if (mounted) openTask(GoRouter.of(context), created.id);
     } on ApiException catch (error) {
       if (!mounted) return;
-      final numberProblem = error.code == 'invalid_phone' || error.code == 'blocked_number';
+      final numberProblem =
+          error.code == 'invalid_phone' || error.code == 'blocked_number';
       setState(() {
         _submitting = false;
         if (numberProblem) {
@@ -115,7 +129,12 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
           _editing.add(_Field.phone);
         }
       });
-      if (!numberProblem) messenger.showSnackBar(SnackBar(content: Text(describeError(error))));
+      if (!numberProblem) {
+        final text = error.code == 'idempotency_key_reused'
+            ? idempotencyReusedLine
+            : describeError(error);
+        messenger.showSnackBar(SnackBar(content: Text(text)));
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() => _submitting = false);
@@ -128,7 +147,9 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
     controller: _phone,
     autofocus: autofocus,
     keyboardType: TextInputType.phone,
-    inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-() ]'))],
+    inputFormatters: [
+      FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-() ]')),
+    ],
     decoration: InputDecoration(
       labelText: '전화번호',
       hintText: '예: 02-123-4567',
@@ -141,15 +162,19 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
     }),
   );
 
-  TextField _textField(Key key, TextEditingController controller, {bool autofocus = true, int maxLines = 1}) =>
-      TextField(
-        key: key,
-        controller: controller,
-        autofocus: autofocus,
-        minLines: 1,
-        maxLines: maxLines,
-        onChanged: (_) => setState(() {}),
-      );
+  TextField _textField(
+    Key key,
+    TextEditingController controller, {
+    bool autofocus = true,
+    int maxLines = 1,
+  }) => TextField(
+    key: key,
+    controller: controller,
+    autofocus: autofocus,
+    minLines: 1,
+    maxLines: maxLines,
+    onChanged: (_) => setState(() {}),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -161,12 +186,19 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
       appBar: AppBar(title: const Text('이렇게 걸어 볼게요')),
       body: ResponsiveBody(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(AppSpace.xl, AppSpace.sm, AppSpace.xl, AppSpace.xxl),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpace.xl,
+            AppSpace.sm,
+            AppSpace.xl,
+            AppSpace.xxl,
+          ),
           children: [
             if (_askNumber) ...[
               _phoneField(
                 autofocus: true,
-                helper: draft.numberBlocked ? '긴급·특수번호에는 걸 수 없어요. 다른 번호를 알려 주세요.' : '번호만 알려 주시면 바로 걸게요.',
+                helper: draft.numberBlocked
+                    ? '긴급·특수번호에는 걸 수 없어요. 다른 번호를 알려 주세요.'
+                    : '번호만 알려 주시면 바로 걸게요.',
               ),
               const SizedBox(height: AppSpace.md),
             ],
@@ -176,15 +208,23 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
                 children: [
                   _PlanRow(
                     label: '전화할 곳',
-                    onTap: _editing.contains(_Field.target) ? null : () => _edit(_Field.target),
+                    onTap: _editing.contains(_Field.target)
+                        ? null
+                        : () => _edit(_Field.target),
                     child: _editing.contains(_Field.target)
-                        ? _textField(const Key('plan-target-field'), _target, autofocus: draft.targetName != null)
+                        ? _textField(
+                            const Key('plan-target-field'),
+                            _target,
+                            autofocus: draft.targetName != null,
+                          )
                         : Text(_target.text),
                   ),
                   if (!_askNumber)
                     _PlanRow(
                       label: '전화번호',
-                      onTap: _editing.contains(_Field.phone) ? null : () => _edit(_Field.phone),
+                      onTap: _editing.contains(_Field.phone)
+                          ? null
+                          : () => _edit(_Field.phone),
                       child: _editing.contains(_Field.phone)
                           ? _phoneField(autofocus: true)
                           : Wrap(
@@ -195,24 +235,36 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
                                 if (draft.phoneSource case final source?)
                                   Text(
                                     source.label,
-                                    style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.primary),
+                                    style: theme.textTheme.labelMedium
+                                        ?.copyWith(
+                                          color: theme.colorScheme.primary,
+                                        ),
                                   ),
                               ],
                             ),
                     ),
                   _PlanRow(
                     label: '부탁할 일',
-                    onTap: _editing.contains(_Field.goal) ? null : () => _edit(_Field.goal),
+                    onTap: _editing.contains(_Field.goal)
+                        ? null
+                        : () => _edit(_Field.goal),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         if (_editing.contains(_Field.goal))
-                          _textField(const Key('plan-goal-field'), _goal, maxLines: 6)
+                          _textField(
+                            const Key('plan-goal-field'),
+                            _goal,
+                            maxLines: 6,
+                          )
                         else
                           Text(_goal.text),
                         if (_goalTooLong) ...[
                           const SizedBox(height: AppSpace.xs),
-                          Text('부탁할 일이 너무 길어요.', style: TextStyle(color: theme.colorScheme.error)),
+                          Text(
+                            '부탁할 일이 너무 길어요.',
+                            style: TextStyle(color: theme.colorScheme.error),
+                          ),
                         ],
                       ],
                     ),
@@ -228,7 +280,8 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
                           InputChip(
                             label: Text(condition),
                             deleteButtonTooltipMessage: '조건 삭제',
-                            onDeleted: () => setState(() => _conditions.removeAt(i)),
+                            onDeleted: () =>
+                                setState(() => _conditions.removeAt(i)),
                           ),
                         if (_addingCondition)
                           SizedBox(
@@ -237,7 +290,9 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
                               key: const Key('plan-condition-field'),
                               controller: _newCondition,
                               autofocus: true,
-                              decoration: const InputDecoration(hintText: '예: 8시도 괜찮아요'),
+                              decoration: const InputDecoration(
+                                hintText: '예: 8시도 괜찮아요',
+                              ),
                               onSubmitted: _addCondition,
                             ),
                           )
@@ -245,7 +300,8 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
                           ActionChip(
                             avatar: const Icon(Icons.add, size: 18),
                             label: const Text('조건 추가'),
-                            onPressed: () => setState(() => _addingCondition = true),
+                            onPressed: () =>
+                                setState(() => _addingCondition = true),
                           ),
                       ],
                     ),
@@ -253,9 +309,15 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
                   if (draft.context != null)
                     _PlanRow(
                       label: '알려줘도 되는 정보',
-                      onTap: _editing.contains(_Field.context) ? null : () => _edit(_Field.context),
+                      onTap: _editing.contains(_Field.context)
+                          ? null
+                          : () => _edit(_Field.context),
                       child: _editing.contains(_Field.context)
-                          ? _textField(const Key('plan-context-field'), _context, maxLines: 4)
+                          ? _textField(
+                              const Key('plan-context-field'),
+                              _context,
+                              maxLines: 4,
+                            )
                           : Text(_context.text),
                     ),
                   // SPEC-PLACE-001 REQ-019 (OD-10): the defaults fold into one line; each word still taps on its own.
@@ -267,7 +329,9 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
                       children: [
                         _TapText(
                           onTap: () => setState(
-                            () => _language = _language == CallLanguage.ko ? CallLanguage.en : CallLanguage.ko,
+                            () => _language = _language == CallLanguage.ko
+                                ? CallLanguage.en
+                                : CallLanguage.ko,
                           ),
                           child: Text(_language.label),
                         ),
@@ -275,7 +339,11 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
                         _TapText(
                           // Over the assistant this must be its child route (SPEC-ASSIST-001 REQ-009).
                           onTap: () => openSettings(GoRouter.of(context)),
-                          child: Text(settings.hasProfile ? settings.requesterName : '설정에서 입력해 주세요'),
+                          child: Text(
+                            settings.hasProfile
+                                ? settings.requesterName
+                                : '설정에서 입력해 주세요',
+                          ),
                         ),
                       ],
                     ),
@@ -287,7 +355,9 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
               const SizedBox(height: AppSpace.md),
               Text(
                 'AI 없이 간단히 정리했어요. 내용을 확인해 주세요.',
-                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
             ],
           ],
@@ -297,12 +367,21 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
         child: ResponsiveBody(
           shrinkHeight: true,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(AppSpace.xl, AppSpace.sm, AppSpace.xl, AppSpace.md),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpace.xl,
+              AppSpace.sm,
+              AppSpace.xl,
+              AppSpace.md,
+            ),
             child: FilledButton(
               key: const Key('plan-start'),
               onPressed: _submitting || !_canStart(settings) ? null : _start,
               child: _submitting
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
                   : const Text('이대로 시작'),
             ),
           ),
@@ -326,7 +405,10 @@ class _TapText extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppRadius.sm),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: kMinTapTarget, minHeight: kMinTapTarget),
+        constraints: const BoxConstraints(
+          minWidth: kMinTapTarget,
+          minHeight: kMinTapTarget,
+        ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
           child: Center(widthFactor: 1, child: child),
@@ -337,7 +419,12 @@ class _TapText extends StatelessWidget {
 }
 
 class _PlanRow extends StatelessWidget {
-  const _PlanRow({super.key, required this.label, required this.child, this.onTap});
+  const _PlanRow({
+    super.key,
+    required this.label,
+    required this.child,
+    this.onTap,
+  });
 
   final String label;
   final Widget child;
@@ -359,7 +446,9 @@ class _PlanRow extends StatelessWidget {
                 width: 112,
                 child: Text(
                   label,
-                  style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
               Expanded(child: child),
@@ -367,7 +456,11 @@ class _PlanRow extends StatelessWidget {
                 IconButton(
                   tooltip: '수정',
                   onPressed: onTap,
-                  icon: Icon(Icons.edit_outlined, size: 18, color: theme.colorScheme.onSurfaceVariant),
+                  icon: Icon(
+                    Icons.edit_outlined,
+                    size: 18,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
             ],
           ),

@@ -69,6 +69,9 @@ class FakePlacesRepository extends PlacesRepository {
 
   List<String> get queries => [for (final call in searchCalls) call.query];
 
+  /// SPEC-SRV-001 REQ-013: what the "server" answers when asked to judge the first place (`judgeFirst`).
+  PlaceRelevance judged = PlaceRelevance.relevant;
+
   @override
   Future<PlaceSearchResult> search(
     String query, {
@@ -78,6 +81,11 @@ class FakePlacesRepository extends PlacesRepository {
     searchCalls.add((query: query, near: near, judgeFirst: judgeFirst));
     if (error case final error?) throw error;
     await hold?.future;
-    return result;
+    if (!judgeFirst || result.firstRelevance != null) return result;
+    return PlaceSearchResult(
+      source: result.source,
+      places: result.places,
+      firstRelevance: judged,
+    );
   }
 }

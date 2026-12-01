@@ -466,6 +466,20 @@ class NewCallRequest {
   /// One UUID v4 per press of a start button; sent as the `Idempotency-Key` header, never in the body (REQ-005).
   final String? idempotencyKey;
 
+  /// The same request with [key]; the resend reuses this one object (SPEC-SRV-001 REQ-005).
+  NewCallRequest withIdempotencyKey(String key) => NewCallRequest(
+    targetName: targetName,
+    phoneNumber: phoneNumber,
+    goal: goal,
+    context: context,
+    language: language,
+    requesterName: requesterName,
+    callbackNumber: callbackNumber,
+    autoStart: autoStart,
+    conditions: conditions,
+    idempotencyKey: key,
+  );
+
   Map<String, dynamic> toJson() => {
     'targetName': targetName,
     'phoneNumber': phoneNumber,

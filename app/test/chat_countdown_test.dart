@@ -226,6 +226,8 @@ const realServer = ServerInfo(
   provider: 'kat',
   realCalls: true,
   brain: 'openai',
+  // SPEC-SRV-001 REQ-014: the auto-pick now needs the server's judgement of the first place.
+  features: {'place_relevance'},
 );
 const practiceServer = ServerInfo(
   provider: 'simulated',
@@ -1704,17 +1706,28 @@ void main() {
         expect(app.places.queries, ['망원동 치과']);
         expect(countdown, findsNothing);
 
-        // (6) Practice or unknown server; (7) no region word; (8) a name outside "근처": the list only.
-        for (final (name, result, server)
-            in <(String, IntakeResult, ServerInfo)>[
-              ('practice', needsPlace, practiceServer),
-              ('unknown', needsPlace, unknownServer),
-              ('파스타집', needs(placeQuery: '파스타집'), realServer),
-              ('name', needs(targetName: '라 파스타'), realServer),
+        // (6) Practice or unknown server; (7)(8) the server judged the first place not relevant: the list only.
+        for (final (name, result, server, judged)
+            in <(String, IntakeResult, ServerInfo, PlaceRelevance)>[
+              ('practice', needsPlace, practiceServer, PlaceRelevance.relevant),
+              ('unknown', needsPlace, unknownServer, PlaceRelevance.relevant),
+              (
+                '파스타집',
+                needs(placeQuery: '파스타집'),
+                realServer,
+                PlaceRelevance.notRelevant,
+              ),
+              (
+                'name',
+                needs(targetName: '라 파스타'),
+                realServer,
+                PlaceRelevance.notRelevant,
+              ),
             ]) {
           app = await pumpFlow(
             tester,
             intake: result,
+            places: FakePlacesRepository()..judged = judged,
             setup: (r) => r.server = server,
           );
           await sendText(tester, placeRequest);
@@ -1867,10 +1880,12 @@ void main() {
             ),
           ];
       for (final (name, result, places, text, access) in cases) {
+        // SPEC-SRV-001 REQ-014: the first two rows were lists by app rules; now the server judges them not relevant.
         final app = await pumpFlow(
           tester,
           intake: result,
-          places: FakePlacesRepository(result: places),
+          places: FakePlacesRepository(result: places)
+            ..judged = PlaceRelevance.notRelevant,
           location: FakeLocationReader(state: access),
         );
         await sendText(tester, text);

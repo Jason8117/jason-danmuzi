@@ -42,8 +42,9 @@ class _ChatPlacesCardState extends ConsumerState<ChatPlacesCard>
   late final PlaceSearchController _controller;
   PlaceSearchState? _announced;
 
-  /// At most one auto-pick per card (REQ-019); a card drawn again never picks.
-  late bool _autoPicked = !widget.prompt.autoPick;
+  /// At most one auto-pick per card (REQ-019); a card drawn again never picks, nor one with a call time
+  /// (SPEC-SRV-001 REQ-012).
+  late bool _autoPicked = !widget.prompt.autoPick || _start.scheduled;
 
   /// Touches, choices, typing in the conversation and commands: any while the auto-pick waits means the list
   /// is the user's.
@@ -58,6 +59,7 @@ class _ChatPlacesCardState extends ConsumerState<ChatPlacesCard>
       repository: ref.read(placesRepositoryProvider),
       location: ref.read(locationReaderProvider),
       start: _start,
+      judgeAutomatic: _judgeAutomatic,
     )..addListener(_onState);
     widget.callbacks.attach(this);
     // REQ-001: a card drawn again (the assistant reopened) starts without results, with [다시 찾기].
@@ -78,6 +80,19 @@ class _ChatPlacesCardState extends ConsumerState<ChatPlacesCard>
     _keyword.dispose();
     _area.dispose();
     super.dispose();
+  }
+
+  // @MX:NOTE: [AUTO] SPEC-SRV-001 REQ-014: only the auto-pick's first search asks the server to judge, and only on a
+  // real-call server that announces `place_relevance`. While `/v1/config` is still unknown it asks anyway (the
+  // auto-pick waits for the answer and an older server ignores the field), so a late config never loses the pick.
+  bool _judgeAutomatic() {
+    if (_autoPicked) return false;
+    if (ref.read(settingsProvider).callStartMode != CallStartMode.auto) {
+      return false;
+    }
+    final server = currentServerInfo(ref);
+    return server == null ||
+        (server.realCalls && server.has('place_relevance'));
   }
 
   void _onState() {
@@ -118,7 +133,11 @@ class _ChatPlacesCardState extends ConsumerState<ChatPlacesCard>
     }
     final picked = autoPickFor(
       _start,
-      PlaceSearchResult(source: state.source, places: state.places),
+      PlaceSearchResult(
+        source: state.source,
+        places: state.places,
+        firstRelevance: state.firstRelevance,
+      ),
       server,
       usedPosition: state.usedPosition,
     );
@@ -130,7 +149,10 @@ class _ChatPlacesCardState extends ConsumerState<ChatPlacesCard>
     if (byUser) _userActs++;
     final draft = _controller.draftFor(place);
     if (draft == null) return;
-    final auto = ref.read(settingsProvider).callStartMode == CallStartMode.auto;
+    // SPEC-SRV-001 REQ-012: with a call time, even a hand-picked place goes to the confirm card.
+    final auto =
+        ref.read(settingsProvider).callStartMode == CallStartMode.auto &&
+        !_start.scheduled;
     final start = _start;
     widget.callbacks.resolve(
       summary: SummaryKind.chosePlace,

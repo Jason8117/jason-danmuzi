@@ -448,7 +448,7 @@ class _GoalCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(task.goal, style: theme.textTheme.bodyLarge),
+          Text(task.displayGoal, style: theme.textTheme.bodyLarge),
           if (task.context?.isNotEmpty ?? false) ...[
             const SizedBox(height: AppSpace.md),
             Text('알려줘도 되는 정보', style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),

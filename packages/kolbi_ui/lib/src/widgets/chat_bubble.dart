@@ -21,9 +21,10 @@ class KolbiChatBubble extends StatelessWidget {
     this.spoken = false,
     this.group = ChatGroupPosition.alone,
     this.time,
-  }) : _role = _Role.user,
-       entities = const [],
-       onEntity = null;
+    // SPEC-SRV-001 REQ-020: the request text's spans from the server; given, never found here.
+    this.entities = const [],
+    this.onEntity,
+  }) : _role = _Role.user;
 
   const KolbiChatBubble.assistant(
     this.text, {
@@ -49,7 +50,7 @@ class KolbiChatBubble extends StatelessWidget {
   final ChatGroupPosition group;
   final String? time;
 
-  /// Chip spans in [text] (assistant only, design.md §6); given, never found here.
+  /// Chip spans in [text] (design.md §6; the user's request text since SPEC-SRV-001); given, never found here.
   final List<ChatEntity> entities;
   final void Function(ChatEntity entity)? onEntity;
   final _Role _role;

@@ -7,7 +7,8 @@ import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../shell/chat_cards.dart' show ChatApprovalLink, ChatApprovalTarget;
+import '../../../../shell/chat_cards.dart'
+    show ChatApprovalLink, ChatApprovalTarget;
 import '../../application/calls_controller.dart';
 
 /// Shown while the AI has put the other party on hold and is waiting for the user's decision.
@@ -48,7 +49,8 @@ class ApprovalCard extends ConsumerStatefulWidget {
   ConsumerState<ApprovalCard> createState() => _ApprovalCardState();
 }
 
-class _ApprovalCardState extends ConsumerState<ApprovalCard> implements ChatApprovalTarget {
+class _ApprovalCardState extends ConsumerState<ApprovalCard>
+    implements ChatApprovalTarget {
   final _commentController = TextEditingController();
   Timer? _ticker;
 
@@ -77,7 +79,11 @@ class _ApprovalCardState extends ConsumerState<ApprovalCard> implements ChatAppr
       if (last > mark && seconds <= mark) {
         final message = '$mark초 남았어요';
         if (MediaQuery.supportsAnnounceOf(context)) {
-          SemanticsService.sendAnnouncement(View.of(context), message, TextDirection.ltr);
+          SemanticsService.sendAnnouncement(
+            View.of(context),
+            message,
+            TextDirection.ltr,
+          );
         } else {
           _timeNotice = message;
         }
@@ -89,7 +95,10 @@ class _ApprovalCardState extends ConsumerState<ApprovalCard> implements ChatAppr
   void initState() {
     super.initState();
     HapticFeedback.heavyImpact();
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+    _ticker = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => setState(() {}),
+    );
     _commentController.addListener(() => setState(() {}));
     widget.link?.attach(this);
   }
@@ -136,12 +145,20 @@ class _ApprovalCardState extends ConsumerState<ApprovalCard> implements ChatAppr
   Future<bool> _decide(bool approve) async {
     if (_busy) return false;
     setState(() => _submittingApprove = approve);
-    final comment = truncateToCodePoints(_commentController.text.trim(), kMaxApprovalCommentCodePoints);
+    final comment = truncateToCodePoints(
+      _commentController.text.trim(),
+      kMaxApprovalCommentCodePoints,
+    );
     final ok = await runWithFeedback(
       context,
       () => ref
           .read(callsControllerProvider.notifier)
-          .decide(widget.taskId, widget.approval.id, approve: approve, comment: comment.isEmpty ? null : comment),
+          .decide(
+            widget.taskId,
+            widget.approval.id,
+            approve: approve,
+            comment: comment.isEmpty ? null : comment,
+          ),
     );
     if (ok) {
       HapticFeedback.lightImpact();
@@ -171,7 +188,11 @@ class _ApprovalCardState extends ConsumerState<ApprovalCard> implements ChatAppr
     _announceCrossings(seconds);
     final comment = _commentController.text;
     final codePoints = codePointLength(comment);
-    const progress = SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2));
+    const progress = SizedBox(
+      width: 18,
+      height: 18,
+      child: CircularProgressIndicator(strokeWidth: 2),
+    );
 
     // The card announces itself once as a live region; its label never carries the ticking seconds (REQ-012).
     return Semantics(
@@ -197,7 +218,9 @@ class _ApprovalCardState extends ConsumerState<ApprovalCard> implements ChatAppr
             Expanded(
               child: OutlinedButton(
                 onPressed: _busy ? null : () => _decide(false),
-                child: _submittingApprove == false ? progress : const Text('거절'),
+                child: _submittingApprove == false
+                    ? progress
+                    : const Text('거절'),
               ),
             ),
             const SizedBox(width: AppSpace.md),
@@ -212,12 +235,24 @@ class _ApprovalCardState extends ConsumerState<ApprovalCard> implements ChatAppr
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Semantics(container: true, liveRegion: true, label: _timeNotice ?? '', child: const SizedBox.shrink()),
-            Text(widget.approval.question, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+            Semantics(
+              container: true,
+              liveRegion: true,
+              label: _timeNotice ?? '',
+              child: const SizedBox.shrink(),
+            ),
+            Text(
+              widget.approval.question,
+              style: theme.textTheme.bodyLarge?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
             const SizedBox(height: AppSpace.xs),
             Text(
               '응답이 없으면 진행하지 않는 것으로 처리돼요.',
-              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
             ),
             const SizedBox(height: AppSpace.md),
             // One scrollable row keeps the pinned card short, so the live transcript above stays visible.
@@ -233,9 +268,23 @@ class _ApprovalCardState extends ConsumerState<ApprovalCard> implements ChatAppr
                     ),
                     const SizedBox(width: AppSpace.sm),
                   ],
-                  for (final (index, reply) in kApprovalQuickReplies.indexed) ...[
+                  // SPEC-SRV-001 REQ-016 (OD-9 (A)): the live model's short conditions, after the amount chip.
+                  for (final (index, option)
+                      in widget.approval.options.take(3).indexed) ...[
+                    ActionChip(
+                      key: Key('approval-option-$index'),
+                      label: Text(option),
+                      onPressed: _busy ? null : () => _addQuickReply(option),
+                    ),
+                    const SizedBox(width: AppSpace.sm),
+                  ],
+                  for (final (index, reply)
+                      in kApprovalQuickReplies.indexed) ...[
                     if (index > 0) const SizedBox(width: AppSpace.sm),
-                    ActionChip(label: Text(reply), onPressed: _busy ? null : () => _addQuickReply(reply)),
+                    ActionChip(
+                      label: Text(reply),
+                      onPressed: _busy ? null : () => _addQuickReply(reply),
+                    ),
                   ],
                 ],
               ),
@@ -246,7 +295,9 @@ class _ApprovalCardState extends ConsumerState<ApprovalCard> implements ChatAppr
               enabled: !_busy,
               minLines: 1,
               maxLines: 4,
-              inputFormatters: const [CodePointLengthLimitingFormatter(kMaxApprovalCommentCodePoints)],
+              inputFormatters: const [
+                CodePointLengthLimitingFormatter(kMaxApprovalCommentCodePoints),
+              ],
               textInputAction: TextInputAction.done,
               decoration: InputDecoration(
                 labelText: '조건 덧붙이기 (선택)',
@@ -267,7 +318,9 @@ class _ApprovalCardState extends ConsumerState<ApprovalCard> implements ChatAppr
                   Expanded(
                     child: Text(
                       '카드번호처럼 보이는 숫자는 지우고 보낼게요.',
-                      style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.error,
+                      ),
                     ),
                   ),
                 ],

@@ -285,6 +285,8 @@ class _ChatThreadState extends State<ChatThread> {
         spoken: spoken,
         group: item.group,
         time: item.time,
+        entities: widget.entitiesFor?.call(text) ?? const [],
+        onEntity: widget.onEntity,
       ),
       AssistantSaid(:final text) => KolbiChatBubble.assistant(
         text,

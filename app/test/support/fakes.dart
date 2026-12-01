@@ -32,8 +32,18 @@ Map<String, dynamic> taskJson({
       'fallback': '대안 시간 확인',
     },
     'transcript': [
-      {'id': 't1', 'speaker': 'callee', 'text': '네, 라 파스타입니다.', 'at': now.toIso8601String()},
-      {'id': 't2', 'speaker': 'agent', 'text': '예약 문의드립니다.', 'at': now.toIso8601String()},
+      {
+        'id': 't1',
+        'speaker': 'callee',
+        'text': '네, 라 파스타입니다.',
+        'at': now.toIso8601String(),
+      },
+      {
+        'id': 't2',
+        'speaker': 'agent',
+        'text': '예약 문의드립니다.',
+        'at': now.toIso8601String(),
+      },
     ],
     'approvals': approvals,
     'outcome': ?outcome,
@@ -43,7 +53,10 @@ Map<String, dynamic> taskJson({
   };
 }
 
-Map<String, dynamic> approvalJson({String status = 'pending', String? userComment}) {
+Map<String, dynamic> approvalJson({
+  String status = 'pending',
+  String? userComment,
+}) {
   final now = DateTime.now().toUtc();
   return {
     'id': 'approval-1',
@@ -75,7 +88,8 @@ class FakeLiveConnection implements LiveConnection {
 }
 
 class FakeCallsRepository extends CallsRepository {
-  FakeCallsRepository(this.tasks) : super(ApiClient(baseUrl: 'http://fake.invalid', token: ''));
+  FakeCallsRepository(this.tasks)
+    : super(ApiClient(baseUrl: 'http://fake.invalid', token: ''));
 
   List<CallTask> tasks;
   final decisions = <({String approvalId, bool approve, String? comment})>[];
@@ -91,11 +105,15 @@ class FakeCallsRepository extends CallsRepository {
   /// When set, `create` throws this after recording the request.
   Object? createError;
 
+  /// SPEC-SRV-001: errors for the next `create` calls, in order (taken from the front; empty means success).
+  final createErrors = <Object>[];
+
   @override
   Future<CallTask> create(NewCallRequest request) async {
     callLog.add('create');
     createRequests.add(request);
     if (createError case final error?) throw error;
+    if (createErrors.isNotEmpty) throw createErrors.removeAt(0);
     await hold?.future;
     return nextCreated!;
   }
@@ -142,11 +160,22 @@ class FakeCallsRepository extends CallsRepository {
     return CallTask.fromJson(taskJson(id: id, version: 9, status: 'dialing'));
   }
 
-  @override
-  Future<ServerInfo> serverInfo() async => const ServerInfo(realCalls: false, brain: 'heuristic');
+  /// What `/v1/config` answers; settable per test (SPEC-SRV-001). The default is unchanged.
+  ServerInfo serverInfoValue = const ServerInfo(
+    realCalls: false,
+    brain: 'heuristic',
+  );
 
   @override
-  Future<CallTask> decide(String taskId, String approvalId, {required bool approve, String? comment}) async {
+  Future<ServerInfo> serverInfo() async => serverInfoValue;
+
+  @override
+  Future<CallTask> decide(
+    String taskId,
+    String approvalId, {
+    required bool approve,
+    String? comment,
+  }) async {
     callLog.add('decide');
     if (decideError case final error?) throw error;
     await hold?.future;
@@ -154,7 +183,10 @@ class FakeCallsRepository extends CallsRepository {
     return CallTask.fromJson(
       taskJson(
         approvals: [
-          approvalJson(status: approve ? 'approved' : 'rejected', userComment: comment),
+          approvalJson(
+            status: approve ? 'approved' : 'rejected',
+            userComment: comment,
+          ),
         ],
       ),
     );
