@@ -418,6 +418,9 @@ function bridgeMedia(kat: KatCallProvider) {
   return socket;
 }
 
+const DIAL_UNCONFIRMED =
+  "통화가 연결되지 않았습니다. 상대가 받았는데도 이 문장이 보이면 음성 연결(PUBLIC_BASE_URL 터널·WSS /kat/media) 문제일 수 있어요.";
+
 const MEDIA_FAILURE =
   "상대가 전화를 받았지만 음성 스트림이 연결되지 않아 통화가 종료되었습니다. PUBLIC_BASE_URL(터널)과 WSS(/kat/media)를 확인해 주세요.";
 
@@ -440,8 +443,16 @@ describe("KatCallProvider status webhooks (SPEC-ARCH-001 AC-016)", () => {
 
   it("(c) completed before any audio was bridged ends with the media failure message", async () => {
     const { kat, session } = await activeCall();
+    // SPEC-SRV-001 AC-022 (c): the media sentence and media_failed only once the callee answered.
+    session.task().connectedAt = "2026-12-01T00:00:00.000Z";
     kat.handleStatusWebhook({ data: { type: "media_stream.call.completed", callId: "c-1", status: "completed" } });
-    expect(session.end).toHaveBeenCalledWith({ error: MEDIA_FAILURE });
+    expect(session.end).toHaveBeenCalledWith({ error: MEDIA_FAILURE, failureCode: "media_failed" });
+  });
+
+  it("(c2) completed without audio and never answered is dial_failed with the tunnel hint (SPEC-SRV-001 AC-022 (d))", async () => {
+    const { kat, session } = await activeCall();
+    kat.handleStatusWebhook({ data: { type: "media_stream.call.completed", callId: "c-1", status: "completed" } });
+    expect(session.end).toHaveBeenCalledWith({ error: DIAL_UNCONFIRMED, failureCode: "dial_failed" });
   });
 
   it("(d) completed after audio was bridged ends without an error", async () => {
@@ -453,16 +464,35 @@ describe("KatCallProvider status webhooks (SPEC-ARCH-001 AC-016)", () => {
   });
 
   it.each([
-    ["busy", "상대방이 통화 중입니다."],
-    ["no-answer", "상대방이 전화를 받지 않았습니다."],
-    ["rejected", "상대방이 전화를 거절했습니다."],
-    ["canceled", "전화가 취소되었습니다."],
-    ["failed", "전화 연결에 실패했습니다."],
-  ])("(e) failure status %s ends with its message", async (status, message) => {
+    ["busy", "상대방이 통화 중입니다.", "busy"],
+    ["no-answer", "상대방이 전화를 받지 않았습니다.", "no_answer"],
+    ["rejected", "상대방이 전화를 거절했습니다.", "rejected"],
+    ["canceled", "전화가 취소되었습니다.", "dial_failed"],
+    ["failed", "전화 연결에 실패했습니다.", "dial_failed"],
+  ])("(e) failure status %s ends with its message", async (status, message, failureCode) => {
     const { kat, session } = await activeCall();
     bridgeMedia(kat);
     kat.handleStatusWebhook({ data: { type: "media_stream.call.failed", callId: "c-1", status } });
-    expect(session.end).toHaveBeenCalledWith({ error: message });
+    expect(session.end).toHaveBeenCalledWith({ error: message, failureCode });
+  });
+
+  // SPEC-SRV-001 AC-022 (a)(b)(j): the status decides before the media check, so a busy line is not a media problem.
+  it.each([
+    ["busy", "상대방이 통화 중입니다.", "busy"],
+    ["no-answer", "상대방이 전화를 받지 않았습니다.", "no_answer"],
+    ["rejected", "상대방이 전화를 거절했습니다.", "rejected"],
+    ["canceled", "전화가 취소되었습니다.", "dial_failed"],
+    ["failed", "전화 연결에 실패했습니다.", "dial_failed"],
+  ])("(e2) failure status %s without media and without an answer ends the same way", async (status, message, failureCode) => {
+    const { kat, session } = await activeCall();
+    kat.handleStatusWebhook({ data: { type: "media_stream.call.failed", callId: "c-1", status } });
+    expect(session.end).toHaveBeenCalledWith({ error: message, failureCode });
+  });
+
+  it("(e3) an unknown end status is dial_failed with the abnormal-end sentence", async () => {
+    const { kat, session } = await activeCall();
+    kat.handleStatusWebhook({ data: { type: "media_stream.call.failed", callId: "c-1", status: "weird" } });
+    expect(session.end).toHaveBeenCalledWith({ error: "전화가 비정상 종료되었습니다.", failureCode: "dial_failed" });
   });
 
   it("(f) a webhook for an unknown task touches no session", async () => {
@@ -525,7 +555,7 @@ describe("KatCallProvider media streams (SPEC-ARCH-001 AC-017)", () => {
     );
     await flush();
     expect(socket.close).toHaveBeenCalled();
-    expect(session.end).toHaveBeenCalledWith({ error: "미디어 스트림 인증에 실패해 통화를 종료했습니다." });
+    expect(session.end).toHaveBeenCalledWith({ error: "미디어 스트림 인증에 실패해 통화를 종료했습니다.", failureCode: "media_failed" });
     expect(terminations()).toEqual(["https://kat.test/v1/group/g-1/media-stream/calls/c-1/termination"]);
     expect(bridge).not.toHaveBeenCalled();
   });

@@ -89,6 +89,8 @@ export interface CallTaskInput {
   language: Language;
   requesterName: string;
   callbackNumber?: string;
+  /** Constraints the user set apart from the goal (SPEC-SRV-001 REQ-006); absent when there are none. */
+  conditions?: string[];
 }
 
 export interface CallTask extends CallTaskInput {
@@ -113,7 +115,24 @@ export interface CallTask extends CallTaskInput {
   autoStart?: boolean;
   /** Why the automatic start did not happen; cleared by a later successful manual plan approval. */
   autoStartBlocked?: AutoStartBlocked;
+  /** Why a failed call failed (SPEC-SRV-001 REQ-022); only on `failed` tasks. */
+  failureCode?: FailureCode;
+  /** Internal: the Idempotency-Key the task was created with; never sent to clients (REQ-004). */
+  idempotencyKey?: string;
+  /** Internal: SHA-256 of the creating request body; never sent to clients (REQ-004). */
+  requestFingerprint?: string;
 }
+
+/** design.md §8.1. The app reads unknown values as "전화를 마치지 못했어요". */
+export type FailureCode =
+  | "busy"
+  | "no_answer"
+  | "rejected"
+  | "dial_failed"
+  | "media_failed"
+  | "ai_failed"
+  | "no_conversation"
+  | "interrupted";
 
 export interface AutoStartBlocked {
   code: string;
@@ -160,6 +179,8 @@ export interface IntakeResult {
 /** Execution options for task creation, kept apart from the task input itself. */
 export interface CreateTaskOptions {
   autoStart?: boolean;
+  /** Set when the request carried an Idempotency-Key (SPEC-SRV-001 REQ-004). */
+  idempotency?: { key: string; fingerprint: string };
 }
 
 export const ACTIVE_CALL_STATUSES: readonly TaskStatus[] = ["dialing", "ringing", "in_progress"];

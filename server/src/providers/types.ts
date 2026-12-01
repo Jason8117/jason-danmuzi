@@ -1,6 +1,6 @@
 import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
 import type WebSocket from "ws";
-import type { ApprovalDecision, CallTask, ProviderId, Speaker } from "../domain/types.js";
+import type { ApprovalDecision, CallTask, FailureCode, ProviderId, Speaker } from "../domain/types.js";
 
 /** What a provider route handler sees of an HTTP request. Framework-neutral on purpose. */
 export interface ProviderHttpRequest {
@@ -40,6 +40,8 @@ export interface ProviderRoutes {
 export interface EndOptions {
   /** Set when the call could not be completed (no answer, busy, provider error). */
   error?: string;
+  /** Why, as a code the app can tell apart (SPEC-SRV-001 REQ-022). The first code decided is kept. */
+  failureCode?: FailureCode;
 }
 
 /**

@@ -156,15 +156,17 @@ describe("CallService provider call id (AC-006)", () => {
 describe("CallService session instructions (SPEC-ARCH-001 AC-007)", () => {
   it("session exposes the agent instructions for its task", async () => {
     const provider = new FakeProvider();
+    const now = new Date("2026-12-01T05:05:00Z");
     const { calls } = setup({
       provider,
       tasks: [makeTask({ context: "2명, 창가 자리 선호", callbackNumber: "+821099998888" })],
+      service: { clock: () => now },
     });
 
     await calls.approvePlan("t-1");
     const session = provider.sessions.get("t-1")!;
 
-    expect(session.agentInstructions()).toBe(buildAgentInstructions(calls.get("t-1")));
+    expect(session.agentInstructions()).toBe(buildAgentInstructions(calls.get("t-1"), now));
     expect(session.agentInstructions()).toContain("2명, 창가 자리 선호");
   });
 });
@@ -888,15 +890,15 @@ describe("CallService auto start scope (SPEC-INTAKE-001 AC-016)", () => {
     expect(slow.calls.get(canceled.id).status).toBe("canceled");
     expect(slow.starts).toEqual([]);
 
-    // (2) planning fails
+    // (2) the AI plan fails: since SPEC-SRV-001 OD-4 (A) the auto start dials with the rule plan regardless
     const failing = intakeSetup({
       brain: planBrain(async () => {
         throw new Error("plan failed");
       }),
     });
     const failed = failing.calls.create(INPUT, { autoStart: true });
-    await vi.waitFor(() => expect(failing.calls.get(failed.id).status).toBe("failed"));
-    expect(failing.starts).toEqual([]);
+    await vi.waitFor(() => expect(failing.starts).toEqual([failed.id]));
+    expect(failing.calls.get(failed.id).status).toBe("dialing");
     expect(failing.calls.get(failed.id).autoStartBlocked).toBeUndefined();
 
     // (3) a stored auto-start task found at startup

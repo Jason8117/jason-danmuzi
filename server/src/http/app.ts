@@ -6,7 +6,9 @@ import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { ZodError } from "zod";
 import type { AppConfig } from "../config.js";
+import { isValidIdempotencyKey, requestFingerprint } from "../domain/idempotency.js";
 import { InvalidTransitionError } from "../domain/stateMachine.js";
+import type { CallTask } from "../domain/types.js";
 import type { EventBus } from "../events/eventBus.js";
 import type { PlaceSearch } from "../places/placeSearch.js";
 import { PlaceSearchError } from "../places/types.js";
@@ -46,6 +48,14 @@ export interface AppDeps {
 }
 
 type RequestWithRawBody = FastifyRequest & { rawBody?: string };
+
+// @MX:ANCHOR: [AUTO] Every task that leaves the server (eight exits, design.md §2.2) goes through publicTask.
+// @MX:REASON: The Idempotency-Key and request fingerprint are internal (SPEC-SRV-001 REQ-004, AC-004).
+/** The task as clients see it: without the internal idempotency fields. */
+export function publicTask(task: CallTask): CallTask {
+  const { idempotencyKey: _key, requestFingerprint: _fingerprint, ...rest } = task;
+  return rest;
+}
 
 function tokenMatches(expected: string, provided: string | undefined): boolean {
   if (!provided) return false;
@@ -188,15 +198,31 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     intakeRoute: deps.intakeRoute ?? [],
   }));
 
-  app.get("/v1/tasks", async () => ({ tasks: calls.list() }));
+  app.get("/v1/tasks", async () => ({ tasks: calls.list().map(publicTask) }));
 
-  app.get("/v1/tasks/:id", async (request) => calls.get(TaskParams.parse(request.params).id));
+  app.get("/v1/tasks/:id", async (request) => publicTask(calls.get(TaskParams.parse(request.params).id)));
 
   app.post("/v1/tasks", async (request, reply) => {
+    // SPEC-SRV-001 REQ-004 check order: 503 shutting down -> 400 key shape -> 400 body -> same key (200/422) -> 201.
+    calls.ensureAcceptingWork();
+    const rawKey = request.headers["idempotency-key"];
+    if (rawKey !== undefined && !isValidIdempotencyKey(rawKey)) {
+      return reply
+        .status(400)
+        .send({ error: "invalid_idempotency_key", message: "Idempotency-Key must be 1-128 visible ASCII characters" });
+    }
+    const body = CreateTaskBody.parse(request.body);
+    const { autoStart, ...input } = body;
     // Number normalization and the emergency-number block live in CallService (SPEC-POLICY-001 REQ-008).
-    const { autoStart, ...input } = CreateTaskBody.parse(request.body);
-    const task = calls.create(input, { autoStart });
-    return reply.status(201).send(task);
+    if (rawKey === undefined) return reply.status(201).send(publicTask(calls.create(input, { autoStart })));
+
+    // No await from here to the creation: the lookup and create share one synchronous step.
+    const { task, replayed } = calls.createOnce(input, {
+      autoStart,
+      idempotency: { key: rawKey, fingerprint: requestFingerprint(body) },
+    });
+    if (replayed) return reply.status(200).header("idempotent-replayed", "true").send(publicTask(task));
+    return reply.status(201).send(publicTask(task));
   });
 
   // Interpretation, masking and number rules live in CallService; this route only validates and delegates.
@@ -243,18 +269,20 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post("/v1/tasks/:id/approve-plan", async (request) => {
     const { id } = TaskParams.parse(request.params);
     const { plan } = ApprovePlanBody.parse(request.body ?? {});
-    return calls.approvePlan(id, plan);
+    return publicTask(await calls.approvePlan(id, plan));
   });
 
-  app.post("/v1/tasks/:id/cancel", async (request) => calls.cancel(TaskParams.parse(request.params).id));
+  app.post("/v1/tasks/:id/cancel", async (request) => publicTask(await calls.cancel(TaskParams.parse(request.params).id)));
 
   app.post("/v1/tasks/:id/approvals/:approvalId", async (request) => {
     const { id, approvalId } = ApprovalParams.parse(request.params);
     const { decision, comment } = ApprovalDecisionBody.parse(request.body ?? {});
-    return calls.respondToApproval(id, approvalId, {
-      approve: decision === "approve",
-      comment,
-    });
+    return publicTask(
+      calls.respondToApproval(id, approvalId, {
+        approve: decision === "approve",
+        comment,
+      }),
+    );
   });
 
   app.delete("/v1/tasks/:id", async (request, reply) => {
@@ -266,8 +294,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const send = (payload: object) => {
       if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload));
     };
-    send({ type: "snapshot", tasks: calls.list() });
-    const unsubscribe = bus.subscribe(send);
+    send({ type: "snapshot", tasks: calls.list().map(publicTask) });
+    const unsubscribe = bus.subscribe((event) => send(event.type === "task.updated" ? { ...event, task: publicTask(event.task) } : event));
     const ping = setInterval(() => socket.ping(), 25_000);
     socket.on("close", () => {
       unsubscribe();

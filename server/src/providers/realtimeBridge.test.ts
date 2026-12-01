@@ -201,7 +201,7 @@ describe("bridgeToRealtime (SPEC-ARCH-001 AC-015)", () => {
 
     const message = "음성 AI 오류로 통화를 종료합니다: You exceeded your current quota, check billing";
     expect(session.appendTranscript).toHaveBeenCalledWith("system", message);
-    expect(session.end).toHaveBeenCalledWith({ error: message });
+    expect(session.end).toHaveBeenCalledWith({ error: message, failureCode: "ai_failed" });
     expect(hangup).toHaveBeenCalledTimes(1);
   });
 
@@ -221,7 +221,7 @@ describe("bridgeToRealtime (SPEC-ARCH-001 AC-015)", () => {
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect(sockets).toHaveLength(2);
-    expect(session.end).toHaveBeenCalledWith({ error: "음성 AI 연결이 거절되었습니다 (401)." });
+    expect(session.end).toHaveBeenCalledWith({ error: "음성 AI 연결이 거절되었습니다 (401).", failureCode: "ai_failed" });
     expect(hangup).toHaveBeenCalledTimes(1);
     const rejected = warns.filter((w) => w.msg === "Realtime handshake rejected");
     expect(rejected.map((w) => w.obj)).toEqual([

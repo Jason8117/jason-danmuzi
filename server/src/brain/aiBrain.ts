@@ -138,7 +138,10 @@ export class AiBrain implements CallBrain {
       requesterName: input.requesterName,
       calleeName: input.targetName,
       goal: input.goal,
+      conditions: input.conditions ?? [],
       shareableInfo: input.context ?? "",
+      now: seoulIso(this.clock()),
+      timezone: SEOUL_TIMEZONE,
     });
     const answer = await this.router.run("plan", { system: PLAN_SYSTEM_PROMPT, user }, PlanSchema);
     return answer.ok ? answer.value : this.fallback.createPlan(input);

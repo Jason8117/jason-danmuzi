@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { detectScenario, SCENARIO_TEMPLATES } from "../domain/scenario.js";
-import type { ProviderId } from "../domain/types.js";
+import type { FailureCode, ProviderId } from "../domain/types.js";
 import type { CallSession, CallProvider } from "./types.js";
 
 export const SIMULATED_PROVIDER_ID = "simulated" satisfies ProviderId;
@@ -27,6 +27,17 @@ const LINES = {
     bye: "Thank you, bye.",
   },
 } as const;
+
+/**
+ * OD-7 (A): practice numbers whose last four digits end the call after ringing, without connecting, so the app's
+ * reason line can be seen on the practice server. Simulated place numbers end in 1000-9999 and never collide.
+ * The sentences are the KAT ones (katProvider.ts FAILURE_MESSAGES).
+ */
+const FAILING_NUMBERS: Record<string, { failureCode: FailureCode; error: string }> = {
+  "0486": { failureCode: "busy", error: "상대방이 통화 중입니다." },
+  "0487": { failureCode: "no_answer", error: "상대방이 전화를 받지 않았습니다." },
+  "0488": { failureCode: "rejected", error: "상대방이 전화를 거절했습니다." },
+};
 
 /**
  * Plays a scripted but realistic call so the full flow (ringing, live
@@ -58,6 +69,11 @@ export class SimulatedCallProvider implements CallProvider {
     await pause(1200);
     session.markRinging();
     await pause(2500);
+    const failing = FAILING_NUMBERS[task.phoneNumber.replace(/\D/g, "").slice(-4)];
+    if (failing) {
+      session.end(failing);
+      return;
+    }
     session.markConnected();
 
     await pause(800);

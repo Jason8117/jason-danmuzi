@@ -106,7 +106,7 @@ export function bridgeToRealtime(params: BridgeParams): void {
     if (failed || session.signal.aborted) return;
     failed = true;
     session.appendTranscript("system", message);
-    session.end({ error: message });
+    session.end({ error: message, failureCode: "ai_failed" });
     void hangup();
   };
 

@@ -1,4 +1,5 @@
 import { SENSITIVE_PLACEHOLDER } from "../domain/approvalComment.js";
+import { seoulTodayLine } from "../domain/seoulTime.js";
 import type { CallTask, CallTaskInput, Language } from "../domain/types.js";
 
 export function openingLine(input: Pick<CallTaskInput, "requesterName" | "language">): string {
@@ -9,8 +10,8 @@ export function openingLine(input: Pick<CallTaskInput, "requesterName" | "langua
 
 const LANGUAGE_NAME: Record<Language, string> = { ko: "Korean", en: "English" };
 
-/** Rules every live call must follow, regardless of provider or plan. */
-export function buildAgentInstructions(task: CallTask): string {
+/** Rules every live call must follow, regardless of provider or plan. `now` feeds the Today line (SPEC-SRV-001 REQ-007). */
+export function buildAgentInstructions(task: CallTask, now: Date = new Date()): string {
   const plan = task.plan;
   const list = (items: string[] | undefined) =>
     items && items.length ? items.map((s) => `- ${s}`).join("\n") : "- (none)";
@@ -18,12 +19,15 @@ export function buildAgentInstructions(task: CallTask): string {
   return `You are a polite phone assistant placing an outbound call on behalf of ${task.requesterName}.
 Speak ${LANGUAGE_NAME[task.language]} only, in short natural sentences suited to a phone call.
 
+# Today
+${seoulTodayLine(now)}
+
 # Who you are calling
 ${task.targetName}
 
 # Goal
 ${task.goal}
-
+${task.conditions?.length ? `\n# Conditions\n${list(task.conditions)}\n` : ""}
 # Information you may share
 ${task.context?.trim() || "(only the requester's name)"}${task.callbackNumber ? `\nCallback number: ${task.callbackNumber}` : ""}
 
