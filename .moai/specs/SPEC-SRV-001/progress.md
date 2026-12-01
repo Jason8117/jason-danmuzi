@@ -65,3 +65,172 @@ committed: true
 - S-6: plan §D.1 "(1) 계획 중 취소" 행 = 바뀌지 않음(`flush` 전 취소, 발신 0번), design §7 설명, AC-008 행.
 - N-1 `callService.ts:612`, N-2 plan §E R1~R13 차례, N-3 출구 여덟과 `publicTask`(design §2.2, AC-004), N-4 `flush`~`dialing` 저장 창은 남는 위험으로 기록(design §2.2, plan R11), N-5 앱은 `intakeRoute`를 읽지 않음(AC-021, plan §B.3), N-6 plan §D.3 `:319`·`:324`, N-7 `Random.secure()` UUID v4(plan §B.3), N-8 `Idempotent-Replayed`는 앱이 읽지 않음(design §2.2). design 인용 `place_candidates_card.dart:129-151`.
 - 다음: run(M1부터).
+
+## §E.2 Run-phase Evidence
+
+### 사전 확인과 기준선(2026-12-02, HEAD `0aa208f`, 계획 기준 `3e75e5c`)
+
+- 작업 폴더 `wt-srv-001`, 브랜치 `feat/SPEC-SRV-001`, 시작 시 작업 트리 깨끗함. 출력 전문 `.moai/state/verify/SPEC-SRV-001/baseline/`.
+- 서버 `npx vitest run` 469 통과(23 파일), `tsc --noEmit` exit 0. kolbi_core `dart test` +324 통과, `dart analyze` 문제 없음. kolbi_ui `flutter test` +92 통과. 앱 `flutter test` +441 통과, `flutter analyze` 기존 정보 1건(`test/support/fakes.dart:54:5 use_null_aware_elements`, exit 1).
+- `server/.env`는 읽지 않음. 소유자 개발 서버는 건드리지 않음. `npm run dev`/`npm start`는 쓰지 않음. `--live` 평가는 돌리지 않음.
+
+### 공식 문서 확인(M1, 2026-12-02)
+
+- Anthropic: platform.claude.com/docs/en/api/overview(인증 머리 `x-api-key`, 필수 `anthropic-version`·`content-type`), /docs/en/api/versioning(최신 버전 `2026-10-21`, 이 버전은 `temperature`·`top_p`·`top_k`를 400으로 거절 — 요청에 넣지 않음), /docs/en/build-with-claude/working-with-messages(`POST https://api.anthropic.com/v1/messages`, 본문 `model`·`max_tokens`·`system`·`messages`, 응답 `content` 배열에서 `type: "text"` 블록을 종류로 찾음 — `thinking` 블록이 앞에 올 수 있음). 고정값: `ANTHROPIC_VERSION = "2026-10-21"`(`anthropicText.ts`).
+- Gemini: aistudio.google.com/api-reference/generate-content/generate-content(`POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`, 본문 `contents`·`systemInstruction`·`generationConfig`, 응답 `candidates[].content.parts[].text`·`finishReason`·`promptFeedback.blockReason`), aistudio.google.com/docs/text-generation(머리 `x-goog-api-key`). 문서 예시의 `?key=` 쿼리는 쓰지 않고 머리에만 둠(키가 URL 로그에 남지 않게). 막힌 요청·글 없는 후보는 `empty_content`.
+- OpenAI: 기존 요청 그대로(`chat/completions`, `Bearer`, `response_format: json_object`).
+
+### 마일스톤과 커밋(푸시하지 않음)
+
+| M | 커밋 | 내용 |
+|---|---|---|
+| M1 | `b643add` | 모델 계층(라우터·제공자 셋·경로 설정·AiBrain·OpenAiBrain 겉면), `/v1/config intakeRoute`, 해석 입력 `now`·`timezone`, spec status draft → in-progress |
+| M2 | `46c5e6d` | `Idempotency-Key`, `conditions`, Today 칸, 빠른 계획(OD-4), `failureCode`·KAT 순서·시뮬레이터 실패 번호 |
+| M3 | `e7c0c8d` | 해석 새 필드, AI 경로 검색어, `judgeFirst`, 승인 세부, 개체 구간(해석·요약·통화 글), `mode`·`features` |
+| M4 | `b6b63d5` | 평가 세트 다섯, 합성 기록, `eval.ts`·`evalCli.ts`, `npm run eval` |
+| M5 | `b43b36e` | kolbi_core 모델·규칙(앱이 컴파일되도록 승인 카드 금액 읽기와 가짜 장소 저장소 시그니처 두 곳 포함) |
+| M6 | `093c17f` | 앱 화면(다시 보내기, 사람·걸 시각 분기, 관련성 요청, 승인 칩, 이유 줄, 개체 원천, 조건 표시) |
+
+### RED 증거(`.moai/state/verify/SPEC-SRV-001/red/`)
+
+| 파일 | 내용 |
+|---|---|
+| `M1-server-red.txt` | 라우터·제공자·경로 시험 모듈 없음(4 파일 실패) + `openaiBrain.test.ts:287` 기대값 실패 |
+| `M2-server-red.txt` | 44 실패: 키 재생·조건·Today·빠른 계획·failureCode·KAT 순서·다리 `ai_failed` |
+| `M3-server-red.txt` | 31 실패: 개체·승인 세부·해석 새 필드·관련성·`features` |
+| `M4-server-red-test-after.txt` | **시험을 코드 뒤에 씀(정직하게 적음)**. `eval.ts`·`evalCli.ts`를 치운 상태로 `eval.test.ts`를 돌려 모듈 없음으로 실패함을 보임 |
+| `M5-kolbi_core-red.txt` | 새·고친 시험이 새 API 없음으로 컴파일 실패 |
+| `M6-app-red-after-M5.txt` | M5 커밋 상태에서 앱 시험 9 실패(모두 plan §D.3 행: 금액 칩·장소 자동 고르기·계획 카드 조건) |
+| `M6-app-srv_features-on-M5-tree.txt` | **새 앱 시험 `srv_features_test.dart`는 코드 뒤에 씀**. M5 커밋(`b43b36e`)을 임시 작업 트리로 꺼내 이 시험을 돌려 실패(로드 실패: `focusNumber`·`chatIntakeEntitiesProvider` 없음)를 보이고 임시 트리는 지움 |
+
+### AC 결과표(HEAD `093c17f`)
+
+| AC | 결과 | 시험 |
+|---|---|---|
+| AC-001 | PASS | `brain/models/routes.test.ts` "calls only the first provider…", "without AI_ROUTE_*…", "drops providers without a key…", "stops on a malformed route…", "adds no dependency to package.json"; `providers.test.ts` 요청 꼴 셋 |
+| AC-002 | PASS | `brain/models/router.test.ts` 작업 다섯 × (a)~(d) + 모두 실패 시 마지막 로그 + 예산 + 단일 제공자 로그; `openaiBrain.test.ts` `:287`만 고침(아래 다른 점 1) |
+| AC-003 | PASS | `routes.test.ts` "real calls still need OPENAI_API_KEY…", "brain keeps its old meaning; intakeRoute…" |
+| AC-004 | PASS | `http/idempotency.test.ts` 재생·동시·422·지문 기본값·검사 차례·503·키 없음·24시간·재시작·flush 전 발신 없음·저장 전 종료·flush 실패·출구 여덟·CORS; KAT 시작 키 = `task.id`는 기존 `katProvider.test.ts` 그대로 통과; `domain/idempotency.test.ts` |
+| AC-005 | PASS | `app/test/srv_features_test.dart` "one keyed resend" 넷; `kolbi_core/test/calls_repository_headers_test.dart`; 기존 `chat_test.dart:1053`·`chat_countdown_test.dart:904`·`plan_card_test.dart:249`·`chat_test.dart:806` `.create(` 그대로 통과 |
+| AC-006 | PASS | `http/idempotency.test.ts` conditions 둘; `services/fastPlan.test.ts` "plan input and agent instructions…"; `brain/aiBrain.test.ts`; `kolbi_core/test/server_info_test.dart` displayGoal·fromTask·toJson; `plan_card_test.dart:181` 한 줄; `srv_features_test.dart` AC-006 |
+| AC-007 | PASS | `domain/seoulTime.test.ts`; `brain/aiBrain.test.ts`; `srvIntake.test.ts` "intake input carries now and timezone"; `callService.test.ts:167` 시계 주입으로 고침; `prompts.test.ts` 그대로 |
+| AC-008 | PASS | `services/fastPlan.test.ts` 일곱; `callService.test.ts` AC-016 (1) 그대로, (2)만 바뀜 |
+| AC-009 | PASS | `http/srvIntake.test.ts` "intake target, place source and call time" 묶음(프롬프트 문장 포함) |
+| AC-010 | PASS | `srvIntake.test.ts` "AI-path place query"; `server_info_test.dart` "placeSearchStartFor: server nearby wins…"; `places.test.ts:311-341` 그대로 |
+| AC-011 | PASS | `srv_features_test.dart` 사람 분기 셋 |
+| AC-012 | PASS | `srv_features_test.dart` (a)(b), (c)(d), "no call time" |
+| AC-013 | PASS | `srvIntake.test.ts` judgeFirst 묶음(입력 키 셋, `not_relevant`·`unknown`, 3초 예산, 경로 없음); `architecture.test.ts:74-108` 그대로 |
+| AC-014 | PASS | `kolbi_core/test/autopilot_test.dart` "autoPickFor follows the SRV-001 example table"(17행); `srv_features_test.dart` judgeFirst; 지역 낱말 grep 0줄(`final/grep-checks.txt`) |
+| AC-015 | PASS | `domain/approvalDetails.test.ts`(금액 경계 22행 포함); `realtimeBridge.test.ts` "approval tool details" 다섯; `services/approvalDetails.service.test.ts`(시뮬레이터 세 시나리오) |
+| AC-016 | PASS | `srv_features_test.dart` "the amount chip shows amountWon…"; `chat_approval_test.dart` 도우미만 바뀜; `approvalAmountFor` grep 0줄 |
+| AC-017 | PASS | `kolbi_core/test/chat_approval_rules_test.dart` needsButton 넷; `server_info_test.dart` unrecognized; `srv_features_test.dart` 말 승인; 기존 관문 표 그대로 |
+| AC-018 | PASS | `domain/entities.test.ts`; `srvIntake.test.ts` intake·summary entities; `openaiBrain.test.ts:404` 그대로 |
+| AC-019 | PASS | `srvIntake.test.ts` "summary spans… transcript spans from one entities call", "a failed entities call…" |
+| AC-020 | PASS | `kolbi_core/test/chat_entity_source_test.dart`; `srv_features_test.dart` 칩·가림·메모리만 |
+| AC-021 | PASS | `srvIntake.test.ts` "serves mode and the feature list"; `server_info_test.dart` mode·features·isPracticeServer; `app.test.ts`·`places.test.ts`·`routines.test.ts` 기대값 바뀜(계획 행) |
+| AC-022 | PASS | `services/failureCode.test.ts` (e)(f)(g)(d)(h)(k)(i); `katProvider.test.ts` (c)(c2)(e)(e2)(e3)·인증 실패; `realtimeBridge.test.ts` (g)(h) |
+| AC-023 | PASS | `kolbi_core/test/chat_layout_test.dart` 이유 줄; `srv_features_test.dart` 이유 줄(2배 글자·360폭) |
+| AC-024 | PASS | `brain/models/eval.test.ts` 다섯; `npm run eval -- --offline` exit 0(`final/server-eval-offline.txt`) |
+| AC-025 | PASS | `final/grep-checks.txt`(지운 규칙 0줄, `placeQueryFor` 규칙 경로 한 곳), `final/deps-diff.txt`(eval 줄만), 네 묶음 시험·분석 통과(아래) |
+
+### 계획과 다른 점
+
+1. `openaiBrain.test.ts`: `:287` 기대값 말고 같은 시험의 `:281`(해석기 만들기)도 고정 시계를 주려고 바꿈(plan "고정 시계를 준 해석기로"를 따르려면 필요).
+2. M5 커밋에 앱 파일 둘(`chat_approval_card.dart` 금액 = `amountWon`, `fake_places_repository.dart` 시그니처)을 넣음. 커밋 전 검사(`moai gate` = 저장소 전체 `dart analyze`)가 앱 컴파일 오류로 커밋을 막았기 때문. M5 커밋 시점 앱 시험 9개는 실패 상태였고 M6에서 모두 통과.
+3. plan에 없는 파일: `domain/seoulTime.ts`를 M1에 만듦(해석 `now` 때문), 시험 파일 이름이 plan과 일부 다름(`services/fastPlan.test.ts`·`failureCode.test.ts`·`approvalDetails.service.test.ts`, `http/srvIntake.test.ts`, `brain/aiBrain.test.ts`, `brain/models/providers.test.ts`). kolbi_core `chat_entries.dart`(`ConfirmPrompt.focusNumber`), kolbi_ui `chat_bubble.dart`(사용자 말풍선이 주어진 구간을 그림, AC-020 "사용자 말풍선에 칩"을 위해, 더하기만)도 고침. app `chat_thread.dart` 한 곳.
+4. `callService.test.ts` AC-015(막힌 자동 시작 넷)은 고치지 않아도 통과해 그대로 둠(plan은 "다시 맞춤"). AC-014 두 시험도 그대로 통과.
+5. 장소 카드의 `judgeFirst`: `/v1/config`를 아직 모를 때도 자동 고르기가 남아 있으면 `judgeFirst`를 보냄(기다리는 시험 "a late server answer…"·"acting during the wait…"이 지금처럼 동작하게). 옛 서버는 필드를 버리고, 연습 서버로 확인되면 보내지 않음. plan의 "realCalls·place_relevance일 때만"보다 넓음 — 남은 위험 4.
+6. `chat_countdown_test.dart`: `realServer`에 `features: {'place_relevance'}`, 규칙 때문에 목록이던 행(파스타집·이름·"guarded results" 넷)은 가짜 저장소 `judged = notRelevant`. 가짜 장소 저장소는 `judgeFirst`가 오면 `judged` 값을 `firstRelevance`로 돌려줌.
+7. 대화 확인 카드의 요청은 `newCallRequestFor(_currentDraft())`로 만듦(두 경로가 `conditions`를 같게 싣도록, plan §D.3 행의 지시).
+8. `dart format`을 고친 Dart 파일에만 돌림. `call_detail_screen.dart`는 서식이 새 정보 4건을 만들어 되돌리고 한 줄만 바꿈. 다른 파일(`plan_card_test.dart` 등)은 서식 변경이 함께 들어감(의미 변경 없음).
+9. 평가 `approval`은 모델 작업이 아니라 eval 전용 프롬프트(`APPROVAL_EVAL_PROMPT`)로 글 모델을 부르고 `checkApprovalDetails`로 후처리함(design §9 "글 모델로 분류 품질만").
+10. 텍스트 모델에 선택 `onUsage`(토큰 수)를 더함: `--live` 표의 토큰 수용, 로그에 쓰지 않음.
+
+### 최종 검증(HEAD `093c17f`, 출력 전문 `.moai/state/verify/SPEC-SRV-001/final/`)
+
+| 명령 | 결과 |
+|---|---|
+| `npx vitest run`(server) | 648 passed (37 files), exit 0 — 기준 469 |
+| `tsc -p tsconfig.json --noEmit` | exit 0 |
+| `npm run eval -- --offline` | exit 0, intake 13/15(callAt 오탐 1·놓침 1, 일부러 넣은 행), 나머지 만점 |
+| kolbi_core `dart test` / `dart analyze` | +320 All tests passed / No issues found — 기준 +324(지운 금액 읽기 26행·지역 낱말 표 등, 새 시험 더함) |
+| kolbi_ui `flutter test` | +92 All tests passed |
+| app `flutter test` / `flutter analyze` | +458 All tests passed(기준 +441) / 기존 정보 1건만(`fakes.dart:67:5`, 줄 번호만 옮김) |
+| `.create(` 출입구 | `app/lib/features/calls/presentation/chat/chat_call_start.dart`만(`final/grep-checks.txt`) |
+| 의존 | `git diff --stat 3e75e5c..HEAD -- '*pubspec.yaml' server/package.json` → `server/package.json`의 `eval` 스크립트 줄(앞 줄 쉼표 하나 포함)만 |
+| 키 기록 | `final/key-logging-grep.txt`: 로그 호출에 키·머리 이름 0건, 키 값은 요청 머리에만 |
+
+### 연습 서버 확인(따로 띄운 시뮬레이터, `final/practice-server-check.txt`)
+
+- `env -i PATH HOME CALL_PROVIDER=simulated PORT=8797(·8798) HOST=127.0.0.1 SIMULATION_SPEED=20 DATA_FILE=<스크래치>`로 `npx tsx src/index.ts`를 띄우고 curl로 확인한 뒤 종료(포트 LISTEN 0 확인). 시작 로그 `aiRoutes`는 모두 빈 목록(키 없음).
+- 결과: `/v1/config` `mode: practice`, `features` 다섯(키가 없어 `entities`·`place_relevance` 없음). 해석 응답에 새 필드 여섯과 번호 구간. 같은 키 두 번 → 201·200 + `idempotent-replayed: true`, 다른 본문 → 422. `0486`·`0487` → `busy`·`no_answer`와 KAT 문장. 조건은 `conditions`로 따로 저장. 업무 응답에 `idempotencyKey` 없음. 예약 시나리오 승인 `kind: payment`, `amountWon: 10000`. (동시 한도 2라 `0488`·예약 업무는 `too_many_active_calls`로 막힌 자동 시작이 됨 — 정상 동작)
+- 확인 중 8797 서버에 `/v1/stream` 연결 둘이 들어옴(이 작업이 연 것 아님, 같은 기기의 다른 클라이언트로 보임). 연습 서버라 해는 없음.
+
+### 연습 서버에서 브라우저로 보는 법(소유자용)
+
+1. 작업 트리에서 위 형식으로 시뮬레이터 서버를 띄우고(`npm run dev` 말고), 웹 앱 설정의 서버 주소를 그 포트로 맞춘다. 키가 없으니 해석은 규칙 해석기다.
+2. 실패 이유 줄: 대화에서 "연습 02-111-0486에 영업시간 물어봐 줘" → 업무 카드 아래 "상대가 통화 중이었어요". `0487` "상대가 전화를 받지 않았어요", `0488` "상대가 전화를 거절했어요".
+3. 금액 칩·말 승인 관문: "라 파스타 02-111-0000 금요일 7시 2명 예약" → 통화 중 승인 "1인당 예약금 1만 원을 결제할까요?"에 칩 "1만 원까지만". "승인"이라고 말하거나 쓰면 "돈이 걸린 승인은 [승인] 버튼으로 확정해 주세요". 요금 문의("요금 할인 문의")는 `contract` 44,000원 → 칩 "4만 4천 원까지만". 취소("주문 취소")는 `fee`, 금액 칩 없음.
+4. 조건 표시: 확인 카드에서 조건을 더해 시작 → 업무 목록·상세·통화 중 화면에 "목표\n조건: …".
+5. 같은 키 다시 보내기·사람/걸 시각 분기·관련성·칩은 AI 해석과 실제 통화 서버가 있어야 보인다(규칙 해석기는 `targetKind: unknown`, 걸 시각 없음). 시험으로 덮음.
+
+### 새·고친 파일 커버리지
+
+- 측정하지 못함: 서버에 `@vitest/coverage-v8`이 없고(새 의존 금지), Dart 쪽 `coverage` 패키지도 없음. 대신 새 소스마다 전용 시험 파일이 있음(위 AC 표). 갭으로 적음.
+
+### 확인하지 못한 것
+
+- 실제 제공자 호출(Anthropic·Gemini·OpenAI 응답 꼴): 공식 문서 예시와 기록 꼴 시험으로만 확인. 소유자 `--live` 평가 몫.
+- 웹 앱 화면을 브라우저로 직접 보지 않음(위젯 시험과 서버 curl만).
+- 커버리지 수치.
+
+### 남은 위험(병합 뒤 실제 통화에서 볼 것)
+
+1. KAT가 받은 전화에 `media_stream.call.answered` 또는 `in-progress` 알림을 보내는지. 보내지 않으면 터널 고장으로 음성이 붙지 않은 통화가 `media_failed`가 아니라 `DIAL_UNCONFIRMED`(터널 단서가 남은 "통화가 연결되지 않았습니다…") 문장과 `dial_failed`로 보임(design §8.2, plan R2·R13).
+2. KAT 미디어 소켓 시점: 울리기 전에 열면 AI 계획이 통화에 거의 쓰이지 않음(안전하지만 품질 낮음, plan R13).
+3. KAT 시작 요청 `Idempotency-Key`(= `task.id`) 중복 차단을 KAT가 지키는지(plan R11 남는 창: `flush` 뒤 `dialing` 저장 전 서버가 죽은 경우).
+4. `/v1/config`를 모를 때의 `judgeFirst`(다른 점 5): 실제 통화 서버에서 앱 시작 직후 첫 자동 검색이면 판단 호출이 한 번 더 생길 수 있음(비용 작음, 3초 예산).
+5. `callAt` 오탐률(예약 부탁을 걸 시각으로 읽어 자동 진행이 꺼지는 쪽)은 평가 전에는 모름(plan R5) — `--live` 평가로 잼.
+6. 터널 문장: 받지 않은 `completed`에서도 터널 단서 문장이 보여 사용자가 혼동할 수 있음. 1번이 확인되면 sync에서 둘째 문장을 뺄지 정함.
+
+## §E.3 Run-phase Audit-Ready Signal
+
+```yaml
+run_status: audit-ready
+run_complete_at: 2026-12-02
+base_sha: 3e75e5c
+plan_head_sha: 0aa208f
+head_sha: 093c17f            # 이 문서 커밋 직전의 마지막 코드 커밋
+commits: [b643add, 46c5e6d, e7c0c8d, b6b63d5, b43b36e, 093c17f]
+ac_pass: "25/25"
+server_tests: "648 passed (37 files)"   # 기준 469
+server_typecheck: "exit 0"
+eval_offline: "exit 0 (intake 13/15: callAt fp 1, miss 1 by design)"
+core_tests: "+320 All tests passed"     # 기준 +324 (지운 규칙 표 행 빠짐)
+kolbi_ui_tests: "+92 All tests passed"
+app_tests: "+458 All tests passed"      # 기준 +441
+analyze: "app 1 issue (baseline info, test/support/fakes.dart:67:5); kolbi_core no issues"
+dependency_change: "server/package.json eval script only; no pubspec change"
+create_gate: "app/lib/features/calls/presentation/chat/chat_call_start.dart only"
+red_evidence: .moai/state/verify/SPEC-SRV-001/red/
+test_after: [M4 eval.test.ts, M6 srv_features_test.dart]   # 둘 다 이전 상태에서 실패함을 보인 기록 있음
+evidence: .moai/state/verify/SPEC-SRV-001/{baseline,red,final}/
+deviations: 10
+pushed_state: not-pushed
+owner_checks_pending: [KAT answered/in-progress events, KAT media socket timing, KAT Idempotency-Key, tunnel sentence wording, --live eval, web review on practice server]
+```
+
+## §F Phase 4 Mode Selection
+
+- 입력: Tier L, 마일스톤 6, 파일 60개 이상, 서버(TypeScript)·kolbi_core(Dart)·app(Flutter) 세 영역, 코딩 위주, 병렬 이득 낮음(M4는 M3, M5는 M3, M6은 M5에 기댐).
+
+| 방식 | 선택 | 이유 |
+|---|---|---|
+| direct | 아님 | 작은 수정이 아님 |
+| serial | **선택** | 마일스톤이 차례로 기대고 같은 파일(`call_models.dart`, `callService.ts`)을 여러 마일스톤이 고침 |
+| fanout | 아님 | 코딩 위주, 동시에 쓰면 충돌 |
+| sweep | 아님 | 같은 변환을 많은 파일에 하는 일이 아님 |
+
+Decision: serial
+
+한 manager-develop이 M1부터 M6까지 차례로 했다. 코딩 작업은 병렬로 나눌 몫이 적고(Anthropic 안내), 서버 응답 모양이 정해져야 kolbi_core·앱을 쓸 수 있어 차례 실행이 맞다.
