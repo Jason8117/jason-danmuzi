@@ -2,9 +2,9 @@
 id: SPEC-SRV-001
 title: "서버 고도화 1단계 — 모델 계층, 중복 없는 생성, 해석·승인·개체·실패 이유"
 version: "0.1.3"
-status: draft
+status: in-progress
 created: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-02
 author: jason
 priority: High
 phase: "v0.9.0 target"

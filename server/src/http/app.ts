@@ -39,6 +39,8 @@ export interface AppDeps {
   places?: PlaceSearch | null;
   /** Reminder routines (SPEC-ROUTINE-001); absent means the /v1/routines routes are not registered (404, like an older server). */
   routines?: RoutineService;
+  /** The intake route as `provider:model` names (SPEC-SRV-001 REQ-003); absent means none. */
+  intakeRoute?: string[];
   /** `{ stream }` keeps the production log settings and only redirects the output (tests capture it). */
   logger?: boolean | { stream: NodeJS.WritableStream };
 }
@@ -183,6 +185,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     provider: config.provider,
     brain: config.llm,
     realCalls: deps.realCalls ?? false,
+    intakeRoute: deps.intakeRoute ?? [],
   }));
 
   app.get("/v1/tasks", async () => ({ tasks: calls.list() }));

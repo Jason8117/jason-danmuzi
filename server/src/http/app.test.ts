@@ -464,6 +464,7 @@ describe("provider routes (SPEC-ARCH-001)", () => {
       provider: "simulated",
       brain: "heuristic",
       realCalls: false,
+      intakeRoute: [],
     });
     await app.close();
 
@@ -472,6 +473,7 @@ describe("provider routes (SPEC-ARCH-001)", () => {
       provider: "kat",
       brain: "heuristic",
       realCalls: true,
+      intakeRoute: [],
     });
   });
 
@@ -487,6 +489,7 @@ describe("provider routes (SPEC-ARCH-001)", () => {
       provider: "kat",
       brain: "heuristic",
       realCalls: false,
+      intakeRoute: [],
     });
   });
 

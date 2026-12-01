@@ -2,7 +2,8 @@ import type { CallOutcome, CallPlan, CallTask, CallTaskInput, IntakeContent, Lan
 
 /** Pre-call planning and post-call summarization. The live conversation itself is the provider's job. */
 export interface CallBrain {
-  readonly name: "openai" | "heuristic";
+  /** "ai": the model layer (any provider); "openai": the OpenAI-only facade; "heuristic": the rules. */
+  readonly name: "ai" | "openai" | "heuristic";
   createPlan(input: CallTaskInput): Promise<CallPlan>;
   summarize(task: CallTask): Promise<CallOutcome>;
   /**

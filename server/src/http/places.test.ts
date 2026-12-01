@@ -286,6 +286,7 @@ describe("POST /v1/places/search (SPEC-PLACE-001)", () => {
         provider: "simulated",
         brain: "heuristic",
         realCalls: false,
+        intakeRoute: [],
       });
     }
     const intake = (app: FastifyInstance) =>
