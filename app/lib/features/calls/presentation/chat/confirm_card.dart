@@ -50,6 +50,7 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
   late final List<String> _conditions = [..._draft.conditions];
   late final Set<_Field> _editing = {
     if (_draft.targetName == null) _Field.target,
+    if (_draft.goal.isEmpty) _Field.goal,
   };
   bool _phoneEdited = false;
   bool _addingCondition = false;

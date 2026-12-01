@@ -62,6 +62,7 @@ export 'src/chat/chat_entries.dart'
         SummaryKind,
         Summary,
         ChatTaskStatus,
+        UserAttachment,
         Working,
         ChatPromptKind,
         PendingEntry,
@@ -71,6 +72,39 @@ export 'src/chat/chat_entries.dart'
         PlacesPrompt,
         ChatCandidate,
         ChatPrompt;
+export 'src/chat/chat_attachments.dart'
+    show
+        AttachmentKind,
+        attachmentMegabyte,
+        attachmentMaxCount,
+        attachmentSendCap,
+        attachmentFolderCap,
+        ChatAttachment,
+        isAttachmentFileName,
+        attachmentKindOf,
+        attachmentSizeLabel,
+        attachmentCapFor,
+        AttachmentRefusal,
+        attachmentRefusal,
+        attachmentFileName,
+        attachmentFilesToSweep;
+export 'src/chat/chat_entities.dart'
+    show ChatEntityKind, ChatEntity, chatEntitiesFor;
+export 'src/chat/chat_layout.dart'
+    show
+        ChatSide,
+        ChatGroupPosition,
+        ChatThreadItem,
+        ChatDayItem,
+        ChatTimeDivider,
+        ChatEntryItem,
+        chatClockLabel,
+        chatThreadItems,
+        ChatTaskPhase,
+        ChatResultTone,
+        ChatTaskCard,
+        chatElapsedLabel,
+        chatTaskCardOf;
 export 'src/chat/chat_retention.dart'
     show
         ChatRetention,

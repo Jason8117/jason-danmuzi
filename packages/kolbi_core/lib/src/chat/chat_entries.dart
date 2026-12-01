@@ -3,6 +3,7 @@ import 'package:meta/meta.dart';
 import '../autopilot/autopilot.dart';
 import '../models/intake_models.dart';
 import '../models/place_models.dart';
+import 'chat_attachments.dart';
 
 // SPEC-CHAT-001 design.md §3.1: the nine kinds of conversation entry. Only the four stored kinds have a JSON
 // form (schema version 1); pending cards and the working line live in memory and can never reach a store.
@@ -20,11 +21,11 @@ sealed class ChatEntry {
   final DateTime createdAt;
 }
 
-/// The four kinds a conversation store holds (user said, assistant said, summary, task status).
+/// The kinds a conversation store holds (user said, assistant said, summary, task status, attachments).
 sealed class StoredChatEntry extends ChatEntry {
   StoredChatEntry({required super.id, required super.createdAt});
 
-  /// `userSaid`, `assistantSaid`, `summary` or `taskStatus`.
+  /// `userSaid`, `assistantSaid`, `summary`, `taskStatus` or `userAttachment`.
   String get kind;
 
   Map<String, Object?> get payload;
@@ -82,6 +83,15 @@ sealed class StoredChatEntry extends ChatEntry {
           taskId: taskId,
           targetName: name,
         );
+      case 'userAttachment':
+        // SPEC-CHAT-005 design.md §11.3: one bad item drops the whole entry (audit S11).
+        final items = p['items'];
+        if (items is! List || items.isEmpty) return null;
+        final read = items.map(ChatAttachment.fromJson).toList();
+        if (read.any((i) => i == null)) return null;
+        // Sync audit 1 N5: every file belongs to this entry ("{ID}-…"), never to another message.
+        if (read.any((i) => !i!.file.startsWith('$id-'))) return null;
+        return UserAttachment(id: id, createdAt: at, items: read.cast());
     }
     return null;
   }
@@ -101,7 +111,39 @@ sealed class StoredChatEntry extends ChatEntry {
 
 bool _mapEquals(Map<String, Object?> a, Map<String, Object?> b) =>
     a.length == b.length &&
-    a.keys.every((k) => b.containsKey(k) && b[k] == a[k]);
+    a.keys.every((k) => b.containsKey(k) && _valueEquals(b[k], a[k]));
+
+bool _valueEquals(Object? a, Object? b) => switch ((a, b)) {
+  (final List x, final List y) =>
+    x.length == y.length &&
+        [for (var i = 0; i < x.length; i++) _valueEquals(x[i], y[i])]
+            .every((e) => e),
+  (final Map x, final Map y) => _mapEquals(
+    x.cast<String, Object?>(),
+    y.cast<String, Object?>(),
+  ),
+  _ => a == b,
+};
+
+/// SPEC-CHAT-005 REQ-020 (OD-11): what the user attached, as names, sizes, kinds and file names on this device.
+/// The bytes live only in the device's attachment folder; nothing here reaches the server.
+final class UserAttachment extends StoredChatEntry {
+  UserAttachment({
+    required super.id,
+    required super.createdAt,
+    required List<ChatAttachment> items,
+  }) : items = List.unmodifiable(items);
+
+  final List<ChatAttachment> items;
+
+  @override
+  String get kind => 'userAttachment';
+
+  @override
+  Map<String, Object?> get payload => {
+    'items': [for (final i in items) i.toJson()],
+  };
+}
 
 /// What the user sent, typed or [spoken].
 final class UserSaid extends StoredChatEntry {

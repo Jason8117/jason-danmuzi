@@ -4,6 +4,7 @@ import 'package:kolbi_core/kolbi_core.dart';
 
 import '../clock.dart';
 import '../config/app_settings.dart';
+import 'attachment_files.dart';
 import 'device_conversation_store.dart';
 
 /// SPEC-CHAT-001 REQ-001 / SPEC-CHAT-004 REQ-001: the conversation history's store — this device's record for
@@ -57,20 +58,39 @@ class ChatHistory {
   void _changed({bool cleared = false}) =>
       _ref.read(chatStoreChangeProvider.notifier).notify(cleared: cleared);
 
+  AttachmentFileStore get _files => _ref.read(attachmentFileStoreProvider);
+
+  /// SPEC-CHAT-005 design.md §11.5: bumped by every [clearAll], so a send that started before it does not
+  /// write its entry afterwards (audit 2 N7).
+  int clearGeneration = 0;
+
+  /// SPEC-CHAT-005 REQ-020 (OD-11): the attachment files no entry points at go; the record is read when the
+  /// sweep's turn comes on the file store's queue.
+  Future<void> sweepFiles() => _files.sweep(
+    () async => (
+      entries: _store.entries.whereType<UserAttachment>().toList(),
+      hidden: _store.hiddenNewerRecord,
+    ),
+  );
+
   /// REQ-008: removes what is older than the retention; signals only when something went.
   void purge() {
     if (_store.purge(_now, _retention)) _changed();
+    sweepFiles();
   }
 
   /// REQ-011 / REQ-012: removes these entries only; the pending card stays.
   void remove(Iterable<String> ids) {
     _store.removeMany(ids);
     _changed();
+    sweepFiles();
   }
 
   /// REQ-010: every `chatHistory.*` record on this device; the pending card closes.
   void clearAll() {
     _store.clear();
+    clearGeneration++;
+    _files.clearAll();
     _changed(cleared: true);
   }
 
@@ -80,6 +100,7 @@ class ChatHistory {
       ..purgeOtherProfiles()
       ..purge(_now, _retention);
     _changed();
+    sweepFiles();
   }
 }
 

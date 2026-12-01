@@ -3,13 +3,15 @@ import 'package:go_router/go_router.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../features/assistant/conversation.dart';
+import '../features/calls/application/calls_controller.dart';
 import '../features/calls/presentation/chat/chat_approval_card.dart';
 import '../features/calls/presentation/chat/confirm_card.dart';
 import '../features/calls/presentation/chat/countdown_card.dart';
 import '../features/calls/presentation/chat/task_status_card.dart';
 import '../features/places/chat/place_candidates_card.dart';
+import '../features/places/location/location_reader.dart';
 import 'navigation.dart';
+import 'place_search.dart' show locationReaderProvider;
 
 // SPEC-CHAT-001 design.md §2.2: the assistant draws chat cards owned by other features through this registry,
 // like the task kind registry (kind_registration.dart). Features never import each other (SHELL-001 REQ-018).
@@ -128,6 +130,25 @@ typedef ChatCardBuilder = Widget Function(
 class ChatApprovalLink {
   ChatApprovalTarget? _target;
 
+  /// SPEC-CHAT-005 design.md §4.5: the slot's approval card wraps itself in a focus node with this node.
+  final focusNode = FocusNode(debugLabel: 'chat-approval');
+
+  /// REQ-013: counts the [승인하러 가기] presses; the slot card highlights itself once per change.
+  final highlights = ValueNotifier<int>(0);
+
+  /// [승인하러 가기]: the keyboard focus moves to the slot's approval card (never to its buttons) and the card
+  /// is highlighted once.
+  void highlight() {
+    highlights.value++;
+    focusNode.requestFocus();
+  }
+
+  /// The owner (the assistant screen) releases the focus node and the counter (sync audit 1 N1).
+  void dispose() {
+    focusNode.dispose();
+    highlights.dispose();
+  }
+
   void attach(ChatApprovalTarget target) => _target = target;
 
   void detach(ChatApprovalTarget target) {
@@ -170,6 +191,7 @@ class ChatApprovalView {
     required this.waiting,
     required this.link,
     required this.onDecided,
+    this.onShowTask,
   });
 
   final ChatApprovalItem item;
@@ -178,6 +200,41 @@ class ChatApprovalView {
 
   /// A decision was accepted ([approve] true for 승인).
   final void Function(bool approve) onDecided;
+
+  /// SPEC-CHAT-005 REQ-013: the header brings the task's card into view; null when the task has no card here.
+  final VoidCallback? onShowTask;
+}
+
+/// SPEC-CHAT-005 plan.md §A.5: what the task card in the conversation may ask of the assistant. The shell
+/// builds it; the card never opens a confirm card or moves the slot itself.
+@immutable
+class ChatTaskActions {
+  const ChatTaskActions({
+    required this.redial,
+    required this.goToApproval,
+    required this.onEntity,
+    required this.entitiesFor,
+    required this.isChatApproval,
+    this.onHungUp,
+  });
+
+  /// [다시 걸기]: a confirm card for [draft] (never a countdown, never a request by itself).
+  final void Function(PlanDraft draft) redial;
+
+  /// [승인하러 가기]: the approval comes to the slot and takes the keyboard focus.
+  final void Function(String taskId, String approvalId) goToApproval;
+
+  /// A chip was tapped.
+  final void Function(ChatEntity entity) onEntity;
+
+  /// The chip spans of a text ([chatEntitySourceProvider]).
+  final List<ChatEntity> Function(String text) entitiesFor;
+
+  /// The task's pending approval is in the conversation's approval queue.
+  final bool Function(String taskId) isChatApproval;
+
+  /// The hang-up was accepted (the conversation's summary).
+  final VoidCallback? onHungUp;
 }
 
 /// The chat cards other features own: the countdown and confirm cards (calls), the place candidates (places),
@@ -194,7 +251,12 @@ class ChatCardRegistry {
   final ChatCardBuilder countdown;
   final ChatCardBuilder? confirm;
   final ChatCardBuilder? places;
-  final Widget Function(BuildContext context, ChatTaskStatus entry)? taskStatus;
+  final Widget Function(
+    BuildContext context,
+    ChatTaskStatus entry,
+    ChatTaskActions actions,
+  )?
+  taskStatus;
   final Widget Function(BuildContext context, ChatApprovalView view)? approval;
 
   /// The card for [view]; the name form belongs to the assistant itself and is not drawn here.
@@ -233,10 +295,10 @@ final chatCardRegistryProvider = Provider<ChatCardRegistry>(
       prompt: view.entry as PlacesPrompt,
       callbacks: callbacks,
     ),
-    taskStatus: (context, entry) => ChatTaskStatusCard(
+    taskStatus: (context, entry, actions) => ChatTaskStatusCard(
       key: ValueKey(entry.id),
       entry: entry,
-      onHungUp: () => ref.read(conversationProvider.notifier).hungUp(),
+      actions: actions,
     ),
     approval: (context, view) => ChatApprovalCard(
       key: ValueKey('chat-approval-${view.item.approval.id}'),
@@ -245,6 +307,46 @@ final chatCardRegistryProvider = Provider<ChatCardRegistry>(
       link: view.link,
       onDecided: view.onDecided,
       onDetail: () => openTask(GoRouter.of(context), view.item.taskId),
+      onShowTask: view.onShowTask,
     ),
   ),
+);
+
+// @MX:NOTE: [AUTO] Owner principle 2026-12-01: no on-device finder over free text. SPEC-SRV-001 will provide the
+// spans the server's AI extracts (outcome summaries, transcript lines); until then nothing in free text is a chip.
+/// The chip spans for a piece of conversation text (SPEC-CHAT-005 REQ-018). Empty today.
+final chatEntitySourceProvider =
+    Provider<List<ChatEntity> Function(String text)>(
+      (ref) =>
+          (_) => const [],
+    );
+
+/// SPEC-CHAT-005 REQ-017: the task list as the assistant reads it (the assistant never imports the calls
+/// feature itself).
+final chatTaskListProvider = Provider<Map<String, CallTask>>(
+  (ref) => ref.watch(callsControllerProvider).value ?? const {},
+);
+
+/// SPEC-CHAT-005 design.md §12: the location row of the connections sheet, as the assistant may read it.
+enum ChatLocationState { on, ask, off, unavailable }
+
+/// Reads the location permission without asking (never `request()`), and opens the OS settings.
+class ChatLocationPort {
+  const ChatLocationPort(this._reader);
+
+  final LocationReader _reader;
+
+  Future<ChatLocationState> state() async => switch (await _reader.access()) {
+    LocationAccess.granted => ChatLocationState.on,
+    LocationAccess.notDetermined ||
+    LocationAccess.denied => ChatLocationState.ask,
+    LocationAccess.deniedForever => ChatLocationState.off,
+    LocationAccess.unavailable => ChatLocationState.unavailable,
+  };
+
+  Future<void> openSettings() => _reader.openSettings();
+}
+
+final chatLocationPortProvider = Provider<ChatLocationPort>(
+  (ref) => ChatLocationPort(ref.watch(locationReaderProvider)),
 );

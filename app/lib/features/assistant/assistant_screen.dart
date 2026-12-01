@@ -20,6 +20,9 @@ import '../../shell/request_intake.dart';
 import '../../shell/routine_feed.dart';
 import '../../shell/server_info.dart';
 import 'assistant_controller.dart';
+import '../../core/chat/attachment_files.dart';
+import 'attachments/attachment_picker.dart';
+import 'chat_menus.dart';
 import 'chat_thread.dart';
 import 'conversation.dart';
 import 'mic_consent_sheet.dart';
@@ -88,7 +91,25 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   final _announcedApprovals = <String>{};
   final _shownApprovals = <String, String>{};
 
-  bool get _canSend => !_sending && _input.text.trim().length >= 2;
+  /// SPEC-CHAT-005: brings a task's card into view.
+  final _scroller = ChatThreadScroller();
+
+  /// SPEC-CHAT-005 REQ-017: chat tasks seen unfinished on this screen, and the ones whose end was announced.
+  final _seenOpenTasks = <String>{};
+  final _announcedEnds = <String>{};
+
+  bool get _canSend =>
+      !_sending && !_attaching && _input.text.trim().length >= 2;
+
+  /// Sync audit 1 S1: attachments of a send are being copied; the send stays locked until the words left.
+  bool _attaching = false;
+
+  /// SPEC-CHAT-005 REQ-024: attachments picked and not sent yet (screen only; dropped on close).
+  final _picked = <PickedAttachment>[];
+
+  /// Held from the start: a close cleans up after `dispose`, where `ref` is gone (audit 3 N3).
+  late final AttachmentPicker _picker;
+  late final AttachmentFileStore _files;
 
   static const _interpretingText = '부탁을 살펴보고 있어요. 끝나면 다시 말씀해 주세요';
 
@@ -103,6 +124,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _picker = ref.read(attachmentPickerProvider);
+    _picker.openScreens += 1;
+    _files = ref.read(attachmentFileStoreProvider);
     _controller = AssistantController(
       recognizer: ref.read(speechRecognizerProvider),
       memory: ref.read(assistantMemoryProvider),
@@ -132,6 +156,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     }
     _foreground = _inFront(WidgetsBinding.instance.lifecycleState);
     ref.listenManual(chatApprovalQueueProvider, (_, next) => _onQueue(next));
+    // SPEC-CHAT-005 REQ-017: tasks already finished when the screen opens are never announced.
+    _onTasks(announce: false);
+    ref.listenManual(chatTaskListProvider, (_, _) => _onTasks());
     // SPEC-CHAT-004 REQ-002 / REQ-008: opening the assistant purges what is past the retention. After the
     // frame, because providers may not change while the tree builds.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -224,6 +251,66 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       );
     }
   }
+
+  /// SPEC-CHAT-005 REQ-017: a chat task seen unfinished here that ended is announced once, politely.
+  void _onTasks({bool announce = true}) {
+    if (!mounted) return;
+    final tasks = ref.read(chatTaskListProvider);
+    for (final entry
+        in ref.read(conversationProvider).entries.whereType<ChatTaskStatus>()) {
+      final task = tasks[entry.taskId];
+      if (task == null) continue;
+      if (!task.status.isTerminal) {
+        _seenOpenTasks.add(task.id);
+        continue;
+      }
+      if (!_seenOpenTasks.contains(task.id) || !_announcedEnds.add(task.id)) {
+        continue;
+      }
+      if (!announce) continue;
+      final result = task.outcome?.result.label;
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        '${task.targetName} 통화가 끝났어요${result == null ? '' : '. $result'}',
+        TextDirection.ltr,
+        assertiveness: Assertiveness.polite,
+      );
+    }
+  }
+
+  /// SPEC-CHAT-005 REQ-019: a chip's sheet — copy, or a confirm card with the number (no request by itself).
+  Future<void> _onEntity(ChatEntity entity) async {
+    final action = await showChatTokenSheet(context, entity);
+    if (!mounted) return;
+    switch (action) {
+      case ChatTokenAction.copy:
+        await copyChatText(context, entity.value);
+      case ChatTokenAction.call:
+        _chat.openConfirm(PlanDraft(goal: '', phoneNumber: entity.value));
+      case null:
+        break;
+    }
+  }
+
+  /// SPEC-CHAT-005 REQ-013: the approval comes to the slot; its card takes the keyboard focus after the frame.
+  void _goToApproval(String taskId, String approvalId) {
+    ref.read(chatApprovalFocusProvider.notifier).set((
+      taskId: taskId,
+      approvalId: approvalId,
+    ));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _approvalLink.highlight();
+    });
+  }
+
+  ChatTaskActions _taskActions(List<ChatApprovalItem> queue) => ChatTaskActions(
+    redial: _chat.openConfirm,
+    goToApproval: _goToApproval,
+    onEntity: _onEntity,
+    entitiesFor: ref.read(chatEntitySourceProvider),
+    isChatApproval: (taskId) => queue.any((i) => i.taskId == taskId),
+    onHungUp: _chat.hungUp,
+  );
 
   /// The head approval when the user starts a sentence (typing or listening), once per sentence.
   void _markSeenApproval() {
@@ -367,10 +454,23 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
 
   @override
   void dispose() {
+    // SPEC-CHAT-005 design.md §11.1: unsent picks go; the plugins' copies are cleaned once the file store is
+    // idle (a copy in flight keeps its source) and only when no assistant screen is open again by then.
+    final picker = _picker;
+    picker.openScreens -= 1;
+    final files = _files;
+    final leftover = List.of(_picked);
+    _picked.clear();
+    unawaited(() async {
+      await files.discardPicked(leftover);
+      await files.whenIdle();
+      if (picker.openScreens == 0) await picker.clearTemporaryFiles();
+    }());
     _settleTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     _input.dispose();
+    _approvalLink.dispose();
     super.dispose();
   }
 
@@ -451,6 +551,11 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   // @MX:SPEC: SPEC-INTAKE-001 REQ-017, SPEC-CHAT-001 REQ-004
   Future<void> _submit(String text) async {
     final spoken = !_controller.value.isText;
+    // Sync audit 1 S1: a sentence finished while a send copies its attachments waits in the input.
+    if (_attaching) {
+      _finish(spoken: spoken, restore: text);
+      return;
+    }
     // SPEC-CHAT-002 REQ-005 .. REQ-007: an approval card in the slot comes first, before the user line.
     final queue = ref.read(chatApprovalQueueProvider);
     if (queue.firstOrNull case final head?) {
@@ -627,20 +732,21 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     }
   }
 
-  /// SPEC-CHAT-004 REQ-010: [대화 모두 지우기] → confirmation → every record; the pending card closes.
+  /// SPEC-CHAT-005 design.md §3.1: the menu pill — [비서 설정], or SPEC-CHAT-004 REQ-010's [대화 모두 지우기] →
+  /// confirmation → every record; the pending card closes.
   Future<void> _openChatMenu() async {
-    final chosen = await showModalBottomSheet<bool>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: ListTile(
-          key: const Key('chat-clear-all'),
-          leading: const Icon(Icons.delete_sweep_outlined),
-          title: const Text('대화 모두 지우기'),
-          onTap: () => Navigator.of(context).pop(true),
-        ),
-      ),
-    );
-    if (chosen != true || !mounted) return;
+    final router = GoRouter.of(context);
+    final chosen = await showChatMenuSheet(context);
+    if (!mounted) return;
+    switch (chosen) {
+      case ChatMenuAction.settings:
+        openAssistantSettings(router);
+        return;
+      case ChatMenuAction.clearAll:
+        break;
+      case null:
+        return;
+    }
     final ok = await confirmChatDelete(
       context,
       title: chatClearAllTitle,
@@ -648,6 +754,121 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     );
     if (ok) ref.read(chatHistoryProvider).clearAll();
   }
+
+  /// SPEC-CHAT-005 REQ-004: the [+] sheet. Opening it is a route over the assistant, so a countdown pauses.
+  Future<void> _openPlus() async {
+    _handle?.pause();
+    final action = await showChatPlusSheet(
+      context,
+      canUseCamera: _picker.canUseCamera,
+    );
+    if (!mounted) return;
+    switch (action) {
+      case ChatPlusAction.media:
+        await _pick(_picker.pickMedia);
+      case ChatPlusAction.camera:
+        await _pick(_picker.takePhoto);
+      case ChatPlusAction.file:
+        await _pick(_picker.pickFiles);
+      case ChatPlusAction.connections:
+        await showChatConnectionsSheet(
+          context,
+          ref.read(chatLocationPortProvider),
+        );
+      case null:
+        break;
+    }
+  }
+
+  /// A picking sentence shown above the input (not a snack bar over it) until the next pick or send.
+  String? _attachNotice;
+
+  void _tell(String text) {
+    setState(() => _attachNotice = text);
+    SemanticsService.sendAnnouncement(
+      View.of(context),
+      text,
+      TextDirection.ltr,
+      assertiveness: Assertiveness.polite,
+    );
+  }
+
+  // @MX:NOTE: [AUTO] design.md §11.4: one at a time against the caps (10 items, 200MB in all, video 100MB, file
+  // and image 20MB); what does not fit is left out with one sentence and its plugin copy is discarded.
+  Future<void> _pick(Future<AttachmentPick> Function() pick) async {
+    final result = await pick();
+    if (!mounted) return;
+    setState(() => _attachNotice = null);
+    switch (result) {
+      case AttachmentCancelled():
+        return;
+      case AttachmentDenied(:final text):
+        _tell(text);
+        return;
+      case AttachmentPicked(:final items):
+        final messages = <String>[];
+        final dropped = <PickedAttachment>[];
+        var total = _picked.fold<int>(0, (sum, p) => sum + p.size);
+        final added = <PickedAttachment>[];
+        for (final item in items) {
+          final cap = attachmentCapFor(item.kind, item.size);
+          if (cap != null) {
+            dropped.add(item);
+            messages.add('${item.name}은 너무 커서 붙이지 못했어요 (최대 ${cap}MB)');
+            continue;
+          }
+          final refusal = attachmentRefusal(
+            count: _picked.length + added.length,
+            total: total,
+            adding: item.size,
+          );
+          if (refusal != null) {
+            dropped.add(item);
+            if (!messages.contains(refusal.text)) messages.add(refusal.text);
+            continue;
+          }
+          added.add(item);
+          total += item.size;
+        }
+        setState(() => _picked.addAll(added));
+        if (dropped.isNotEmpty) unawaited(_files.discardPicked(dropped));
+        if (messages.isNotEmpty) _tell(messages.join('\n'));
+    }
+  }
+
+  /// [빼기] on the preview strip.
+  void _removePicked(int index) {
+    final item = _picked[index];
+    setState(() => _picked.removeAt(index));
+    unawaited(_files.discardPicked([item]));
+  }
+
+  /// The end button: attachments first (to this device only), then the words on their usual path.
+  /// The send stays locked (end button, Enter, a finished dictation) until the attachment entry is stored and
+  /// the words started on their way, so the words go once and after the bubble (REQ-024, sync audit 1 S1).
+  Future<void> _send() async {
+    if (_attaching || _sending) return;
+    final text = _input.text.trim();
+    final picked = List.of(_picked);
+    if (picked.isNotEmpty) {
+      setState(() {
+        _attaching = true;
+        _picked.clear();
+        _attachNotice = null;
+      });
+      try {
+        await _chat.addAttachments(picked);
+      } finally {
+        _attaching = false;
+      }
+      if (!mounted) return;
+      setState(() {});
+    }
+    if (text.length >= 2 && !_sending) _submit(text);
+  }
+
+  /// SPEC-CHAT-005 REQ-003: the call button opens an empty confirm card; nothing is said or sent.
+  void _openCall() => _chat.openConfirm(const PlanDraft(goal: ''));
 
   /// SPEC-CHAT-004 REQ-011: one entry; a task status card leaves its task in the task tab.
   void _deleteEntry(StoredChatEntry entry) {
@@ -695,23 +916,16 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       child: Builder(
         builder: (context) => Scaffold(
           key: const Key('assistant-screen'),
-          appBar: AppBar(
-            leading: CloseButton(
-              key: const Key('assistant-close'),
-              onPressed: _close,
-            ),
-            title: const Text('AI 비서'),
-            actions: [
-              // SPEC-CHAT-004 REQ-010: the conversation's menu, once there is a conversation.
-              if (conversation)
-                IconButton(
-                  key: const Key('chat-menu'),
-                  tooltip: '대화 메뉴',
-                  onPressed: _openChatMenu,
-                  icon: const Icon(Icons.more_vert),
+          // SPEC-CHAT-005 REQ-001: the conversation draws its own floating top bar.
+          appBar: conversation
+              ? null
+              : AppBar(
+                  leading: CloseButton(
+                    key: const Key('assistant-close'),
+                    onPressed: _close,
+                  ),
+                  title: const Text('AI 비서'),
                 ),
-            ],
-          ),
           body: SafeArea(
             child: conversation
                 ? _chatMode(context, state, chat, queue)
@@ -746,6 +960,40 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     },
   );
 
+  /// SPEC-CHAT-005 design.md §3.1: close, the orb with the name or status pill, and the menu pill.
+  Widget _topBar(
+    BuildContext context,
+    AssistantState state, {
+    required bool compact,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final status = _chipLabel(state);
+    return KolbiChatTopBar(
+      compact: compact,
+      leading: CloseButton(
+        key: const Key('assistant-close'),
+        onPressed: _close,
+        style: IconButton.styleFrom(
+          backgroundColor: scheme.surfaceContainerHigh,
+        ),
+      ),
+      trailing: IconButton(
+        key: const Key('chat-menu'),
+        tooltip: '대화 메뉴',
+        onPressed: _openChatMenu,
+        style: IconButton.styleFrom(
+          backgroundColor: scheme.surfaceContainerHigh,
+        ),
+        icon: const Icon(Icons.more_horiz),
+      ),
+      orb: _orb(state, 32),
+      title: status ?? '콜비',
+      titleKey: status == null
+          ? const Key('chat-topbar-name')
+          : const Key('assistant-status-chip'),
+    );
+  }
+
   /// SPEC-CHAT-001 REQ-002: the conversation layout.
   Widget _chatMode(
     BuildContext context,
@@ -772,6 +1020,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
           link: _approvalLink,
           onDecided: (approve) =>
               _onApprovalDecided(controller, head.approval.id, approve),
+          onShowTask:
+              chat.entries.any(
+                (e) => e is ChatTaskStatus && e.taskId == head.taskId,
+              )
+              ? () => _scroller.showTask(head.taskId)
+              : null,
         ),
       );
     } else if (view != null) {
@@ -799,8 +1053,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       onDelete: _deleteEntry,
       onDeleteDay: _deleteDay,
       pendingCard: card,
+      scroller: _scroller,
+      entitiesFor: ref.watch(chatEntitySourceProvider),
+      onEntity: _onEntity,
       taskStatus: (context, entry) =>
-          registry.taskStatus?.call(context, entry) ?? const SizedBox.shrink(),
+          registry.taskStatus?.call(context, entry, _taskActions(queue)) ??
+          const SizedBox.shrink(),
       // SPEC-CHAT-002 REQ-005: the read-back under a spoken approval's summary (memory only).
       afterEntry: (entry) => switch (chat.spokenEchoes[entry.id]) {
         final line? => KolbiChatNote(
@@ -809,15 +1067,23 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         ),
         null => null,
       },
-      bottom: ChatInputArea(
+      topBar: ({required compact}) => _topBar(context, state, compact: compact),
+      bottom: ({required tight}) => ChatInputArea(
         input: _input,
-        statusLabel: _chipLabel(state),
-        orb: _orb(state, 24),
+        tight: tight,
+        onPlus: _openPlus,
+        onCall: _openCall,
         listening: state.phase == AssistantPhase.listening,
         words: state.words,
         notices: [
           if (state.notice case final notice?)
             Text(notice, textAlign: TextAlign.center),
+          if (_attachNotice case final notice?)
+            Text(
+              notice,
+              key: const Key('chat-attach-notice'),
+              textAlign: TextAlign.center,
+            ),
           if (state.phase == AssistantPhase.consent)
             MicConsentSheet(
               onContinue: _controller.acceptConsent,
@@ -836,11 +1102,31 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
           if (state.phase == AssistantPhase.settingsNeeded)
             MicSettingsNotice(onOpenSettings: _controller.openSettings),
         ],
-        sending: _sending,
+        sending: _sending || _attaching,
         onChanged: _inputChanged,
-        onSend: _canSend ? _sendTyped : null,
+        onSend: _canSend || (_picked.isNotEmpty && !_sending && !_attaching)
+            ? _send
+            : null,
         onMic: _mic,
+        hasAttachments: _picked.isNotEmpty,
+        above: _picked.isEmpty
+            ? null
+            : KolbiAttachmentStrip(
+                key: const Key('chat-attach-preview'),
+                tight: tight,
+                items: [
+                  for (final p in _picked)
+                    KolbiAttachmentView(
+                      kind: p.kind,
+                      name: p.name,
+                      size: attachmentSizeLabel(p.size),
+                      bytes: p.kind == AttachmentKind.image ? p.bytes : null,
+                    ),
+                ],
+                onRemove: _removePicked,
+              ),
       ),
+      files: _files,
     );
   }
 
