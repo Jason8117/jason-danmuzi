@@ -38,9 +38,15 @@ String withQuickReply(String current, String reply) {
   return codePointLength(next) > kMaxApprovalCommentCodePoints ? current : next;
 }
 
-final _controlChars = RegExp('[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]');
+final _controlChars = RegExp(
+  '[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]',
+);
 final _digitChain = RegExp(r'\d(?:[ -]?\d)*');
 final _phoneToken = RegExp(r'^0\d{1,2}-\d{3,4}-\d{4}$');
+
+// Paired with the server approvalComment.ts and the CHAT-004 storage/display masks; do not widen.
+/// Whether one whitespace-free [piece] is a hyphenated Korean phone number (SPEC-CHAT-003 REQ-016).
+bool isPhoneToken(String piece) => _phoneToken.hasMatch(piece);
 const _sensitiveMinDigits = 13;
 
 /// Whether the server would mask part of [text] (SPEC-APPROVAL-001 REQ-003, REQ-013).
@@ -52,7 +58,7 @@ bool hasSensitiveDigits(String text) {
   for (final chain in _digitChain.allMatches(normalized)) {
     var digits = 0;
     for (final token in chain[0]!.split(' ')) {
-      if (_phoneToken.hasMatch(token)) {
+      if (isPhoneToken(token)) {
         digits = 0;
         continue;
       }

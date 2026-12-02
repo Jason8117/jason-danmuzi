@@ -1,4 +1,4 @@
-import '../approval_comment.dart' show truncateToCodePoints;
+import '../approval_comment.dart' show isPhoneToken, truncateToCodePoints;
 import '../follow_up.dart' show seoulOffset;
 import 'chat_entries.dart';
 
@@ -44,7 +44,6 @@ final _longDigits = RegExp(
 /// REQ-004: long digit runs become `••••` before anything is stored. Requests to the server are not masked.
 String maskForStorage(String text) => text.replaceAll(_longDigits, '••••');
 
-final _phonePiece = RegExp(r'^0\d{1,2}-\d{3,4}-\d{4}$');
 final _datePiece = RegExp(r'^(?:19|20)\d{2}[.\-/]\d{1,2}[.\-/]\d{1,2}$');
 final _anyDigit = RegExp('[0-9０-９]');
 final _piece = RegExp(r'\S+');
@@ -75,7 +74,7 @@ String maskCardNumbersForDisplay(String text) =>
 
       for (final piece in _piece.allMatches(run)) {
         final token = piece[0]!;
-        if (_phonePiece.hasMatch(token) || _datePiece.hasMatch(token)) {
+        if (isPhoneToken(token) || _datePiece.hasMatch(token)) {
           close();
           continue;
         }
@@ -118,6 +117,13 @@ StoredChatEntry sanitizeForStorage(StoredChatEntry entry) => switch (entry) {
     createdAt: entry.createdAt,
     taskId: taskId,
     targetName: _clean(targetName),
+  ),
+  // SPEC-CHAT-003 REQ-024: the routine title is the user's own text, masked and cut the same way.
+  ChatRoutine(:final routineId, :final title) => ChatRoutine(
+    id: entry.id,
+    createdAt: entry.createdAt,
+    routineId: routineId,
+    title: _clean(title),
   ),
   // SPEC-CHAT-005 design.md §11.3: the names are masked and cut like any other text.
   UserAttachment(:final items) => UserAttachment(

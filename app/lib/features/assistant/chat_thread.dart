@@ -37,7 +37,7 @@ String? _copyText(StoredChatEntry entry) => switch (entry) {
   UserSaid(:final text) => text,
   AssistantSaid(:final text) => text,
   Summary(:final text) => text,
-  ChatTaskStatus() || UserAttachment() => null,
+  ChatTaskStatus() || UserAttachment() || ChatRoutine() => null,
 };
 
 /// Lets the screen bring a task's card into view (SPEC-CHAT-005 design.md §4.5); the thread attaches itself.
@@ -64,6 +64,7 @@ class ChatThread extends StatefulWidget {
     required this.state,
     required this.pendingCard,
     required this.taskStatus,
+    this.routineCard,
     required this.bottom,
     required this.topBar,
     required this.now,
@@ -79,6 +80,9 @@ class ChatThread extends StatefulWidget {
   final ConversationState state;
   final Widget? pendingCard;
   final Widget Function(BuildContext context, ChatTaskStatus entry) taskStatus;
+
+  /// SPEC-CHAT-003 REQ-022: the routine card of a [ChatRoutine] entry; nothing when not given.
+  final Widget Function(BuildContext context, ChatRoutine entry)? routineCard;
 
   /// The input area; [tight] when the slot and the input have less than 320 (the field keeps to two lines).
   final Widget Function({required bool tight}) bottom;
@@ -312,6 +316,9 @@ class _ChatThreadState extends State<ChatThread> {
         key: _taskKeys.putIfAbsent(entry.id, GlobalKey.new),
         child: widget.taskStatus(context, entry),
       ),
+      // SPEC-CHAT-003 REQ-022: the routine card is drawn by the shell registry (routines feature).
+      ChatRoutine() =>
+        widget.routineCard?.call(context, entry) ?? const SizedBox.shrink(),
     };
     return ChatHistoryItem(
       key: ValueKey('chat-entry-${entry.id}'),

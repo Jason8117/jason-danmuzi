@@ -86,11 +86,38 @@ committed: true
 
 | 단계 | 상태 | 커밋 |
 |---|---|---|
-| 결정 기록(문서) | 끝 | (이 커밋) |
-| run 첫 확인(§A.3) + 기준선 | 진행 전 | |
+| 결정 기록(문서) | 끝 | c018992 |
+| run 첫 확인(§A.3) + 기준선 | 끝 | M1 커밋에 기록 |
 | M1 kolbi_core | 진행 전 | |
 | M2 서버 `nextActions` | 진행 전 | |
 | M3 대화를 첫 칸으로 | 진행 전 | |
 | M4 고정 띠·도착 위치 | 진행 전 | |
 | M5 결과·후속 | 진행 전 | |
 | M6 알림 카드·회귀·문서 | 진행 전 | |
+
+### 기준선(HEAD c018992, 이 트리, 2026-12-03)
+
+원문: `.moai/state/verify/SPEC-CHAT-003/baseline/`.
+
+| 명령 | 결과 |
+|---|---|
+| `cd packages/kolbi_core && dart test` | `+412: All tests passed!` exit 0 |
+| `cd packages/kolbi_core && dart analyze` | `No issues found!` exit 0 |
+| `cd packages/kolbi_ui && flutter test` | `+95: All tests passed!` exit 0 |
+| `cd app && flutter test` | `+603: All tests passed!` exit 0 |
+| `cd server && npx vitest run` | `Test Files 42 passed (42)`, `Tests 801 passed (801)` exit 0 |
+| 루트 `flutter analyze` | `1 issue found` info `app/test/support/fakes.dart:67:5 use_null_aware_elements` (exit 1, 기준선과 같음) |
+
+INTG-001 sync 측정값(앱 +603, kolbi_core +412, kolbi_ui +95, 서버 801, analyze info 1건)과 같다.
+
+### run 첫 확인(plan §A.3)
+
+1. 기준선: 위 표. 같음.
+2. go_router 18.1.4 넘김의 `extra`: `configuration.dart` `_getNewMatches`가 `findMatch(uri)`로 새 경로를 만들며 `extra`를 넘기지 않는다(`~/.pub-cache/hosted/pub.dev/go_router-18.1.4/lib/src/configuration.dart:571-580`). 넘김에서 `extra`는 잃는다. 계획이 미리 정한 대로(design §2) 채울 문장은 `pendingChatFillProvider`로 넘기고, 옛 `/assistant/plan`의 초안은 대화 칸으로만 보낸다(AC-002는 초안 없는 넘김만 요구). 계획과 맞음.
+3. 알약 배치 실측: M3에서 위젯 시험(AC-001 (c)·(d), AC-025 승인 높이)으로 잰다(아래 M3 기록).
+4. 루트로 띄우는 시트 14곳의 빌더: `Navigator.of(context).pop`·`Navigator.pop(context, …)`만 쓰고(시트 자신의 `context`라 루트 Navigator를 찾음), `ScaffoldMessenger.of`·`TabScrollScope`·`GoRouter.of`·가지 전용 `InheritedWidget`을 쓰는 곳은 없다(grep). 바꿀 것 없음. `showDialog`(`dialog.dart:1628`·`:1713`), `showDatePicker`(`date_picker.dart:211`), `showTimePicker`(`time_picker.dart:3253`)의 `useRootNavigator` 기본값은 이 Flutter 3.50.1에서 `true`, `showModalBottomSheet`는 `false`(`bottom_sheet.dart:1298`).
+5. `SemanticsService` 알림 기록: 앱은 `SemanticsService.sendAnnouncement`를 쓰고, `flutter_test`의 `tester.takeAnnouncements()`(`binding.dart:1652-1660` `CapturedAccessibilityAnnouncement`)로 시험에서 읽을 수 있다.
+6. 꺼진 앱 2초 한도: `routine_feed.dart`의 `reminderListWait`(2초)를 그대로 쓴다(M4).
+7. 아래 여백이 필요한 화면: M3에서 화면별로 정해 아래에 적는다.
+
+blocker 없음.

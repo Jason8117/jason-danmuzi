@@ -9,7 +9,8 @@ export 'src/approval_comment.dart'
         codePointLength,
         truncateToCodePoints,
         withQuickReply,
-        hasSensitiveDigits;
+        hasSensitiveDigits,
+        isPhoneToken;
 export 'src/autopilot/autopilot.dart'
     show
         CallStartMode,
@@ -50,6 +51,14 @@ export 'src/chat/chat_commands.dart'
         ChatAsk,
         NotACommand,
         chatCommandFor;
+export 'src/chat/follow_up_chips.dart'
+    show
+        FollowUpChip,
+        FollowUpReminder,
+        followUpFixedLabel,
+        followUpChipLimit,
+        followUpChipsFor;
+export 'src/chat/pinned_status.dart' show ChatPinnedStatus, chatPinnedStatus;
 export 'src/chat/chat_entries.dart'
     show
         chatSchemaVersion,
@@ -60,6 +69,7 @@ export 'src/chat/chat_entries.dart'
         SummaryKind,
         Summary,
         ChatTaskStatus,
+        ChatRoutine,
         UserAttachment,
         Working,
         ChatPromptKind,
@@ -226,6 +236,8 @@ export 'src/models/call_models.dart'
         ApprovalRequest,
         CallOutcome,
         Appointment,
+        FollowUpKind,
+        NextAction,
         CallTask,
         AutoStartBlocked,
         NewCallRequest,

@@ -113,6 +113,7 @@ class _HostBodyState extends ConsumerState<_HostBody> {
                     Summary(:final text) => text,
                     ChatTaskStatus(:final targetName) => 'status:$targetName',
                     UserAttachment() => 'attachment',
+                    ChatRoutine(:final title) => 'routine:$title',
                   }),
               ],
             ),
