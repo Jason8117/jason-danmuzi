@@ -1,6 +1,8 @@
 export type Language = "ko" | "en";
 
 export type TaskStatus =
+  /** SPEC-SCHED-001 REQ-001: waiting on the server for its callAt; neither a live call nor terminal. */
+  | "scheduled"
   | "planning"
   | "awaiting_approval"
   | "dialing"
@@ -124,6 +126,8 @@ export interface CallTaskInput {
   callbackNumber?: string;
   /** Constraints the user set apart from the goal (SPEC-SRV-001 REQ-006); absent when there are none. */
   conditions?: string[];
+  /** SPEC-SCHED-001 REQ-012/015: who the callee is; absent on tasks created before this SPEC. */
+  targetKind?: TargetKind;
 }
 
 export interface CallTask extends CallTaskInput {
@@ -150,6 +154,8 @@ export interface CallTask extends CallTaskInput {
   autoStartBlocked?: AutoStartBlocked;
   /** Why a failed call failed (SPEC-SRV-001 REQ-022); only on `failed` tasks. */
   failureCode?: FailureCode;
+  /** SPEC-SCHED-001 REQ-001: when the user asked the call to be placed (ISO with offset, as sent). Kept after firing. */
+  callAt?: string;
   /** Internal: the Idempotency-Key the task was created with; never sent to clients (REQ-004). */
   idempotencyKey?: string;
   /** Internal: SHA-256 of the creating request body; never sent to clients (REQ-004). */
@@ -165,7 +171,11 @@ export type FailureCode =
   | "media_failed"
   | "ai_failed"
   | "no_conversation"
-  | "interrupted";
+  | "interrupted"
+  /** SPEC-SCHED-001 REQ-006: the late window passed before the scheduled call could be placed. */
+  | "missed"
+  /** SPEC-SCHED-001 REQ-025: the scheduled call could not start at its time; `error` says why. */
+  | "schedule_blocked";
 
 export interface AutoStartBlocked {
   code: string;

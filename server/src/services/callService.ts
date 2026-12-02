@@ -132,6 +132,12 @@ export class CallService {
   async recoverInterruptedTasks({ deadlineMs = RECOVERY_DEADLINE_MS }: { deadlineMs?: number } = {}): Promise<void> {
     const toHangUp: CallTask[] = [];
     for (const task of this.store.list()) {
+      // SPEC-SCHED-001 REQ-007: schedules survive a restart; the runner's late window decides them later.
+      if (task.status === "scheduled") continue;
+      if (task.callAt && !task.startedAt && (task.status === "planning" || task.status === "awaiting_approval")) {
+        this.returnToSchedule(task);
+        continue;
+      }
       if (isTerminal(task.status) || task.status === "awaiting_approval") continue;
       if (!isActiveCall(task.status)) {
         this.markInterrupted(task);
@@ -173,6 +179,17 @@ export class CallService {
 
     // Marked failed whether or not the hang-up went through.
     for (const task of toHangUp) this.markInterrupted(task);
+  }
+
+  /**
+   * SPEC-SCHED-001 REQ-007/025: a scheduled-origin task that has not dialed goes back to `scheduled` (restart, or a
+   * 503 while shutting down). Only tasks with callAt take the planning/awaiting_approval -> scheduled transitions.
+   */
+  private returnToSchedule(task: CallTask): void {
+    if (!task.callAt) return;
+    delete task.plan;
+    delete task.autoStartBlocked;
+    this.transition(task, "scheduled");
   }
 
   private markInterrupted(task: CallTask): void {

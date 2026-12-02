@@ -1135,3 +1135,36 @@ describe("CallService intake (SPEC-INTAKE-001)", () => {
     expect({ ...english, draft: { ...english.draft, language: "ko" } }).toEqual(plain);
   });
 });
+
+describe("CallService restart recovery keeps schedules (SPEC-SCHED-001 AC-007)", () => {
+  it("leaves scheduled tasks alone and returns undialed scheduled-origin tasks to scheduled", async () => {
+    const callAt = "2026-12-03T10:00:00+09:00";
+    const { calls } = setup({
+      tasks: [
+        makeTask({ id: "sched", status: "scheduled", callAt, version: 4, plan: undefined }),
+        makeTask({ id: "live", status: "dialing" }),
+        makeTask({ id: "sched-planning", status: "planning", callAt, autoStart: true, plan: undefined }),
+        makeTask({
+          id: "sched-waiting",
+          status: "awaiting_approval",
+          callAt,
+          autoStart: true,
+          autoStartBlocked: { code: "x", message: "y" },
+        }),
+        makeTask({ id: "sched-dialed", status: "awaiting_approval", callAt, startedAt: "2026-12-03T01:00:00.000Z" }),
+        makeTask({ id: "plain-planning", status: "planning", plan: undefined }),
+      ],
+    });
+    await calls.recoverInterruptedTasks();
+
+    expect(calls.get("sched")).toMatchObject({ status: "scheduled", version: 4 });
+    expect(calls.get("live")).toMatchObject({ status: "failed", failureCode: "interrupted" });
+    expect(calls.get("sched-planning").status).toBe("scheduled");
+    expect(calls.get("sched-waiting").status).toBe("scheduled");
+    expect(calls.get("sched-waiting").autoStartBlocked).toBeUndefined();
+    expect(calls.get("sched-waiting").plan).toBeUndefined();
+    // awaiting_approval is never touched by recovery, whatever its origin.
+    expect(calls.get("sched-dialed").status).toBe("awaiting_approval");
+    expect(calls.get("plain-planning")).toMatchObject({ status: "failed", failureCode: "interrupted" });
+  });
+});

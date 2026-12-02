@@ -27,7 +27,8 @@ export function seoulTodayLine(at: Date): string {
   return `${p.date} (${p.weekday}) ${p.time}, ${SEOUL_TIMEZONE}`;
 }
 
-const ZONED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+/** An ISO date-time that names its offset (`Z` or `±hh:mm`); shared with the schedule rules (SPEC-SCHED-001). */
+export const ZONED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 const MINUTE_MS = 60_000;
 const YEAR_MS = 366 * 24 * 60 * 60 * 1000;
 
