@@ -219,11 +219,18 @@ async function gradeSummarize(fixture: Fixture, model: MeasuredModel): Promise<G
     taskWithLines(transcript, { goal: String(fixture.input.goal), connectedAt: "2026-12-01T05:00:00Z" }),
   );
   const mentions = mentionScore((fixture.expect.mentions as { kind: string; value: unknown }[]) ?? [], kindValue(outcome.entities ?? []));
-  return {
+  const graded: Graded = {
     source: outcome.source === "llm",
     result: outcome.result === fixture.expect.result,
     mentions: mentions.precision === 1 && mentions.recall === 1,
   };
+  // SPEC-CHAT-003 M2: rows that name the expected next-action kinds grade them as a set (order free).
+  const expected = fixture.expect.nextActions;
+  if (Array.isArray(expected)) {
+    const actual = new Set((outcome.nextActions ?? []).map((action) => action.kind));
+    graded.nextActions = actual.size === expected.length && expected.every((kind) => actual.has(kind as never));
+  }
+  return graded;
 }
 
 const GRADERS: Record<EvalTask, (fixture: Fixture, model: MeasuredModel, score: TaskScore) => Promise<Graded>> = {

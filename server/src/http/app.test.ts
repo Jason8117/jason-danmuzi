@@ -466,7 +466,7 @@ describe("provider routes (SPEC-ARCH-001)", () => {
       realCalls: false,
       intakeRoute: [],
       mode: "practice",
-      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times"],
+      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions"],
     });
     await app.close();
 
@@ -477,7 +477,7 @@ describe("provider routes (SPEC-ARCH-001)", () => {
       realCalls: true,
       intakeRoute: [],
       mode: "live",
-      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times"],
+      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions"],
     });
   });
 
@@ -495,7 +495,7 @@ describe("provider routes (SPEC-ARCH-001)", () => {
       realCalls: false,
       intakeRoute: [],
       mode: "practice",
-      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times"],
+      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions"],
     });
   });
 
@@ -743,5 +743,52 @@ describe("POST /v1/intake (SPEC-INTAKE-001)", () => {
     const invalid = await intake({ text: "" });
     expect(invalid.statusCode).toBe(400);
     expect(invalid.json().error).toBe("invalid_request");
+  });
+});
+
+// SPEC-CHAT-003 AC-020 (REQ-020): nextActions leave the server like any other outcome field.
+describe("next actions on the wire (SPEC-CHAT-003 AC-020)", () => {
+  it("GET /v1/tasks/:id carries outcome.nextActions", async () => {
+    const store = new InMemoryTaskStore();
+    const id = "8a2c6f1e-1b2c-4d5e-8f90-123456789abc";
+    store.save({
+      id,
+      version: 3,
+      status: "completed",
+      targetName: "강남치과",
+      phoneNumber: "+8225551234",
+      goal: "예약",
+      language: "ko",
+      requesterName: "김민수",
+      transcript: [],
+      approvals: [],
+      provider: "simulated",
+      createdAt: "2026-12-01T05:00:00Z",
+      updatedAt: "2026-12-01T05:05:00Z",
+      outcome: {
+        result: "success",
+        source: "llm",
+        summary: "예약했어요.",
+        keyFacts: [],
+        followUps: [],
+        nextActions: [{ kind: "share_result", label: "결과 공유" }],
+      },
+    });
+    const bus = new EventBus();
+    const calls = new CallService(store, bus, new HeuristicBrain(), new SimulatedCallProvider(200), {
+      maxConcurrentCalls: 1,
+      maxCallsPerDay: 10,
+      approvalTimeoutMs: 2000,
+      maxCallDurationMs: 60_000,
+    });
+    const app = await buildApp({
+      config: { API_TOKEN: TOKEN, CORS_ORIGINS: undefined, provider: "simulated", llm: "heuristic" },
+      calls,
+      bus,
+      logger: false,
+    });
+    const task = (await app.inject({ method: "GET", url: `/v1/tasks/${id}`, headers: auth })).json<CallTask>();
+    expect(task.outcome?.nextActions).toEqual([{ kind: "share_result", label: "결과 공유" }]);
+    await app.close();
   });
 });

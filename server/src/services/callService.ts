@@ -935,6 +935,13 @@ export class CallService {
     if (!hadSpeech) task.failureCode ??= task.connectedAt ? "no_conversation" : "dial_failed";
     try {
       task.outcome = await this.brain.summarize(task);
+      // SPEC-CHAT-003 REQ-020: counts per kind only; labels and reminder titles never reach the log.
+      const actions = task.outcome.nextActions ?? [];
+      if (actions.length > 0) {
+        const counts: Record<string, number> = {};
+        for (const action of actions) counts[action.kind] = (counts[action.kind] ?? 0) + 1;
+        this.log.info({ taskId, nextActions: counts }, "Next actions suggested");
+      }
     } catch (error) {
       task.error ??= `요약에 실패했습니다: ${(error as Error).message}`;
     }

@@ -2,6 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { OpenAiBrain } from "./openaiBrain.js";
 import { buildAgentInstructions } from "./prompts.js";
 import type { CallTask } from "../domain/types.js";
+import { AiBrain } from "./aiBrain.js";
+import { HeuristicBrain } from "./heuristicBrain.js";
+import { ModelRouter } from "./models/router.js";
+import { taskRoute } from "./models/routes.js";
+import type { TextModel } from "./models/types.js";
 
 const FIXED = new Date("2026-12-01T05:05:00Z");
 const quiet = { warn: () => {} };
@@ -64,5 +69,79 @@ describe("AiBrain prompt inputs (SPEC-SRV-001 AC-006, AC-007)", () => {
     expect(plain).not.toContain("# Conditions");
     const withConditions = buildAgentInstructions({ ...task, conditions: ["8시도 괜찮음", "창가"] }, FIXED);
     expect(withConditions).toContain("# Conditions\n- 8시도 괜찮음\n- 창가");
+  });
+});
+
+// SPEC-CHAT-003 AC-019 (REQ-019): nextActions come from the same summary call, checked item by item.
+describe("AiBrain summary nextActions (SPEC-CHAT-003 AC-019)", () => {
+  const finished: CallTask = {
+    id: "t-next",
+    version: 1,
+    status: "summarizing",
+    targetName: "강남치과",
+    phoneNumber: "+8225551234",
+    goal: "진료 예약",
+    language: "ko",
+    requesterName: "김민수",
+    transcript: [{ id: "l1", speaker: "callee", text: "12월 5일 오후 3시로 예약됐어요.", at: "2026-12-01T05:00:00Z" }],
+    approvals: [],
+    provider: "simulated",
+    createdAt: "2026-12-01T05:00:00Z",
+    updatedAt: "2026-12-01T05:05:00Z",
+    endedAt: "2026-12-01T05:05:00Z",
+  };
+  const brainAnswering = (value: object) => {
+    const model: TextModel = { provider: "openai", model: "fake", completeJson: async () => ({ ok: true, value }) };
+    return new AiBrain(new ModelRouter({ summarize: taskRoute("summarize", [model]) }, quiet), quiet, { clock: () => FIXED });
+  };
+  const base = {
+    result: "success",
+    summary: "12월 5일 오후 3시로 예약했어요.",
+    keyFacts: ["진료비 약 3만 원"],
+    followUps: ["신분증 챙기기", "예약 하루 전 확인 전화"],
+    appointment: { title: "강남치과 진료", startsAt: "2026-12-05T15:00:00+09:00" },
+  };
+
+  it("keeps the checked next actions", async () => {
+    const outcome = await brainAnswering({
+      ...base,
+      nextActions: [
+        { kind: "add_calendar", label: "12월 5일 캘린더에 넣기" },
+        { kind: "set_reminder", label: "하루 전 알림", followUp: 1, reminder: { title: "강남치과 예약 확인" } },
+        { kind: "send_sms", label: "문자" },
+      ],
+    }).summarize(finished);
+    expect(outcome.source).toBe("llm");
+    expect(outcome.nextActions).toEqual([
+      { kind: "add_calendar", label: "12월 5일 캘린더에 넣기" },
+      { kind: "set_reminder", label: "하루 전 알림", followUp: 1, reminder: { title: "강남치과 예약 확인" } },
+    ]);
+  });
+
+  it("a malformed nextActions costs only that field", async () => {
+    for (const nextActions of ["three", { kind: "add_calendar" }, 7, [{ kind: 1 }]]) {
+      const outcome = await brainAnswering({ ...base, nextActions }).summarize(finished);
+      expect(outcome.source).toBe("llm");
+      expect(outcome.summary).toBe(base.summary);
+      expect(outcome).not.toHaveProperty("nextActions");
+    }
+  });
+
+  it("a failed result drops calendar and share", async () => {
+    const outcome = await brainAnswering({
+      ...base,
+      result: "failed",
+      nextActions: [
+        { kind: "add_calendar", label: "캘린더" },
+        { kind: "share_result", label: "공유" },
+        { kind: "call_again_changed", label: "조건 바꿔 다시" },
+      ],
+    }).summarize(finished);
+    expect(outcome.nextActions).toEqual([{ kind: "call_again_changed", label: "조건 바꿔 다시" }]);
+  });
+
+  it("the rule interpreter never sends nextActions", async () => {
+    const outcome = await new HeuristicBrain().summarize({ ...finished, status: "summarizing" });
+    expect(outcome).not.toHaveProperty("nextActions");
   });
 });
