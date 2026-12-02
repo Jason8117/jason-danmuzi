@@ -34,7 +34,7 @@ OD-1~OD-11은 결정 대기다. run은 소유자 결정 뒤 시작하며, 결정
 계획 단계에서는 패키지를 받지 않았다. pub.dev 페이지만 읽었다(research R2·R4).
 
 1. 기기 캘린더 패키지(OD-5 (A) `device_calendar_plus`): 안정판을 정확한 값으로 고정하고, Android `minSdk`·Gradle 요구, iOS 최소 판, iOS 17 권한 키(`NSCalendarsFullAccessUsageDescription` 등) 이름을 패키지 README에서 확인한다. 지금 빌드와 맞지 않으면 blocker 보고(OD-5 (B)·(C) 검토).
-2. `google_sign_in`: 7.x 안정판 고정, iOS 설정(`GIDClientID`, 되돌아올 URL 스킴), Android 설정(OAuth 클라이언트의 패키지 이름·SHA-1, `serverClientId` 필요 여부), `disconnect()`가 Google 쪽 권한을 거두는지 README·API 문서로 확인. 거두지 않으면 design §4.2의 안내 줄을 넣는다.
+2. `google_sign_in`: 7.x 안정판 고정, iOS 설정(`GIDClientID`, 되돌아올 URL 스킴), Android 설정(OAuth 클라이언트의 패키지 이름·SHA-1, `serverClientId` 필요 여부), `disconnect()`가 Google 쪽 권한을 거두는지, 오프라인에서 `authorizationForScopes`가 null을 주는지 예외를 던지는지(spec REQ-014: 예외면 네트워크 오류로 보고 `lastCheck`를 바꾸지 않음, null이면 권한 실패와 구분할 방법을 찾고 없으면 blocker) README·API 문서로 확인. 거두지 않으면 design §4.2의 안내 줄을 넣는다.
 3. 두 패키지를 받는 것은 이때(run M3)다. `flutter pub get`은 작업 트리에서만 하고, 루트 `pubspec.lock`의 바뀐 항목이 이 두 패키지(와 그 하위 의존)뿐인지 diff로 확인한다.
 4. Google Calendar API 주소·매개 변수(design §4.2 표)를 공식 문서에서 확인해 progress에 출처와 함께 적는다.
 5. `calendar.events.owned` 범위로 `calendarList`를 부를 수 있는지 문서로 확인한다. 안 되면 목록 없이 `primary`만 읽고 넣는 대안(spec REQ-015, design §4.2)으로 가고, 범위를 넓혀야만 하면 blocker로 보고해 OD-4를 다시 결정한다.
@@ -84,8 +84,8 @@ OD-1~OD-11은 결정 대기다. run은 소유자 결정 뒤 시작하며, 결정
 | `server/src/domain/schedule.ts` | `validCallAt`(`:39`)의 꼴·달력 왕복 검사를 시계 없는 도우미로 뽑아 바쁜 구간과 같이 씀(동작 그대로, 기존 시험 통과) |
 | `server/src/http/schemas.ts` | `CreateTaskBody.busyTimes` |
 | `server/src/domain/types.ts` | `CallTask.busyTimes`, 입력 타입 |
-| `server/src/http/app.ts` | 요청 검사 단계의 모양 400 `invalid_busy_times`(`createOnce` 앞), `publicTask`에서 뺌, `features` `busy_times` |
-| `server/src/services/callService.ts` | `create` 안 같은 키 찾기 뒤 `keepBusyTimes`, `persist`(`:975`)에서 지우기·지난 구간 빼기, 로그 `busyCount` |
+| `server/src/http/app.ts` | 400 `invalid_busy_times` 응답 꼴(검사는 서비스의 `create` 안), `publicTask`에서 뺌, `features` `busy_times` |
+| `server/src/services/callService.ts` | `create` 안 맨 앞(같은 키 찾기 뒤) `busyTimesShapeOk`·`keepBusyTimes`, `persist`(`:975`)에서 지우기·`this.clock()` 기준 지난 구간 빼기, `reschedule`(`:385`)에서 지우기, 로그 `busyCount` |
 | `server/src/domain/idempotency.ts` | 지문에 `busyTimes` |
 | `server/src/brain/prompts.ts` | `# User is unavailable` 칸 |
 | `server/src/brain/prompts.test.ts` | 칸 있음·없음, 서울 시각 표기 |
@@ -112,7 +112,7 @@ OD-1~OD-11은 결정 대기다. run은 소유자 결정 뒤 시작하며, 결정
 | `app/test/google_calendar_adapter_test.dart` | `MockClient`로 요청 꼴·401 → needsReauth·10초 제한·토큰이 로그·저장에 없음 |
 | `app/test/busy_times_send_test.dart` | 조건 표(사람 상대·기능 없음·스위치 꺼짐·끊김·가짜 모드 → 없음), 2초 초과 → 없음, 본문에 제목 없음, 네트워크 오류 뒤 재전송 본문이 첫 본문과 같음(다시 읽기 0번), 400 `invalid_busy_times` → 구간 없이 새 키로 한 번 |
 
-### §B.6 앱 — 고치는 파일 (18, 예상)
+### §B.6 앱 — 고치는 파일 (19, 예상)
 
 | 파일 | 바꿈 |
 |---|---|
@@ -128,6 +128,7 @@ OD-1~OD-11은 결정 대기다. run은 소유자 결정 뒤 시작하며, 결정
 | `app/lib/features/places/chat/place_candidates_card.dart` | `PlaceDetailSheet.show` 호출(`:184`)에 출처, 줄마다 [지도에서 보기] |
 | `app/lib/features/calls/presentation/chat/chat_call_start.dart` | `createWithOneResend`(`:32`): 키 전에 `busyTimesForNewTask` 한 번, 같은 객체 다시 보내기, `invalid_busy_times`면 구간 없이 새 키로 한 번 |
 | `app/lib/features/calls/presentation/plan_card_screen.dart` | `createWithOneResend` 호출(`:103`)의 새 인자(필요하면) |
+| `app/lib/features/calls/presentation/new_call_screen.dart` | `_submit`(`:57-76`)이 `calls.create` 대신 `createWithOneResend`를 거침(바쁜 구간·같은 키 한 번 다시 보내기) |
 | `app/lib/app.dart` | `builder`(`:24`)에 가짜 띠 |
 | `app/ios/Runner/Info.plist` | 캘린더 권한 문장(§A.3에서 키 확인), Google URL 스킴(소유자 결정에 따라) |
 | `app/android/app/src/main/AndroidManifest.xml` | `READ_CALENDAR`·`WRITE_CALENDAR` |
@@ -138,6 +139,7 @@ OD-1~OD-11은 결정 대기다. run은 소유자 결정 뒤 시작하며, 결정
 - `app/test/shell_test.dart`의 "내 정보" 항목이 눌리지 않는다는 단언(있다면): "연결 앱 · 스킬"만 바뀜.
 - `app/test/follow_up_test.dart`: 캘린더 연결이 없을 때는 지금 그대로(회귀 확인).
 - `app/test/contacts_test.dart`: 연락처 `off` 행 추가.
+- `new_call_screen`을 단언하는 기존 시험(M5에서 grep으로 확정): `createWithOneResend`를 거치며 `idempotency` 기능이 있으면 키가 붙음.
 - `app/test/places_test.dart`(또는 `PlaceDetailSheet.show`를 부르는 시험): 출처 인자 추가.
 - `createWithOneResend`를 단언하는 기존 시험(`chat_call_test.dart`·`srv_features_test.dart` 등, M5에서 grep으로 확정): 새 인자.
 

@@ -1,6 +1,6 @@
 # SPEC-INTG-001 설계
 
-spec 0.1.1 기준(plan-audit 1회차 반영). OD는 모두 권장값 (A)를 전제로 그렸다. OD-2를 (B)로 정하면 §4.3의 서버 보관 안을 본 설계로 올린다.
+spec 0.1.2 기준(plan-audit 1·2회차 반영). OD는 모두 권장값 (A)를 전제로 그렸다. OD-2를 (B)로 정하면 §4.3의 서버 보관 안을 본 설계로 올린다.
 
 ## 1. 전체 모양
 
@@ -77,7 +77,7 @@ Google 캘린더(입력: `linked`, `lastCheck` = ok·failed·none, 플랫폼·�
 | 아니오 | true | ok·none | connected |
 | 아니오 | true | failed | needsReauth |
 
-`lastCheck`는 조용한 권한 확인(`authorizationForScopes`)이나 API 호출이 끝날 때마다 기기 안에 남긴다(성공 → ok, null·401 → failed). 목록은 이 값만 읽고 네트워크를 쓰지 않는다. 구글 캘린더 상세를 열 때 한 번 확인한다. `gmail`·`outlook*`은 늘 `soon`, `deviceMail`은 늘 `infoOnly`.
+`lastCheck`는 조용한 권한 확인(`authorizationForScopes`)이나 API 호출이 끝날 때마다 기기 안에 남긴다(성공 → ok, 권한 실패 = 조용한 확인 null·API 401·403 → failed). 네트워크 오류·제한 시간 초과·5xx는 `lastCheck`를 바꾸지 않는다(오프라인이 `needsReauth`로 보이지 않게). 오프라인에서 `authorizationForScopes`가 null을 주는지 예외를 던지는지는 run M3 첫 확인(plan §A.3-2)이며, 예외면 네트워크 오류로 본다. 목록은 이 값만 읽고 네트워크를 쓰지 않는다. 구글 캘린더 상세를 열 때 한 번 확인한다. `gmail`·`outlook*`은 늘 `soon`, `deviceMail`은 늘 `infoOnly`.
 
 ### 3.2 kolbi_core `connections/busy_times.dart` (새)
 
@@ -91,6 +91,8 @@ List<TimeRange> busyRangesFor(List<CalendarEventView> events,
     {required DateTime callTime, Duration window = const Duration(days: 14), int max = 30});
 
 /// REQ-017: 기기·Google에서 온 같은 일정(시작·끝 분 단위 + 앞뒤 공백 뺀 제목이 같음)을 하나로.
+/// 차례: 각 어댑터가 종일 일정을 서울 날짜 00:00~24:00(+09:00) 구간으로 바꾼 **뒤** 합친다
+/// (Android는 UTC 자정, Google은 date만 주는 등 표현이 달라도 같은 값이 됨, 플랫폼 표현은 확인하지 못함).
 List<CalendarEventView> dedupeEvents(List<CalendarEventView> events);
 
 /// REQ-017: 일정 시각과 겹치는 일정(dedupe 뒤), 시작 순, 최대 3개.
@@ -162,9 +164,10 @@ CalendarEventDraft calendarEventDraftFor(CallTask task);
       → 성공: google.linked=true, lastCheck=ok → 캘린더 목록(또는 primary) 읽어 확인
       → 거절/취소: linked=false → notConnected, 문장 "권한을 주지 않아 연결하지 않았어요"
 쓸 때마다 → authorizationForScopes(scopes) (조용히) → accessToken → HTTP(Authorization: Bearer)
-      → 성공 → lastCheck=ok / null 또는 401 → lastCheck=failed → needsReauth (REQ-014), 자동 권한 화면 없음
+      → 성공 → lastCheck=ok / null·401·403 → lastCheck=failed → needsReauth (REQ-014), 자동 권한 화면 없음
+      → 네트워크·시간 초과·5xx → lastCheck 그대로, "지금은 Google 캘린더에 닿지 않아요"
 상세 열기 → 조용한 확인 한 번 → lastCheck 갱신 (목록 열기는 네트워크 없음)
-[연결 끊기] → GoogleSignIn.instance.disconnect() 시도 → (결과와 상관없이) google.linked=false → notConnected
+[연결 끊기] → GoogleSignIn.instance.disconnect() 시도 → (결과와 상관없이) google.linked=false, lastCheck 지움 → notConnected
              동의 기록(consentVersion)은 남김
 ```
 
@@ -252,7 +255,7 @@ Google Calendar API(쓰는 것만):
 
 ### 7.1 앱
 
-- 붙이는 자리: 업무를 만드는 출입구는 `createWithOneResend`(`app/lib/features/calls/presentation/chat/chat_call_start.dart:32`) 하나다. 대화(`startCallFromChat`, `:72`)와 계획 카드(`plan_card_screen.dart:103`)가 이것을 부르고, 업무 화면 직접 만들기(`new_call_screen.dart:67`)는 계획 카드로 넘어간다(run M5에서 grep으로 다른 `calls.create` 호출이 없음을 확인). `kolbi_core` 저장소(`calls_repository.dart:44`)는 앱 셸 provider를 부를 수 없으므로 저장소에서 붙이지 않는다.
+- 붙이는 자리: 대화(`startCallFromChat`, `chat_call_start.dart:72`)와 계획 카드(`plan_card_screen.dart:103`)는 `createWithOneResend`(`chat_call_start.dart:32`)를 부른다. 업무 화면 직접 만들기(`new_call_screen.dart:57-76`, 라우터 `app_router.dart:46`·`:161`에서 열림)는 지금 `callsControllerProvider.notifier.create`를 바로 부르고 키·재전송이 없다. 이 SPEC에서 이 경로도 `createWithOneResend`를 거치게 바꿔 출입구를 하나로 만든다(바쁜 구간과 함께 같은 키 한 번 다시 보내기도 얻음). run M5에서 grep으로 `calls.create`의 다른 직접 호출이 없음을 확인한다. `kolbi_core` 저장소(`calls_repository.dart:44`)는 앱 셸 provider를 부를 수 없으므로 저장소에서 붙이지 않는다.
 - 차례(한 번만 계산, S1):
   ```
   createWithOneResend(calls, request, server, busy):
@@ -276,11 +279,11 @@ busyTimes: z.array(z.object({ start: z.string().max(40), end: z.string().max(40)
 ```
 
 - `server/src/domain/busyTimes.ts`(새), 두 함수로 나눔(M1):
-  - `busyTimesShapeOk(list)`: 시계와 상관없음. 오프셋 있는 ISO + 달력 왕복(SCHED-001 `validCallAt`의 꼴 검사 부분을 시계 없이 쓰도록 뽑아 같이 씀, `server/src/domain/schedule.ts:39`), `start < end`, 길이 ≤ 24시간. 요청 검사 단계(`app.ts`의 `POST /v1/tasks`, `createOnce` 앞)에서 어긋나면 400 `invalid_busy_times`("바쁜 시간 형식이 맞지 않아요"), 업무 없음.
+  - `busyTimesShapeOk(list)`: 시계와 상관없음. `create` 안 맨 앞, 같은 키 찾기 뒤(`invalid_call_at` 검사 옆)에서 부른다. 같은 키 재전송이 먼저 재생되므로, 소유자 서버가 다시 켜지는 사이 판이 섞여도 업무가 둘이 되지 않는다. 오프셋 있는 ISO + 달력 왕복(SCHED-001 `validCallAt`의 꼴 검사 부분을 시계 없이 쓰도록 뽑아 같이 씀, `server/src/domain/schedule.ts:39`), `start < end`, 길이 ≤ 24시간. 어긋나면 400 `invalid_busy_times`("바쁜 시간 형식이 맞지 않아요"), 업무 없음.
   - `keepBusyTimes(list, callTime)`: 시계에 기댐. `end > callTime`이고 `start < callTime + 15일`인 구간만 남김(나머지는 조용히 버림, 거절 없음). `callTime` = `callAt ?? now`. `create` 안, 같은 키 찾기 뒤에서 부른다(`callService.ts:341-345`의 `invalid_call_at` 검사와 같은 자리). 남는 것이 없으면 저장하지 않음.
 - 같은 키 재전송은 `createOnce`의 찾기가 먼저라 이미 만든 업무를 200으로 다시 준다(그 사이 구간이 끝나도). 지문(`server/src/domain/idempotency.ts:29`, 파싱된 본문 전체)에 `busyTimes`가 들어가며 업무에 저장된 지문과 비교하므로 뒤에 구간을 지워도 재생은 그대로다.
 - `CallTask.busyTimes?: { start: string; end: string }[]`(`server/src/domain/types.ts`), `publicTask`(`app.ts:62`)에서 뺌.
-- 지우기(S2): `persist`(`callService.ts:975`) 한 곳에서. 저장 직전에 업무가 `TERMINAL_STATUSES`면 `busyTimes`를 지우고, 아니면 `end ≤ now`인 구간을 빼며 비면 지운다. 재시작 복구 `markInterrupted`(`:220-227`)는 `transition`을 거치지 않고 `status = "failed"`를 넣은 뒤 `persist`를 부르므로(`:226`) 같이 지워진다. 오래 `awaiting_approval`에 있는 업무도 구간이 지나는 대로 줄어든다.
+- 지우기(S2): `persist`(`callService.ts:975`) 한 곳에서. 저장 직전에 업무가 `TERMINAL_STATUSES`면 `busyTimes`를 지우고, 아니면 주입 시계 `this.clock()` 기준 `end ≤ 지금`인 구간을 빼며 비면 지운다(지금 `persist`는 `updatedAt`에 전역 `now()`를 쓰므로(`callService.ts:977`) 구간 판단만은 `this.clock()`을 쓰게 한다). 예약 시간 바꾸기 `reschedule`(`:385`)은 `callAt`을 바꾼 뒤 `busyTimes`를 지우고 저장한다(창이 새 시각과 맞지 않음). 재시작 복구 `markInterrupted`(`:220-227`)는 `transition`을 거치지 않고 `status = "failed"`를 넣은 뒤 `persist`를 부르므로(`:226`) 같이 지워진다. 오래 `awaiting_approval`에 있는 업무도 구간이 지나는 대로 줄어든다.
 - `buildAgentInstructions(task, now)`(`prompts.ts:30`, 이미 `now`를 받음)의 `# Conditions` 다음(`:46` 근처)에, `now`(예약 업무는 거는 시각) 이전에 끝난 구간을 뺀 뒤 남은 것만(없으면 칸 없음):
 
 ```

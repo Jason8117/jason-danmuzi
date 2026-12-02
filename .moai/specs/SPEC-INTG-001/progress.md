@@ -4,8 +4,8 @@
 
 ```yaml
 plan_status: audit-ready
-plan_audit: review-1 FAIL 0.84 → 0.1.1 반영(2회차 대기)
-spec_version: "0.1.1"
+plan_audit: review-1 FAIL 0.84 → 0.1.1; review-2 PASS 0.89, conditions applied → 0.1.2
+spec_version: "0.1.2"
 plan_complete_at: 2026-12-02
 base_sha: d1c2344   # main, Merge pull request #13 (SCHED-001 completed)
 branch: feat/SPEC-INTG-001
@@ -21,7 +21,7 @@ planned_files:
   server_new: 3           # 소스 1 + 시험 2
   server_changed: 8       # + features 단언 시험 여러 개(plan §B.4), 0.1.1: schedule.ts 더함
   app_new: 15             # 소스 11(가짜 띠 더함) + 시험 4
-  app_changed: 18         # 예상, plan §B.6(0.1.1: chat_call_start·plan_card_screen·place_search_screen·app.dart 더함, calls_repository 뺌)
+  app_changed: 19         # 예상, plan §B.6(0.1.1: chat_call_start·plan_card_screen·place_search_screen·app.dart 더함, calls_repository 뺌)
 scope_split: INTG-001 (연결 화면·기기·Google 캘린더·지도·첫 쓰임) / INTG-002 (Gmail 읽기·Outlook 메일·캘린더) — OD-1 (A), 결정 대기
 server_change: additive (POST /v1/tasks busyTimes, 지시문 칸, features busy_times)
 token_location: device (OD-2 (A), 결정 대기) — 서버 토큰 보관 없음
@@ -63,6 +63,20 @@ committed: true
 | N6 기기 지도 링크 | design §3.3, plan M5 끝나는 조건 |
 
 처리하지 않은 것: 없음. 감사의 "보관 기간 상한(예: 15일)" 검토 제안은 별도 상한 대신 `persist` 때 끝난 구간을 빼는 규칙으로 대신했다(구간은 걸 시각 + 15일 안에서만 저장되므로 남는 기간이 그만큼으로 묶임).
+
+## 계획 감사 2회차 PASS 0.89, 조건 반영 (2026-12-02, spec 0.1.2)
+
+보고서: `.moai/reports/plan-audit/SPEC-INTG-001-audit-2.md`(PASS 0.89). 남은 지적을 모두 반영했다.
+
+| 지적 | 반영 |
+|---|---|
+| S1 업무 화면 직접 만들기 | `new_call_screen.dart:57-76`도 `createWithOneResend`를 거쳐 바쁜 구간을 보냄(같은 키 한 번 다시 보내기도 얻음). REQ-018, design §7.1(코드에 맞게 고침), plan §B.6·§B.7, AC-018 행 |
+| S2 시간 바꾸기 | `reschedule`(`callService.ts:385`)이 `busyTimes`를 지움. REQ-019, design §7.2, plan §B.4, AC-019 행 |
+| S3 오프라인과 `needsReauth` | `lastCheck`는 권한 실패(null·401·403)일 때만 `failed`, 네트워크·시간 초과·5xx는 그대로. REQ-014, design §3.1·§4.2, plan §A.3-2(오프라인 `authorizationForScopes` 동작 확인), AC-014 (d) 행 |
+| N1 종일 일정 합치기 차례 | 서울 날짜로 바꾼 뒤 합침. REQ-017, design §3.2, AC-017 행 |
+| N2 `persist` 시계 | `this.clock()` 기준. REQ-019, design §7.2 |
+| N3 모양 검사 자리 | 같은 키 찾기 뒤 `create` 안 맨 앞. REQ-019, design §7.2, plan §B.4, AC-019 문장과 행 |
+| N4 끊기 때 `lastCheck` | 지움. REQ-004, design §4.2, AC-004 |
 
 ## 소유자 결정
 

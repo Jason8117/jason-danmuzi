@@ -22,7 +22,7 @@
 **AC-004** (REQ-004) — 위젯 시험
 - Given 캘린더 connected, 구글 캘린더 connected,
 - When 각 상세에서 [연결 끊기] → 확인을 누르면,
-- Then 캘린더는 `off`("쓰지 않음")가 되고 [설정 열기]가 보이며 OS 권한(가짜)은 그대로 granted다. 구글 캘린더는 가짜 `GoogleAuth.disconnect()`가 1번 불리고 `connections.google.linked`가 false, 상태 `notConnected`("연결 안 됨")이며 동의 기록(`consentVersion`)은 남는다. 가짜 `disconnect()`가 예외를 던져도 결과는 같다(해제는 시도일 뿐). 확인 창에서 [취소]면 아무것도 바뀌지 않는다. (기기 → `off`, Google → `notConnected`가 spec REQ-001·004, design §3.1과 같은 정의다.)
+- Then 캘린더는 `off`("쓰지 않음")가 되고 [설정 열기]가 보이며 OS 권한(가짜)은 그대로 granted다. 구글 캘린더는 가짜 `GoogleAuth.disconnect()`가 1번 불리고 `connections.google.linked`가 false, 상태 `notConnected`("연결 안 됨")이며 `connections.google.lastCheck` 키가 없고 동의 기록(`consentVersion`)은 남는다. 가짜 `disconnect()`가 예외를 던져도 결과는 같다(해제는 시도일 뿐). 확인 창에서 [취소]면 아무것도 바뀌지 않는다. (기기 → `off`, Google → `notConnected`가 spec REQ-001·004, design §3.1과 같은 정의다.)
 
 **AC-005** (REQ-005) — 위젯 시험 + core 시험
 - Given 캘린더 `off`, 연락처 `off`,
@@ -78,7 +78,7 @@
 **AC-014** (REQ-014) — 위젯 시험 + 어댑터 시험
 - Given 연결된 구글 캘린더, `MockClient`,
 - When (a) 일정 넣기를 두 번 하고 (b) `silentToken`이 null을 주고 (c) API가 401을 주면,
-- Then (a) 넣기마다 `silentToken`이 불리고 요청 머리에 `Authorization: Bearer <가짜 토큰>`이 있으며, 가짜 `SharedPreferences`의 값과 앱 로그 기록(시험용 로그 수집기)에 그 토큰 문자열이 없다. (b)·(c) `connections.google.lastCheck`가 `failed`, 목록을 다시 열면(네트워크 호출 0번) 상태가 needsReauth, 시트에 "Google 캘린더를 다시 연결해 주세요", `authenticate`·`authorize` 추가 호출 0번. 서버로 가는 어떤 요청 본문에도 토큰이 없다(가짜 API 클라이언트 기록). 그 뒤 넣기가 성공하면 `lastCheck`가 `ok`, 목록은 "연결됨"이다.
+- Then (a) 넣기마다 `silentToken`이 불리고 요청 머리에 `Authorization: Bearer <가짜 토큰>`이 있으며, 가짜 `SharedPreferences`의 값과 앱 로그 기록(시험용 로그 수집기)에 그 토큰 문자열이 없다. (b)·(c) `connections.google.lastCheck`가 `failed`, 목록을 다시 열면(네트워크 호출 0번) 상태가 needsReauth, 시트에 "Google 캘린더를 다시 연결해 주세요", `authenticate`·`authorize` 추가 호출 0번. 서버로 가는 어떤 요청 본문에도 토큰이 없다(가짜 API 클라이언트 기록). 그 뒤 넣기가 성공하면 `lastCheck`가 `ok`, 목록은 "연결됨"이다. (d) `lastCheck` = `ok`에서 `MockClient`가 네트워크 예외를 던지거나 10초를 넘기거나 503을 주면 `lastCheck`는 `ok` 그대로, 목록은 "연결됨"(네트워크 호출 없이 다시 계산), 그 쓰임은 "지금은 Google 캘린더에 닿지 않아요"로 끝나고 "다시 연결해 주세요"는 어디에도 없다. 403은 (c)처럼 `failed`다.
 
 **AC-015** (REQ-015) — 어댑터 시험(`MockClient`)
 - Given Google 어댑터,
@@ -95,7 +95,7 @@
 **AC-017** (REQ-017) — core 시험 + 위젯 시험
 - Given 가짜 일정: "팀 회의" 13:30~14:30, "점심" 12:00~13:00, "휴가"(12월 5일 종일), "저녁" 15:00~16:00(닿기만 함),
 - When 14:00~15:00 일정의 미리 보기를 열면,
-- Then "그 시간에 '팀 회의' 일정이 있어요"·"그 시간에 '휴가' 일정이 있어요"만 보이고 "점심"·"저녁"은 없다. 겹치는 일정이 다섯이면 셋만 보인다. 이 동안 서버로 가는 요청은 0번이다. 기기 캘린더와 구글 캘린더 가짜가 같은 "팀 회의"(같은 시작·끝, 제목 앞뒤 공백만 다름)를 둘 다 주면 줄은 하나만 보인다.
+- Then "그 시간에 '팀 회의' 일정이 있어요"·"그 시간에 '휴가' 일정이 있어요"만 보이고 "점심"·"저녁"은 없다. 겹치는 일정이 다섯이면 셋만 보인다. 이 동안 서버로 가는 요청은 0번이다. 기기 캘린더와 구글 캘린더 가짜가 같은 "팀 회의"(같은 시작·끝, 제목 앞뒤 공백만 다름)를 둘 다 주면 줄은 하나만 보인다. 같은 종일 일정 "휴가"를 기기 가짜는 UTC 자정(`2026-12-05T00:00:00Z`~`2026-12-06T00:00:00Z`, 종일 표시)으로, Google 가짜는 `date: 2026-12-05`로 주면 둘 다 서울 날짜 00:00~24:00으로 바뀐 뒤 합쳐져 한 줄이다.
 
 ## 바쁜 구간
 
@@ -104,7 +104,7 @@
 - When 업체 통화 업무를 `createWithOneResend`로 만들면,
 - Then 아래와 같다.
   - 요청 본문 `busyTimes`는 합친 구간이 시작 순으로 최대 30개이고, 진행 중 일정의 구간은 지금으로 잘려 시작하며, 각 항목의 키는 `start`·`end`뿐이고 본문 어디에도 일정 제목 문자열이 없다. 종일 일정은 서울 날짜의 00:00~24:00 구간이다(가짜 기기 시간대를 UTC로 바꿔도 같다).
-  - `targetKind`가 없는 요청(업무 화면 직접 만들기)도 업체로 보아 `busyTimes`가 있다.
+  - `targetKind`가 없는 요청도 업체로 보아 `busyTimes`가 있다. 업무 화면 직접 만들기(`NewCallScreen`의 [만들기])로 만든 요청도 `createWithOneResend`를 거쳐 본문에 `busyTimes`가 있고, `idempotency` 기능이 있으면 `Idempotency-Key`가 붙는다.
   - 예약 요청(`callAt` = 지금 + 20일)이면 창이 `callAt`부터 14일이다: 지금 + 3일의 일정은 없고 `callAt` + 2일의 일정은 있다.
   - 가짜 API가 첫 요청에 네트워크 오류를 주면 두 번째 요청의 본문(`busyTimes` 포함)과 `Idempotency-Key`가 첫 요청과 같고, 캘린더 읽기는 1번뿐이다.
   - 가짜 API가 400 `invalid_busy_times`를 주면 앱은 `busyTimes` 키가 없는 본문을 다른 `Idempotency-Key`로 1번 더 보내고 업무가 만들어진다. 사용자에게 보이는 오류 문장은 없다. 두 번째도 실패하면 지금의 실패 처리 그대로다.
@@ -115,7 +115,7 @@
 **AC-019** (REQ-019) — 서버 계약 시험
 - Given 주입 시계 "지금",
 - When `POST /v1/tasks`에 `busyTimes`를 넣어 보내면,
-- Then 아래 표대로다. 201이면 `GET /v1/tasks/:id`·`GET /v1/tasks`·스트림 스냅샷에 `busyTimes` 키가 없고, 저장 파일에는 "저장" 열의 구간만 있다. 400이면 업무가 없다. 모양 검사(400)는 요청 검사 단계, 시계에 기대는 버리기는 같은 키 찾기 뒤 `create` 안이다.
+- Then 아래 표대로다. 201이면 `GET /v1/tasks/:id`·`GET /v1/tasks`·스트림 스냅샷에 `busyTimes` 키가 없고, 저장 파일에는 "저장" 열의 구간만 있다. 400이면 업무가 없다. 모양 검사(400)와 시계에 기대는 버리기는 둘 다 같은 키 찾기 뒤 `create` 안이다(모양 검사가 먼저).
 
 | `busyTimes` | 결과 | 저장 |
 |---|---|---|
@@ -140,6 +140,8 @@
 
 지우기 행:
 - 시뮬레이터 통화가 `completed`·`failed`·`canceled`가 되면 저장 파일에서 `busyTimes`가 사라진다.
+- 예약 시간 바꾸기: `busyTimes`가 있는 `scheduled` 업무에 `POST /v1/tasks/:id/reschedule`을 보내면 200이고 저장 파일의 그 업무에 `busyTimes`가 없으며, 거는 시각의 지시문에 `# User is unavailable` 칸이 없다.
+- 같은 키·같은 본문이고 모양이 틀린 `busyTimes`라도, 첫 요청이 (옛 판 서버에서) 업무를 이미 만든 상태를 가짜 저장소로 꾸미면 두 번째는 400이 아니라 200 재생이다(모양 검사가 같은 키 찾기 뒤).
 - 재시작 복구: 진행 중(`in_progress`) 업무가 `busyTimes`와 함께 저장된 파일로 서비스를 새로 만들면(`recoverInterruptedTasks`), 그 업무는 `failed`이고 저장 파일에 `busyTimes`가 없다.
 - `awaiting_approval`에 머문 업무: 주입 시계를 한 구간이 끝난 뒤로 옮기고 그 업무가 다시 저장되면 그 구간이 빠지고, 모두 끝나면 키가 없다.
 
