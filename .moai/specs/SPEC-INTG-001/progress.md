@@ -247,7 +247,7 @@ evidence: .moai/state/verify/SPEC-INTG-001/{red,final}/ (로컬)
 sync_complete_at: 2026-12-03
 sync_commit_sha: d9e8912
 sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
-sync_audit: pending
+sync_audit: "audit-1 FAIL 0.84, M1·S1·S2·N1-N3·N5 fixed, re-audit pending"
 spec_version: 0.1.4
 run_start_sha: d1c2344   # 코드 기준선(main, SCHED-001 completed 병합). 계획 커밋은 ea62973까지
 run_commit_sha: 70cee21   # run 증거 기록. 이 sync 커밋 직전 HEAD
@@ -317,3 +317,42 @@ handoff:
 owner_checks_pending: ["실기기 캘린더 권한·읽기·넣기", "실제 Google 로그인·권한·해제", "기기 지도 링크", "테스트 상태 OAuth 갱신 토큰 만료", "OAuth 클라이언트 ID·dart-define·iOS URL 스킴 준비", "병합 뒤 업체 통화 지시문의 바쁜 시간 칸", "서버 병합 때 tsx watch 재시작"]
 docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,dependencies,data-flow,entry-points}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", "docs/product/10_PRODUCT_PLAN.md", "docs/product/11_ARCHITECTURE.md", "docs/product/12_IMPLEMENTATION_PLAN.md", "README.md"]
 ```
+
+### sync 감사 1차 후속 (2026-12-03, manager-develop)
+
+보고서 `.moai/reports/sync-audit/SPEC-INTG-001-audit-1.md`(FAIL 0.84, Functionality 0.80). HEAD `02b3a0a`에서 시험을 먼저 쓰고 고쳤다. 고친 커밋은 `d374f42`, 이 기록은 그 뒤 문서 커밋이다. push하지 않았다.
+
+| 지적 | 고친 것 | 시험 |
+|---|---|---|
+| M1 기기 캘린더를 모든 캘린더(숨긴·구독 캘린더 포함)에서 읽음 | 기기 캘린더 상세에 "쓸 캘린더"(여러 개 고르기)를 두고 `connections.deviceCalendar.readIds`에 기록. 처음 연결할 때 기본값은 패키지 속성 `readOnly`·`hidden`이 아닌 캘린더(`defaultReadCalendarIds`). 바쁜 구간·미리 보기 겹침은 `ConnectedCalendar.read`로 고른 id만 `calendarIds`로 넘기고, 고른 것이 없으면 읽지 않는다(상세 "읽을 캘린더를 고르지 않아 일정을 읽지 않아요", 미리 보기 "읽을 캘린더를 고르지 않아 겹치는 일정은 보지 않았어요", 넣기는 됨). 기록이 없는 기존 연결은 읽을 때 같은 기본값을 씀(기록하지 않음). 동의·상세 문장 "읽는 것"을 실제 동작으로 고침(판 1 그대로: 밖으로 보내는 것은 바뀌지 않음) | `connections_gate_test` "chosen device calendars (audit 1 M1)" 넷, `calendar_add_test` "audit 1 M1…", `connections_test` "audit 1 M1: connecting stores the default…" |
+| M1 판단할 수 없는 속성 | `device_calendar_plus` 0.12.0에는 "구독" 속성이 따로 없다. 문서상 `readOnly`가 "subscribed/shared calendars, server-managed feeds"를 덮으므로 그것으로 판단한다. `hidden`은 Android만 값을 주고 iOS는 늘 거짓이다(패키지 `calendar.dart` 문서). 실기기에서 공휴일·생일 캘린더가 실제로 `readOnly`로 오는지는 확인하지 못했다 | — |
+| S1 계획 카드 경로가 `targetKind`를 잃음 | `PlanDraft.targetKind`를 더하고 `fromTask`([다시 걸기])·대화 확인 카드 `_currentDraft`([자세히 보기])·`draftWithContactNumber`가 이어받으며, 계획 카드 요청이 `targetKind`를 싣는다. 사람 상대면 바쁜 구간이 없고 서버로 `targetKind: person`이 가서 SCHED-001 사람 지시문도 유지된다 | core `busy_times_test` "PlanDraft.fromTask keeps targetKind", `busy_times_send_test` "plan card with targetKind person/business", `contacts_test` "(g) [자세히 보기] → plan card keeps targetKind person" |
+| S2 문서 | README「연결 앱과 캘린더」(쓸 캘린더, 계획 카드·다시 걸기도 사람 상대 이어받음), `.moai/project/tech.md`(키 목록·바쁜 구간 문장), `docs/product/11_ARCHITECTURE.md` §4.8(키·포트·바쁜 구간)과 CHAT-005 줄, design §3.5 키 표와 §5 그림 문장, 코드맵 `data-flow.md`·`modules.md`·`structure.md`의 `ChatLocationPort` 줄 | — |
+| N1 연락처·위치 동의에 캘린더 판 | `contactsConsentVersion`·`locationConsentVersion`·`consentVersionFor(id)`. 대화의 연락처 동의 시트에서 허락하면 `connections.deviceContacts.consentVersion`도 기록해 연결 화면에서 다시 묻지 않음 | core "consent versions per connection", `connections_test` "audit 1 N1" |
+| N2 권한 확인이 2초 밖 | 연결 확인·권한·목록·읽기 전체를 `busyReadLimit` 안에서 | `connections_gate_test` "a slow permission check also gives up within 2 seconds" |
+| N3 초로 자르면 `start == end` | `busyRangesFor`가 합친 뒤 초 단위로 길이가 0인 구간을 뺌 | core "a range that collapses when cut to seconds is not sent" |
+| N4 403을 모두 권한 실패로 | spec REQ-014 그대로 둠. Google의 사용량 제한(`rateLimitExceeded`)도 403이라 "다시 연결해 주세요"가 뜰 수 있음 → 다음 SPEC에서 오류 이유를 볼지 정할 일로 남김 | — |
+| N5 쓰지 않는 `chatLocationPortProvider` | `ChatLocationPort`·`ChatLocationState`·`chatLocationPortProvider`를 `shell/chat_cards.dart`에서 지움(쓰는 곳 0, grep) | `audit1-fix/grep-checks.txt` |
+
+RED 기록(`.moai/state/verify/SPEC-INTG-001/red/`, 로컬):
+- `audit1-core.txt`, `audit1-app.txt`: 새 이름이 없어 컴파일 실패.
+- 이름만 먼저 둔 뒤 `audit1-core-behaviour.txt`: 2개 실패(`PlanDraft.fromTask keeps targetKind`, 초로 자른 구간). `audit1-app-behaviour.txt`: 10개 실패(계획 카드 둘, 미리 보기 M1, 2초 권한, 기본 선택·고른 id·빈 선택, 연결 화면 쓸 캘린더, N1 등).
+- 그 뒤 GREEN.
+
+계획과 다른 점(이번 후속):
+1. spec 본문(REQ-009)은 고치지 않았다. 문구 "연결 화면에서 고른 캘린더들의 일정"이 이제 코드와 맞기 때문이다. 본문은 manager-spec 소유라 손대지 않았다.
+2. 새 기기 기록 키 `connections.deviceCalendar.readIds`를 design §3.5 표에 더했다.
+3. `pumpChat`(`chat_test.dart`)에 `overrides` 인자, `connectionFakes`에 `withContacts` 인자를 더했다(시험 도우미).
+4. 실수로 `dart format lib/shell`이 손대지 않은 `task_feed.dart`까지 다시 정렬해 `git restore`로 되돌렸다.
+
+확인(`.moai/state/verify/SPEC-INTG-001/audit1-fix/`, 고친 커밋 `d374f42` 트리):
+- 서버 vitest 두 번: 둘 다 `Test Files 42 passed (42)`, `Tests 801 passed (801)`, exit 0.
+- `tsc --noEmit`: exit 0.
+- kolbi_core: `+412: All tests passed!`(앞 +409), `dart analyze` `No issues found!`.
+- kolbi_ui: `+95: All tests passed!`.
+- 앱: `00:33 +598: All tests passed!`(앞 +587).
+- 루트 `flutter analyze`: info 1건 `app/test/support/fakes.dart:67:5`만(exit 1, 기준선 그대로).
+- 서버 코드는 이번에 바꾸지 않았고, 연습 서버는 띄우지 않았다.
+
+확인하지 못한 것: 실기기의 공휴일·생일 구독 캘린더가 `readOnly`로 오는지, 쓸 캘린더 화면의 실기기 모습, 웹 검토 재확인.
+

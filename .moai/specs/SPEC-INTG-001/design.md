@@ -136,6 +136,7 @@ CalendarEventDraft calendarEventDraftFor(CallTask task);
 | `connections.<id>.consentVersion` | int(동의한 문장 판, 없으면 동의 안 함. 지금 판과 다르면 다시 물음, REQ-003) |
 | `connections.<id>.lastUsedAt` | ISO 문자열 |
 | `connections.calendar.target` | `device:<캘린더 id>` 또는 `google:primary` |
+| `connections.deviceCalendar.readIds` | 쓸 캘린더(읽을 기기 캘린더 id 목록). 처음 연결 때 `readOnly`·`hidden`이 아닌 캘린더로 기록, 빈 목록이면 읽지 않음(sync 감사 1차 M1) |
 | `connections.calendar.busyTimes` | bool(기본 true) |
 | `connections.maps.app` | `kakao`·`google`·`device` |
 | `connections.calendar.addedTaskIds` | 넣은 업무 id 목록(최근 50개, REQ-016) |
@@ -217,7 +218,7 @@ Google Calendar API(쓰는 것만):
 
 ┌ 캘린더 ─────────────────────────────────┐
 │ 상태: 연결됨                                │
-│ 읽는 것: 고른 캘린더 일정의 시작·끝·제목(기기 안에서만) │
+│ 읽는 것: "쓸 캘린더"로 고른 캘린더 일정의 시작·끝·제목(기기 안에서만) │
 │ 쓰는 것: [추가]를 누른 일정 하나               │
 │ 밖으로 보내는 것: 업체에 전화할 때 바쁜 시간대(시작·끝만, │
 │   제목 없음)를 콜비 서버와 통화를 거는 AI(외부 AI 통화   │

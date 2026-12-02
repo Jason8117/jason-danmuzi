@@ -402,7 +402,7 @@ SPEC-CHAT-005 추가분(대화 화면 디자인):
 | `KolbiLinkedText(text, entities:, onTap:)` | kolbi_ui `widgets/chat_text.dart` | 주어진 구간을 칩 글자로(점선 밑줄, 누를 곳 48, 칩마다 자기 의미 노드) |
 | `KolbiAttachmentView`, `KolbiAttachmentTile`, `KolbiAttachmentStrip`, `KolbiAttachmentBubble`, `kAttachmentNotice` | kolbi_ui `widgets/chat_attachments.dart` | 첨부 타일·미리보기 줄·첨부 말풍선, "AI는 아직 첨부를 읽지 못해요" |
 | `KolbiChatBubble`(묶음 모양·시각·`entities`), `TranscriptView(lineBuilder:)` | kolbi_ui `widgets/chat_bubble.dart`, `transcript_view.dart` | 기존 생성자 그대로 선택 인자만 더함 |
-| `ChatTaskActions`, `chatEntitySourceProvider`, `chatTaskListProvider`, `ChatLocationPort`, `chatLocationPortProvider` | 앱 `shell/chat_cards.dart` | 업무 카드 손잡이, 칩 구간 원천(SPEC-SRV-001부터 서버 구간, 처음엔 빈 목록이었음), 비서가 읽는 업무 목록, 연결 시트의 위치 읽기(묻지 않음) |
+| `ChatTaskActions`, `chatEntitySourceProvider`, `chatTaskListProvider` | 앱 `shell/chat_cards.dart` | 업무 카드 손잡이, 칩 구간 원천(SPEC-SRV-001부터 서버 구간, 처음엔 빈 목록이었음), 비서가 읽는 업무 목록(연결 시트의 위치 읽기 `ChatLocationPort`는 SPEC-INTG-001 sync 감사 1차 뒤 지움) |
 | `AttachmentFileStore`(`MemoryAttachmentFileStore`·`DeviceAttachmentFileStore`), `attachmentFileStoreProvider` | 앱 `core/chat/attachment_files.dart` | 첨부 파일 저장소(기기: 앱 캐시 `chat_attachments/`, 웹·데스크톱·시험: 메모리) |
 | `AttachmentPicker`, `PlatformAttachmentPicker`, `attachmentPickerProvider` | 앱 `features/assistant/attachments/attachment_picker.dart` | 고르기 포트와 `image_picker`·`file_picker` 어댑터 |
 | `showChatEntryMenu`, `showChatPlusSheet`, `showChatMenuSheet`, `showChatTokenSheet`, `showChatConnectionsSheet`, `copyChatText` | 앱 `features/assistant/chat_menus.dart` | 항목 메뉴, [+] 시트, 메뉴 시트, 칩 시트, 연결 시트 |

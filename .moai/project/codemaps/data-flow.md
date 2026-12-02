@@ -169,7 +169,7 @@ SPEC-SCHED-001부터 `callAt`이 있는 만들기는 `scheduled`에서 시작한
 2. **업무 카드**: `ChatTaskStatus` 항목은 등록부 `taskStatus(context, entry, ChatTaskActions)`로 `ChatTaskStatusCard`가 된다. 카드는 작업 스냅숏에서 `chatTaskCardOf(task, now)`를 만들어 통화 중 파형·지난 시간(1초 시계)·카드 안 통화 글 창, 승인 대기의 테두리와 [승인하러 가기](`goToApproval` → 초점 쌍 + 자리 승인 카드의 키보드 초점), 끝난 뒤 결과 표지·통화 시간·[다시 걸기](`redial` → 대화 제어기 `openConfirm`, 요청 없음)·결과 말풍선(서버 요약, 화면 가림)을 보인다. 이 화면에서 끝나지 않은 상태로 본 업무가 끝나면 비서 화면이 공손한 알림을 한 번 낸다.
 3. **칩**: 비서 말풍선·결과 말풍선·카드 안 통화 글 줄은 `chatEntitySourceProvider`에 구간을 묻고(CHAT-005 때는 빈 목록, SPEC-SRV-001부터 서버 구간), 업무 카드의 번호는 자기 글 전체를 구간으로 넘긴다. `KolbiLinkedText`가 `chatEntitiesFor`로 다듬은 구간만 칩으로 그리고, 누르면 칩 시트 → [복사](구간 값) 또는 [콜비에게 이 번호로 전화 부탁](`PlanDraft(goal: '', phoneNumber: value)` 확인 카드, 요청 없음). 자유 글 구간은 SPEC-SRV-001의 서버 AI 추출에서 온다.
 4. **첨부**: [+] → `AttachmentPicker`(고르기 창) → `AttachmentFileStore`에 `{항목 ID}-…` 이름으로 복사(플러그인 임시 사본은 지움) → 입력 막대 위 미리보기 줄 → 보내기 → 저장 항목 `UserAttachment`(메타데이터만)와 오른쪽 첨부 말풍선. 파일 정리(폴더 500MB 넘음, 지운 항목의 파일)와 보내기는 저장소의 한 줄에서 차례로 돈다. 서버로는 아무것도 가지 않는다.
-5. **연결 시트**: 위치 줄은 `ChatLocationPort`가 권한을 묻지 않고 읽은 상태(켜짐·물어봐야 함·꺼짐·쓸 수 없음)를 보이고 설정 열기만 한다. 나머지 일곱 줄은 접힌 "곧 연결할 수 있어요 (7)"이며 아무것도 저장·전송하지 않는다.
+5. **연결 시트**: SPEC-INTG-001부터 연결 화면과 같은 `ConnectionsList`를 보인다. 위치 줄은 권한을 묻지 않고 읽은 상태만 보인다(CHAT-005의 `ChatLocationPort`는 SPEC-INTG-001 sync 감사 1차 뒤 쓰지 않아 지움).
 
 ## 모델 계층·중복 없는 생성·서버 새 필드 (SPEC-SRV-001)
 
