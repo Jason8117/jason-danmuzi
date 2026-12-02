@@ -116,6 +116,27 @@ void main() {
       expect(h.device.reads, 1);
     });
 
+    // AC-009 contract: a port returns each occurrence of a weekly event in the range; both become busy ranges.
+    test(
+      'a weekly event expanded by the port gives one range per occurrence',
+      () async {
+        final h = await harness(
+          prefs: {'connections.deviceCalendar.enabled': true},
+          events: [ev(4, 9, 10, '주간 회의'), ev(11, 9, 10, '주간 회의')],
+        );
+        expect(await h.busy(business), [
+          TimeRange(
+            start: seoulToUtc(2026, 12, 4, 9, 0),
+            end: seoulToUtc(2026, 12, 4, 10, 0),
+          ),
+          TimeRange(
+            start: seoulToUtc(2026, 12, 11, 9, 0),
+            end: seoulToUtc(2026, 12, 11, 10, 0),
+          ),
+        ]);
+      },
+    );
+
     test('a request without targetKind counts as a business', () async {
       final h = await harness(
         prefs: {'connections.deviceCalendar.enabled': true},

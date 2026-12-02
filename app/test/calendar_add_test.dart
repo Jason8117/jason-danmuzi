@@ -187,6 +187,31 @@ void main() {
     },
   );
 
+  testWidgets(
+    'AC-009: the calendar chosen on the connections screen is where [추가] puts it',
+    (tester) async {
+      final device = ScriptedCalendar(
+        status: PermissionView.granted,
+        calendarList: const [
+          WritableCalendar(id: 'personal', name: '개인', isDefault: true),
+          WritableCalendar(id: 'work', name: '회사'),
+        ],
+      );
+      await openTask(
+        tester,
+        device: device,
+        prefs: const {
+          'connections.deviceCalendar.enabled': true,
+          'connections.calendar.target': 'device:work',
+        },
+      );
+      await tapAndSettle(tester, addButton);
+      await tapAndSettle(tester, add);
+      expect(device.inserted.single.calendarId, 'work');
+      expect(find.text('회사에 넣었어요'), findsOneWidget);
+    },
+  );
+
   testWidgets('AC-017: at most three overlap lines', (tester) async {
     await openTask(
       tester,
