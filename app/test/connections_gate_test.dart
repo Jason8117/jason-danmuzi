@@ -1,0 +1,387 @@
+// SPEC-INTG-001 AC-005 (gate), AC-006 (device records), AC-018 (busy ranges conditions), AC-022 (web), AC-024
+// (review mode selection): the shell's connection rules, without widgets.
+import 'package:callmate/core/clock.dart';
+import 'package:callmate/core/config/app_settings.dart';
+import 'package:callmate/features/assistant/contacts/contacts_port.dart';
+import 'package:callmate/features/connections/calendar/calendar_port.dart';
+import 'package:callmate/features/places/location/location_reader.dart';
+import 'package:callmate/shell/connections.dart';
+import 'package:callmate/shell/place_search.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kolbi_core/kolbi_core.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/fake_connections.dart';
+import 'support/fake_contacts.dart';
+import 'support/fake_location_reader.dart';
+
+/// 2026-12-02 10:00 Seoul.
+final now = seoulToUtc(2026, 12, 2, 10, 0);
+
+const business = NewCallRequest(
+  targetName: '강남 미용실',
+  phoneNumber: '+8225551234',
+  goal: '커트 예약',
+  language: CallLanguage.ko,
+  requesterName: '김민수',
+  targetKind: TargetKind.business,
+);
+
+const withBusy = ServerInfo(
+  realCalls: false,
+  brain: 'heuristic',
+  features: {'idempotency', 'busy_times'},
+);
+
+class Harness {
+  Harness(this.container, this.device, this.google, this.prefs);
+  final ProviderContainer container;
+  final ScriptedCalendar device;
+  final ScriptedCalendar google;
+  final SharedPreferences prefs;
+
+  Future<List<TimeRange>?> busy(NewCallRequest r, [ServerInfo? s = withBusy]) =>
+      container.read(busyTimesSourceProvider)(r, s);
+
+  ConnectionPrefs get records => container.read(connectionPrefsProvider);
+}
+
+Future<Harness> harness({
+  Map<String, Object> prefs = const {},
+  PermissionView devicePermission = PermissionView.granted,
+  bool fake = false,
+  MapPlatform platform = MapPlatform.android,
+  List<CalendarEventView>? events,
+  ScriptedGoogleAuth? auth,
+  LocationReader? location,
+  List<Override> overrides = const [],
+}) async {
+  SharedPreferences.setMockInitialValues(prefs);
+  final shared = await SharedPreferences.getInstance();
+  final device = ScriptedCalendar(status: devicePermission, items: events);
+  final google = ScriptedCalendar();
+  final container = ProviderContainer(
+    overrides: [
+      sharedPreferencesProvider.overrideWithValue(shared),
+      clockProvider.overrideWithValue(() => now),
+      contactsPortProvider.overrideWithValue(FakeContacts()),
+      locationReaderProvider.overrideWithValue(
+        location ?? FakeLocationReader(),
+      ),
+      deviceCalendarPortProvider.overrideWithValue(device),
+      googleAuthProvider.overrideWithValue(auth ?? ScriptedGoogleAuth()),
+      googleCalendarPortProvider.overrideWithValue(google),
+      fakeConnectionsEnabledProvider.overrideWithValue(fake),
+      connectionPlatformProvider.overrideWithValue(platform),
+      ...overrides,
+    ],
+  );
+  addTearDown(container.dispose);
+  return Harness(container, device, google, shared);
+}
+
+CalendarEventView ev(int day, int h1, int h2, [String title = '팀 회의']) =>
+    CalendarEventView(
+      start: seoulToUtc(2026, 12, day, h1, 0),
+      end: seoulToUtc(2026, 12, day, h2, 0),
+      title: title,
+    );
+
+void main() {
+  test('useFakeConnections: (true,false) on, (true,true) and (false,false) off (AC-024)', () {
+    expect(useFakeConnections(flag: true, release: false), isTrue);
+    expect(useFakeConnections(flag: true, release: true), isFalse);
+    expect(useFakeConnections(flag: false, release: false), isFalse);
+  });
+
+  group('busy ranges for a new task (AC-018 conditions)', () {
+    test('connected device calendar: start/end only, no title anywhere in the body', () async {
+      final h = await harness(
+        prefs: {'connections.deviceCalendar.enabled': true},
+        events: [ev(5, 14, 15), ev(5, 14, 16, '치과'), ev(2, 9, 11, '진행 중')],
+      );
+      final ranges = await h.busy(business);
+      expect(ranges, [
+        TimeRange(start: now, end: seoulToUtc(2026, 12, 2, 11, 0)),
+        TimeRange(
+          start: seoulToUtc(2026, 12, 5, 14, 0),
+          end: seoulToUtc(2026, 12, 5, 16, 0),
+        ),
+      ]);
+      final body = business.withBusyTimes(ranges).toJson().toString();
+      expect(body, isNot(contains('팀 회의')));
+      expect(body, isNot(contains('치과')));
+      expect(h.device.reads, 1);
+    });
+
+    test('a request without targetKind counts as a business', () async {
+      final h = await harness(
+        prefs: {'connections.deviceCalendar.enabled': true},
+        events: [ev(5, 14, 15)],
+      );
+      const unknown = NewCallRequest(
+        targetName: 'x',
+        phoneNumber: '+8225551234',
+        goal: 'g',
+        language: CallLanguage.ko,
+        requesterName: '김민수',
+      );
+      expect(await h.busy(unknown), isNotNull);
+    });
+
+    test('a scheduled call reads from callAt', () async {
+      final callAt = now.add(const Duration(days: 20));
+      final h = await harness(
+        prefs: {'connections.deviceCalendar.enabled': true},
+        events: [
+          CalendarEventView(
+            start: now.add(const Duration(days: 3)),
+            end: now.add(const Duration(days: 3, hours: 1)),
+            title: 'a',
+          ),
+          CalendarEventView(
+            start: callAt.add(const Duration(days: 2)),
+            end: callAt.add(const Duration(days: 2, hours: 1)),
+            title: 'b',
+          ),
+        ],
+      );
+      final scheduled = NewCallRequest(
+        targetName: 'x',
+        phoneNumber: '+8225551234',
+        goal: 'g',
+        language: CallLanguage.ko,
+        requesterName: '김민수',
+        callAt: callAt,
+      );
+      expect(
+        (await h.busy(scheduled))!.single.start,
+        callAt.add(const Duration(days: 2)),
+      );
+    });
+
+    final none = <String, Future<List<TimeRange>?> Function()>{
+      'a person call': () async {
+        final h = await harness(
+          prefs: {'connections.deviceCalendar.enabled': true},
+          events: [ev(5, 14, 15)],
+        );
+        const person = NewCallRequest(
+          targetName: '엄마',
+          phoneNumber: '+821012345678',
+          goal: 'g',
+          language: CallLanguage.ko,
+          requesterName: '김민수',
+          targetKind: TargetKind.person,
+        );
+        final r = await h.busy(person);
+        expect(h.device.reads, 0);
+        return r;
+      },
+      'a server without busy_times': () async {
+        final h = await harness(
+          prefs: {'connections.deviceCalendar.enabled': true},
+          events: [ev(5, 14, 15)],
+        );
+        final r = await h.busy(
+          business,
+          const ServerInfo(
+            realCalls: false,
+            brain: 'heuristic',
+            features: {'idempotency'},
+          ),
+        );
+        expect(h.device.reads, 0);
+        return r;
+      },
+      'the switch off': () async {
+        final h = await harness(
+          prefs: {
+            'connections.deviceCalendar.enabled': true,
+            'connections.calendar.busyTimes': false,
+          },
+          events: [ev(5, 14, 15)],
+        );
+        final r = await h.busy(business);
+        expect(h.device.reads, 0);
+        return r;
+      },
+      'the calendar off (AC-005 b)': () async {
+        final h = await harness(
+          prefs: {'connections.deviceCalendar.enabled': false},
+          events: [ev(5, 14, 15)],
+        );
+        final r = await h.busy(business);
+        expect(h.device.reads, 0);
+        expect(h.device.permissionCalls, 0);
+        return r;
+      },
+      'a read failure': () async {
+        final h = await harness(
+          prefs: {'connections.deviceCalendar.enabled': true},
+          events: [ev(5, 14, 15)],
+        );
+        h.device.failWith = const CalendarFailure(
+          CalendarFailureKind.permission,
+        );
+        return h.busy(business);
+      },
+      'the review mode, even on a live server (AC-024)': () async {
+        final h = await harness(
+          prefs: {'connections.deviceCalendar.enabled': true},
+          fake: true,
+          events: [ev(5, 14, 15)],
+        );
+        final live = const ServerInfo(
+          realCalls: true,
+          brain: 'llm',
+          mode: 'live',
+          features: {'busy_times'},
+        );
+        final r = await h.busy(business, live);
+        expect(h.device.reads, 0);
+        return r;
+      },
+    };
+    for (final entry in none.entries) {
+      test('no busy ranges for ${entry.key}', () async {
+        expect(await entry.value(), isNull);
+      });
+    }
+
+    testWidgets('a read longer than 2 seconds gives up (fake time)', (
+      tester,
+    ) async {
+      final h = await tester.runAsync(
+        () => harness(
+          prefs: {'connections.deviceCalendar.enabled': true},
+          events: [ev(5, 14, 15)],
+        ),
+      );
+      h!.device.readDelay = const Duration(seconds: 3);
+      List<TimeRange>? result = [];
+      var done = false;
+      h.busy(business).then((r) {
+        result = r;
+        done = true;
+      });
+      await tester.pump(const Duration(milliseconds: 1900));
+      expect(done, isFalse);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(done, isTrue);
+      expect(result, isNull);
+      await tester.pump(const Duration(seconds: 2));
+    });
+  });
+
+  group('states (REQ-001, REQ-022)', () {
+    Future<Map<ConnectionId, ConnectionRow>> rows(Harness h) async => {
+      for (final row in await h.container.read(connectionsProvider.future))
+        row.id: row,
+    };
+
+    test('on the web the device rows and Google read as phone-only, location as today', () async {
+      final h = await harness(platform: MapPlatform.web);
+      final r = await rows(h);
+      for (final id in [
+        ConnectionId.deviceContacts,
+        ConnectionId.deviceCalendar,
+        ConnectionId.deviceMail,
+      ]) {
+        expect(r[id]!.status, ConnectionStatus.unsupported);
+        expect(r[id]!.line, '휴대폰 앱에서만 쓸 수 있어요');
+      }
+      expect(r[ConnectionId.googleCalendar]!.line, '휴대폰 앱에서 연결해 주세요');
+      expect(r[ConnectionId.location]!.status, ConnectionStatus.notConnected);
+      expect(h.device.permissionCalls, 0);
+    });
+
+    test('a build without the Google client id reads as unsupported with a setup line', () async {
+      final h = await harness(auth: ScriptedGoogleAuth()..configured = false);
+      final row = (await rows(h))[ConnectionId.googleCalendar]!;
+      expect(row.status, ConnectionStatus.unsupported);
+      expect(row.line, '이 빌드에는 Google 연결 설정이 없어요');
+    });
+
+    test('Google needsReauth comes from the stored check only, without any network', () async {
+      final auth = ScriptedGoogleAuth();
+      final h = await harness(
+        prefs: {
+          'connections.google.linked': true,
+          'connections.google.lastCheck': 'failed',
+        },
+        auth: auth,
+      );
+      expect(
+        (await rows(h))[ConnectionId.googleCalendar]!.status,
+        ConnectionStatus.needsReauth,
+      );
+      expect(auth.silentCalls, 0);
+    });
+
+    test('a connected row shows the last use (REQ-002)', () async {
+      final h = await harness(
+        prefs: {
+          'connections.deviceCalendar.enabled': true,
+          'connections.deviceCalendar.lastUsedAt': seoulToUtc(
+            2026,
+            12,
+            2,
+            9,
+            5,
+          ).toIso8601String(),
+        },
+      );
+      expect(
+        (await rows(h))[ConnectionId.deviceCalendar]!.line,
+        '연결됨 · 오늘 오전 9:05에 씀',
+      );
+    });
+  });
+
+  group('location gate (REQ-005, REQ-008)', () {
+    test(
+      'with location off the place search reads nothing and asks nothing',
+      () async {
+        final reader = FakeLocationReader(state: LocationAccess.granted);
+        final h = await harness(
+          prefs: {'connections.location.enabled': false},
+          location: reader,
+        );
+        final gated = h.container.read(gatedLocationReaderProvider);
+        expect(await gated.access(), LocationAccess.unavailable);
+        expect(await gated.readOnce(), isNull);
+        expect(await gated.request(), LocationAccess.unavailable);
+        expect(reader.readCalls + reader.requestCalls + reader.accessCalls, 0);
+      },
+    );
+  });
+
+  test('device records use the connections. prefix and hold no titles or tokens (AC-006)', () async {
+    final h = await harness();
+    final records = h.records;
+    await records.setEnabled(ConnectionId.deviceCalendar, true);
+    await records.setConsent(
+      ConnectionId.deviceCalendar,
+      calendarConsentVersion,
+    );
+    await records.markUsed(ConnectionId.deviceCalendar, now);
+    await records.setCalendarTarget('device:personal');
+    await records.setMapApp(MapApp.google);
+    await records.addTaskId('task-1');
+    await records.setGoogleLinked(true);
+    await records.setGoogleCheck(GoogleCheck.ok);
+    final keys = h.prefs.getKeys();
+    expect(
+      keys.every((k) => k.startsWith('connections.')),
+      isTrue,
+      reason: '$keys',
+    );
+    final values = [for (final k in keys) h.prefs.get(k).toString()].join(' ');
+    expect(values, isNot(contains('팀 회의')));
+    expect(values, isNot(contains('Bearer')));
+    expect(values, isNot(contains('@')));
+  });
+}

@@ -51,9 +51,10 @@ Future<ct.ChatApp> pump(
   WidgetTester tester,
   FakeContacts contacts, {
   IntakeResult? intake,
+  Map<String, Object> prefs = const {},
 }) => ct.pumpChat(
   tester,
-  prefs: ct.confirmMode,
+  prefs: {...ct.confirmMode, ...prefs},
   intake: intake ?? personIntake(),
   contacts: contacts,
   setup: (r) => r.serverInfoResult = server({'intake_target'}),
@@ -247,6 +248,27 @@ void main() {
       expect(contacts.searches, 0);
       expect(find.byKey(const Key('chat-contacts-settings')), findsNothing);
     });
+
+    // SPEC-INTG-001 AC-005 (c): contacts turned off on the connections screen are not read at all.
+    testWidgets(
+      '(f) contacts off in the connections: no read, the number is asked',
+      (tester) async {
+        final contacts = FakeContacts(
+          status: ContactsPermission.granted,
+          contacts: [contact('엄마', '010-3333-4444')],
+        );
+        await pump(
+          tester,
+          contacts,
+          prefs: const {'connections.deviceContacts.enabled': false},
+        );
+        await ct.sendText(tester, '엄마한테 전화해 줘');
+        await expectAsked(tester);
+        expect(contacts.searches, 0);
+        expect(contacts.requests, 0);
+        expect(find.textContaining('연락처는 이 기기 안에서만 찾아요'), findsNothing);
+      },
+    );
 
     testWidgets('(e) refused for good: [설정 열기] under the question', (
       tester,

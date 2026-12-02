@@ -77,3 +77,31 @@ base `d1c2344`. 코드 사실은 이 작업 트리에서 직접 읽거나 grep�
 - 12 §2.12(범위), §2.13(CHAT-003이 이 연결을 씀, 캘린더 쓰기 R1), §2.17(MSG-001이 메일 발송에 이 연결을 씀), §4 R-19("각 SPEC 계획 단계에서 토큰을 기기에 둘 수 있는지 먼저 보고"), §5(INTG-001 확인 항목).
 - 대행 검토 소유자 결정: 1(서버가 사용자 계정에 로그인하는 것은 자동 출석뿐, 12 §2.16·§2.19), 2(결제 버튼은 사용자가, 10 §3.7), 3(문자는 기기에서, 12 §2.17), 4(메일·캘린더는 Google·Outlook·기기 함께, 10 §3.7·12 §2.12).
 - 10 §3.2: F-INTG-01 구현됨, F-INTG-02(P0)·03(P1)·04(P0)·06(P1)·08(P2→결정 4로 당김)·09(P1), F-SET-03(P1). 10 §3.7: F-INTG-02·03·04·06·09, F-SET-03 → INTG-001.
+
+## R9. run M3 첫 확인 — 받기 전 판과 플랫폼 요구 (2026-12-02, manager-develop)
+
+받기 전에 pub.dev 페이지를 다시 읽어 적는다(WebFetch, 2026-12-02).
+
+| 패키지 | 고정할 판 | 플랫폼 요구(pub.dev) | 이 앱 |
+|---|---|---|---|
+| `device_calendar_plus` | `0.12.0`("Published 43 days ago") | Android minSdk 24+, target/compile 35, iOS 13+. 권한 키 `NSCalendarsUsageDescription`(iOS 10-16), `NSCalendarsFullAccessUsageDescription`·`NSCalendarsWriteOnlyAccessUsageDescription`(iOS 17+), Android `READ_CALENDAR`·`WRITE_CALENDAR`. "ProGuard / R8 rules are applied automatically" | Flutter 3.50.1 기본 minSdk 24·compileSdk 36(`/opt/homebrew/share/flutter/packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt:23·26`), iOS 15.0(`project.pbxproj`) → 맞음 |
+| `google_sign_in` | `7.2.0` | Android SDK 21+, iOS 12.0+, macOS 10.15+, Web | 맞음 |
+
+pub.dev 페이지에 없는 것(받은 뒤 패키지 원문으로 확인): `device_calendar_plus`의 캘린더 목록 메서드 이름, `listEvents`가 반복 일정을 회차로 펼치는지, `google_sign_in`의 `disconnect()` 효과, `authorizationForScopes`의 오프라인 동작, iOS `GIDClientID`·URL 스킴, Android `serverClientId` 필요 여부.
+
+### R9.1 받은 뒤 확인(패키지 원문 `~/.pub-cache/hosted/pub.dev/…`, Google 문서 WebFetch 2026-12-02)
+
+`flutter pub get`(작업 트리) 뒤 루트 `pubspec.lock`에 더해진 항목은 `device_calendar_plus`·`_android`(0.11.0)·`_ios`(0.11.0)·`_platform_interface`(0.10.0), `google_sign_in`·`_android`(7.2.20)·`_ios`(6.4.0)·`_platform_interface`(3.1.0)·`_web`(1.1.3), `google_identity_services_web` 열 개뿐이고 기존 항목의 판은 하나도 바뀌지 않았다(`diff` 지운 줄 0).
+
+| plan §A.3 | 결과 | 근거 |
+|---|---|---|
+| 1 기기 캘린더 판·요구 | `device_calendar_plus` 0.12.0 고정. 앱 빌드와 맞음(R9 표) | pub.dev, `FlutterExtension.kt` |
+| 2a `disconnect()` | Google 쪽 권한을 **거둠**(문서). 단 Android는 이번 실행에서 인증·권한을 받은 계정만 거둠 → 어댑터가 끊기 전에 조용한 인증·권한 확인을 한 번 해 계정을 채운 뒤 부름 | `google_sign_in-7.2.0/lib/google_sign_in.dart` "Disconnects any currently authorized users from the app, revoking previous authorization."; `google_sign_in_android-7.2.20/lib/google_sign_in_android.dart:112-131`(`_cachedAccounts`를 돌며 `revokeAccess`), `:224`·`:279`(캐시 채우는 곳); iOS `GIDSignIn.disconnect`(`GoogleSignInWrappers.swift:52`) |
+| 2b 오프라인 `authorizationForScopes` | 권한이 없으면 null, 그 밖의 실패는 `GoogleSignInException`을 던짐. iOS는 계정 id 없이 부르면 `restorePreviousSignIn` 실패를 null로 바꾸므로(`google_sign_in_ios.dart:156-170`) 오프라인도 null이 될 수 있음 → 어댑터는 먼저 `attemptLightweightAuthentication()`(iOS: 열쇠고리에 없으면 null, 다른 실패는 던짐 `:57-76`)으로 계정을 얻고 그 계정의 `authorizationClient.authorizationForScopes`(계정 id가 있으면 `getRefreshedAuthorizationTokens`, 열쇠고리 없음만 null `:174-187`)를 부름. Android는 `unauthorized`만 null, `apiException` 등은 던짐(`google_sign_in_android.dart:243-262`). 그래도 null이 오프라인 때문일 가능성을 막으려고, null이면 토큰 없이 Google API에 한 번 닿아 보고(응답이 오면 온라인 → 권한 실패, 예외·시간 초과면 네트워크 오류로 보고 `lastCheck`를 바꾸지 않음) 구분함 | 패키지 원문 |
+| 2c iOS 설정 | `GIDClientID`(또는 `initialize(clientId:)`), `CFBundleURLTypes`에 되돌린 클라이언트 ID 스킴 | `google_sign_in_ios-6.4.0/README.md:24-70` |
+| 2d Android 설정 | `serverClientId`(웹 클라이언트 ID)가 없으면 "serverClientId must be provided on Android" 예외 → 빌드 값이 없으면 구글 캘린더 `unsupported` | `google_sign_in_android.dart` `missingServerClientId`, README:28·57 |
+| 4 API 주소 | 읽기 `GET https://www.googleapis.com/calendar/v3/calendars/{calendarId}/events`(`timeMin`은 끝의 하한, `timeMax`는 시작의 상한, 둘 다 배타, `singleEvents` "expand recurring events into instances", `orderBy=startTime`은 단일 일정에서만, `maxResults` 기본 250·최대 2500). `fields`는 그 페이지에 없음 → 쓰지 않음. 넣기 `POST …/calendars/{calendarId}/events`, `start`·`end` 필수, `dateTime`은 오프셋 필요, 종일은 `date`(yyyy-mm-dd) | https://developers.google.com/workspace/calendar/api/v3/reference/events/list , …/events/insert |
+| 5 `calendarList` | **부를 수 없음.** 허용 범위는 `calendar.readonly`·`calendar`·`calendar.calendarlist`·`calendar.calendarlist.readonly`뿐이고 `calendar.events.owned`는 없음. events list·insert는 `calendar.events.owned` 허용 → spec REQ-015의 대안대로 목록을 부르지 않고 `primary` 하나만 읽고 넣음("구글 캘린더 · 기본") | https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/list |
+| 6 반복 회차 | **펼침.** "Recurring events are expanded into one [Event] per occurrence — each shares the series' [Event.eventId] but carries a distinct [Event.instanceId]". 구간은 반열림 `[start, end)` | `device_calendar_plus-0.12.0/lib/device_calendar_plus.dart` `listEvents` 문서 |
+
+그 밖에 원문에서 본 것: `listCalendars()`(전체 접근 필요), `Calendar.readOnly`·`isPrimary`, `createEvent({calendarId, title, startDate, endDate, description})`(calendarId null이면 기본 캘린더), `hasPermissions()`·`requestPermissions()`의 `CalendarPermissionStatus {granted, denied, writeOnly, restricted, notDetermined}`(`hasPermissions`의 `denied`는 영구 거부), 종일 일정의 `startDate`·`endDate`는 "floating date(timezone-independent)"이고 끝은 반열림. 확인하지 못함: 실제 기기에서 종일 일정의 `DateTime`이 기기 지역 자정으로 오는지(어댑터는 지역 날짜 필드만 써서 서울 날짜로 바꿈), 오프라인 Android `getCredential` 결과.

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config/app_settings.dart';
 import '../../../shell/chat_cards.dart';
+import '../../../shell/connections.dart' show gatedLocationReaderProvider;
 import '../../../shell/navigation.dart';
 import '../../../shell/place_search.dart';
 import '../../../shell/server_info.dart';
@@ -57,7 +58,7 @@ class _ChatPlacesCardState extends ConsumerState<ChatPlacesCard>
     super.initState();
     _controller = PlaceSearchController(
       repository: ref.read(placesRepositoryProvider),
-      location: ref.read(locationReaderProvider),
+      location: ref.read(gatedLocationReaderProvider),
       start: _start,
       judgeAutomatic: _judgeAutomatic,
     )..addListener(_onState);

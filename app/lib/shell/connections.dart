@@ -1,0 +1,493 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:kolbi_core/kolbi_core.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../core/clock.dart';
+import '../core/config/app_settings.dart';
+import '../features/assistant/contacts/contacts_port.dart';
+import '../features/connections/calendar/calendar_port.dart';
+import '../features/connections/calendar/device_calendar_adapter.dart';
+import '../features/connections/calendar/fake_calendar.dart';
+import '../features/connections/calendar/google_calendar_adapter.dart';
+import '../features/places/location/location_reader.dart';
+import 'place_search.dart' show locationReaderProvider;
+import 'routine_feed.dart' show urlOpenerProvider;
+
+// SPEC-INTG-001 design §2: the shell gathers the connections from the features (contacts, location, calendars),
+// keeps the device-only records and is the one gate every use passes (REQ-005).
+
+// ---------------------------------------------------------------------------------------------------------------
+// Review mode (REQ-024, OD-10)
+
+/// True only for a debug/profile build started with `--dart-define=KOLBI_FAKE_CONNECTIONS=true`.
+bool useFakeConnections({required bool flag, required bool release}) =>
+    flag && !release;
+
+// @MX:ANCHOR: [AUTO] The only place the review-mode flag is read (AC-024 grep: the string lives in this file only).
+// @MX:REASON: the fake calendars, the banner and the "never send busy times" rule all key off this one provider.
+final fakeConnectionsEnabledProvider = Provider<bool>(
+  (ref) => useFakeConnections(
+    flag: const bool.fromEnvironment('KOLBI_FAKE_CONNECTIONS'),
+    release: kReleaseMode,
+  ),
+);
+
+/// Which platform the links and the web rules are for; tests override it.
+final connectionPlatformProvider = Provider<MapPlatform>((ref) {
+  if (kIsWeb) return MapPlatform.web;
+  return defaultTargetPlatform == TargetPlatform.iOS
+      ? MapPlatform.ios
+      : MapPlatform.android;
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Device-only records (design §3.5, REQ-006): switches, consent versions, last use, chosen calendar and map app.
+// Never events, contacts, positions, tokens or account addresses.
+
+const _prefix = 'connections.';
+const calendarTargetKey = '${_prefix}calendar.target';
+const busyTimesSwitchKey = '${_prefix}calendar.busyTimes';
+const mapAppKey = '${_prefix}maps.app';
+const addedTaskIdsKey = '${_prefix}calendar.addedTaskIds';
+const googleLinkedKey = '${_prefix}google.linked';
+const googleLastCheckKey = '${_prefix}google.lastCheck';
+const _maxAddedTaskIds = 50;
+
+/// Contacts and location worked before this SPEC, so their switch starts on; the calendars start off until the
+/// user connects them.
+bool _enabledByDefault(ConnectionId id) =>
+    id == ConnectionId.deviceContacts || id == ConnectionId.location;
+
+class ConnectionPrefs {
+  ConnectionPrefs(this._prefs, this._changed);
+
+  final SharedPreferences _prefs;
+  final void Function() _changed;
+
+  Future<void> _done(Future<bool> write) async {
+    await write;
+    _changed();
+  }
+
+  bool enabled(ConnectionId id) =>
+      _prefs.getBool('$_prefix${id.name}.enabled') ?? _enabledByDefault(id);
+
+  Future<void> setEnabled(ConnectionId id, bool on) =>
+      _done(_prefs.setBool('$_prefix${id.name}.enabled', on));
+
+  int? consentVersion(ConnectionId id) =>
+      _prefs.getInt('$_prefix${id.name}.consentVersion');
+
+  Future<void> setConsent(ConnectionId id, int version) =>
+      _done(_prefs.setInt('$_prefix${id.name}.consentVersion', version));
+
+  DateTime? lastUsedAt(ConnectionId id) => DateTime.tryParse(
+    _prefs.getString('$_prefix${id.name}.lastUsedAt') ?? '',
+  );
+
+  /// REQ-006: only after a read or write that worked.
+  Future<void> markUsed(ConnectionId id, DateTime at) => _done(
+    _prefs.setString(
+      '$_prefix${id.name}.lastUsedAt',
+      at.toUtc().toIso8601String(),
+    ),
+  );
+
+  /// `device:<id>` or `google:primary`; null for the device default.
+  String? get calendarTarget => _prefs.getString(calendarTargetKey);
+
+  Future<void> setCalendarTarget(String value) =>
+      _done(_prefs.setString(calendarTargetKey, value));
+
+  /// "통화할 때 바쁜 시간 알려 주기", on by default (REQ-018).
+  bool get busyTimesOn => _prefs.getBool(busyTimesSwitchKey) ?? true;
+
+  Future<void> setBusyTimesOn(bool on) =>
+      _done(_prefs.setBool(busyTimesSwitchKey, on));
+
+  MapApp get mapApp => MapApp.parse(_prefs.getString(mapAppKey));
+
+  Future<void> setMapApp(MapApp app) =>
+      _done(_prefs.setString(mapAppKey, app.name));
+
+  List<String> get addedTaskIds =>
+      _prefs.getStringList(addedTaskIdsKey) ?? const [];
+
+  Future<void> addTaskId(String id) {
+    final ids = [...addedTaskIds.where((t) => t != id), id];
+    return _done(
+      _prefs.setStringList(
+        addedTaskIdsKey,
+        ids.length > _maxAddedTaskIds
+            ? ids.sublist(ids.length - _maxAddedTaskIds)
+            : ids,
+      ),
+    );
+  }
+
+  bool get googleLinked => _prefs.getBool(googleLinkedKey) ?? false;
+
+  GoogleCheck get googleLastCheck =>
+      GoogleCheck.parse(_prefs.getString(googleLastCheckKey));
+
+  Future<void> setGoogleLinked(bool linked) =>
+      _done(_prefs.setBool(googleLinkedKey, linked));
+
+  Future<void> setGoogleCheck(GoogleCheck check) => _done(
+    check == GoogleCheck.none
+        ? _prefs.remove(googleLastCheckKey)
+        : _prefs.setString(googleLastCheckKey, check.name),
+  );
+}
+
+class _PrefsRevision extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state++;
+}
+
+final _prefsRevisionProvider = NotifierProvider<_PrefsRevision, int>(
+  _PrefsRevision.new,
+);
+
+/// Rebuilt after every write, so the list and the gate read fresh values.
+final connectionPrefsProvider = Provider<ConnectionPrefs>((ref) {
+  ref.watch(_prefsRevisionProvider);
+  return ConnectionPrefs(
+    ref.watch(sharedPreferencesProvider),
+    () => ref.read(_prefsRevisionProvider.notifier).bump(),
+  );
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Adapters (REQ-024: tests and the review mode swap them here)
+
+final deviceCalendarPortProvider = Provider<DeviceCalendarPort>(
+  (ref) => ref.watch(fakeConnectionsEnabledProvider)
+      ? FakeDeviceCalendar(now: ref.read(clockProvider)())
+      : DeviceCalendarAdapter(),
+);
+
+final googleAuthProvider = Provider<GoogleAuth>(
+  (ref) => ref.watch(fakeConnectionsEnabledProvider)
+      ? FakeGoogleAuth()
+      : PlatformGoogleAuth(),
+);
+
+final googleHttpClientProvider = Provider<http.Client>((ref) {
+  final client = http.Client();
+  ref.onDispose(client.close);
+  return client;
+});
+
+final googleCalendarPortProvider = Provider<CalendarPort>((ref) {
+  if (ref.watch(fakeConnectionsEnabledProvider)) {
+    return FakeDeviceCalendar(events: const []);
+  }
+  return GoogleCalendarAdapter(
+    auth: ref.watch(googleAuthProvider),
+    client: ref.watch(googleHttpClientProvider),
+    onCheck: (check) =>
+        unawaited(ref.read(connectionPrefsProvider).setGoogleCheck(check)),
+  );
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// States (REQ-001, REQ-002, REQ-022)
+
+const webDeviceLine = '휴대폰 앱에서만 쓸 수 있어요';
+const webGoogleLine = '휴대폰 앱에서 연결해 주세요';
+const noGoogleSetupLine = '이 빌드에는 Google 연결 설정이 없어요';
+
+/// One row of the connections list.
+class ConnectionRow {
+  const ConnectionRow({
+    required this.info,
+    required this.status,
+    required this.line,
+  });
+
+  final ConnectionInfo info;
+  final ConnectionStatus status;
+
+  /// What the row shows under the name: the status word, the last use, or a web/setup sentence.
+  final String line;
+
+  ConnectionId get id => info.id;
+}
+
+PermissionView _contactsView(ContactsPermission p) => switch (p) {
+  ContactsPermission.granted => PermissionView.granted,
+  ContactsPermission.denied => PermissionView.denied,
+  ContactsPermission.permanentlyDenied => PermissionView.permanentlyDenied,
+  ContactsPermission.notAsked => PermissionView.notAsked,
+  ContactsPermission.unsupported => PermissionView.unsupported,
+};
+
+PermissionView _locationView(LocationAccess a) => switch (a) {
+  LocationAccess.granted => PermissionView.granted,
+  LocationAccess.notDetermined => PermissionView.notAsked,
+  LocationAccess.denied => PermissionView.denied,
+  LocationAccess.deniedForever => PermissionView.permanentlyDenied,
+  LocationAccess.unavailable => PermissionView.unsupported,
+};
+
+Future<PermissionView> _safe(Future<PermissionView> Function() read) async {
+  try {
+    return await read();
+  } catch (_) {
+    return PermissionView.unsupported;
+  }
+}
+
+/// The state of one connection without any network use (REQ-014: Google reads its stored check).
+Future<ConnectionStatus> connectionStatusOf(Ref ref, ConnectionId id) async {
+  final info = connectionInfoOf(id);
+  if (info.fixedState case final fixed?) {
+    if (id == ConnectionId.deviceMail &&
+        ref.read(connectionPlatformProvider) == MapPlatform.web) {
+      return ConnectionStatus.unsupported;
+    }
+    return fixed;
+  }
+  final prefs = ref.read(connectionPrefsProvider);
+  final web = ref.read(connectionPlatformProvider) == MapPlatform.web;
+  final fake = ref.read(fakeConnectionsEnabledProvider);
+  switch (id) {
+    case ConnectionId.deviceContacts:
+      if (web) return ConnectionStatus.unsupported;
+      final view = await _safe(
+        () async =>
+            _contactsView(await ref.read(contactsPortProvider).permission()),
+      );
+      return connectionStateFor(permission: view, enabled: prefs.enabled(id));
+    case ConnectionId.deviceCalendar:
+      if (web && !fake) return ConnectionStatus.unsupported;
+      final view = await _safe(
+        () => ref.read(deviceCalendarPortProvider).permission(),
+      );
+      return connectionStateFor(permission: view, enabled: prefs.enabled(id));
+    case ConnectionId.location:
+      final view = await _safe(
+        () async =>
+            _locationView(await ref.read(locationReaderProvider).access()),
+      );
+      return connectionStateFor(permission: view, enabled: prefs.enabled(id));
+    case ConnectionId.maps:
+      return ConnectionStatus.connected;
+    case ConnectionId.googleCalendar:
+      return googleCalendarStateFor(
+        supported: fake || (!web && ref.read(googleAuthProvider).configured),
+        linked: prefs.googleLinked,
+        lastCheck: prefs.googleLastCheck,
+      );
+    case ConnectionId.deviceMail ||
+        ConnectionId.gmail ||
+        ConnectionId.outlookMail ||
+        ConnectionId.outlookCalendar:
+      return ConnectionStatus.soon;
+  }
+}
+
+String _lineFor(Ref ref, ConnectionId id, ConnectionStatus status) {
+  final web = ref.read(connectionPlatformProvider) == MapPlatform.web;
+  final prefs = ref.read(connectionPrefsProvider);
+  if (status == ConnectionStatus.unsupported) {
+    if (id == ConnectionId.googleCalendar) {
+      return web ? webGoogleLine : noGoogleSetupLine;
+    }
+    if (web) return webDeviceLine;
+  }
+  if (id == ConnectionId.maps) return '${prefs.mapApp.label}으로 열어요';
+  final used = prefs.lastUsedAt(id);
+  if (status == ConnectionStatus.connected && used != null) {
+    return '${status.label} · ${lastUsedLabel(used, now: ref.read(clockProvider)())}';
+  }
+  return status.label;
+}
+
+/// The list both the "내 정보" screen and the [+] sheet show (REQ-002). Opening it never asks for a permission
+/// and never uses the network.
+final connectionsProvider = FutureProvider<List<ConnectionRow>>((ref) async {
+  ref.watch(connectionPrefsProvider);
+  return [
+    for (final id in ConnectionId.values)
+      await () async {
+        final status = await connectionStatusOf(ref, id);
+        return ConnectionRow(
+          info: connectionInfoOf(id),
+          status: status,
+          line: _lineFor(ref, id, status),
+        );
+      }(),
+  ];
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// The gate (REQ-005): nothing is read or written unless the connection is `connected`.
+
+/// A calendar the user connected, with the record name and the port.
+class ConnectedCalendar {
+  const ConnectedCalendar(this.id, this.port);
+
+  final ConnectionId id;
+  final CalendarPort port;
+
+  /// `device` or `google`, the prefix of `connections.calendar.target`.
+  String get source => id == ConnectionId.googleCalendar ? 'google' : 'device';
+}
+
+// @MX:ANCHOR: [AUTO] REQ-005 gate for the calendars: the add button, the overlap lines and the busy ranges read it.
+// @MX:REASON: the stored switches are checked first, so an unconnected calendar never touches its adapter.
+/// The calendars that are `connected` now (device first). Cheap when none is: no adapter is created.
+Future<List<ConnectedCalendar>> connectedCalendars(Ref ref) async {
+  final prefs = ref.read(connectionPrefsProvider);
+  return [
+    if (prefs.enabled(ConnectionId.deviceCalendar) &&
+        await connectionStatusOf(ref, ConnectionId.deviceCalendar) ==
+            ConnectionStatus.connected)
+      ConnectedCalendar(
+        ConnectionId.deviceCalendar,
+        ref.read(deviceCalendarPortProvider),
+      ),
+    if (prefs.googleLinked &&
+        await connectionStatusOf(ref, ConnectionId.googleCalendar) ==
+            ConnectionStatus.connected)
+      ConnectedCalendar(
+        ConnectionId.googleCalendar,
+        ref.read(googleCalendarPortProvider),
+      ),
+  ];
+}
+
+final connectedCalendarsProvider = FutureProvider<List<ConnectedCalendar>>((
+  ref,
+) {
+  ref.watch(connectionPrefsProvider);
+  return connectedCalendars(ref);
+});
+
+/// "Is any calendar connected?" for the follow-up buttons (REQ-016).
+final hasConnectedCalendarProvider = FutureProvider<bool>(
+  (ref) async =>
+      (await ref.watch(connectedCalendarsProvider.future)).isNotEmpty,
+);
+
+/// REQ-005/008: the place search reads the position through this; with location `off` it reads as unavailable,
+/// so the search goes on without coordinates. The OS permission itself is untouched.
+class GatedLocationReader implements LocationReader {
+  const GatedLocationReader(this._reader, this._enabled);
+
+  final LocationReader _reader;
+  final bool Function() _enabled;
+
+  @override
+  Future<LocationAccess> access() async =>
+      _enabled() ? _reader.access() : LocationAccess.unavailable;
+
+  @override
+  Future<LocationAccess> request() async =>
+      _enabled() ? _reader.request() : LocationAccess.unavailable;
+
+  @override
+  Future<({double lat, double lng})?> readOnce({
+    Duration timeLimit = const Duration(seconds: 10),
+  }) async => _enabled() ? _reader.readOnce(timeLimit: timeLimit) : null;
+
+  @override
+  Future<void> openSettings() => _reader.openSettings();
+}
+
+final gatedLocationReaderProvider = Provider<LocationReader>(
+  (ref) => GatedLocationReader(
+    ref.watch(locationReaderProvider),
+    () => ref.read(connectionPrefsProvider).enabled(ConnectionId.location),
+  ),
+);
+
+/// REQ-005: with contacts `off` the person flow asks for the number instead of reading the address book.
+bool contactsEnabled(WidgetRef ref) =>
+    ref.read(connectionPrefsProvider).enabled(ConnectionId.deviceContacts);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Busy ranges for a new task (REQ-018)
+
+/// The calendar read for busy ranges gives up after this.
+const busyReadLimit = Duration(seconds: 2);
+
+// @MX:ANCHOR: [AUTO] REQ-018/024: the one function that decides whether a new task carries busy ranges.
+// @MX:REASON: the review mode, a person call, an old server, the switch and an unconnected calendar all give null
+// here, before any calendar is read; the ranges are start/end only.
+/// The busy ranges for [request], or null when none should be sent. Computed once, before the key is attached.
+Future<List<TimeRange>?> busyTimesFor(
+  Ref ref,
+  NewCallRequest request,
+  ServerInfo? server,
+) async {
+  if (ref.read(fakeConnectionsEnabledProvider)) return null;
+  if (request.targetKind == TargetKind.person) return null;
+  if (server?.has('busy_times') != true) return null;
+  if (!ref.read(connectionPrefsProvider).busyTimesOn) return null;
+  try {
+    final calendars = await connectedCalendars(ref);
+    if (calendars.isEmpty) return null;
+    final callTime = request.callAt ?? ref.read(clockProvider)();
+    final until = callTime.add(busyWindow);
+    final events = await Future.wait([
+      for (final c in calendars) c.port.events(callTime, until),
+    ]).timeout(busyReadLimit);
+    final ranges = busyRangesFor([
+      for (final list in events) ...list,
+    ], callTime: callTime);
+    return ranges.isEmpty ? null : ranges;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// [busyTimesFor] as a function the calls feature can hold (it may not import the shell's Ref helpers' callers).
+final busyTimesSourceProvider =
+    Provider<
+      Future<List<TimeRange>?> Function(
+        NewCallRequest request,
+        ServerInfo? server,
+      )
+    >(
+      (ref) =>
+          (request, server) => busyTimesFor(ref, request, server),
+    );
+
+// ---------------------------------------------------------------------------------------------------------------
+// Maps (REQ-011, REQ-012)
+
+/// Opens [place] in the chosen map app; falls back to the Google Maps web link when the app link does not open.
+/// Uses the routines' url opener, the one file allowed to import url_launcher.
+Future<Uri> openPlaceInMap(
+  WidgetRef ref,
+  Place place,
+  PlaceSearchSource source,
+) async {
+  final prefs = ref.read(connectionPrefsProvider);
+  final link = mapLinkFor(
+    prefs.mapApp,
+    name: place.name,
+    address: place.address,
+    kakaoPlaceId: kakaoPlaceIdFor(place, source),
+    platform: ref.read(connectionPlatformProvider),
+  );
+  final opener = ref.read(urlOpenerProvider);
+  var opened = await opener.open(link.toString());
+  if (!opened) {
+    final web = webMapLinkFor(name: place.name, address: place.address);
+    if (web != link) opened = await opener.open(web.toString());
+  }
+  if (opened) {
+    await prefs.markUsed(ConnectionId.maps, ref.read(clockProvider)());
+  }
+  return link;
+}

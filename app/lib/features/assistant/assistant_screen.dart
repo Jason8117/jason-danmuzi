@@ -15,6 +15,7 @@ import '../../core/clock.dart';
 import '../../core/config/app_settings.dart';
 import '../../shell/chat_approvals.dart';
 import '../../shell/chat_cards.dart';
+import '../../shell/connections.dart' show contactsEnabled;
 import '../../shell/navigation.dart';
 import '../../shell/request_intake.dart';
 import '../../shell/routine_feed.dart';
@@ -842,6 +843,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       );
     }
 
+    // SPEC-INTG-001 REQ-005: contacts turned off on the connections screen are not read at all.
+    if (!contactsEnabled(ref)) return ask();
     // REQ-021: a missing plugin or any platform error means "ask for the number", never an exception.
     List<DeviceContact> contacts;
     try {
