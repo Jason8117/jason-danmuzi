@@ -79,3 +79,129 @@ spec 0.1.3에 기록(§5 상태 "결정됨", HISTORY 행), 상태 draft → in-p
 - S-B: REQ-002 달력 왕복 검사를 "원문의 오프셋으로"로 고침(`Z`는 오프셋 0, `…T01:00:00Z` 유효).
 - 사소: 예약 알림은 따로 맞추는 길(`replaceCallNotices`, id 10000 이상, 8개), 반복 알림은 자기 범위·56개로(REQ-019, design §7, AC-019). `scheduled_calls`는 `SCHEDULER_ENABLED`일 때만 알리고, 앱은 꺼진 서버의 예약 카드에 "이 서버는 지금 예약 전화를 걸지 않아요"(REQ-010·016, AC-010·016). 종료 중 503과 재시작 때 발신 전 예약 업무는 `scheduled`로 되돌림(REQ-007·025, AC-007). 예약 분기 전용 전이 세 개의 사용처 시험(AC-025 (f)).
 - 시험·서버는 돌리지 않았다.
+
+## §E.2 Run-phase Evidence
+
+### 사전 확인과 기준선(2026-12-02, HEAD `df29c17`, 계획 기준 `44f4e64`)
+
+- 작업 폴더 `wt-sched-001`, 브랜치 `feat/SPEC-SCHED-001`. 출력 전문 `.moai/state/verify/SPEC-SCHED-001/baseline/`(로컬, gitignore).
+- 서버 vitest 660 통과(37 파일), `tsc --noEmit` exit 0. kolbi_core `dart test` +320, `dart analyze` 문제 없음. kolbi_ui `flutter test` +95. 앱 `flutter test` +460. 저장소 루트 `flutter analyze` 정보 1건(`app/test/support/fakes.dart:67:5 use_null_aware_elements`, exit 1).
+- `server/.env`는 읽지 않음. 소유자 개발 서버(8787)는 건드리지 않음. `npm run dev`/`npm start`는 쓰지 않음.
+
+### 마일스톤과 커밋(푸시하지 않음)
+
+| M | 커밋 | 내용 |
+|---|---|---|
+| (문서) | `188a38b` | 소유자 결정 OD-1~OD-10 기록, spec 0.1.3, status draft → in-progress |
+| M1 | `7e533a0` | `scheduled` 상태·전이, `validCallAt`(달력 왕복)·`dueDecision`, `callAt`·`targetKind`·`missed`·`schedule_blocked`, 재시작 복구 거름 |
+| M2 | `fe6718a` | `callAt` 만들기(같은 키 뒤 검사)·`flush`, `reschedule`, 취소 `flush`, `ScheduleRunner`, 자리 세기(`starting` 집합), 늦은 창, `schedule_blocked`, 주입 시계 하루 한도, `SCHEDULER_ENABLED`, 시작 로그, 종료 단계 0 |
+| M3 | `4d525f8` | `contactQueries`(프롬프트·AiBrain·한 규칙), 사람 상대 지시문·첫 말·규칙 계획, 평가 행 넷과 채점 줄 |
+| M4 | `ca8b366` | kolbi_core 모델·서울 표시·조용한 시간·범위·예정 묶음·단계·대화 단계·이유 줄·`matchContacts`·알림 계획, kolbi_ui 상태 칩, 앱 컴파일용 `switch` |
+| M5 | `cac8981` | `flutter_contacts` 2.6.0, 연락처 포트·어댑터·허락 시트·고르기 카드, 번호 묻기 대체, 플랫폼 선언, 구조 시험 |
+| M6 | `554444b` | 예약 모드 확인 카드·시간 시트, 출입구 규칙, 대화 업무 카드 예약 상태, 업무 탭 예정·상세·기록 칩, 예약 알림 맞추기·누름 |
+
+### M5 첫 확인(plan §A.3)
+
+1. `flutter_contacts`: 로컬 pub 캐시에 없어 plan §A.3 1번대로 pub.dev API(`/api/packages/flutter_contacts`)를 읽음. 최신 안정판 2.6.0(2026-10-03 게시), 요구 Dart `^3.12.0`·Flutter `>=3.44.0`(지금 3.50.1), Android `minSdk 24`·`compileSdk 36`(앱은 `flutter.minSdkVersion` = 24), iOS 13.0(앱 15.0), 플랫폼 iOS·Android·macOS(웹 없음), Swift 패키지 지원. `app/pubspec.yaml`에 `2.6.0`으로 고정, `flutter pub get`이 이 패키지 하나만 내려받음(pubspec.lock에 그 항목만 더해짐). 오프라인으로는 받을 수 없었음(캐시에 없음) — 계획의 확인 단계라 네트워크로 받음.
+2. iOS 권한 빌드 설정: 이 앱은 CocoaPods가 아니라 Swift 패키지(`FlutterGeneratedPluginSwiftPackage`)로 빌드한다. `permission_handler_apple` 9.6.5의 `Package.swift`는 `PERMISSION_CONTACTS`를 앱 `Info.plist`에 `NSContactsUsageDescription`가 있으면 켠다(환경 변수로도 가능, Xcode.app 빌드는 `PERMISSION_HANDLER_INFO_PLIST`가 필요하다는 주석). 그래서 따로 둘 빌드 설정 파일은 없고 `Info.plist` 키 하나로 충분하다(지금 받아쓰기 권한과 같은 방식). 실기기로 확인하지는 않음(아래 3).
+3. 기기 수동 확인(허락 시트 → OS 권한 → 연락처 하나 찾기): **하지 못함**. 이 run에는 iOS 시뮬레이터·실기기 조작 수단을 쓰지 않았다. 남은 확인 항목.
+
+### RED 증거(`.moai/state/verify/SPEC-SCHED-001/red/`, 로컬)
+
+| 파일 | 내용 |
+|---|---|
+| `M1-server-red.txt` | `schedule.ts` 모듈 없음 + 재시작 복구 행 실패 |
+| `M2-server-red.txt` | `scheduler.ts` 없음(두 시험 파일 로드 실패) + `SCHEDULER_ENABLED`·종료 단계 시험 실패 |
+| `M3-server-red.txt` | 14 실패(`contactQueries`·사람 상대 지시문·첫 말·규칙 계획) |
+| `M3-eval-red.txt` | 평가 `contactQueries` 행·채점 줄 시험 실패 |
+| `M4-kolbi_core-red.txt` | 새 시험 셋이 새 API 없음으로 로드 실패 |
+| `M5-app-red.txt` | `contacts_test.dart` 로드 실패(포트 없음) + 구조 시험 두 행 실패 |
+| `M6-app-schedule_test-on-M5-tree.txt` | **시험을 코드 뒤에 씀(정직하게 적음)**. M5 커밋(`cac8981`)을 임시 작업 트리로 꺼내 `schedule_test.dart`와 고친 가짜를 넣어 돌림: +7 -24 실패. 임시 트리는 지움 |
+
+### AC 결과표(HEAD `554444b`)
+
+| AC | 결과 | 시험 |
+|---|---|---|
+| AC-001 | PASS | `server/src/domain/schedule.test.ts` "scheduled state machine" 셋; 기존 `domain.test.ts` 그대로 |
+| AC-002 | PASS | `server/src/http/schedule.test.ts` "POST /v1/tasks with callAt" 표 12행·번호 먼저·`autoStart:false` 무시·저장 파일 원문; `domain/schedule.test.ts` `validCallAt` 16행 |
+| AC-003 | PASS | `http/schedule.test.ts` "pending schedule limit" |
+| AC-004 | PASS | `http/schedule.test.ts` "Idempotency-Key with callAt" 1~5 |
+| AC-005 | PASS | `services/scheduler.test.ts` (a)~(i) |
+| AC-006 | PASS | `services/scheduler.test.ts` "late window" (a)(b)(c); `domain/schedule.test.ts` `dueDecision` |
+| AC-007 | PASS | `scheduler.test.ts` "restart, shutdown and SCHEDULER_ENABLED" 다섯; `callService.test.ts` "restart recovery keeps schedules"; `config.test.ts` SCHEDULER_ENABLED; `shutdown.test.ts` 실행기 먼저 멈춤; 수동 짝은 아래 "완료 확인" |
+| AC-008 | PASS | `http/schedule.test.ts` "cancel and delete a schedule" 둘 |
+| AC-009 | PASS | `http/schedule.test.ts` "POST /v1/tasks/:id/reschedule" (a)~(f)·503 |
+| AC-010 | PASS | `http/schedule.test.ts` "features and task output" 셋 |
+| AC-011 | PASS | `http/srvIntake.test.ts` "contactQueries" (a)~(g)·프롬프트·규칙 해석기; `brain/models/eval.test.ts` "contactQueries rows"; `npm run eval -- --offline` exit 0, `intake: contactQueries first: 4/4` |
+| AC-012 | PASS | `brain/prompts.test.ts` "person calls" 다섯(업체·없음 지시문 SHA-256 base와 같음) |
+| AC-013 | PASS | `kolbi_core/test/seoul_time_test.dart` 표 8행(UTC·지역 입력), `schedule_models_test.dart` 모델·요청 JSON; grep: `Duration(hours: 9)`는 `follow_up.dart:8` 하나, `package:timezone`은 스케줄러 하나 |
+| AC-014 | PASS(부분, 아래 다른 점 9) | `app/test/schedule_test.dart` "the schedule card" (a)(b)(c)(d)(e)·옛 서버 |
+| AC-015 | PASS | `schedule_test.dart` "[예약하기] and [지금 걸기]" (a)~(h); core `schedule_models_test.dart` NewCallRequest |
+| AC-016 | PASS | `schedule_test.dart` "the schedule in the chat card" 일곱 |
+| AC-017 | PASS(부분, 다른 점 10) | `schedule_test.dart` "the tasks tab and the detail screen" 둘; core `groupTasks 예정`; kolbi_ui `status_chip_test.dart` 표 행 |
+| AC-018 | PASS | `schedule_test.dart` "quiet hours" (a)~(d)(카드와 시트); core `seoul_time_test.dart` |
+| AC-019 | PASS | `schedule_test.dart` "call notices" 넷; core `schedule_models_test.dart` "call notices"; `kolbi_core/test/routines_test.dart` 56개 행(바꿈) |
+| AC-020 | PASS(시험), 기기 수동 확인 못 함 | `app/test/contacts_test.dart` "found in the contacts" (a)~(d)·[번호 직접 입력] |
+| AC-021 | PASS | `contacts_test.dart` "falls back to asking for the number" (a)~(e)·`intake_target` 없음 |
+| AC-022 | PASS | `architecture_test.dart` "only the contacts adapter imports flutter_contacts"; `contacts_test.dart` (b)의 요청 본문·저장 기록 확인; `final/grep-checks.txt` 0줄 셋 |
+| AC-023 | PASS | `schedule_test.dart` (a) 옛 문장 없음; `final/grep-checks.txt`: 더한 `RegExp(`는 연락처 맞추기의 공백·숫자 정리 둘뿐, 옛 문장은 옛 서버 분기 한 곳 |
+| AC-024 | PASS | `kolbi_core/test/contact_match_test.dart` 여덟 |
+| AC-025 | PASS | `scheduler.test.ts` "start failures at the scheduled time" (a)~(f); grep: `returnToSchedule`·`failSchedule` 호출은 `callAt` 확인 뒤뿐(`final/grep-checks.txt`) |
+
+### 완료 확인(plan §D, 시뮬레이터 서버 8896, 스크래치 `DATA_FILE`)
+
+- 명령: `env -i PATH HOME CALL_PROVIDER=simulated PORT=8896 HOST=127.0.0.1 DATA_FILE=<scratchpad>/sched-run/data.json npx tsx src/index.ts`(server/에서). 로그 사본 `final/sim-server{1,2,3}.log`.
+- 1차: 시작 로그 `"scheduler":"on","scheduledTasks":0`, `/v1/config` features에 `scheduled_calls`. `POST /v1/tasks`(`callAt` = 80초 뒤, `Idempotency-Key`) → `scheduled`·`autoStart: true`, 저장 파일에 `scheduled`.
+- 서버를 끄고 같은 `DATA_FILE`로 다시 켬(AC-007 수동 짝): 시작 로그 `"scheduledTasks":1`, `GET /v1/tasks`에 `scheduled` 그대로. 시각이 되자 로그 `"event":"fire","lateMs":3847`, 상태 `scheduled → in_progress → completed`(시뮬레이터 통화).
+- `SCHEDULER_ENABLED=false`로 다시 켬: 시작 로그 `"scheduler":"off"`, features에 `scheduled_calls` 없음, 65초 뒤로 만든 예약이 시각 25초 지나도 `scheduled` 그대로.
+- 서버는 확인 뒤 끔(8896 닫힘 확인). 8787은 건드리지 않음.
+- **하지 못한 것**: 이 서버를 가리키는 웹 앱에서 확인 카드로 3분 뒤를 골라 [예약하기]를 누르는 화면 끝까지 확인(브라우저 조작 없음). 앱 쪽은 위젯 시험으로만 확인.
+
+### 최종 측정(`final/`, HEAD `554444b`)
+
+- 서버 vitest 759 통과(40 파일, 기준 660), `tsc --noEmit` exit 0, `npm run eval -- --offline` exit 0(해석 17/19 — 기존의 일부러 넣은 `callAt` 오탐 1·놓침 1, `contactQueries first: 4/4`).
+- kolbi_core `dart test` +351(기준 +320), `dart analyze` 문제 없음. kolbi_ui `flutter test` +95(기준 +95, 표에 행만 더함). 앱 `flutter test` +503(기준 +460). 루트 `flutter analyze` 기준선 정보 1건 그대로(exit 1).
+- 의존(`final/deps-diff.txt`): `app/pubspec.yaml`에 `flutter_contacts: 2.6.0` 한 줄, `pubspec.lock`에 그 항목 하나. 서버 `package.json`·lock 변경 없음.
+- 변경 규모: `44f4e64..554444b` 96 파일, +6079 / -83(문서 포함).
+
+### 계획과 다른 점
+
+1. 첫 문서 커밋에서 spec.md 본문(§5 상태 열·머리말)과 HISTORY를 고침: 오케스트레이터 지시(소유자 결정 기록). 요구사항·인수 기준 본문은 그대로.
+2. `contactQueriesFor`(REQ-011 한 규칙)를 `callService.ts` 대신 `domain/intake.ts`에 둠: 평가(`eval.ts`)가 같은 규칙으로 채점하려고. 규칙은 한 곳.
+3. M3에서 `http/app.test.ts`의 해석 응답 키 목록에 `contactQueries`를 더함(plan §B.3에 없던 행).
+4. 서버 `CreateTaskOptions.callAt`으로 시각을 넘김(design은 본문 필드만 적음). 지문은 zod 본문 전체라 `callAt`이 들어감.
+5. 예약 실행기 로그: 실행기가 정한 결과는 실행기가, 발신 경로에서 난 `schedule_blocked`는 서비스가 `{taskId, event: "blocked", code}`로 남김.
+6. M4 커밋에 앱 파일 셋(`chat_thread.dart`·`chat_cards.dart`·`call_detail_screen.dart`)과 `unit_test.dart` 라벨 표를 넣음: 새 enum 값으로 앱이 컴파일되지 않아 커밋 전 검사가 막기 때문. 상세 화면의 예약 표시·[예약 취소]도 이때 넣음.
+7. kolbi_core에 계획에 없던 것: `withObjectParticleKo`(연락처 한 개 찾은 줄의 을/를), `AutoDialStart.targetKind`, `PlaceSearchStart.scheduleMode`·`callAt`·`forSchedule`, `ContactPickPrompt`·`ChatPromptKind.contactPick`과 그 안내 문구, `maskedForLockScreen`(알림 이름의 숫자 가림). places의 `withObjectParticle`은 그대로 둠(기능 간 import 금지).
+8. 앱 `ChatTaskActions.say`, `isChatTask`(shell), `ScheduledCallAlarms` 위젯을 `app.dart` builder에 끼움(위젯 시험에서도 맞추기가 돌게). 알림 공급자는 design대로 `task_feed.dart`.
+9. AC-014 (c)는 장소 후보 카드가 자동 고르기 없이 열리는 것까지만 위젯 시험으로 봄. 장소를 고른 뒤 예약 모드 카드가 열리는 것은 코드(`place_candidates_card.dart` `_choose`가 `scheduleMode`·`callAt`을 넘김)로만 확인.
+10. AC-017의 "대화에 있으면 그 업무 카드로" 분기는 코드에 있으나(`isChatTask` → 비서 화면) 시험은 대화에 없는 경우(상세로)만 봄. "진행 중 칸 수 1"도 약하게 확인.
+11. 시험 도우미를 고침: `chat_test.dart` `pumpChat(contacts:)`, `shell_support.dart` `pumpShell(overrides:)`, `fakes.dart` `reschedule`·`cancelErrors`, 가짜 알림 스케줄러의 범위 교체. `architecture_test.dart`의 기존 "speech and permission packages" 규칙에 연락처 어댑터 한 파일을 허용.
+12. M6 위젯 시험은 코드 뒤에 씀(RED는 M5 트리에서 돌린 결과로 대신, 위 표).
+13. 서식: 새 파일과 서식 차이가 늘지 않는 고친 파일만 `dart format`. `calls_controller.dart`·`call_detail_screen.dart`·`task_status_card.dart`·kolbi_ui `status_chip.dart`는 서식이 기존 줄을 크게 바꿔 서식 없이 둠.
+14. `task_steps_test.dart`·`history_test.dart`·`live_call_test.dart` 등은 고치지 않아도 통과(plan §B.8 예상보다 적게 바뀜).
+
+### 남은 위험·확인 못 한 것
+
+- iOS·Android 실기기의 연락처 권한·찾기(AC-020 수동). Xcode.app으로 빌드할 때 `permission_handler`가 `Info.plist`를 못 찾으면 연락처 권한이 늘 거부로 읽힐 수 있음(패키지 주석) — CLI 빌드는 자동.
+- 웹 앱으로 처음부터 끝까지 예약(plan §D 화면 부분).
+- 예약 알림의 실제 OS 표시(플랫폼 어댑터의 id 범위 지우기는 가짜로만 확인).
+- 병합 후 소유자 서버에 새 앱을 붙이면 예약이 실제로 걸림(S-1). 필요하면 `SCHEDULER_ENABLED=false`.
+- 커버리지 수치 없음(커버리지 도구 없음, SRV-001과 같음).
+
+## §E.3 Run-phase Audit-Ready Signal
+
+```yaml
+run_status: audit-ready
+run_complete_at: 2026-12-02
+head_sha: 554444b
+commits: [188a38b, 7e533a0, fe6718a, 4d525f8, ca8b366, cac8981, 554444b]
+ac_pass: 25   # AC-014·017 일부 행과 AC-020 기기 확인은 위 "다른 점"·"남은 위험"
+server_tests: 759
+kolbi_core_tests: 351
+kolbi_ui_tests: 95
+app_tests: 503
+analyze_baseline_unchanged: true
+new_dependency: flutter_contacts 2.6.0
+pushed: false
+```
