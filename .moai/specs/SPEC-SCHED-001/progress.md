@@ -189,6 +189,25 @@ spec 0.1.3에 기록(§5 상태 "결정됨", HISTORY 행), 상태 draft → in-p
 - 병합 후 소유자 서버에 새 앱을 붙이면 예약이 실제로 걸림(S-1). 필요하면 `SCHEDULER_ENABLED=false`.
 - 커버리지 수치 없음(커버리지 도구 없음, SRV-001과 같음).
 
+### 오케스트레이터 브라우저 검토 반영(2026-12-02, 커밋 `5ba931d`)
+
+검토 환경은 오케스트레이터의 연습 서버 8797과 웹 8790이다(이 run은 그 포트를 쓰지 않음). 예약 자체(예약 모드 카드, [예약하기], +1시간 바꾸기, 시각에 걸림 `lateMs 7641`)는 문제가 없었고, 아래를 고쳤다. RED 기록은 `.moai/state/verify/SPEC-SCHED-001/red/review-app-wording.txt`(+31 -5), `review-app-sending-line.txt`(1 실패)에 있다.
+
+1. 예약 모드 확인 카드의 번호 칸 안내를 "번호만 알려 주시면 정한 시각에 걸게요."로 바꿨다. 지금 걸기 카드는 "…바로 걸게요." 그대로다.
+2. [예약하기] 뒤의 대화 줄은 이제 "전화를 시작했어요"가 아니라 "{짧은 표시}에 {이름}에게 걸도록 예약했어요"(사람)나 "…{이름}에 걸도록 예약했어요"(장소)다. 저장 템플릿(`Summary.started`)은 바꾸지 않고, 예약일 때만 비서 말(`AssistantSaid`)로 남긴다. 지금 거는 전화는 기존 문장 그대로다. 에/에게는 받침과 상관없는 조사라 기존 을/를·이/가 도우미 대신 대상 종류(`targetKind`)로 고른다.
+3. 같은 경로의 다른 문장도 맞췄다.
+   - 보내는 동안의 카드 상태 줄: 예약은 "{이름} 예약을 보내고 있어요"다. 이전에는 "…전화를 걸고 있어요"였다.
+   - 예약 업무 [취소] 성공: "예약을 취소했어요. 전화는 걸지 않아요"다.
+   - [시간 바꾸기] 성공: "{짧은 표시}에 걸도록 바꿨어요"다.
+   - 남은 것: 확인 카드 머리말 "이렇게 전화할게요"와 명령 안내 "시작하려면 [이대로 시작]을 누르거나 '걸어'라고 말해 주세요"는 예약 모드에서도 그대로다. 예약 모드에는 [이대로 시작] 단추가 없어서 안내와 단추가 다르다. 말 명령 "걸어"는 [지금 걸기]와 같다.
+4. 서버 시험의 시각 의존을 없앴다.
+   - 대상: `scheduler.test.ts`·`http/schedule.test.ts`·`prompts.test.ts`의 새 행.
+   - 바꾼 것: `vi.waitFor`(기본 1초 제한)와 `setTimeout` 대기를 지웠다. 대신 정해진 횟수만큼 이벤트 루프를 돌며(`setImmediate`, 시계 제한 없음) 조건을 본다.
+   - 재시작 시험은 끝날 때 파일 저장소를 닫는다(`finalFlush`). 지운 폴더에 늦게 쓰는 일을 없애기 위해서다.
+   - 결과: 서버 시험을 5번 연속 돌려 모두 759 통과(`review-fix/server-run1..5.txt`). 앱 `flutter test`를 함께 돌리며 4번 더 돌려도 모두 759 통과(`server-load-run1..4.txt`).
+   - 실패한 1건은 다시 일으키지 못해 원인을 확정하지 못했다. 후보는 SCHED-001 전부터 있던 실제 시계 단언이다: `places/placeSearch.test.ts:134`·`places/kakaoLocalPlaceSearch.test.ts:175`(< 100ms), `services/callService.test.ts:425`·`providers/kat/katProvider.test.ts:170`(< 550ms, `waitFor` 500ms), `http/srvIntake.test.ts:372`(< 4000ms). 부하 중에 이 한도를 넘을 수 있다. 이 SPEC 범위 밖이라 고치지 않았다.
+5. 확인(`review-fix/`): 앱 +509, kolbi_core +351, `dart analyze` 문제 없음, 서버 `tsc --noEmit` exit 0, 루트 `flutter analyze` 기준선 info 1건 그대로.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 ```yaml
