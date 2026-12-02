@@ -10,6 +10,9 @@
 - `TabScaffold`는 `Scaffold`가 아닌 `Material` + `Column`이고, 위 칸에 실제 높이를 `MediaQuery`로 넘긴다(`:107-127`). 승인 자리 높이 규칙이 이 높이를 쓴다.
 - 라우터: `StatefulShellRoute` 네 가지, 첫 가지에 `/`(오늘)·`/calls/new`·`/plan`(`app/lib/shell/app_router.dart:35-61`), 비서는 셸 밖 `/assistant`와 아래 `plan`·`places`·`dial`(넘김)·`settings`·`new`(`:117-169`).
 - 승인 알림 띠(`app/lib/features/calls/presentation/approval_listener.dart`): "비서가 맨 위"를 `router.state.uri.path == assistantLocation(router)`로 판정한다(`_assistantOnTop` `:45`, 대화 승인 건너뛰기 `:75`). 띠는 12초·`SnackBarBehavior.floating`·`HapticFeedback.heavyImpact`(`:84-89`). `openAssistantForApproval`은 `startsWith('$assistant/')`로 "비서 아래 경로"를 가른다(`navigation.dart:59-77`). 대화를 `/`로 옮기면 두 판정이 모두 근거를 잃으므로 셸 판정 `isChatOnTop`으로 바꾼다(감사 1회차 M1, design §2).
+- 하단 시트(감사 2회차 M1′, `grep -rn "showModalBottomSheet" app/lib`): 17곳, 그중 `useRootNavigator: true`는 3곳(`routine_sheet.dart`, `routine_detail_screen.dart`, `notification_consent_sheet.dart`)뿐이고 14곳은 부른 화면의 가지 Navigator에 뜬다. 대화 상자 5곳(`showDialog`)은 Flutter 기본값으로 루트에 뜬다(이 판의 기본값은 run 첫 확인). 대화 화면은 지금 셸 밖(루트)이라 `chat_menus.dart`의 시트 여섯이 전체 화면 위에 떴지만, 대화 칸이 셸 안으로 들어오면 떠 있는 알약과 처음 겹친다. 그래서 모든 하단 시트를 루트로 연다(design §3).
+- 대화 기록은 동기로 읽힌다(`app/lib/features/assistant/conversation.dart:64-69`). 꺼진 앱 알림에서 기다릴 것은 업무 목록과 대화 칸 스크롤러뿐이다.
+- 대화 보존 기간 기본값은 30일(`ChatRetention.days30`, `packages/kolbi_core/lib/src/chat/chat_retention.dart:11`, 모르는 값도 30일 `:24`).
 - 이동 함수는 `navigation.dart`에만: `openTask`(`:20-28`), `openTab`(`:40-47`), `openAssistant`(`:51-56`), `openAssistantForApproval`(`:60-80`), `closeAssistant`(`:84-90`), 비서 아래 경로 넷(`:96-111`).
 
 ### R1.2 오늘 화면

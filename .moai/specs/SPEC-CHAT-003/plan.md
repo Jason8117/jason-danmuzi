@@ -33,6 +33,7 @@
 1. 기준선: 앱 `flutter test`, `kolbi_core` `dart test`, `kolbi_ui` `flutter test`, 서버 `npx vitest run`, 루트 `flutter analyze`. INTG-001 sync 측정(앱 +603, kolbi_core +412, kolbi_ui +95, 서버 801, analyze 기준선 info 1건 `app/test/support/fakes.dart:67:5`)과 같은지 이 트리에서 다시 잰다.
 2. go_router 18에서 `StatefulShellRoute` 가지 안에 대화 칸과 그 아래 경로(`/plan`·`/places`·`/calls/new`·`/chat/settings`)를 둘 때 옛 `/assistant/...` 넘김이 `extra`를 잃는지. 잃으면 채울 문장(`fill`)과 계획 초안은 셸 provider(`pendingChatFillProvider`)로 넘긴다(design §2).
 3. 탭 막대를 셸 바탕 위에 띄울 때(`Stack`) 기존 `TabScaffold`의 높이 계산(`tab_scaffold.dart:113-127`)과 "지금 할 일" 자리 85% 상한이 그대로 맞는지 360×640·키보드 열림에서.
+4. 하단 시트를 루트 Navigator로 띄웠을 때(REQ-001 (g)) 시트 안에서 셸 provider와 `context`를 쓰는 곳이 깨지지 않는지: 14곳 시트 각각의 빌더가 `ScaffoldMessenger.of(context)`·`TabScrollScope`·`GoRouter.of(context)`·가지 전용 `InheritedWidget`을 쓰는지 grep하고, 쓰면 루트 `scaffoldMessengerKey`·`routerProvider`로 바꿀지 결과를 progress에 적는다. Riverpod provider는 앱 전체 `ProviderScope` 아래라 그대로 읽힌다고 본다(확인 대상). `showDialog`·`showDatePicker`·`showTimePicker`의 `useRootNavigator` 기본값이 이 Flutter 판에서 참인지도 소스로 확인한다.
 
 ## §B 파일 목록
 
@@ -46,13 +47,14 @@
 | `packages/kolbi_core/test/follow_up_chips_test.dart` | 칩 표 시험(서버 제안, 구조 대체, 조건) |
 | `packages/kolbi_core/test/chat_rules_frozen_test.dart` | 낱말 집합 셋의 지금 모양 고정(REQ-023) |
 
-### §B.2 kolbi_core — 고치는 파일 (4)
+### §B.2 kolbi_core — 고치는 파일 (6)
 
 | 파일 | 바꿈 |
 |---|---|
 | `packages/kolbi_core/lib/src/models/call_models.dart` | `CallOutcome.nextActions`(`NextAction`: `kind`(모르는 값은 버림)·`label`·`followUp`·`reminderTitle`·`reminderSchedule`), `:238-279` 근처 |
 | `packages/kolbi_core/lib/src/chat/chat_entries.dart` | `ChatRoutine`(종류 `routine`, `routineId`·`title`), `SummaryKind.calendarAdded`, `fromJson` 분기(`:53` 근처) |
 | `packages/kolbi_core/lib/src/follow_up.dart` | `buildShareText`에 업체 상대 번호 줄, 전화번호 꼴 가림(상대 번호 남김), 카드 번호 가림(design §6.4, OD-11). 상세 화면 [공유]도 함께 바뀜. 기존 `app/test/follow_up_test.dart`의 공유 글 단언 중 번호 줄이 더해지는 업체 상대 예시는 §B.7 |
+| `packages/kolbi_core/lib/src/chat/chat_retention.dart`, `packages/kolbi_core/lib/src/approval_comment.dart` | 같은 꼴의 `_phonePiece`(`:47`)·`_phoneToken`(`:43`)을 한 함수 `isPhoneToken`으로 모아 공유 글 가림과 함께 씀(감사 2회차 N1). 두 곳의 동작은 그대로(기존 시험이 지킴) |
 | `packages/kolbi_core/lib/kolbi_core.dart` | 새 파일 내보내기 |
 
 ### §B.3 서버 — 새 파일 (소스 2, 시험 1)
@@ -99,8 +101,10 @@
 |---|---|
 | `app/lib/shell/app_router.dart` | 첫 가지 `/`를 대화 칸으로, `/places`·`/chat/settings` 더함, `/assistant`와 아래 경로를 넘김으로(`:35-61`, `:117-169`) |
 | `app/lib/shell/routes.dart` | `AppTab.chat`(`today` 대신), 새 경로 이름(`:36-45`) |
-| `app/lib/shell/navigation.dart` | 새 `isChatOnTop(router)`(고른 가지 = 대화, 그 가지에 쌓인 화면 없음, 감사 M1). `openAssistant`는 대화 칸을 고른 뒤 대화 칸 가지만 닫음(OD-12). `openAssistantForApproval`은 세 분기(대화 칸이 맨 위 → 그대로, 대화 칸 위에 쌓임 → 닫음, 다른 칸 → 대화 칸 고름)를 `isChatOnTop`과 가지 판정으로(`:59-77`의 `startsWith('$assistant/')` 대신). `closeAssistant` 없앰. 비서 아래 경로 넷의 경로 이름(`:93-108`). `openSettings`(`:110-114`)도 `startsWith(namedLocation(assistant))`로 "비서 위"를 가르므로 "고른 가지 = 대화"로 바꿈(대화 칸 위면 `/chat/settings`, 아니면 `/settings`) |
-| `app/lib/shell/tab_scaffold.dart` | 떠 있는 알약 네 칸(`Stack`, 알약은 마지막 자식), 비서 단추 없앰, 알약 높이 + 안전 영역을 모든 칸의 `MediaQuery.padding.bottom`으로(지금 `removePadding(removeBottom: true)` 대신, 감사 S2), 넓은 화면 가운데 480, 키보드 때 숨김, 대화 칸 다시 누르면 맨 아래, 대화 칸 점, 대화 칸일 때 짙은 테마(`:61-363`) |
+| `app/lib/shell/navigation.dart` | 새 `isChatOnTop(router)` = 셸의 고른 가지가 대화 그리고 `router.state.uri.path == '/'`(`router.canPop()` 쓰지 않음, 시트는 세지 않음, 감사 1회차 M1·2회차 S1). `openAssistant`는 `goBranch(chatIndex, initialLocation: true)`로 대화 가지만 첫 화면으로(`router.pop()` 되풀이 없음, 셸이 없으면 `router.go('/')`, OD-12, 감사 2회차 S2). `openAssistantForApproval`은 `isChatOnTop`이면 그대로, 아니면 같은 `goBranch`(`:59-77`의 `startsWith('$assistant/')` 대신). `closeAssistant` 없앰. 비서 아래 경로 넷의 경로 이름(`:93-108`). `openSettings`(`:110-114`)도 `startsWith(namedLocation(assistant))`로 "비서 위"를 가르므로 "고른 가지 = 대화"로 바꿈(대화 칸 위면 `/chat/settings`, 아니면 `/settings`) |
+| `app/lib/shell/tab_scaffold.dart` | 떠 있는 알약 네 칸(`Stack`, 알약은 마지막 자식), 비서 단추 없앰, 알약이 보이는 동안만 알약 높이 + 안전 영역을 모든 칸의 `MediaQuery.padding.bottom`으로(키보드로 숨은 동안은 기기 값, 감사 2회차 S3)(지금 `removePadding(removeBottom: true)` 대신, 감사 S2), 넓은 화면 가운데 480, 키보드 때 숨김, 대화 칸 다시 누르면 맨 아래, 대화 칸 점, 대화 칸일 때 짙은 테마(`:61-363`) |
+| 하단 시트 14곳(감사 2회차 M1′, REQ-001 (g)) | `useRootNavigator: true`를 더함: `app/lib/features/assistant/chat_menus.dart:23`·`:49`·`:76`·`:130`·`:182`·`:211`, `app/lib/features/assistant/contacts/contacts_consent_sheet.dart:9`, `app/lib/features/calls/presentation/chat/schedule_time_sheet.dart:13`, `app/lib/features/places/place_detail_sheet.dart:29`, `app/lib/features/connections/connection_detail_sheet.dart:21`, `app/lib/features/connections/calendar_consent_sheet.dart:11`, `app/lib/core/widgets/trust_notice.dart:29`, `app/lib/shell/connections.dart:579`·`:742`. 이미 루트인 3곳(`routine_sheet.dart:37`, `routine_detail_screen.dart:115`, `notification_consent_sheet.dart:88`)과 대화 상자 5곳(`chat_delete_dialog.dart:13`, `call_detail_screen.dart:96`·`:112`, `task_status_card.dart:346`, `connection_detail_sheet.dart:92`, 기본값이 루트)은 그대로. 이 SPEC이 새로 만드는 시트도 같은 규칙 |
+| `app/test/architecture_test.dart` | 구조 시험 하나 더함: 모든 `showModalBottomSheet(` 호출에 `useRootNavigator: true`, 대화 상자 호출에 `useRootNavigator: false` 없음(AC-001 (g)) |
 | `app/lib/shell/chat_cards.dart` | 등록부에 결과 블록 콜백·알림 양식 카드·알림 카드(`:221-256`) |
 | `app/lib/shell/routine_feed.dart` | 예약 통화 알림 탭이 `showTaskInChat`(`:93-96`) |
 | `app/lib/features/assistant/assistant_screen.dart` | 칸 방식(닫기 없음, 위 막대의 연습 서버 알약, 연결 끊김 줄), 빈 모습에 `chat_welcome`, 고정 띠 자리, 알림 부탁이 양식 카드로(`:628-634`), `_taskActions`에 후속 콜백(`:311-319`) |
@@ -145,6 +149,8 @@
 6. M6: 양식 칸 뽑기 전후로 `routines_test.dart` 그대로 통과 → 양식 카드 시험 → 알림 카드 시험 → [알림 만들기] 칩 시험 → 접근성·대비 시험 → 개인 정보 시험(저장된 JSON에 결과 글 없음).
 
 ## §D 검증 명령과 완료 확인
+
+progress의 AC 결과표는 AC 행 단위(AC-001 (a)~(g), AC-002의 띠 행 등 기호·행 번호)로 적는다. REQ-002(M3 경로 + M4 띠·[답하기])·REQ-009(M4)·REQ-016(M1 공유 글 + M5 칩)처럼 여러 마일스톤에 걸친 AC는 마일스톤마다 통과한 행과 남은 행을 나눠 적는다(감사 2회차 N3).
 
 ```bash
 cd /Users/jason/Documents/Jason-Danmuzi/wt-chat-003

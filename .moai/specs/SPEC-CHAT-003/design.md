@@ -33,9 +33,9 @@
 | `/me`, `/settings`, `/connections` | 3(내 정보) | 지금 그대로 | |
 | `/calls/:id/live` | 셸 밖 | 지금 그대로 | |
 
-- `isChatOnTop(router)`(새, `navigation.dart`): 고른 가지가 대화이고 그 가지에 쌓인 화면이 없으면 참. 경로 문자열(`/assistant`, `/`)을 비교하지 않는다. 쓰는 곳: 승인 알림 띠(`approval_listener.dart:45` `_assistantOnTop`, `:75`의 건너뛰기 판정), `openAssistantForApproval`, 새 결과 점(§5.4). 같은 경로 접두 판정을 쓰는 `openSettings`(`navigation.dart:110-114`)는 "고른 가지 = 대화"로 바꾼다. `assistantLocation`(`navigation.dart:131-132`)은 이 판정에 쓰지 않으며, 옛 주소 넘김 시험에서만 남는다.
-- `openAssistant(router, {text, fill})`(OD-12 (A)): 대화 칸을 고른 뒤 대화 칸 가지에 쌓인 화면만 닫는다(상한 32, `openTask`와 같은 방식). 다른 가지에 쌓인 화면(업무 상세 등)은 그대로 둔다. 그다음 `fill`·`text`를 `pendingChatFillProvider`에 넣는다. 대화 칸은 그 값을 한 번 읽고 비운다. 옛 주소 넘김이 `extra`를 잃어도 같은 길이라 동작이 같다(plan §A.3-2).
-- `openAssistantForApproval`: `isChatOnTop`이 참이면 아무것도 하지 않고(지금 `:62`의 "비서가 맨 위" 분기), 대화 칸 가지에 화면이 쌓여 있으면 그것들을 닫고(지금 `:63-72`의 "비서 아래 경로에서 되돌아감" 분기), 다른 칸이면 대화 칸을 고른다. 초점 승인 장치는 그대로. 셋째 분기에서 다른 가지의 쌓인 화면은 닫지 않는다(OD-12 (A)).
+- `isChatOnTop(router)`(새, `navigation.dart`): 셸에 등록된 고른 가지(`_shells[router].currentIndex`)가 대화이고 `router.state.uri.path == '/'`이면 참. 경로 하나와 같은지만 보며 접두(`startsWith`)로 가르지 않는다. `router.canPop()`은 쓰지 않는다(`GoRouterDelegate.canPop`은 하단 시트·대화 상자 같은 팝업 경로도 세므로 대화 칸에서 메뉴 시트만 열어도 거짓이 되어 자리의 승인과 같은 띠·진동이 뜨고, 시트가 열리고 닫히는 것은 `routerDelegate` 변화 신호를 내지 않아 재확인도 어긋남). 하단 시트·대화 상자는 따지지 않는다(시트가 열려도 대화 칸이 보이는 것으로 봄, 지금 `/assistant` 판정과 같은 동작). `/`는 대화 가지 첫 화면에만 쓰이므로 대화 칸 위에 쌓인 `/plan`·`/places`·`/calls/new`·`/chat/settings`와 셸 밖 `/calls/:id/live`를 정확히 가른다. 셸이 아직 등록되지 않았으면(시작 직후) 위치 비교만 한다. 쓰는 곳: 승인 알림 띠(`approval_listener.dart:45` `_assistantOnTop`, `:75`의 건너뛰기 판정), `openAssistantForApproval`, 새 결과 점(§5.4). 재확인은 지금처럼 `routerDelegate` 변화에 걸고(`approval_listener.dart:36`), 가지 바꾸기도 위치가 바뀌므로 같은 신호로 온다. 같은 경로 접두 판정을 쓰는 `openSettings`(`navigation.dart:110-114`)는 "고른 가지 = 대화"로 바꾼다. `assistantLocation`(`navigation.dart:131-132`)은 이 판정에 쓰지 않으며, 옛 주소 넘김 시험에서만 남는다.
+- `openAssistant(router, {text, fill})`(OD-12 (A)): 셸 `goBranch(chatIndex, initialLocation: true)`(지금 `tab_scaffold.dart:91`에서 쓰는 방식)로 대화 가지만 첫 화면 `/`로 되돌리며 고른다. 다른 가지의 쌓인 화면(업무 상세 등)은 건드리지 않는다. `router.pop()`을 되풀이하지 않는다: `goBranch`는 다음 프레임에 위치를 바꾸므로 같은 함수 안의 `pop`은 아직 바뀌지 않은 현재 가지(예: 업무 상세)나 루트의 시트를 닫아 OD-12와 반대가 된다(`go_router` `delegate.dart:100-107`, `route.dart:1599-1607`). 셸이 아직 등록되지 않았으면(앱 시작 직후) `router.go('/')`로 대신한다. 루트 Navigator에 떠 있는 시트·대화 상자는 닫지 않는다(루트에서 열렸으므로 사용자가 닫음, 알림·[답하기] 경로는 시트가 없는 상태에서 오는 것이 보통). 그다음 `fill`·`text`를 `pendingChatFillProvider`에 넣는다. 대화 칸은 그 값을 한 번 읽고 비운다. 옛 주소 넘김이 `extra`를 잃어도 같은 길이라 동작이 같다(plan §A.3-2).
+- `openAssistantForApproval`: `isChatOnTop`이 참이면 아무것도 하지 않고(지금 `:62`의 "비서가 맨 위" 분기), 그 밖에는 `openAssistant`와 같이 `goBranch(chatIndex, initialLocation: true)`로 대화 가지를 첫 화면으로 되돌린다(대화 칸 위의 계획 카드가 닫히는 것이 지금 `:63-72`의 "비서 아래 경로에서 되돌아감"에 해당). 초점 승인 장치는 그대로. 다른 가지의 쌓인 화면은 닫지 않는다(OD-12 (A)).
 - `closeAssistant`: 쓰는 곳이 대화 칸의 닫기뿐이므로 없앤다(계획 카드 등은 `pop`).
 - 탭 이동 규칙은 지금처럼 `navigation.dart`에만 있다(SHELL-001 AC-018).
 
@@ -52,8 +52,13 @@
 - 대화 칸이 골라져 있으면 `KolbiTheme.immersive()`의 색으로, 아니면 앱 테마로 그린다.
 - 키보드가 올라오면(`MediaQuery.viewInsetsOf(context).bottom > 0`) 그리지 않는다. 입력 막대가 키보드 바로 위에 붙는다.
 - 탭 다시 누르기: 대화 칸은 맨 아래로(대화의 "최근"은 아래), 다른 칸은 지금처럼 첫 화면·맨 위로.
-- 배치: 지금 `TabScaffold`는 `Column` 안 `Expanded`라서 위 칸에 탭 막대를 뺀 높이를 넘긴다(`tab_scaffold.dart:107-127`). 알약을 내용 위에 띄우면(`Stack`) 그 높이는 화면 전체가 되므로, 셸이 알약 높이 + 아래 안전 영역을 모든 칸의 `MediaQuery.padding.bottom`으로 넘긴다(지금의 `removePadding(removeBottom: true)` 대신). 각 칸의 목록은 그 여백만큼 아래에 빈자리를 두어 마지막 줄·아래 단추가 가리지 않는다(`ListView`·`SafeArea`가 이미 `padding.bottom`을 쓰는 곳은 바꿀 것이 없고, 쓰지 않는 곳은 plan §B.6에 적음). "지금 할 일" 자리 85% 상한(`chat_thread.dart:335`)은 `height − padding.bottom`으로 잰다.
+- 배치: 지금 `TabScaffold`는 `Column` 안 `Expanded`라서 위 칸에 탭 막대를 뺀 높이를 넘긴다(`tab_scaffold.dart:107-127`). 알약을 내용 위에 띄우면(`Stack`) 그 높이는 화면 전체가 되므로, 알약이 보이는 동안 셸이 알약 높이 + 아래 안전 영역을 모든 칸의 `MediaQuery.padding.bottom`으로 넘기고, 키보드로 알약이 숨은 동안에는 기기 값 그대로 넘긴다(키보드 위에 알약 높이만큼 빈칸이 생기거나 자리 상한이 필요 없이 줄지 않게)(지금의 `removePadding(removeBottom: true)` 대신). 각 칸의 목록은 그 여백만큼 아래에 빈자리를 두어 마지막 줄·아래 단추가 가리지 않는다(`ListView`·`SafeArea`가 이미 `padding.bottom`을 쓰는 곳은 바꿀 것이 없고, 쓰지 않는 곳은 plan §B.6에 적음). "지금 할 일" 자리 85% 상한(`chat_thread.dart:335`)은 `height − padding.bottom`으로 잰다.
 - 스낵바: 셸 바탕의 `ScaffoldMessenger`가 띄우는 스낵바(승인 알림 띠 포함, `SnackBarBehavior.floating`)는 각 칸 `Scaffold`의 아래 여백 위에 뜨므로 알약 위에 놓인다. 키보드가 올라와 알약이 숨으면 키보드 위에 뜬다.
+- 하단 시트·대화 상자(REQ-001 (g), 감사 2회차 M1′): 알약을 셸 `Stack`의 마지막 자식으로 두면 가지 Navigator에 뜬 시트와 그 막이 알약 밑에 깔려 시트 아래 단추가 가리고, 시트가 열린 채 알약을 눌러 칸을 바꿀 수 있다(시트는 숨은 가지에 남음). `showModalBottomSheet`의 `useSafeArea` 기본값이 거짓이라 넘긴 여백도 시트 몸통에 적용되지 않는다. 그래서 **모든 하단 시트를 루트 Navigator로 연다**(`useRootNavigator: true`). 루트 Navigator의 오버레이는 셸(`StatefulShellRoute` 화면, 알약 포함) 위에 있으므로 시트와 막이 알약을 덮고, 시트가 열린 동안 알약은 눌리지 않는다. 대화 상자는 `showDialog`·`showDatePicker`·`showTimePicker`의 기본값이 이미 루트(`useRootNavigator = true`)이므로 그대로 두되 `false`로 바꾸지 않는다.
+  - 지금 앱의 하단 시트 17곳 가운데 루트로 여는 곳은 3곳(`routine_sheet.dart:37-40`, `routine_detail_screen.dart:115-117`, `notification_consent_sheet.dart:88-90`)이고, 가지 Navigator로 뜨는 14곳을 고친다: `chat_menus.dart:23`·`:49`·`:76`·`:130`·`:182`·`:211`, `contacts_consent_sheet.dart:9`, `schedule_time_sheet.dart:13`, `place_detail_sheet.dart:29`, `connection_detail_sheet.dart:21`, `calendar_consent_sheet.dart:11`, `trust_notice.dart:29`, `connections.dart:579`·`:742`. 이 SPEC이 새로 만드는 시트(띠 목록 시트, 캘린더 없음 시트)도 같은 규칙이다.
+  - 구조 시험(`app/test/architecture_test.dart`에 더함): `app/lib` 아래에서 `showModalBottomSheet(`를 부르는 모든 곳의 인자에 `useRootNavigator: true`가 있고, `showDialog(` 등에 `useRootNavigator: false`가 없음을 파일 글로 검사한다.
+  - 루트로 띄운 시트의 `context`는 루트 Navigator 아래라 가지 안의 `ScaffoldMessenger`·`InheritedWidget`(예: `TabScrollScope`)을 찾지 못한다. Riverpod provider는 앱 전체 `ProviderScope` 아래라 그대로 읽힌다. 시트 안에서 부른 화면의 `context`로 스낵바·이동을 하는 곳이 있는지 run 첫 확인(plan §A.3-4)에서 본다. 앱의 스낵바는 대부분 `scaffoldMessengerKey`(루트)를 쓴다.
+  - 고르지 않은 대안: (가) 가지 Navigator에 `NavigatorObserver`를 달아 팝업 경로가 떠 있는 동안 알약을 숨김. 고칠 곳이 셸 하나지만 시트가 알약 자리까지 내려오지 않아 위치가 칸마다 다르고, 관찰자를 가지마다 달아야 함. (다) 알약을 각 칸 `Scaffold`의 `bottomNavigationBar`처럼 Navigator 아래층에 두고 투명 배경·여백으로 떠 보이게 함. 시트 위치 문제가 지금처럼 생기지 않지만, 칸마다 알약을 다시 그려 칸을 바꿀 때 알약이 함께 움직이고 대화 칸의 "지금 할 일" 자리·입력 막대 배치를 다시 짜야 함.
 - 넓은 화면: 600 폭 이상이면 알약은 가로 가운데에 최대 480 폭으로 놓인다(내용 폭 `ResponsiveBody`와 같은 기준).
 - 읽기 순서: 셸 `Stack`에서 알약을 마지막 자식으로 두어 화면 읽기 프로그램이 내용 다음에 탭 막대를 읽는다.
 
@@ -210,14 +215,14 @@ ChatThread(unseenTaskIds: chatUnseenResults)
 |---|---|---|
 | 앱 시작·다시 켬 | 대화 | 맨 아래, 대화 승인이 있으면 자리에 |
 | 예약 통화 알림 탭 | 대화 | `showTaskInChat(X)`: 승인 대기 → 초점 승인, 기록에 X → 스크롤·강조 1.2초, 없음 → 업무 상세 |
-| 앱이 꺼진 상태의 알림 탭(`startReminderTaps` 첫 값) | 대화 | 업무 목록(`callsControllerProvider`)과 대화 기록(CHAT-004 불러오기)을 `reminderListWait`(2초)까지 기다린 뒤 위 줄 규칙. 스크롤은 셸 provider `pendingChatScrollProvider`에 업무 ID로 넣고, 대화 칸이 그려진 뒤(`ChatScroller`가 붙은 뒤) 한 번 실행하고 비움. 2초 안에 준비되지 않으면 업무 상세 |
+| 앱이 꺼진 상태의 알림 탭(`startReminderTaps` 첫 값) | 대화 | 대화 기록은 동기로 읽힌다(`conversation.dart:64-69`). 기록에 X 항목이 있으면 업무 목록을 기다리지 않고 셸 provider `pendingChatScrollProvider`에 X를 넣는다(대화 칸이 그려진 뒤 `ChatScroller`가 붙으면 한 번 실행하고 비움). 업무 목록은 "X가 승인 대기인가"를 가르는 데만 `reminderListWait`(2초)까지 기다려, 승인 대기면 초점 승인으로 바꾼다. 기록에 항목이 없으면 목록을 2초까지 기다려 승인 대기면 초점 승인, 아니면(시간 초과 포함) 업무 상세 |
 | 승인 알림 띠 [답하기] | 대화 | 초점 승인(CHAT-002) |
 | 반복 알림 탭 | 지금 그대로 | 정한 곳 열기, 못 열면 반복 상세 |
 | 띠 누르기 | 대화 | §4.3 |
 
 ### 5.6 긴 대화의 비용
 
-각 업무 카드는 `taskProvider(taskId)`를 지켜본다(지금 CHAT-005와 같음). 카드는 화면에 그려진 것만 만들어지고(목록이 지연 생성), 대화 기록은 보존 기간(기본 30일, 최대 "지울 때까지")으로 줄어든다. 이 SPEC은 카드마다 지켜보는 것을 더하지 않는다(결과 블록·칩은 같은 `taskProvider` 값을 읽음). 알림 카드는 `routinesControllerProvider` 하나를 함께 읽는다.
+각 업무 카드는 `taskProvider(taskId)`를 지켜본다(지금 CHAT-005와 같음). 카드는 화면에 그려진 것만 만들어지고(목록이 지연 생성), 대화 기록은 보존 기간(기본 30일 `ChatRetention.days30`, `packages/kolbi_core/lib/src/chat/chat_retention.dart:11`·`:24`, 선택지 7·30·90일·지울 때까지)으로 줄어든다. 이 SPEC은 카드마다 지켜보는 것을 더하지 않는다(결과 블록·칩은 같은 `taskProvider` 값을 읽음). 알림 카드는 `routinesControllerProvider` 하나를 함께 읽는다.
 
 ## 6. 서버: `nextActions`
 
@@ -264,8 +269,8 @@ ChatThread(unseenTaskIds: chatUnseenResults)
 `buildShareText(task)`(`packages/kolbi_core/lib/src/follow_up.dart:20-42`)를 고친다. 상세 화면 [공유]와 대화 [결과 공유]가 같은 함수를 쓰므로 둘 다 바뀐다.
 
 1. 지금처럼 줄을 모은다(결과 표지·상대·시각·요약·알아낸 내용·해야 할 일).
-2. 상대가 업체(`targetKind`가 `person`이 아님)이면 상대 줄 다음에 "전화 {phoneNumber}" 한 줄.
-3. 글 전체에 전화번호 꼴 가림: 업체면 상대 번호(숫자만 비교)와 같은 것은 남기고 나머지를 "[전화번호]"로, 사람이면 모두 가림. 꼴은 서버 `maskPhoneNumbers`(`server/src/domain/intake.ts:31`)와 같은 규칙을 kolbi_core에 둔다(개인 정보 관문, 12 §1.2).
+2. `targetKind == business`일 때만 상대 줄 다음에 "전화 {phoneNumber}" 한 줄. `person`·값 없음(`call_models.dart`의 `TargetKind?`)·`unknown`(`intake_models.dart:26-29`)이면 번호 줄 없음.
+3. 글 전체에 전화번호 꼴 가림: `business`면 상대 번호(숫자만 비교)와 같은 것은 남기고 나머지를 "[전화번호]"로, 그 밖에는 모두 가림. 꼴은 새로 만들지 않고 kolbi_core에 이미 있는 같은 꼴 둘(`chat_retention.dart:47` `_phonePiece`, `approval_comment.dart:43` `_phoneToken`, 둘 다 `^0\d{1,2}-\d{3,4}-\d{4}$`)을 한 함수 `isPhoneToken`으로 모아 셋이 함께 쓴다(기존 두 곳의 동작은 그대로). 이 꼴은 하이픈 있는 번호만 잡으므로 하이픈 없는 번호는 남는 위험으로 둔다(서버가 모델 입력의 전화번호를 가리므로 요약·알아낸 내용에 남는 일은 드묾).
 4. 글 전체에 `maskCardNumbersForDisplay`(`packages/kolbi_core/lib/src/chat/chat_retention.dart:56`). 3 다음에 하므로 전화번호 꼴은 이미 처리되어 있다(이 함수는 전화번호 꼴 조각을 가리지 않음).
 
 ## 7. 저장

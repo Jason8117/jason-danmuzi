@@ -4,8 +4,8 @@
 
 ```yaml
 plan_status: audit-ready
-plan_audit: review-1 FAIL 0.80 (must-fix M1·M2, should S1~S9, nice N1~N8) → 0.1.1 전부 반영, review-2 전
-spec_version: "0.1.1"
+plan_audit: review-1 FAIL 0.80 → 0.1.1 전부 반영; review-2 FAIL 0.85 (must-pass M1′ 하나, should S1~S4, nice N1~N5) → 0.1.2 전부 반영, review-3(마지막) 전
+spec_version: "0.1.2"
 plan_complete_at: 2026-12-03
 base_sha: 664015d   # main, Merge pull request #14 (INTG-001 completed)
 branch: feat/SPEC-CHAT-003
@@ -17,12 +17,12 @@ ac_count: 25    # AC 번호 = REQ 번호. 연습 서버·웹 검토는 plan §D 
 milestones: 6   # M1 kolbi_core 순수 계산, M2 서버 nextActions, M3 대화를 첫 칸으로, M4 고정 띠·도착 위치, M5 결과·후속, M6 알림 카드·회귀·문서
 planned_files:
   kolbi_core_new: 5       # 소스 2 + 시험 3
-  kolbi_core_changed: 4   # follow_up.dart(공유 글 가림) 더함
+  kolbi_core_changed: 6   # follow_up.dart(공유 글 가림), chat_retention.dart·approval_comment.dart(번호 꼴 함수 하나로) 더함
   server_new: 3           # 소스 2(routines/schedule.ts 더함) + 시험 1
   server_changed: 8       # callService.ts·http/schemas.ts 더함, 시험 포함
   app_new: 10             # 소스 6 + 시험 4
-  app_changed: 21         # 예상, plan §B.6 (approval_listener·calendar_add_sheet·다른 칸 여백 더함, home_screen.dart 지움 포함)
-  app_tests_changed: 17   # 예상, plan §B.7 (경로 단언 38곳·11파일, follow_up_test 더함)
+  app_changed: 28         # 예상, plan §B.6 (0.1.1의 21 + 하단 시트를 루트로 여는 새 파일 7(14곳, connections.dart는 이미 셈), home_screen.dart 지움 포함). 시험 architecture_test.dart는 app_tests_changed에
+  app_tests_changed: 18   # 예상, plan §B.7 (경로 단언 38곳·11파일, follow_up_test, architecture_test 더함)
 scope_split: 한 SPEC 권장(OD-10 (A)). 나누면 M3·M4 / M5·M6+M2 사이
 server_change: additive (요약 결과 nextActions, features next_actions)
 new_dependency: none
@@ -47,3 +47,11 @@ committed: true
 - 지적별 반영 위치는 spec HISTORY 0.1.1 행.
 - 처리하지 않은 것: 없음. N1(한 REQ에 동작 여럿)은 REQ를 나누지 않고 REQ-001에 (a)~(f) 기호를 달아 AC 행과 짝지었다(상한 25 때문).
 - 확인하지 못한 것: `SemanticsService` 공손한 알림을 위젯 시험에서 기록하는 방법(AC-006, Flutter 판에 따름), go_router 넘김의 `extra` 보존, 알약 배치 실측, 시험 기준선(모두 run 첫 확인).
+
+## 감사 2회차 반영(0.1.2, 2026-12-03)
+
+- 입력: `.moai/reports/plan-audit/SPEC-CHAT-003-audit-2.md`(FAIL 0.85, must-pass M1′ 하나).
+- 확인한 것(이 작업 트리에서 grep): `showModalBottomSheet` 17곳(루트 3, 가지 14)의 파일·줄, 대화 상자 5곳, `showDatePicker`·`showTimePicker` 각 1곳(`schedule_time_sheet.dart:50`·`:68`, `routine_sheet.dart:18`), `_phonePiece`(`chat_retention.dart:47`)와 `_phoneToken`(`approval_comment.dart:43`)이 같은 꼴, `TargetKind`의 `business`·`person`·`unknown`(`intake_models.dart:26-29`), 보존 기간 기본값 `days30`(`chat_retention.dart:11`·`:24`).
+- REQ·AC 수: 25·25 그대로(REQ-001 (c)·(d)·(g), REQ-002, REQ-009, REQ-016, REQ-019, REQ-023에 합침). OD 12 그대로, OD-1(대가에 시트 14곳)·OD-11(업체 판정 `business`만, 하이픈 없는 번호의 남는 위험) 문구만 바뀜.
+- 지적별 반영 위치: spec HISTORY 0.1.2 행. 처리하지 않은 것 없음.
+- 확인하지 못한 것: 루트로 띄운 시트 안의 `context`·셸 provider 사용(plan §A.3-4, run 첫 확인), `showDialog` 기본값의 이 Flutter 판 소스 확인, `goBranch` 직후 동작의 실행 확인.
