@@ -54,6 +54,7 @@ class PlanDraft {
     this.phoneSource,
     this.numberBlocked = false,
     this.source = IntakeSource.heuristic,
+    this.targetKind,
   });
 
   /// REQ-022: what an older server (404 on /v1/intake) gets — the request text as the goal and nothing else.
@@ -68,6 +69,7 @@ class PlanDraft {
     context: task.context,
     language: task.language,
     phoneSource: PhoneSource.previousCall,
+    targetKind: task.targetKind,
   );
 
   final String? targetName;
@@ -83,6 +85,10 @@ class PlanDraft {
   /// The request held only an emergency or special-service number.
   final bool numberBlocked;
   final IntakeSource source;
+
+  /// Who the callee is, carried to the plan card so its call keeps the person/business rules (SPEC-SCHED-001
+  /// REQ-012, SPEC-INTG-001 REQ-018: no busy ranges for a person). Null when unknown.
+  final TargetKind? targetKind;
 }
 
 /// A parsed `POST /v1/intake` response. Parsing never throws on unknown or malformed values.

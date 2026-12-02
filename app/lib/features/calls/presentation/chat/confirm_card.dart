@@ -163,6 +163,8 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
       language: _draft.language,
       phoneSource: untouched ? _draft.phoneSource : null,
       source: _draft.source,
+      // SPEC-INTG-001 sync audit 1 S1: [자세히 보기] keeps who the callee is.
+      targetKind: widget.prompt.targetKind,
     );
   }
 

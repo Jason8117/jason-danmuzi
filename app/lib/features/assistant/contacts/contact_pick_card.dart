@@ -14,6 +14,7 @@ PlanDraft draftWithContactNumber(PlanDraft draft, String phone) => PlanDraft(
   language: draft.language,
   numberBlocked: draft.numberBlocked,
   source: draft.source,
+  targetKind: draft.targetKind,
 );
 
 /// "엄마의 전화번호를 알려 주세요" (SPEC-SRV-001 REQ-011).

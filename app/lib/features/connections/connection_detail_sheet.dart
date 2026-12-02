@@ -4,6 +4,10 @@ import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../shell/connections.dart';
+import 'calendar/calendar_port.dart';
+
+/// Sync audit 1 M1: shown when no device calendar is chosen to read.
+const noReadCalendarLine = '읽을 캘린더를 고르지 않아 일정을 읽지 않아요';
 
 /// SPEC-INTG-001 REQ-002: one connection's detail — what it reads, writes and sends, and [연결] /
 /// [연결 끊기] / [설정 열기]. [googleMaps] opens the map picker from the Google group (REQ-012).
@@ -37,6 +41,7 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
   String? _message;
   bool _busy = false;
   List<({String target, String name})>? _targets;
+  List<ReadableCalendar>? _readable;
 
   ConnectionId get id => widget.id;
 
@@ -56,7 +61,15 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
       return;
     }
     final targets = await calendarTargets(ref);
-    if (mounted) setState(() => _targets = targets);
+    final readable = id == ConnectionId.deviceCalendar
+        ? await deviceReadableCalendars(ref)
+        : null;
+    if (mounted) {
+      setState(() {
+        _targets = targets;
+        _readable = readable;
+      });
+    }
   }
 
   Future<void> _run(Future<String?> Function() action) async {
@@ -130,6 +143,31 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
       ],
     ),
   );
+
+  /// Sync audit 1 M1 (REQ-009): which device calendars are read; the default is the writable, visible ones.
+  Widget _readChoice(ConnectionPrefs prefs) {
+    final readable = _readable ?? const <ReadableCalendar>[];
+    final chosen = prefs.readCalendarIds ?? defaultReadCalendarIds(readable);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('쓸 캘린더', style: Theme.of(context).textTheme.labelLarge),
+        const Text('고른 캘린더의 일정만 겹침과 바쁜 시간에 써요'),
+        for (final c in readable)
+          CheckboxListTile(
+            key: Key('calendar-read-${c.id}'),
+            value: chosen.contains(c.id),
+            title: Text(c.name),
+            onChanged: (on) => prefs.setReadCalendarIds([
+              for (final x in chosen)
+                if (x != c.id) x,
+              if (on ?? false) c.id,
+            ]),
+          ),
+        if (chosen.isEmpty) const Text(noReadCalendarLine),
+      ],
+    );
+  }
 
   Widget _calendarOptions(ConnectionPrefs prefs) {
     final targets = _targets ?? const [];
@@ -231,6 +269,9 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
                   _part('밖으로 보내는 것', info.sends),
                   _part('보내지 않는 것', info.notSent),
                 ],
+                if (id == ConnectionId.deviceCalendar &&
+                    status == ConnectionStatus.connected)
+                  _readChoice(prefs),
                 if (calendar && status == ConnectionStatus.connected)
                   _calendarOptions(prefs),
               ],

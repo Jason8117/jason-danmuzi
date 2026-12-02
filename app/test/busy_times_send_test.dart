@@ -163,4 +163,51 @@ void main() {
       expect(sent.toJson().toString(), isNot(contains('팀 회의')));
     },
   );
+
+  // SPEC-INTG-001 sync audit 1 S1: the plan card (also reached by [다시 걸기] via PlanDraft.fromTask) keeps
+  // targetKind; a person call carries no busy ranges, a business call still does.
+  for (final (kind, expectBusy) in [
+    (TargetKind.person, false),
+    (TargetKind.business, true),
+  ]) {
+    testWidgets(
+      'plan card with targetKind ${kind.name}: busy ranges ${expectBusy ? 'sent' : 'not sent'}',
+      (tester) async {
+        final device = ScriptedCalendar(
+          status: PermissionView.granted,
+          items: [
+            CalendarEventView(
+              start: shellNow.add(const Duration(days: 1)),
+              end: shellNow.add(const Duration(days: 1, hours: 1)),
+              title: '팀 회의',
+            ),
+          ],
+        );
+        final app = await pumpShell(
+          tester,
+          prefs: const {
+            'requesterName': '김민수',
+            'trustNoticeAcknowledged': true,
+            'connections.deviceCalendar.enabled': true,
+          },
+          setup: (r) => r.serverInfoValue = server,
+          overrides: connectionFakes(device: device),
+        );
+        await pushLocation(
+          tester,
+          '/plan',
+          extra: PlanDraft(
+            goal: '모닝콜로 깨워 주기',
+            targetName: '엄마',
+            phoneNumber: '010-3333-4444',
+            targetKind: kind,
+          ),
+        );
+        await tapAndSettle(tester, find.byKey(const Key('plan-start')));
+        final sent = app.createRequests.single;
+        expect(sent.targetKind, kind);
+        expect(sent.busyTimes != null, expectBusy);
+      },
+    );
+  }
 }

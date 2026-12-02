@@ -43,6 +43,17 @@ class DeviceCalendarAdapter implements DeviceCalendarPort {
   ];
 
   @override
+  Future<List<ReadableCalendar>> readableCalendars() async => [
+    for (final c in await _guard(_plugin.listCalendars))
+      ReadableCalendar(
+        id: c.id,
+        name: c.name,
+        readOnly: c.readOnly,
+        hidden: c.hidden,
+      ),
+  ];
+
+  @override
   Future<List<CalendarEventView>> events(
     DateTime from,
     DateTime to, {

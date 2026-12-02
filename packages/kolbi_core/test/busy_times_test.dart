@@ -259,4 +259,59 @@ void main() {
       expect(keyed.withBusyTimes(null).idempotencyKey, 'k1');
     });
   });
+
+  // Sync audit 1 N3: a range shorter than a second after the seconds are cut would read start == end on the server.
+  test(
+    'a range that collapses when cut to seconds is not sent (audit 1 N3)',
+    () {
+      final at = DateTime.utc(2026, 12, 2, 1, 0, 0, 200);
+      expect(
+        busyRangesFor([
+          CalendarEventView(
+            start: at.subtract(const Duration(hours: 1)),
+            end: at.add(const Duration(milliseconds: 500)),
+            title: 'x',
+          ),
+        ], callTime: at),
+        isEmpty,
+      );
+    },
+  );
+
+  // Sync audit 1 S1: [다시 걸기] keeps who the callee is.
+  test('PlanDraft.fromTask keeps targetKind (audit 1 S1)', () {
+    final person = CallTask.fromJson({
+      'id': 't',
+      'version': 1,
+      'targetName': '엄마',
+      'phoneNumber': '+821033334444',
+      'goal': '모닝콜',
+      'language': 'ko',
+      'requesterName': '김민수',
+      'status': 'completed',
+      'targetKind': 'person',
+      'transcript': <Object>[],
+      'approvals': <Object>[],
+      'createdAt': '2026-12-02T01:00:00Z',
+      'updatedAt': '2026-12-02T01:00:00Z',
+    });
+    expect(PlanDraft.fromTask(person).targetKind, TargetKind.person);
+  });
+
+  // Sync audit 1 N1: each consent sheet has its own sentence version.
+  test('consent versions per connection (audit 1 N1)', () {
+    expect(
+      consentVersionFor(ConnectionId.deviceCalendar),
+      calendarConsentVersion,
+    );
+    expect(
+      consentVersionFor(ConnectionId.googleCalendar),
+      calendarConsentVersion,
+    );
+    expect(
+      consentVersionFor(ConnectionId.deviceContacts),
+      contactsConsentVersion,
+    );
+    expect(consentVersionFor(ConnectionId.location), locationConsentVersion);
+  });
 }

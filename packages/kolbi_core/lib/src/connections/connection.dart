@@ -86,6 +86,17 @@ ConnectionStatus googleCalendarStateFor({
 /// The consent sentence version for the calendar connections; raise it when what leaves the device changes (REQ-003).
 const calendarConsentVersion = 1;
 
+/// Sync audit 1 N1: the contacts and location sheets are other sentences with their own versions.
+const contactsConsentVersion = 1;
+const locationConsentVersion = 1;
+
+/// The version the stored consent of [id] is compared with.
+int consentVersionFor(ConnectionId id) => switch (id) {
+  ConnectionId.deviceContacts => contactsConsentVersion,
+  ConnectionId.location => locationConsentVersion,
+  _ => calendarConsentVersion,
+};
+
 /// Plain sentences for one connection: what it reads, writes, sends out and never sends (REQ-001, REQ-003).
 @immutable
 class ConnectionInfo {
@@ -135,7 +146,9 @@ const _infos = <ConnectionInfo>[
     id: ConnectionId.deviceCalendar,
     group: ConnectionGroup.device,
     title: '캘린더',
-    reads: ['고른 캘린더 일정의 시작·끝·제목(기기 안에서만)'],
+    reads: [
+      '"쓸 캘린더"로 고른 캘린더 일정의 시작·끝·제목(기기 안에서만). 처음에는 숨기지 않았고 고칠 수 있는 내 캘린더를 골라 두고, 연결 화면에서 바꿀 수 있어요',
+    ],
     writes: ['[추가]를 누른 일정 하나'],
     sends: _calendarSends,
     notSent: _calendarNotSent,

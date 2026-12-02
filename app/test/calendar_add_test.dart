@@ -212,6 +212,40 @@ void main() {
     },
   );
 
+  testWidgets(
+    'audit 1 M1: the overlap lines read only the chosen calendars; none chosen says so',
+    (tester) async {
+      final device = ScriptedCalendar(status: PermissionView.granted);
+      await openTask(
+        tester,
+        device: device,
+        prefs: const {
+          'connections.deviceCalendar.enabled': true,
+          'connections.deviceCalendar.readIds': ['personal'],
+        },
+      );
+      await tapAndSettle(tester, addButton);
+      expect(device.readIds, [
+        ['personal'],
+      ]);
+
+      final none = ScriptedCalendar(status: PermissionView.granted);
+      await openTask(
+        tester,
+        device: none,
+        prefs: const {
+          'connections.deviceCalendar.enabled': true,
+          'connections.deviceCalendar.readIds': <String>[],
+        },
+      );
+      await tapAndSettle(tester, addButton);
+      expect(none.reads, 0);
+      expect(find.text('읽을 캘린더를 고르지 않아 겹치는 일정은 보지 않았어요'), findsOneWidget);
+      await tapAndSettle(tester, add);
+      expect(none.inserted, hasLength(1));
+    },
+  );
+
   testWidgets('AC-017: at most three overlap lines', (tester) async {
     await openTask(
       tester,

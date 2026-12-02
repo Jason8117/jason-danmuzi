@@ -13,6 +13,9 @@ const googleOfflineLine = '지금은 Google 캘린더에 닿지 않아요';
 const googleReauthLine = 'Google 캘린더를 다시 연결해 주세요';
 const devicePermissionLine = '캘린더 권한이 없어 넣지 못했어요';
 
+/// Sync audit 1 M1: no calendar is chosen to read, so no overlap was looked for.
+const noCalendarChosenLine = '읽을 캘린더를 고르지 않아 겹치는 일정은 보지 않았어요';
+
 // @MX:NOTE: [AUTO] SPEC-INTG-001 REQ-016/017/025 (OD-7): the event comes only from the server AI's appointment;
 // it is added only on [추가]; the overlap lines are read on the device and never sent anywhere.
 /// The preview of one event before it goes into a connected calendar. [onIcs] shares the `.ics` file instead.
@@ -33,6 +36,7 @@ class _CalendarAddSheetState extends ConsumerState<CalendarAddSheet> {
   List<_Target>? _targets;
   String? _chosen;
   List<CalendarEventView> _overlaps = const [];
+  bool _noneChosen = false;
   bool _busy = false;
   String? _done;
   String? _failed;
@@ -60,8 +64,9 @@ class _CalendarAddSheetState extends ConsumerState<CalendarAddSheet> {
       } catch (_) {}
       try {
         // Whole Seoul days around the event, so all-day events on that date are seen too.
+        // Sync audit 1 M1: only the calendars chosen to read.
         events.addAll(
-          await c.port.events(
+          await c.read(
             range.start.subtract(const Duration(days: 1)),
             range.end.add(const Duration(days: 1)),
           ),
@@ -83,6 +88,7 @@ class _CalendarAddSheetState extends ConsumerState<CalendarAddSheet> {
               ),
             );
       _overlaps = overlapping(events, range);
+      _noneChosen = calendars.any((c) => c.readsNothing);
     });
   }
 
@@ -165,6 +171,14 @@ class _CalendarAddSheetState extends ConsumerState<CalendarAddSheet> {
                   ),
                 ),
               ],
+              if (_noneChosen)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpace.xs),
+                  child: Text(
+                    noCalendarChosenLine,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
               for (final e in _overlaps)
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpace.xs),

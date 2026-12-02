@@ -60,6 +60,9 @@ const mapAppKey = '${_prefix}maps.app';
 const addedTaskIdsKey = '${_prefix}calendar.addedTaskIds';
 const googleLinkedKey = '${_prefix}google.linked';
 const googleLastCheckKey = '${_prefix}google.lastCheck';
+
+/// Sync audit 1 M1 (REQ-009): the device calendars that are read ("쓸 캘린더"); unset until first connected.
+const readCalendarIdsKey = '${_prefix}deviceCalendar.readIds';
 const _maxAddedTaskIds = 50;
 
 /// Contacts and location worked before this SPEC, so their switch starts on; the calendars start off until the
@@ -133,6 +136,12 @@ class ConnectionPrefs {
       ),
     );
   }
+
+  /// The chosen device calendars to read, or null when never chosen (then the default choice applies).
+  List<String>? get readCalendarIds => _prefs.getStringList(readCalendarIdsKey);
+
+  Future<void> setReadCalendarIds(List<String> ids) =>
+      _done(_prefs.setStringList(readCalendarIdsKey, ids));
 
   bool get googleLinked => _prefs.getBool(googleLinkedKey) ?? false;
 
@@ -342,10 +351,22 @@ final connectionsProvider = FutureProvider<List<ConnectionRow>>((ref) async {
 
 /// A calendar the user connected, with the record name and the port.
 class ConnectedCalendar {
-  const ConnectedCalendar(this.id, this.port);
+  const ConnectedCalendar(this.id, this.port, {this.readIds});
 
   final ConnectionId id;
   final CalendarPort port;
+
+  /// The device calendars that may be read (sync audit 1 M1, REQ-009); null for Google (its primary only).
+  final List<String>? readIds;
+
+  /// True when no calendar was chosen to read: nothing is read (adding still works).
+  bool get readsNothing => readIds != null && readIds!.isEmpty;
+
+  // @MX:NOTE: [AUTO] Sync audit 1 M1: never `calendarIds: null` for the device (the package reads every
+  // calendar, hidden and subscribed ones too); only the chosen ids, or nothing.
+  /// The events in `[from, to)` from the chosen calendars only.
+  Future<List<CalendarEventView>> read(DateTime from, DateTime to) async =>
+      readsNothing ? const [] : port.events(from, to, calendarIds: readIds);
 
   /// `device` or `google`, the prefix of `connections.calendar.target`.
   String get source => id == ConnectionId.googleCalendar ? 'google' : 'device';
@@ -363,6 +384,7 @@ Future<List<ConnectedCalendar>> connectedCalendars(Ref ref) async {
       ConnectedCalendar(
         ConnectionId.deviceCalendar,
         ref.read(deviceCalendarPortProvider),
+        readIds: await _deviceReadIds(ref),
       ),
     if (prefs.googleLinked &&
         await connectionStatusOf(ref, ConnectionId.googleCalendar) ==
@@ -372,6 +394,21 @@ Future<List<ConnectedCalendar>> connectedCalendars(Ref ref) async {
         ref.read(googleCalendarPortProvider),
       ),
   ];
+}
+
+/// The stored choice, or the default (writable, not hidden) when none was stored; empty when it cannot be read.
+Future<List<String>> _deviceReadIds(Ref ref) async {
+  final stored = ref.read(connectionPrefsProvider).readCalendarIds;
+  if (stored != null) return stored;
+  try {
+    return defaultReadCalendarIds(
+      await ref.read(deviceCalendarPortProvider).readableCalendars(),
+    );
+  } on Error {
+    rethrow;
+  } catch (_) {
+    return const [];
+  }
 }
 
 final connectedCalendarsProvider = FutureProvider<List<ConnectedCalendar>>((
@@ -443,17 +480,23 @@ Future<List<TimeRange>?> busyTimesFor(
   if (server?.has('busy_times') != true) return null;
   if (!ref.read(connectionPrefsProvider).busyTimesOn) return null;
   try {
-    final calendars = await connectedCalendars(ref);
-    if (calendars.isEmpty) return null;
-    final callTime = request.callAt ?? ref.read(clockProvider)();
-    final until = callTime.add(busyWindow);
-    final events = await Future.wait([
-      for (final c in calendars) c.port.events(callTime, until),
-    ]).timeout(busyReadLimit);
-    final ranges = busyRangesFor([
-      for (final list in events) ...list,
-    ], callTime: callTime);
-    return ranges.isEmpty ? null : ranges;
+    // Sync audit 1 N2: the permission check and the calendar list count against the same 2-second limit.
+    return await () async {
+      final calendars = [
+        for (final c in await connectedCalendars(ref))
+          if (!c.readsNothing) c,
+      ];
+      if (calendars.isEmpty) return null;
+      final callTime = request.callAt ?? ref.read(clockProvider)();
+      final until = callTime.add(busyWindow);
+      final events = await Future.wait([
+        for (final c in calendars) c.read(callTime, until),
+      ]);
+      final ranges = busyRangesFor([
+        for (final list in events) ...list,
+      ], callTime: callTime);
+      return ranges.isEmpty ? null : ranges;
+    }().timeout(busyReadLimit);
   } catch (_) {
     return null;
   }
@@ -528,7 +571,7 @@ Future<bool> _consented(
   ConnectionPrefs prefs,
   ConnectionId id,
 ) async {
-  if (prefs.consentVersion(id) == calendarConsentVersion) return true;
+  if (prefs.consentVersion(id) == consentVersionFor(id)) return true;
   final info = connectionInfoOf(id);
   final Future<bool> sheet = switch (id) {
     ConnectionId.deviceContacts => showContactsConsentSheet(context),
@@ -536,7 +579,7 @@ Future<bool> _consented(
     _ => showCalendarConsentSheet(context, info),
   };
   final allowed = await sheet;
-  if (allowed) await prefs.setConsent(id, calendarConsentVersion);
+  if (allowed) await prefs.setConsent(id, consentVersionFor(id));
   return allowed;
 }
 
@@ -585,6 +628,16 @@ Future<String?> connectConnection(
     }
     if (view == PermissionView.granted) {
       await prefs.setEnabled(id, true);
+      // Sync audit 1 M1: the first connection chooses the writable calendars that are not hidden.
+      if (id == ConnectionId.deviceCalendar && prefs.readCalendarIds == null) {
+        try {
+          await prefs.setReadCalendarIds(
+            defaultReadCalendarIds(
+              await ref.read(deviceCalendarPortProvider).readableCalendars(),
+            ),
+          );
+        } catch (_) {}
+      }
       return null;
     }
     return view == PermissionView.permanentlyDenied
@@ -669,3 +722,20 @@ Future<void> openCalendarAddSheet(
   isScrollControlled: true,
   builder: (context) => CalendarAddSheet(task: task, onIcs: onIcs),
 );
+
+/// Sync audit 1 N1: the chat's contacts consent sheet counts as the connection's consent too, so the connections
+/// screen does not show the same sheet again.
+Future<void> recordContactsConsent(WidgetRef ref) => ref
+    .read(connectionPrefsProvider)
+    .setConsent(ConnectionId.deviceContacts, contactsConsentVersion);
+
+/// Every device calendar for the "쓸 캘린더" choice; empty when it cannot be read.
+Future<List<ReadableCalendar>> deviceReadableCalendars(WidgetRef ref) async {
+  try {
+    return await ref.read(deviceCalendarPortProvider).readableCalendars();
+  } on Error {
+    rethrow;
+  } catch (_) {
+    return const [];
+  }
+}

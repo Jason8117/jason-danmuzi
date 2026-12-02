@@ -114,6 +114,9 @@ List<TimeRange> busyRangesFor(
     }
   }
 
+  // The body carries whole seconds (toJson); a range that collapses to start == end there would be refused (N3).
+  int sec(DateTime t) => t.millisecondsSinceEpoch ~/ 1000;
+  merged.removeWhere((r) => sec(r.end) <= sec(r.start));
   final out = <TimeRange>[];
   for (final r in merged) {
     var start = r.start;

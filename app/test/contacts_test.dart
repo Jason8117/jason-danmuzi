@@ -3,12 +3,14 @@
 import 'dart:convert';
 
 import 'package:callmate/features/assistant/contacts/contacts_port.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'chat_approval_test.dart' as ap;
 import 'chat_test.dart' as ct;
+import 'support/fake_connections.dart';
 import 'support/fake_contacts.dart';
 import 'support/shell_support.dart';
 
@@ -52,12 +54,15 @@ Future<ct.ChatApp> pump(
   FakeContacts contacts, {
   IntakeResult? intake,
   Map<String, Object> prefs = const {},
+  Set<String> features = const {'intake_target'},
+  List<Override> overrides = const [],
 }) => ct.pumpChat(
   tester,
   prefs: {...ct.confirmMode, ...prefs},
   intake: intake ?? personIntake(),
   contacts: contacts,
-  setup: (r) => r.serverInfoResult = server({'intake_target'}),
+  overrides: overrides,
+  setup: (r) => r.serverInfoResult = server(features),
 );
 
 int said(WidgetTester tester, String text) => ap.assistantSaid(tester, text);
@@ -248,6 +253,46 @@ void main() {
       expect(contacts.searches, 0);
       expect(find.byKey(const Key('chat-contacts-settings')), findsNothing);
     });
+
+    // SPEC-INTG-001 sync audit 1 S1: [자세히 보기] keeps "person", so the plan card's call carries targetKind and
+    // never busy ranges, even with a connected calendar (and the person instructions stay on the server side).
+    testWidgets(
+      '(g) [자세히 보기] → plan card keeps targetKind person: no busy ranges',
+      (tester) async {
+        final contacts = FakeContacts(
+          status: ContactsPermission.granted,
+          contacts: [contact('엄마', '010-3333-4444')],
+        );
+        final device = ScriptedCalendar(
+          status: PermissionView.granted,
+          items: [
+            CalendarEventView(
+              start: DateTime.utc(2026, 11, 27, 5),
+              end: DateTime.utc(2026, 11, 27, 6),
+              title: '팀 회의',
+            ),
+          ],
+        );
+        final app = await pump(
+          tester,
+          contacts,
+          prefs: const {'connections.deviceCalendar.enabled': true},
+          features: const {'intake_target', 'idempotency', 'busy_times'},
+          overrides: connectionFakes(device: device, withContacts: false),
+        );
+        await ct.sendText(tester, '엄마한테 전화해 줘');
+        await tester.tap(find.byKey(const Key('chat-confirm-detail')));
+        await settle(tester);
+        await tester.ensureVisible(find.byKey(const Key('plan-start')));
+        await tester.tap(find.byKey(const Key('plan-start')));
+        await settle(tester);
+        final request = app.calls.createRequests.single;
+        expect(request.targetKind, TargetKind.person);
+        expect(request.toJson()['targetKind'], 'person');
+        expect(request.busyTimes, isNull);
+        expect(device.reads, 0);
+      },
+    );
 
     // SPEC-INTG-001 AC-005 (c): contacts turned off on the connections screen are not read at all.
     testWidgets(

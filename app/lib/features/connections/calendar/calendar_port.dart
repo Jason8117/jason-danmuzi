@@ -46,8 +46,34 @@ abstract interface class CalendarPort {
   Future<void> insert(CalendarEventDraft draft, {String? calendarId});
 }
 
+/// One device calendar as the "쓸 캘린더" choice needs it (sync audit 1 M1). [readOnly] is the package's flag for
+/// calendars that cannot be edited (subscribed, shared, server feeds); [hidden] is Android's hidden flag (iOS reports
+/// false). The package has no separate "subscribed" flag, so read-only stands in for it.
+class ReadableCalendar {
+  const ReadableCalendar({
+    required this.id,
+    required this.name,
+    this.readOnly = false,
+    this.hidden = false,
+  });
+
+  final String id;
+  final String name;
+  final bool readOnly;
+  final bool hidden;
+}
+
+/// The calendars read when nothing has been chosen yet: writable ones that are not hidden.
+List<String> defaultReadCalendarIds(List<ReadableCalendar> calendars) => [
+  for (final c in calendars)
+    if (!c.readOnly && !c.hidden) c.id,
+];
+
 /// The device calendar adds the OS permission (REQ-009).
 abstract interface class DeviceCalendarPort implements CalendarPort {
+  /// Every calendar on the device (for the "쓸 캘린더" choice); events are read only from the chosen ids.
+  Future<List<ReadableCalendar>> readableCalendars();
+
   /// The current permission, without asking.
   Future<PermissionView> permission();
 

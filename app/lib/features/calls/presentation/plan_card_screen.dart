@@ -113,6 +113,8 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
           callbackNumber: settings.callbackNumber,
           autoStart: true,
           conditions: List.unmodifiable(_conditions),
+          // SPEC-INTG-001 sync audit 1 S1: person instructions and no busy ranges for a person.
+          targetKind: widget.draft.targetKind,
         ),
         currentServerInfo(ref),
         busy: ref.read(busyTimesSourceProvider),

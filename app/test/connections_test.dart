@@ -350,6 +350,67 @@ void main() {
     expect(prefs.getString('connections.calendar.target'), 'device:work');
   });
 
+  // SPEC-INTG-001 sync audit 1 M1: "쓸 캘린더" (which calendars are read), defaulting on connect to the writable
+  // calendars that are not hidden.
+  testWidgets(
+    'audit 1 M1: connecting stores the default calendars to read; the detail changes them',
+    (tester) async {
+      final world = World(
+        device: ScriptedCalendar(
+          readableList: const [
+            ReadableCalendar(id: 'personal', name: '개인'),
+            ReadableCalendar(id: 'holidays', name: '대한민국 공휴일', readOnly: true),
+            ReadableCalendar(id: 'hidden', name: '숨긴 캘린더', hidden: true),
+          ],
+        ),
+      );
+      final prefs = await openConnections(tester, world);
+      await openRow(tester, 'deviceCalendar');
+      await tapAndSettle(tester, connect);
+      await tapAndSettle(tester, consentAllow);
+      expect(prefs.getStringList('connections.deviceCalendar.readIds'), [
+        'personal',
+      ]);
+      expect(find.text('쓸 캘린더'), findsOneWidget);
+      await tapAndSettle(
+        tester,
+        find.byKey(const Key('calendar-read-holidays')),
+      );
+      expect(prefs.getStringList('connections.deviceCalendar.readIds'), [
+        'personal',
+        'holidays',
+      ]);
+      await tapAndSettle(
+        tester,
+        find.byKey(const Key('calendar-read-personal')),
+      );
+      await tapAndSettle(
+        tester,
+        find.byKey(const Key('calendar-read-holidays')),
+      );
+      expect(
+        prefs.getStringList('connections.deviceCalendar.readIds'),
+        isEmpty,
+      );
+      expect(find.text('읽을 캘린더를 고르지 않아 일정을 읽지 않아요'), findsOneWidget);
+    },
+  );
+
+  // Audit 1 N1: contacts and location keep their own consent version.
+  testWidgets('audit 1 N1: contacts consent is stored under its own version', (
+    tester,
+  ) async {
+    final world = World();
+    final prefs = await openConnections(tester, world);
+    await openRow(tester, 'deviceContacts');
+    await tapAndSettle(tester, connect);
+    await tapAndSettle(tester, find.byKey(const Key('contacts-consent-allow')));
+    expect(
+      prefs.getInt('connections.deviceContacts.consentVersion'),
+      contactsConsentVersion,
+    );
+  });
+
   testWidgets('AC-010: device mail is information only', (tester) async {
     await openConnections(tester, World());
     await openRow(tester, 'deviceMail');

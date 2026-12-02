@@ -10,9 +10,7 @@ import '../features/calls/presentation/chat/confirm_card.dart';
 import '../features/calls/presentation/chat/countdown_card.dart';
 import '../features/calls/presentation/chat/task_status_card.dart';
 import '../features/places/chat/place_candidates_card.dart';
-import '../features/places/location/location_reader.dart';
 import 'navigation.dart';
-import 'place_search.dart' show locationReaderProvider;
 
 // SPEC-CHAT-001 design.md §2.2: the assistant draws chat cards owned by other features through this registry,
 // like the task kind registry (kind_registration.dart). Features never import each other (SHELL-001 REQ-018).
@@ -370,28 +368,4 @@ final chatIntakeEntitiesProvider =
 /// feature itself).
 final chatTaskListProvider = Provider<Map<String, CallTask>>(
   (ref) => ref.watch(callsControllerProvider).value ?? const {},
-);
-
-/// SPEC-CHAT-005 design.md §12: the location row of the connections sheet, as the assistant may read it.
-enum ChatLocationState { on, ask, off, unavailable }
-
-/// Reads the location permission without asking (never `request()`), and opens the OS settings.
-class ChatLocationPort {
-  const ChatLocationPort(this._reader);
-
-  final LocationReader _reader;
-
-  Future<ChatLocationState> state() async => switch (await _reader.access()) {
-    LocationAccess.granted => ChatLocationState.on,
-    LocationAccess.notDetermined ||
-    LocationAccess.denied => ChatLocationState.ask,
-    LocationAccess.deniedForever => ChatLocationState.off,
-    LocationAccess.unavailable => ChatLocationState.unavailable,
-  };
-
-  Future<void> openSettings() => _reader.openSettings();
-}
-
-final chatLocationPortProvider = Provider<ChatLocationPort>(
-  (ref) => ChatLocationPort(ref.watch(locationReaderProvider)),
 );

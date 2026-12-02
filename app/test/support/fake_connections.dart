@@ -14,17 +14,30 @@ class ScriptedCalendar implements DeviceCalendarPort {
     this.onRequest = PermissionView.granted,
     List<CalendarEventView>? items,
     List<WritableCalendar>? calendarList,
+    List<ReadableCalendar>? readableList,
+    this.permissionDelay,
   }) : items = items ?? [],
        calendarList =
            calendarList ??
            const [
              WritableCalendar(id: 'personal', name: '개인', isDefault: true),
-           ];
+           ],
+       readableList =
+           readableList ?? const [ReadableCalendar(id: 'personal', name: '개인')];
 
   PermissionView status;
   PermissionView onRequest;
   List<CalendarEventView> items;
   List<WritableCalendar> calendarList;
+
+  /// Every calendar on the fake device, with the flags the default choice reads (SPEC-INTG-001 audit 1 M1).
+  List<ReadableCalendar> readableList;
+
+  /// When set, `permission()` answers only after this much (fake) time (audit 1 N2).
+  Duration? permissionDelay;
+
+  /// The `calendarIds` of every `events` call, in order (null = all calendars).
+  final readIds = <List<String>?>[];
   CalendarFailure? failWith;
   Duration? readDelay;
 
@@ -37,6 +50,7 @@ class ScriptedCalendar implements DeviceCalendarPort {
   @override
   Future<PermissionView> permission() async {
     permissionCalls++;
+    if (permissionDelay case final wait?) await Future<void>.delayed(wait);
     return status;
   }
 
@@ -53,12 +67,16 @@ class ScriptedCalendar implements DeviceCalendarPort {
   Future<List<WritableCalendar>> calendars() async => calendarList;
 
   @override
+  Future<List<ReadableCalendar>> readableCalendars() async => readableList;
+
+  @override
   Future<List<CalendarEventView>> events(
     DateTime from,
     DateTime to, {
     List<String>? calendarIds,
   }) async {
     reads++;
+    readIds.add(calendarIds);
     if (readDelay case final wait?) await Future<void>.delayed(wait);
     if (failWith case final failure?) throw failure;
     return [
@@ -126,8 +144,10 @@ List<Override> connectionFakes({
   DeviceCalendarPort? device,
   GoogleAuth? auth,
   CalendarPort? google,
+  bool withContacts = true,
 }) => [
-  contactsPortProvider.overrideWithValue(contacts ?? FakeContacts()),
+  if (withContacts)
+    contactsPortProvider.overrideWithValue(contacts ?? FakeContacts()),
   deviceCalendarPortProvider.overrideWithValue(device ?? ScriptedCalendar()),
   googleAuthProvider.overrideWithValue(auth ?? ScriptedGoogleAuth()),
   googleCalendarPortProvider.overrideWithValue(google ?? ScriptedCalendar()),

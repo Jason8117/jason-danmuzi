@@ -297,6 +297,84 @@ void main() {
     });
   });
 
+  // SPEC-INTG-001 sync audit 1 M1: the device calendar is read only from the chosen calendars (REQ-009).
+  group('chosen device calendars (audit 1 M1)', () {
+    const readable = [
+      ReadableCalendar(id: 'personal', name: '개인'),
+      ReadableCalendar(id: 'holidays', name: '대한민국 공휴일', readOnly: true),
+      ReadableCalendar(id: 'hidden', name: '숨긴 캘린더', hidden: true),
+      ReadableCalendar(id: 'work', name: '회사'),
+    ];
+
+    test('default choice: writable calendars that are not hidden', () {
+      expect(defaultReadCalendarIds(readable), ['personal', 'work']);
+    });
+
+    test('busy ranges read only the stored ids', () async {
+      final h = await harness(
+        prefs: {
+          'connections.deviceCalendar.enabled': true,
+          'connections.deviceCalendar.readIds': ['work'],
+        },
+        events: [ev(5, 14, 15)],
+      );
+      await h.busy(business);
+      expect(h.device.readIds, [
+        ['work'],
+      ]);
+    });
+
+    test(
+      'nothing stored yet: the default choice, never null (all calendars)',
+      () async {
+        final h = await harness(
+          prefs: {'connections.deviceCalendar.enabled': true},
+          events: [ev(5, 14, 15)],
+        );
+        h.device.readableList = readable;
+        await h.busy(business);
+        expect(h.device.readIds, [
+          ['personal', 'work'],
+        ]);
+      },
+    );
+
+    test('an empty choice reads nothing and sends no busy ranges', () async {
+      final h = await harness(
+        prefs: {
+          'connections.deviceCalendar.enabled': true,
+          'connections.deviceCalendar.readIds': <String>[],
+        },
+        events: [ev(5, 14, 15)],
+      );
+      expect(await h.busy(business), isNull);
+      expect(h.device.reads, 0);
+    });
+  });
+
+  // Audit 1 N2: the permission check counts against the same 2-second limit as the read.
+  testWidgets('a slow permission check also gives up within 2 seconds', (
+    tester,
+  ) async {
+    final h = await tester.runAsync(
+      () => harness(
+        prefs: {'connections.deviceCalendar.enabled': true},
+        events: [ev(5, 14, 15)],
+      ),
+    );
+    h!.device.permissionDelay = const Duration(seconds: 3);
+    List<TimeRange>? result = [];
+    var done = false;
+    h.busy(business).then((r) {
+      result = r;
+      done = true;
+    });
+    await tester.pump(const Duration(milliseconds: 2100));
+    expect(done, isTrue);
+    expect(result, isNull);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
   group('states (REQ-001, REQ-022)', () {
     Future<Map<ConnectionId, ConnectionRow>> rows(Harness h) async => {
       for (final row in await h.container.read(connectionsProvider.future))

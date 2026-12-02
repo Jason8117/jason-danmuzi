@@ -40,6 +40,11 @@ class FakeDeviceCalendar implements DeviceCalendarPort {
   ];
 
   @override
+  Future<List<ReadableCalendar>> readableCalendars() async => const [
+    ReadableCalendar(id: 'review', name: '검토용 캘린더'),
+  ];
+
+  @override
   Future<List<CalendarEventView>> events(
     DateTime from,
     DateTime to, {
