@@ -6,7 +6,7 @@ import type { CallProvider, CallSession } from "../providers/types.js";
 import { CallService } from "../services/callService.js";
 import { InMemoryTaskStore } from "../store/taskStore.js";
 import { HeuristicBrain } from "./heuristicBrain.js";
-import { buildAgentInstructions, openingLine } from "./prompts.js";
+import { INTAKE_SYSTEM_PROMPT, PLAN_SYSTEM_PROMPT, SUMMARY_SYSTEM_PROMPT, buildAgentInstructions, openingLine } from "./prompts.js";
 
 const AT = "2026-11-21T10:00:00.000Z";
 
@@ -166,3 +166,46 @@ const provider = new (class implements CallProvider {
   }
   async hangup() {}
 })();
+
+describe("busy times section (SPEC-INTG-001 AC-020)", () => {
+  const base = {
+    ...task,
+    goal: "영업시간 확인",
+    plan: { openingLine: "안녕", steps: ["a"], questionsToAsk: ["q"], approvalPoints: [], fallback: "f" },
+  };
+  const busy = {
+    ...base,
+    busyTimes: [
+      { start: "2026-12-05T14:00:00+09:00", end: "2026-12-05T15:00:00+09:00" },
+      { start: "2026-12-05T15:00:00Z", end: "2026-12-06T15:00:00Z" },
+    ],
+  };
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+  const at = new Date("2026-12-01T05:05:00Z");
+
+  it("lists the ranges in Seoul time with the rules", () => {
+    const prompt = buildAgentInstructions(busy, new Date("2026-12-02T10:00:00+09:00"));
+    expect(prompt).toContain("# User is unavailable (Asia/Seoul)\n- 12월 5일(토) 14:00~15:00\n- 12월 6일(일) 00:00~24:00\n");
+    expect(prompt).toContain("Do not confirm a time that overlaps these ranges. Ask for another time.");
+    expect(prompt).toContain("If no non-overlapping time is offered, ask the user with request_user_approval.");
+    expect(prompt).toContain("Only say that the time is difficult; do not invent a reason.");
+  });
+
+  it("drops ranges that ended before the instructions are built, and the section when none is left", () => {
+    const later = buildAgentInstructions(busy, new Date("2026-12-05T16:00:00+09:00"));
+    expect(later).not.toContain("12월 5일(토)");
+    expect(later).toContain("- 12월 6일(일) 00:00~24:00");
+    expect(buildAgentInstructions(busy, new Date("2026-12-07T00:00:00+09:00"))).not.toContain("# User is unavailable");
+  });
+
+  it("a task without busy times keeps the instructions byte for byte", () => {
+    expect(sha(buildAgentInstructions(base, at))).toBe("592ba04f2d08b370737b2ed6beba625f0da002af13dc75d6c7e69abf2bb86adb");
+    expect(sha(buildAgentInstructions({ ...base, busyTimes: [] }, at))).toBe("592ba04f2d08b370737b2ed6beba625f0da002af13dc75d6c7e69abf2bb86adb");
+  });
+
+  it("the intake, plan and summary prompts carry nothing about calendars (AC-023)", () => {
+    for (const prompt of [PLAN_SYSTEM_PROMPT, INTAKE_SYSTEM_PROMPT, SUMMARY_SYSTEM_PROMPT]) {
+      expect(prompt.toLowerCase()).not.toMatch(/calendar|busy|unavailable/);
+    }
+  });
+});

@@ -33,13 +33,22 @@ function calendarRoundTrips(raw: string, at: number): boolean {
 }
 
 /**
+ * The clock-free half of the callAt check: an offset-bearing timestamp that exists on the calendar, as epoch ms, or
+ * null. Shared with the busy-time shape check (SPEC-INTG-001 REQ-019).
+ */
+export function zonedInstant(raw: string): number | null {
+  if (!ZONED.test(raw)) return null;
+  const at = Date.parse(raw);
+  return Number.isNaN(at) || !calendarRoundTrips(raw, at) ? null : at;
+}
+
+/**
  * SPEC-SCHED-001 REQ-002: an offset-bearing timestamp that exists on the calendar and lies between one minute and
  * 30 days after `now` (both ends included). Returns the text unchanged, or null.
  */
 export function validCallAt(raw: string, now: Date): string | null {
-  if (!ZONED.test(raw)) return null;
-  const at = Date.parse(raw);
-  if (Number.isNaN(at) || !calendarRoundTrips(raw, at)) return null;
+  const at = zonedInstant(raw);
+  if (at === null) return null;
   const lead = at - now.getTime();
   if (lead < SCHEDULE_MIN_LEAD_MS || lead > SCHEDULE_HORIZON_MS) return null;
   return raw;
