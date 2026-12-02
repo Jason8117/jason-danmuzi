@@ -10,7 +10,11 @@ class TaskGroups {
     required this.approvals,
     required this.ongoing,
     required this.completedToday,
+    this.scheduled = const [],
   });
+
+  /// 예정 (SPEC-SCHED-001 REQ-017): scheduled tasks, earliest call time first; not counted as 진행 중.
+  final List<CallTask> scheduled;
 
   /// 승인 요청: plan approvals and unfinished tasks with a pending approval, soonest expiry first.
   final List<CallTask> approvals;
@@ -58,11 +62,14 @@ bool isApprovalRequest(CallTask task) =>
 TaskGroups groupTasks(Iterable<CallTask> tasks, {required DateTime now}) {
   final approvals = <CallTask>[];
   final ongoing = <CallTask>[];
+  final scheduled = <CallTask>[];
   var completedToday = 0;
   final today = _seoulDay(now);
   for (final task in tasks) {
     if (isApprovalRequest(task)) {
       approvals.add(task);
+    } else if (task.status == TaskStatus.scheduled) {
+      scheduled.add(task);
     } else if (!task.status.isTerminal) {
       ongoing.add(task);
     } else if (task.status == TaskStatus.completed &&
@@ -79,10 +86,13 @@ TaskGroups groupTasks(Iterable<CallTask> tasks, {required DateTime now}) {
     return _recentFirst(a, b);
   });
   ongoing.sort(_recentFirst);
+  final far = DateTime.utc(9999);
+  scheduled.sort((a, b) => (a.callAt ?? far).compareTo(b.callAt ?? far));
   return TaskGroups(
     approvals: approvals,
     ongoing: ongoing,
     completedToday: completedToday,
+    scheduled: scheduled,
   );
 }
 

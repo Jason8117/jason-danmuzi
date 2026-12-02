@@ -246,11 +246,15 @@ class ChatCardRegistry {
     this.places,
     this.taskStatus,
     this.approval,
+    this.contactPick,
   });
 
   final ChatCardBuilder countdown;
   final ChatCardBuilder? confirm;
   final ChatCardBuilder? places;
+
+  /// SPEC-SCHED-001 REQ-020: the contact pick card.
+  final ChatCardBuilder? contactPick;
   final Widget Function(
     BuildContext context,
     ChatTaskStatus entry,
@@ -269,6 +273,7 @@ class ChatCardRegistry {
       CountdownPrompt() => countdown,
       ConfirmPrompt() => confirm,
       PlacesPrompt() => places,
+      ContactPickPrompt() => contactPick,
       ProfilePrompt() => null,
     };
     return builder?.call(context, view, callbacks) ?? const SizedBox.shrink();

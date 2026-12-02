@@ -18,6 +18,8 @@ String? pendingHeader(PendingEntry entry) => switch (entry) {
   ConfirmPrompt() => '이렇게 전화할게요. 고칠 곳이 있으면 눌러서 바꿔 주세요',
   PlacesPrompt() => '이 중에서 골라 주세요. 번호로 말해도 돼요',
   CountdownPrompt() => null,
+  // SPEC-SCHED-001 REQ-020: the assistant line before the pick card.
+  ContactPickPrompt() => '연락처에서 찾은 분이 여럿이에요. 누구에게 걸까요?',
 };
 
 /// The entry kinds the user produced: sending one always scrolls to the bottom (SPEC-CHAT-005 design.md §5).

@@ -143,6 +143,7 @@ String _guidance(ChatPromptKind kind) => switch (kind) {
   ChatPromptKind.confirm => "시작하려면 [이대로 시작]을 누르거나 '걸어'라고 말해 주세요",
   ChatPromptKind.places => "후보를 누르거나 '두 번째 거'처럼 번호로 말해 주세요",
   ChatPromptKind.profile => '이름을 적고 [저장하고 계속]을 눌러 주세요',
+  ChatPromptKind.contactPick => '걸 분을 누르거나 [번호 직접 입력]을 눌러 주세요',
 };
 
 const _sendingText = '전화를 거는 중이에요. 끝나면 다시 말씀해 주세요';

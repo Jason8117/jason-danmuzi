@@ -59,6 +59,9 @@ String _masked(String title) {
 
 // @MX:NOTE: [AUTO] OD-8: the lock screen shows only the masked title and a fixed sentence — never the open url,
 // a number, an amount or anything from a call (04 §13.3).
+/// [text] with amounts and digit chains removed, for anything shown on the lock screen (OD-8; SPEC-SCHED-001).
+String maskedForLockScreen(String text) => _masked(text);
+
 /// The notification title and body for a routine titled [routineTitle].
 ReminderText reminderTextFor(String routineTitle) {
   final masked = _masked(routineTitle);
@@ -68,7 +71,8 @@ ReminderText reminderTextFor(String routineTitle) {
   );
 }
 
-const _weekdayNames = ['월', '화', '수', '목', '금', '토', '일'];
+/// Monday first, indexed by `DateTime.weekday - 1`; shared with the schedule labels (SPEC-SCHED-001).
+const koreanWeekdayNames = ['월', '화', '수', '목', '금', '토', '일'];
 
 /// "오전 9:00", "오후 12:30", "오전 12:00" (design.md D6.1).
 String clockLabel(int hour, int minute) {
@@ -85,7 +89,7 @@ String scheduleLabel(RoutineSchedule schedule) {
     RoutineFreq.daily => '매일 $time',
     RoutineFreq.weekly when schedule.weekdays.length == 7 => '매일 $time',
     RoutineFreq.weekly =>
-      '매주 ${schedule.weekdays.map((d) => _weekdayNames[d - 1]).join('·')} $time',
+      '매주 ${schedule.weekdays.map((d) => koreanWeekdayNames[d - 1]).join('·')} $time',
     RoutineFreq.monthly => '매월 ${schedule.dayOfMonth}일 $time',
   };
 }

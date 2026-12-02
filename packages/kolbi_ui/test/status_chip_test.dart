@@ -15,6 +15,8 @@ const table = <TaskStatus, (String, IconData?)>{
   TaskStatus.completed: ('positive', Icons.task_alt_rounded),
   TaskStatus.failed: ('critical', Icons.report_rounded),
   TaskStatus.canceled: ('neutral', Icons.pause_circle_rounded),
+  // SPEC-SCHED-001 AC-017: a schedule is the neutral "예약됨".
+  TaskStatus.scheduled: ('neutral', Icons.pause_circle_rounded),
 };
 
 ToneColors toneOf(ColorScheme s, String name) =>

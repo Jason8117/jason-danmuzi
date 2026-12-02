@@ -66,6 +66,8 @@ List<TaskStep> taskSteps(CallTask task) {
   final mine = answered ? d : s;
 
   final states = switch (task.status) {
+    // SPEC-SCHED-001 design.md §6.5: nothing has started yet.
+    TaskStatus.scheduled => [w, w, w, w, w, w],
     TaskStatus.planning => [n, w, w, w, w, w],
     TaskStatus.awaitingApproval => [d, d, w, w, w, w],
     TaskStatus.dialing ||

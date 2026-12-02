@@ -114,6 +114,8 @@ NewCallRequest newCallRequestFor(
   PlanDraft draft, {
   required String requesterName,
   String? callbackNumber,
+  TargetKind? targetKind,
+  DateTime? callAt,
 }) => NewCallRequest(
   targetName: draft.targetName?.trim() ?? '',
   phoneNumber: draft.phoneNumber ?? '',
@@ -124,4 +126,7 @@ NewCallRequest newCallRequestFor(
   callbackNumber: callbackNumber,
   autoStart: true,
   conditions: draft.conditions,
+  // SPEC-SCHED-001 REQ-015: with callAt the request leaves autoStart out (NewCallRequest.toJson).
+  targetKind: targetKind,
+  callAt: callAt,
 );

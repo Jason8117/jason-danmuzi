@@ -39,6 +39,8 @@ class StatusChip extends StatelessWidget {
         TaskStatus.completed => StatusCategory.done,
         TaskStatus.failed => StatusCategory.failed,
         TaskStatus.canceled => StatusCategory.waiting,
+        // SPEC-SCHED-001 REQ-017: neutral "예약됨" (epic D-13 waiting).
+        TaskStatus.scheduled => StatusCategory.waiting,
       };
 
   /// Five distinct shapes so the category never depends on color alone (04 DP-6).
