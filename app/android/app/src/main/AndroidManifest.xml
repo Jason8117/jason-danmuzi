@@ -8,6 +8,8 @@
     <!-- SPEC-ROUTINE-001: reminders are scheduled again after a reboot or an app update. No exact-alarm
          permission: reminders are roughly on time (OD-2). POST_NOTIFICATIONS comes from the plugin. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- SPEC-SCHED-001 REQ-020: reading only, to find the number of a person the user names; never written. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS"/>
     <!-- SPEC-CHAT-005 (OD-3): attachments use the system photo picker, the camera intent and the document
          picker, none of which needs these; removed even if a plugin adds them (a declared CAMERA would make
          the camera intent ask for it). file_picker 13.4.1 never asks for storage on Android 12 and below

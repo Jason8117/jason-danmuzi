@@ -66,6 +66,8 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSContactsUsageDescription</key>
+	<string>전화할 분의 번호를 찾을 때만 써요. 연락처는 이 기기 밖으로 나가지 않아요.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>말로 부탁하면 제가 글로 받아 적어요. 콜비는 음성을 저장하지 않아요.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

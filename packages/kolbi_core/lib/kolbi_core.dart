@@ -146,7 +146,8 @@ export 'src/follow_up.dart'
         buildCalendarDraft;
 export 'src/format/formatters.dart'
     show formatPhone, formatDuration, formatRelative, formatClock;
-export 'src/format/korean_particle.dart' show withSubjectParticle;
+export 'src/format/korean_particle.dart'
+    show withSubjectParticle, withObjectParticleKo;
 export 'src/format/seoul_time.dart'
     show
         scheduledLabel,

@@ -200,7 +200,12 @@ void main() {
     ];
     expect(found, isNotEmpty, reason: 'the speech adapter imports the packages');
     expect(
-      found.where((f) => !f.startsWith('lib/features/assistant/speech/')),
+      found.where(
+        (f) =>
+            !f.startsWith('lib/features/assistant/speech/') &&
+            // SPEC-SCHED-001 OD-7 (A): the contacts adapter uses permission_handler for its permission state.
+            f != 'lib/features/assistant/contacts/platform_contacts.dart',
+      ),
       isEmpty,
     );
   });
@@ -312,6 +317,38 @@ void main() {
           if (uri.startsWith('package:permission_handler/')) file,
     ];
     expect(routinesPermission, isEmpty);
+  });
+
+  // SPEC-SCHED-001 AC-022 / REQ-022: one adapter reads the address book; no test imports the plugin.
+  test('only the contacts adapter imports flutter_contacts', () {
+    const adapter = 'lib/features/assistant/contacts/platform_contacts.dart';
+    final importers = <String>{
+      for (final file in [
+        ...dartFiles('lib'),
+        ...dartFiles('../packages/kolbi_ui/lib'),
+        ...dartFiles('../packages/kolbi_core/lib'),
+        ...dartFiles('test'),
+      ])
+        for (final uri in directiveUris(file))
+          if (uri.startsWith('package:flutter_contacts')) file,
+    };
+    expect(importers, {adapter});
+    // The platform declarations (plan §B.7): read only, and on iOS the key that also turns on
+    // permission_handler's contacts code in the Swift package build (plan §A.3 check 2).
+    expect(
+      File('ios/Runner/Info.plist').readAsStringSync(),
+      contains('<key>NSContactsUsageDescription</key>'),
+    );
+    final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+    expect(manifest, contains('android.permission.READ_CONTACTS'));
+    expect(manifest, isNot(contains('android.permission.WRITE_CONTACTS')));
+    final source = File(adapter).readAsStringSync();
+    expect(source, contains('kIsWeb'));
+    expect(source, contains('MissingPluginException'));
+    // The device list never reaches storage or the network from the adapter.
+    for (final banned in ['shared_preferences', 'http', 'ApiClient', 'print(', 'debugPrint']) {
+      expect(source, isNot(contains(banned)), reason: banned);
+    }
   });
 
   // SPEC-ROUTINE-001 AC-019 / REQ-019 (OD-2): roughly-on-time alarms only.

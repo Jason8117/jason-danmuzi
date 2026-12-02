@@ -7,6 +7,7 @@ import 'package:callmate/app.dart';
 import 'package:callmate/core/chat/conversation_store.dart';
 import 'package:callmate/core/clock.dart';
 import 'package:callmate/core/config/app_settings.dart';
+import 'package:callmate/features/assistant/contacts/contacts_port.dart';
 import 'package:callmate/features/assistant/speech/speech_recognizer.dart';
 import 'package:callmate/features/calls/data/calls_repository.dart';
 import 'package:callmate/features/calls/presentation/plan_card_screen.dart';
@@ -21,6 +22,7 @@ import 'package:kolbi_ui/kolbi_ui.dart' show describeError;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/fake_contacts.dart';
 import 'support/fake_location_reader.dart';
 import 'support/fake_places_repository.dart';
 import 'support/fake_speech_recognizer.dart';
@@ -133,6 +135,7 @@ Future<ChatApp> pumpChat(
   FakeSpeechRecognizer? speech,
   FakePlacesRepository? places,
   FakeLocationReader? location,
+  FakeContacts? contacts,
   Size size = const Size(800, 2400),
   double textScale = 1,
   bool open = true,
@@ -168,6 +171,8 @@ Future<ChatApp> pumpChat(
         clockProvider.overrideWithValue(() => shellNow),
         speechRecognizerProvider.overrideWithValue(recognizer),
         conversationStoreProvider.overrideWithValue(store),
+        // SPEC-SCHED-001: only tests that pass one; others keep the platform adapter (unsupported on the host).
+        if (contacts != null) contactsPortProvider.overrideWithValue(contacts),
       ],
       child: const CallMateApp(),
     ),

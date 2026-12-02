@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../features/assistant/contacts/contact_pick_card.dart';
 import '../features/calls/application/calls_controller.dart';
 import '../features/calls/presentation/chat/chat_approval_card.dart';
 import '../features/calls/presentation/chat/confirm_card.dart';
@@ -293,6 +294,11 @@ final chatCardRegistryProvider = Provider<ChatCardRegistry>(
       prompt: view.entry as ConfirmPrompt,
       sending: view.sending,
       phoneError: view.phoneError,
+      callbacks: callbacks,
+    ),
+    contactPick: (context, view, callbacks) => ChatContactPickCard(
+      key: ValueKey('chat-contact-pick-${view.entry.id}'),
+      prompt: view.entry as ContactPickPrompt,
       callbacks: callbacks,
     ),
     places: (context, view, callbacks) => ChatPlacesCard(

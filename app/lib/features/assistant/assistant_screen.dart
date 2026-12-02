@@ -23,6 +23,9 @@ import 'assistant_controller.dart';
 import '../../core/chat/attachment_files.dart';
 import 'attachments/attachment_picker.dart';
 import 'chat_menus.dart';
+import 'contacts/contact_pick_card.dart';
+import 'contacts/contacts_consent_sheet.dart';
+import 'contacts/contacts_port.dart';
 import 'chat_thread.dart';
 import 'conversation.dart';
 import 'mic_consent_sheet.dart';
@@ -553,6 +556,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   // @MX:SPEC: SPEC-INTAKE-001 REQ-017, SPEC-CHAT-001 REQ-004
   Future<void> _submit(String text) async {
     final spoken = !_controller.value.isText;
+    if (_contactsSettings) setState(() => _contactsSettings = false);
     // Sync audit 1 S1: a sentence finished while a send copies its attachments waits in the input.
     if (_attaching) {
       _finish(spoken: spoken, restore: text);
@@ -668,7 +672,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     ref
         .read(chatIntakeEntitiesProvider.notifier)
         .remember(text, result.entities);
-    if (_targetBranch(text, result, targetAware: targetAware)) return;
+    if (await _targetBranch(text, result, targetAware: targetAware)) return;
+    if (!mounted) return;
     if (auto && autoDialReady(result, server)) {
       chat.show(
         (id, at) => CountdownPrompt(
@@ -707,11 +712,11 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   // `intake_target` ([targetAware]).
   // @MX:SPEC: SPEC-SRV-001 REQ-011, REQ-012
   /// Handles the person and call-time branches; false leaves today's flow.
-  bool _targetBranch(
+  Future<bool> _targetBranch(
     String text,
     IntakeResult result, {
     required bool targetAware,
-  }) {
+  }) async {
     final draft = result.draft;
     if (draft.numberBlocked) return false;
     final person =
@@ -734,36 +739,118 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
           return true;
         }
       }
-      if (person) chat.say(_askNumberLine(draft));
+      if (person) {
+        await _personNumber(result);
+        return true;
+      }
       chat.show(
-        (id, at) => ConfirmPrompt(
-          id: id,
-          createdAt: at,
-          draft: draft,
-          focusNumber: person,
-        ),
+        (id, at) => ConfirmPrompt(id: id, createdAt: at, draft: draft),
       );
       return true;
     }
     if (person) {
-      chat.say(_askNumberLine(draft));
+      await _personNumber(result);
+      return true;
+    }
+    return false;
+  }
+
+  // @MX:NOTE: [AUTO] SPEC-SCHED-001 REQ-020..022 (OD-6 (A)): the names come from the server AI's contactQueries;
+  // the device list is matched in memory and dropped; only the picked number goes on into the draft.
+  // @MX:SPEC: SPEC-SCHED-001
+  /// A person without a number: the device contacts first (iOS/Android, with consent), else the question.
+  Future<void> _personNumber(
+    IntakeResult result, {
+    bool scheduleMode = false,
+    DateTime? callAt,
+  }) async {
+    final chat = _chat;
+    final draft = result.draft;
+    final port = ref.read(contactsPortProvider);
+    void ask({bool settings = false}) {
+      chat.say(askNumberLine(draft));
+      if (settings) setState(() => _contactsSettings = true);
       chat.show(
         (id, at) => ConfirmPrompt(
           id: id,
           createdAt: at,
           draft: draft,
           focusNumber: true,
+          scheduleMode: scheduleMode,
+          callAt: callAt,
+          targetKind: result.targetKind,
         ),
       );
-      return true;
     }
-    return false;
+
+    // REQ-021: a missing plugin or any platform error means "ask for the number", never an exception.
+    List<DeviceContact> contacts;
+    try {
+      var permission = await port.permission();
+      if (!mounted) return;
+      if (permission == ContactsPermission.notAsked) {
+        if (ref.read(contactsConsentDeclinedProvider)) return ask();
+        final allowed = await showContactsConsentSheet(context);
+        if (!mounted) return;
+        if (!allowed) {
+          ref.read(contactsConsentDeclinedProvider.notifier).decline();
+          return ask();
+        }
+        permission = await port.request();
+        if (!mounted) return;
+      }
+      switch (permission) {
+        case ContactsPermission.granted:
+          break;
+        case ContactsPermission.permanentlyDenied:
+          return ask(settings: true);
+        case ContactsPermission.denied ||
+            ContactsPermission.notAsked ||
+            ContactsPermission.unsupported:
+          return ask();
+      }
+      contacts = await port.readAll();
+    } catch (_) {
+      if (mounted) ask();
+      return;
+    }
+    if (!mounted) return;
+    final name = draft.targetName?.trim() ?? '';
+    final queries =
+        result.contactQueries ?? (name.isEmpty ? const <String>[] : [name]);
+    final found = matchContacts(queries, contacts);
+    switch (found) {
+      case []:
+        ask();
+      case [final only]:
+        chat.say('연락처에서 ${withObjectParticleKo(only.displayName)} 찾았어요');
+        chat.show(
+          (id, at) => ConfirmPrompt(
+            id: id,
+            createdAt: at,
+            draft: draftWithContactNumber(draft, only.phone),
+            scheduleMode: scheduleMode,
+            callAt: callAt,
+            targetKind: result.targetKind,
+          ),
+        );
+      default:
+        chat.show(
+          (id, at) => ContactPickPrompt(
+            id: id,
+            createdAt: at,
+            draft: draft,
+            candidates: found,
+            scheduleMode: scheduleMode,
+            callAt: callAt,
+            targetKind: result.targetKind,
+          ),
+        );
+    }
   }
 
-  String _askNumberLine(PlanDraft draft) {
-    final name = draft.targetName?.trim() ?? '';
-    return name.isEmpty ? '전화할 분의 번호를 알려 주세요' : '$name의 전화번호를 알려 주세요';
-  }
+  /// REQ-021: [설정 열기] under the number question after a permanent refusal; cleared by the next request.
+  bool _contactsSettings = false;
 
   void _sendTyped() {
     final text = _input.text.trim();
@@ -1154,6 +1241,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         notices: [
           if (state.notice case final notice?)
             Text(notice, textAlign: TextAlign.center),
+          if (_contactsSettings)
+            TextButton(
+              key: const Key('chat-contacts-settings'),
+              onPressed: () => ref.read(contactsPortProvider).openSettings(),
+              child: const Text('설정 열기'),
+            ),
           if (_attachNotice case final notice?)
             Text(
               notice,
