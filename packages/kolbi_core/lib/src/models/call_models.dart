@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:meta/meta.dart';
 
 import '../chat/chat_entities.dart';
+import '../connections/busy_times.dart' show TimeRange;
 import '../format/seoul_time.dart' show seoulIsoOf;
 import 'entity_json.dart';
 import 'intake_models.dart';
@@ -406,6 +407,7 @@ class CallTask {
   final bool isSimulated;
   final DateTime createdAt;
   final DateTime updatedAt;
+
   /// When the server started dialing; null before that (SPEC-SCHED-001 sync audit 1 S1).
   final DateTime? startedAt;
   final DateTime? connectedAt;
@@ -474,6 +476,7 @@ class NewCallRequest {
     this.idempotencyKey,
     this.callAt,
     this.targetKind,
+    this.busyTimes,
   });
 
   final String targetName;
@@ -500,8 +503,22 @@ class NewCallRequest {
   /// REQ-015 (1): sent when the intake said business or person.
   final TargetKind? targetKind;
 
+  /// SPEC-INTG-001 REQ-018: the user's busy ranges (start/end only), computed once before the key is attached.
+  /// Null or empty: the body has no `busyTimes`.
+  final List<TimeRange>? busyTimes;
+
+  /// The same request with [ranges] instead of [busyTimes] (null drops them).
+  NewCallRequest withBusyTimes(List<TimeRange>? ranges) =>
+      _copy(busyTimes: ranges, idempotencyKey: idempotencyKey);
+
   /// The same request with [key]; the resend reuses this one object (SPEC-SRV-001 REQ-005).
-  NewCallRequest withIdempotencyKey(String key) => NewCallRequest(
+  NewCallRequest withIdempotencyKey(String key) =>
+      _copy(busyTimes: busyTimes, idempotencyKey: key);
+
+  NewCallRequest _copy({
+    required List<TimeRange>? busyTimes,
+    required String? idempotencyKey,
+  }) => NewCallRequest(
     targetName: targetName,
     phoneNumber: phoneNumber,
     goal: goal,
@@ -511,9 +528,10 @@ class NewCallRequest {
     callbackNumber: callbackNumber,
     autoStart: autoStart,
     conditions: conditions,
-    idempotencyKey: key,
+    idempotencyKey: idempotencyKey,
     callAt: callAt,
     targetKind: targetKind,
+    busyTimes: busyTimes,
   );
 
   Map<String, dynamic> toJson() => {
@@ -530,6 +548,8 @@ class NewCallRequest {
     if (callAt != null) 'callAt': seoulIsoOf(callAt!),
     if (targetKind == TargetKind.business || targetKind == TargetKind.person)
       'targetKind': targetKind!.name,
+    if (busyTimes != null && busyTimes!.isNotEmpty)
+      'busyTimes': [for (final range in busyTimes!) range.toJson()],
   };
 }
 

@@ -27,8 +27,16 @@ String buildShareText(CallTask task, {Duration displayOffset = seoulOffset}) {
     '',
     outcome.summary,
     if (outcome.result == OutcomeResult.unverified) _unverifiedLine,
-    if (outcome.keyFacts.isNotEmpty) ...['', '알아낸 내용', for (final fact in outcome.keyFacts) '• $fact'],
-    if (outcome.followUps.isNotEmpty) ...['', '해야 할 일', for (final item in outcome.followUps) '• $item'],
+    if (outcome.keyFacts.isNotEmpty) ...[
+      '',
+      '알아낸 내용',
+      for (final fact in outcome.keyFacts) '• $fact',
+    ],
+    if (outcome.followUps.isNotEmpty) ...[
+      '',
+      '해야 할 일',
+      for (final item in outcome.followUps) '• $item',
+    ],
   ];
   return lines.join('\n');
 }
@@ -37,16 +45,28 @@ String buildShareText(CallTask task, {Duration displayOffset = seoulOffset}) {
 bool offersCalendarDraft(CallOutcome? outcome) =>
     outcome != null &&
     outcome.source == OutcomeSource.llm &&
-    (outcome.result == OutcomeResult.success || outcome.result == OutcomeResult.partial) &&
+    (outcome.result == OutcomeResult.success ||
+        outcome.result == OutcomeResult.partial) &&
     outcome.appointment != null;
+
+/// The event title: the appointment's, or "<상대 이름> 일정" when the server sent none. Requires `task.outcome?.appointment`.
+/// Shared by the `.ics` draft and the calendar event draft (SPEC-INTG-001 REQ-016).
+String appointmentTitleOf(CallTask task) {
+  final title = task.outcome!.appointment!.title;
+  return title.trim().isEmpty ? '${task.targetName} 일정' : title;
+}
+
+/// The appointment's end, or start + [defaultAppointmentLength] when the call confirmed none.
+DateTime appointmentEndOf(Appointment appointment) =>
+    appointment.endsAt ?? appointment.startsAt.add(defaultAppointmentLength);
 
 /// REQ-011: an RFC 5545 VCALENDAR with one VEVENT, CRLF line ends and 75-octet folding.
 /// No attendee, organizer or phone number. Requires `task.outcome?.appointment`.
 String buildCalendarDraft(CallTask task, {required DateTime now}) {
   final outcome = task.outcome!;
   final appointment = outcome.appointment!;
-  final title = appointment.title.trim().isEmpty ? '${task.targetName} 일정' : appointment.title;
-  final ends = appointment.endsAt ?? appointment.startsAt.add(defaultAppointmentLength);
+  final title = appointmentTitleOf(task);
+  final ends = appointmentEndOf(appointment);
   final lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',

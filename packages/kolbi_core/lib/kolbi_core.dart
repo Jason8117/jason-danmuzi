@@ -132,6 +132,38 @@ export 'src/chat/conversation_store.dart'
         appendForStorage,
         importForStorage,
         MemoryConversationStore;
+export 'src/connections/busy_times.dart'
+    show
+        TimeRange,
+        CalendarEventView,
+        busyWindow,
+        busyMaxRanges,
+        busyMaxRangeLength,
+        busyRangesFor,
+        dedupeEvents,
+        overlapping;
+export 'src/connections/calendar_draft.dart'
+    show
+        calendarDraftNote,
+        CalendarEventDraft,
+        calendarEventDraftFor,
+        calendarDraftTimeLabel;
+export 'src/connections/connection.dart'
+    show
+        ConnectionId,
+        ConnectionGroup,
+        ConnectionStatus,
+        PermissionView,
+        GoogleCheck,
+        connectionStateFor,
+        googleCalendarStateFor,
+        calendarConsentVersion,
+        ConnectionInfo,
+        deviceMailNotice,
+        connectionInfoOf,
+        lastUsedLabel;
+export 'src/connections/map_links.dart'
+    show MapApp, MapPlatform, webMapLinkFor, mapLinkFor, kakaoPlaceIdFor;
 export 'src/data/calls_repository.dart'
     show CallsEvent, TasksSnapshot, TaskUpdated, TaskDeleted, CallsRepository;
 export 'src/data/places_repository.dart' show PlacesRepository;
@@ -143,6 +175,8 @@ export 'src/follow_up.dart'
         defaultAppointmentLength,
         buildShareText,
         offersCalendarDraft,
+        appointmentTitleOf,
+        appointmentEndOf,
         buildCalendarDraft;
 export 'src/format/formatters.dart'
     show formatPhone, formatDuration, formatRelative, formatClock;
