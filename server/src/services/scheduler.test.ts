@@ -106,7 +106,29 @@ function make(options: { store?: TaskStore; tasks?: CallTask[]; service?: Partia
   return { store, provider, calls, runner, log, at, schedule, clock };
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+// Review 2026-12-02: no wall-clock waits. Every step here is a promise, an I/O callback or a zero-delay store timer,
+// so the tests yield to the event loop a bounded number of rounds instead of racing a timeout under load.
+const nextRound = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/** Runs [check] after each event-loop round until it passes; fails with its last error after [rounds] rounds. */
+async function until(check: () => void, rounds = 100_000): Promise<void> {
+  let last: unknown;
+  for (let i = 0; i < rounds; i++) {
+    try {
+      check();
+      return;
+    } catch (error) {
+      last = error;
+    }
+    await nextRound();
+  }
+  throw last;
+}
+
+/** Lets queued work finish before asserting that something did NOT happen. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 50; i++) await nextRound();
+}
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -134,7 +156,7 @@ describe("ScheduleRunner fires due schedules (SPEC-SCHED-001 AC-005)", () => {
     });
     await s.runner.tick();
     expect(s.calls.get(task.id).autoStart).toBe(true);
-    await vi.waitFor(() => expect(s.provider.starts).toEqual([task.id]));
+    await until(() => expect(s.provider.starts).toEqual([task.id]));
     expect(s.calls.get(task.id).status).toBe("dialing");
     expect(s.calls.get(task.id).callAt).toBe(CALL_AT);
     expect(seen).toEqual(["planning", "awaiting_approval", "dialing"]);
@@ -157,12 +179,12 @@ describe("ScheduleRunner fires due schedules (SPEC-SCHED-001 AC-005)", () => {
     expect(s.calls.get(a.id).status).not.toBe("scheduled");
     expect(s.calls.get(b.id).status).toBe("scheduled");
     expect(s.log.entries.find((e) => e.obj.taskId === b.id)?.obj).toMatchObject({ event: "deferred_concurrency" });
-    await vi.waitFor(() => expect(s.provider.starts).toEqual([a.id]));
+    await until(() => expect(s.provider.starts).toEqual([a.id]));
 
     await s.calls.cancel(a.id);
     s.at("2026-12-03T10:05:00+09:00");
     await s.runner.tick();
-    await vi.waitFor(() => expect(s.provider.starts).toEqual([a.id, b.id]));
+    await until(() => expect(s.provider.starts).toEqual([a.id, b.id]));
     expect(s.calls.get(b.id).status).toBe("dialing");
     expect(s.calls.get(b.id).autoStartBlocked).toBeUndefined();
   });
@@ -176,7 +198,7 @@ describe("ScheduleRunner fires due schedules (SPEC-SCHED-001 AC-005)", () => {
     s.store.save({ ...s.store.get("live-2")!, status: "completed" });
     s.at("2026-12-03T10:05:00+09:00");
     await s.runner.tick();
-    await vi.waitFor(() => expect(s.provider.starts).toEqual([task.id]));
+    await until(() => expect(s.provider.starts).toEqual([task.id]));
   });
 
   it("(e) only one tick runs at a time", async () => {
@@ -187,11 +209,11 @@ describe("ScheduleRunner fires due schedules (SPEC-SCHED-001 AC-005)", () => {
     const first = s.runner.tick();
     const second = s.runner.tick();
     await Promise.all([first, second]);
-    await vi.waitFor(() => expect(store.held).toHaveLength(1));
+    await until(() => expect(store.held).toHaveLength(1));
     // The second tick returned at once; the first already moved the task on.
     await s.runner.tick();
     store.held[0]!.resolve();
-    await vi.waitFor(() => expect(s.provider.starts).toEqual([task.id]));
+    await until(() => expect(s.provider.starts).toEqual([task.id]));
     await settle();
     expect(s.provider.starts).toEqual([task.id]);
   });
@@ -209,7 +231,7 @@ describe("ScheduleRunner fires due schedules (SPEC-SCHED-001 AC-005)", () => {
     s.at("2026-12-03T10:00:00+09:00");
     await s.runner.tick();
     expect(s.calls.get(a.id).status).toBe("canceled");
-    await vi.waitFor(() => expect(s.provider.starts).toEqual([b.id]));
+    await until(() => expect(s.provider.starts).toEqual([b.id]));
   });
 
   it("(g) one task throwing is logged as tick_failed; the others and the next tick go on", async () => {
@@ -228,9 +250,9 @@ describe("ScheduleRunner fires due schedules (SPEC-SCHED-001 AC-005)", () => {
     s.at("2026-12-03T10:00:00+09:00");
     await s.runner.tick();
     expect(s.log.entries.find((e) => e.obj.event === "tick_failed")?.obj).toMatchObject({ taskId: a.id });
-    await vi.waitFor(() => expect(s.provider.starts).toEqual([b.id]));
+    await until(() => expect(s.provider.starts).toEqual([b.id]));
     await s.runner.tick();
-    await vi.waitFor(() => expect(s.provider.starts).toEqual([b.id, a.id]));
+    await until(() => expect(s.provider.starts).toEqual([b.id, a.id]));
   });
 
   it("(h) stale awaiting_approval and autoStartBlocked tasks do not take a seat", async () => {
@@ -243,7 +265,7 @@ describe("ScheduleRunner fires due schedules (SPEC-SCHED-001 AC-005)", () => {
     const task = s.schedule();
     s.at("2026-12-03T10:00:00+09:00");
     await s.runner.tick();
-    await vi.waitFor(() => expect(s.provider.starts).toEqual([task.id]));
+    await until(() => expect(s.provider.starts).toEqual([task.id]));
   });
 
   it("(i) a fired task stops counting as starting once it dials (no double count)", async () => {
@@ -251,11 +273,11 @@ describe("ScheduleRunner fires due schedules (SPEC-SCHED-001 AC-005)", () => {
     const a = s.schedule();
     s.at("2026-12-03T10:00:00+09:00");
     await s.runner.tick();
-    await vi.waitFor(() => expect(s.calls.get(a.id).status).toBe("dialing"));
+    await until(() => expect(s.calls.get(a.id).status).toBe("dialing"));
     const b = s.schedule({}, "2026-12-03T10:01:00+09:00");
     s.at("2026-12-03T10:01:00+09:00");
     await s.runner.tick();
-    await vi.waitFor(() => expect(s.provider.starts).toEqual([a.id, b.id]));
+    await until(() => expect(s.provider.starts).toEqual([a.id, b.id]));
   });
 });
 
@@ -265,7 +287,7 @@ describe("late window (SPEC-SCHED-001 AC-006)", () => {
     const task = s.schedule();
     s.at("2026-12-03T10:10:00+09:00");
     await s.runner.tick();
-    await vi.waitFor(() => expect(s.provider.starts).toEqual([task.id]));
+    await until(() => expect(s.provider.starts).toEqual([task.id]));
   });
 
   it("(b) one second past the window ends missed without dialing", async () => {
@@ -331,9 +353,12 @@ describe("restart, shutdown and SCHEDULER_ENABLED (SPEC-SCHED-001 AC-007)", () =
 
     s2.at("2026-12-03T10:00:30+09:00");
     await s2.runner.tick();
-    await vi.waitFor(() => expect(s2.provider.starts.sort()).toEqual([task.id, sp.id].sort()));
+    await until(() => expect(s2.provider.starts.sort()).toEqual([task.id, sp.id].sort()));
     // Placed at 09:00, so 10:00:30 is outside its late window.
     expect(s2.calls.get(late.id)).toMatchObject({ status: "failed", failureCode: "missed" });
+    // Nothing may still be writing into the directory afterEach removes.
+    await first.finalFlush();
+    await reopened.finalFlush();
   });
 
   it("after stop() (shutdown step 0) a tick places nothing and the task stays scheduled", async () => {
@@ -354,10 +379,10 @@ describe("restart, shutdown and SCHEDULER_ENABLED (SPEC-SCHED-001 AC-007)", () =
     const task = s.schedule();
     s.at("2026-12-03T10:00:00+09:00");
     await s.runner.tick();
-    await vi.waitFor(() => expect(store.held).toHaveLength(1));
+    await until(() => expect(store.held).toHaveLength(1));
     s.calls.beginShutdown();
     store.held[0]!.resolve();
-    await vi.waitFor(() => expect(s.calls.get(task.id).status).toBe("scheduled"));
+    await until(() => expect(s.calls.get(task.id).status).toBe("scheduled"));
     expect(s.calls.get(task.id).failureCode).toBeUndefined();
     expect(s.provider.starts).toEqual([]);
   });
@@ -397,10 +422,10 @@ describe("start failures at the scheduled time (SPEC-SCHED-001 AC-025)", () => {
     const task = s.schedule();
     s.at("2026-12-03T10:00:00+09:00");
     await s.runner.tick();
-    await vi.waitFor(() => expect(store.held).toHaveLength(1));
+    await until(() => expect(store.held).toHaveLength(1));
     await s.calls.approvePlan("other");
     store.held[0]!.resolve();
-    await vi.waitFor(() => expect(s.calls.get(task.id).status).toBe("failed"));
+    await until(() => expect(s.calls.get(task.id).status).toBe("failed"));
     expect(s.calls.get(task.id)).toMatchObject({
       failureCode: "schedule_blocked",
       error: "다른 통화가 이어지고 있어 정한 시각에 걸지 못했어요",
@@ -436,7 +461,7 @@ describe("start failures at the scheduled time (SPEC-SCHED-001 AC-025)", () => {
     s.store.save({ ...s.store.get(task.id)!, phoneNumber: "112" });
     s.at("2026-12-03T10:00:00+09:00");
     await s.runner.tick();
-    await vi.waitFor(() => expect(s.calls.get(task.id).status).toBe("failed"));
+    await until(() => expect(s.calls.get(task.id).status).toBe("failed"));
     expect(s.calls.get(task.id)).toMatchObject({ failureCode: "schedule_blocked", error: "걸 수 없는 번호라 걸지 못했어요" });
     expect(s.provider.starts).toEqual([]);
   });
@@ -447,9 +472,9 @@ describe("start failures at the scheduled time (SPEC-SCHED-001 AC-025)", () => {
     const task = s.schedule();
     s.at("2026-12-03T10:00:00+09:00");
     await s.runner.tick();
-    await vi.waitFor(() => expect(store.held).toHaveLength(1));
+    await until(() => expect(store.held).toHaveLength(1));
     store.held[0]!.reject(new Error("disk full"));
-    await vi.waitFor(() => expect(s.calls.get(task.id).status).toBe("failed"));
+    await until(() => expect(s.calls.get(task.id).status).toBe("failed"));
     expect(s.calls.get(task.id)).toMatchObject({ failureCode: "schedule_blocked", error: "정한 시각에 걸지 못했어요" });
     expect(s.calls.get(task.id).autoStartBlocked).toBeUndefined();
     expect(s.provider.starts).toEqual([]);
@@ -475,22 +500,22 @@ describe("start failures at the scheduled time (SPEC-SCHED-001 AC-025)", () => {
   it("(f) tasks without callAt keep today's blocked auto start (awaiting_approval + autoStartBlocked)", async () => {
     const busy = make({ tasks: [liveTask("live-1", "in_progress"), liveTask("live-2", "in_progress")] });
     const a = busy.calls.create(INPUT, { autoStart: true });
-    await vi.waitFor(() => expect(busy.calls.get(a.id).autoStartBlocked?.code).toBe("too_many_active_calls"));
+    await until(() => expect(busy.calls.get(a.id).autoStartBlocked?.code).toBe("too_many_active_calls"));
     expect(busy.calls.get(a.id).status).toBe("awaiting_approval");
 
     const blocked = make();
     const b = blocked.calls.create(INPUT, { autoStart: true });
     blocked.store.save({ ...blocked.store.get(b.id)!, phoneNumber: "112" });
     // create() already checked the number; a later edit is caught by approvePlan.
-    await vi.waitFor(() => expect(blocked.calls.get(b.id).autoStartBlocked).toBeDefined());
+    await until(() => expect(blocked.calls.get(b.id).autoStartBlocked).toBeDefined());
     expect(blocked.calls.get(b.id).status).toBe("awaiting_approval");
 
     const store = new HeldFlushStore();
     const flushing = make({ store });
     const c = flushing.calls.create(INPUT, { autoStart: true });
-    await vi.waitFor(() => expect(store.held).toHaveLength(1));
+    await until(() => expect(store.held).toHaveLength(1));
     store.held[0]!.reject(new Error("disk full"));
-    await vi.waitFor(() => expect(flushing.calls.get(c.id).autoStartBlocked?.code).toBe("store_unavailable"));
+    await until(() => expect(flushing.calls.get(c.id).autoStartBlocked?.code).toBe("store_unavailable"));
     expect(flushing.calls.get(c.id).status).toBe("awaiting_approval");
   });
 });

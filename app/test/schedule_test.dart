@@ -1,6 +1,7 @@
 // SPEC-SCHED-001 M6: scheduling in the conversation, the schedule card, the tasks tab and call notices
 // (AC-014..AC-019, AC-023). Fakes only: no real server, call, model or OS notification (epic D-6).
 // The fixed clock is shellNow = 2026-11-26 12:00 in Seoul (Thursday).
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:callmate/features/routines/alarms/notification_scheduler.dart';
@@ -356,6 +357,95 @@ void main() {
     );
   });
 
+  group('schedule wording (review 2026-12-02)', () {
+    final tomorrow10 = seoul(1, 10);
+
+    testWidgets(
+      'the number hint in schedule mode says the call waits for its time',
+      (tester) async {
+        await pumpSchedule(
+          tester,
+          intake(callAt: iso(tomorrow10), phone: null),
+        );
+        await ct.sendText(tester, '내일 오전 10시에 단무지한테 모닝콜 해 줘');
+        expect(find.text('번호만 알려 주시면 정한 시각에 걸게요.'), findsOneWidget);
+        expect(find.text('번호만 알려 주시면 바로 걸게요.'), findsNothing);
+      },
+    );
+
+    testWidgets('the number hint for a call now is unchanged', (tester) async {
+      await pumpSchedule(
+        tester,
+        intake(requested: false, phone: null),
+        prefs: ct.confirmMode,
+      );
+      await ct.sendText(tester, '단무지한테 전화해 줘');
+      expect(find.text('번호만 알려 주시면 바로 걸게요.'), findsOneWidget);
+    });
+
+    testWidgets('a person schedule: "…에 단무지에게 걸도록 예약했어요", never "전화를 시작했어요"', (
+      tester,
+    ) async {
+      await pumpSchedule(
+        tester,
+        intake(callAt: iso(tomorrow10)),
+        setup: (r) =>
+            r.nextCreated = scheduledTask('task-9', callAt: tomorrow10),
+      );
+      await ct.sendText(tester, '내일 오전 10시에 단무지한테 모닝콜 해 줘');
+      await tapAndSettle(tester, scheduleButton);
+      expect(find.text('내일 오전 10:00에 단무지에게 걸도록 예약했어요'), findsOneWidget);
+      expect(find.text('단무지에 전화를 시작했어요'), findsNothing);
+    });
+
+    testWidgets('a place schedule keeps 에', (tester) async {
+      await pumpSchedule(
+        tester,
+        intake(callAt: iso(tomorrow10), kind: 'business'),
+        setup: (r) => r.nextCreated = CallTask.fromJson({
+          ...scheduledJson('task-9', name: '연습식당', callAt: tomorrow10),
+          'targetKind': 'business',
+        }),
+      );
+      await ct.sendText(tester, '내일 오전 10시에 연습식당에 전화해 줘');
+      await tapAndSettle(tester, scheduleButton);
+      expect(find.text('내일 오전 10:00에 연습식당에 걸도록 예약했어요'), findsOneWidget);
+      expect(find.text('연습식당에 전화를 시작했어요'), findsNothing);
+    });
+
+    testWidgets('while [예약하기] is sending the card does not say it is calling', (
+      tester,
+    ) async {
+      final hold = Completer<void>();
+      await pumpSchedule(
+        tester,
+        intake(callAt: iso(tomorrow10)),
+        setup: (r) => r
+          ..hold = hold
+          ..nextCreated = scheduledTask('task-9', callAt: tomorrow10),
+      );
+      await ct.sendText(tester, '내일 오전 10시에 단무지한테 모닝콜 해 줘');
+      await tester.tap(scheduleButton);
+      await tester.pump();
+      expect(find.text('단무지에 전화를 걸고 있어요'), findsNothing);
+      expect(find.text('단무지 예약을 보내고 있어요'), findsOneWidget);
+      hold.complete();
+      await settle(tester);
+    });
+
+    testWidgets('a call now still says "…에 전화를 시작했어요"', (tester) async {
+      await pumpSchedule(
+        tester,
+        intake(callAt: iso(tomorrow10)),
+        setup: (r) =>
+            r.nextCreated = shellTask('task-9', '단무지', status: 'planning'),
+      );
+      await ct.sendText(tester, '내일 오전 10시에 단무지한테 모닝콜 해 줘');
+      await tapAndSettle(tester, find.byKey(ct.confirmStart));
+      expect(find.text('단무지에 전화를 시작했어요'), findsOneWidget);
+    });
+  });
+
   group('the schedule in the chat card (AC-016)', () {
     final at = seoul(1, 10);
 
@@ -406,6 +496,8 @@ void main() {
           find.byKey(const Key('chat-task-cancel-confirm')),
         );
         expect(app.calls.cancelCalls, ['s1']);
+        // Review 2026-12-02: the line says the reservation was canceled.
+        expect(said(tester, '예약을 취소했어요. 전화는 걸지 않아요'), 1);
       },
     );
 
@@ -420,6 +512,7 @@ void main() {
       await tapAndSettle(tester, find.byKey(const Key('schedule-sheet-apply')));
       expect(app.calls.rescheduleCalls.single, ('s1', seoul(1, 11)));
       expect(find.text('내일 오전 11:00에 걸 예정'), findsOneWidget);
+      expect(said(tester, '내일 오전 11:00에 걸도록 바꿨어요'), 1);
     });
 
     testWidgets('the sheet keeps [바꾸기] off outside the window', (tester) async {

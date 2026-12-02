@@ -82,7 +82,14 @@ Future<void> startCallFromChat(
     }
     HapticFeedback.lightImpact();
     callbacks.finishStart(
-      ChatStarted(taskId: created.id, targetName: created.targetName),
+      ChatStarted(
+        taskId: created.id,
+        targetName: created.targetName,
+        scheduledAt: created.status == TaskStatus.scheduled
+            ? created.callAt
+            : null,
+        person: created.targetKind == TargetKind.person,
+      ),
     );
   } on ApiException catch (error) {
     if (error.code == 'network') {

@@ -83,7 +83,29 @@ function post(app: FastifyInstance, payload: object, key?: string) {
   return app.inject({ method: "POST", url: "/v1/tasks", headers: key === undefined ? {} : { "idempotency-key": key }, payload });
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 15));
+// Review 2026-12-02: no wall-clock waits. Every step here is a promise, an I/O callback or a zero-delay store timer,
+// so the tests yield to the event loop a bounded number of rounds instead of racing a timeout under load.
+const nextRound = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/** Runs [check] after each event-loop round until it passes; fails with its last error after [rounds] rounds. */
+async function until(check: () => void, rounds = 100_000): Promise<void> {
+  let last: unknown;
+  for (let i = 0; i < rounds; i++) {
+    try {
+      check();
+      return;
+    } catch (error) {
+      last = error;
+    }
+    await nextRound();
+  }
+  throw last;
+}
+
+/** Lets queued work finish before asserting that something did NOT happen. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 50; i++) await nextRound();
+}
 
 afterEach(async () => {
   await Promise.all(apps.map((app) => app.close()));
@@ -300,7 +322,7 @@ describe("POST /v1/tasks/:id/reschedule (SPEC-SCHED-001 AC-009)", () => {
     expect(parts.calls.get(created.id).status).toBe("scheduled");
     parts.at("2026-12-03T11:00:00+09:00");
     await parts.runner.tick();
-    await vi.waitFor(() => expect(parts.provider.starts).toEqual([created.id]));
+    await until(() => expect(parts.provider.starts).toEqual([created.id]));
   });
 
   it.each([["2026-12-02T23:00:00+09:00"], ["2027-01-05T10:00:00+09:00"], ["2026-12-30T24:00:00+09:00"]])(

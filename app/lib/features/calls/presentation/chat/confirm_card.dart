@@ -65,6 +65,9 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
 
   bool get _scheduleMode => widget.prompt.scheduleMode;
 
+  /// The last press was [예약하기] (the sending line then speaks of the schedule).
+  bool _scheduling = false;
+
   DateTime get _now => ref.read(clockProvider)();
 
   bool _canSchedule(AppSettings settings) =>
@@ -86,6 +89,7 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
   void _schedule() {
     final callAt = _callAt;
     if (callAt == null) return;
+    _scheduling = true;
     startCallFromChat(
       context,
       ref,
@@ -163,6 +167,7 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
   }
 
   void _start() {
+    _scheduling = false;
     setState(() => _phoneError = null);
     startCallFromChat(
       context,
@@ -290,7 +295,12 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
       key: const Key('chat-confirm'),
       title: '이렇게 전화할게요',
       status: Text(
-        busy ? '$target에 전화를 걸고 있어요' : '고칠 곳이 있으면 눌러서 바꿔 주세요',
+        busy
+            // Review 2026-12-02: [예약하기] does not place a call.
+            ? (_scheduleMode && _scheduling
+                  ? '$target 예약을 보내고 있어요'
+                  : '$target에 전화를 걸고 있어요')
+            : '고칠 곳이 있으면 눌러서 바꿔 주세요',
         style: theme.textTheme.bodyMedium,
       ),
       body: Column(
@@ -300,6 +310,9 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
             _phoneField(
               helper: _draft.numberBlocked
                   ? '긴급·특수번호에는 걸 수 없어요. 다른 번호를 알려 주세요.'
+                  // Review 2026-12-02: a schedule is not called at once.
+                  : _scheduleMode
+                  ? '번호만 알려 주시면 정한 시각에 걸게요.'
                   : '번호만 알려 주시면 바로 걸게요.',
             ),
             const SizedBox(height: AppSpace.sm),

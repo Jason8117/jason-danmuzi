@@ -43,10 +43,21 @@ sealed class ChatStartResult {
 }
 
 final class ChatStarted extends ChatStartResult {
-  const ChatStarted({required this.taskId, required this.targetName});
+  const ChatStarted({
+    required this.taskId,
+    required this.targetName,
+    this.scheduledAt,
+    this.person = false,
+  });
 
   final String taskId;
   final String targetName;
+
+  /// SPEC-SCHED-001: set when the server kept the task as a schedule; the line then says it was scheduled.
+  final DateTime? scheduledAt;
+
+  /// A person target ("단무지에게"); places keep "에".
+  final bool person;
 }
 
 final class ChatStartFailed extends ChatStartResult {

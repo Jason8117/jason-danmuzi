@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { CallTask } from "../domain/types.js";
 import { EventBus } from "../events/eventBus.js";
 import type { CallProvider, CallSession } from "../providers/types.js";
@@ -149,7 +149,9 @@ describe("person calls (SPEC-SCHED-001 AC-012, OD-8 (A))", () => {
       { targetName: "엄마", phoneNumber: "010-1111-2222", goal: "모닝콜", language: "ko", requesterName: "제이슨", targetKind: "person" },
       { autoStart: true },
     );
-    await vi.waitFor(() => expect(provider.sessions.get(created.id)).toBeDefined());
+    // Review 2026-12-02: bounded event-loop rounds, no wall-clock timeout.
+    for (let i = 0; i < 100_000 && !provider.sessions.get(created.id); i++) await new Promise<void>((r) => setImmediate(r));
+    expect(provider.sessions.get(created.id)).toBeDefined();
     const text = provider.sessions.get(created.id)!.agentInstructions();
     expect(text).toContain("# Who this is");
     expect(text).toContain("Opening line: 안녕하세요, 제이슨님 부탁으로 전화드린 AI 비서예요.");
