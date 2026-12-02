@@ -246,8 +246,8 @@ evidence: .moai/state/verify/SPEC-INTG-001/{red,final}/ (로컬)
 ```yaml
 sync_complete_at: 2026-12-03
 sync_commit_sha: d9e8912
-sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
-sync_audit: "audit-1 FAIL 0.84, M1·S1·S2·N1-N3·N5 fixed, re-audit pending"
+sync_status: completed
+sync_audit: "audit-2 PASS 0.90 → completed"
 spec_version: 0.1.4
 run_start_sha: d1c2344   # 코드 기준선(main, SCHED-001 completed 병합). 계획 커밋은 ea62973까지
 run_commit_sha: 70cee21   # run 증거 기록. 이 sync 커밋 직전 HEAD
@@ -355,4 +355,19 @@ RED 기록(`.moai/state/verify/SPEC-INTG-001/red/`, 로컬):
 - 서버 코드는 이번에 바꾸지 않았고, 연습 서버는 띄우지 않았다.
 
 확인하지 못한 것: 실기기의 공휴일·생일 구독 캘린더가 `readOnly`로 오는지, 쓸 캘린더 화면의 실기기 모습, 웹 검토 재확인.
+
+### sync 감사 2차 후속과 완료 (2026-12-03, manager-develop)
+
+보고서 `.moai/reports/sync-audit/SPEC-INTG-001-audit-2.md`(PASS 0.90). 남은 사소한 점 R1·R2를 시험 먼저 쓰고 고쳤다(`020ab48`). R3(구독 캘린더가 실기기에서 `readOnly`로 오는지)은 확인 전 그대로 남는다.
+
+| 지적 | 고친 것 | 시험 |
+|---|---|---|
+| R1 목록 읽기 실패 + 저장값 없음에 "고르지 않아" 문장 | `_deviceReadIds`가 목록 실패를 `listFailed`로 알림. 상세는 "캘린더 목록을 읽지 못했어요", 미리 보기는 "캘린더 목록을 읽지 못해 겹치는 일정은 보지 않았어요"를 보이고 "고르지 않아" 문장은 보이지 않음 | `connections_test` "audit 2 R1…", `calendar_add_test` "audit 2 R1…" |
+| R2 기기에서 사라진 id가 `calendarIds`에 남음 | 읽을 때 지금 목록에 없는 id를 뺌(저장값은 고치지 않음), 상세에서도 보이지 않음. 목록을 못 읽으면 저장값을 그대로 씀 | `connections_gate_test` "stale calendar ids (audit 2 R2)" 둘, `connections_test` "audit 2 R2…" |
+
+RED 기록: `.moai/state/verify/SPEC-INTG-001/red/audit2-app.txt`(3개 실패: 미리 보기 R1, 사라진 id 읽기, 상세 R1). 상세 R2 행과 "목록 실패 때 저장값 그대로" 행은 기존 동작으로 처음부터 통과했다. M1 시험 "busy ranges read only the stored ids"는 가짜 기기 목록에 `work`가 없어 R2 뒤 실패했으므로 목록을 그 시험에 맞게 넣었다.
+
+확인(`.moai/state/verify/SPEC-INTG-001/audit2-fix/`, `020ab48` 트리): 앱 `00:33 +603: All tests passed!`, kolbi_core `+412: All tests passed!`·`No issues found!`, 루트 `flutter analyze` info 1건(기준선)만, 서버 `Tests 801 passed (801)`.
+
+상태: spec 0.1.5 `completed`, EPIC overview 6.12 행·12 §1 표 6.12 행·§2.12 상태 줄을 completed로 고침. push하지 않음(PR은 오케스트레이터).
 
