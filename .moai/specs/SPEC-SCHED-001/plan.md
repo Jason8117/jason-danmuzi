@@ -21,6 +21,7 @@
 - run의 서버 확인은 작업 트리에서 셸 환경을 비우고 따로 띄운, **자기만의 `DATA_FILE`을 쓰는** 시뮬레이터 서버로만 한다:
   `cd /Users/jason/Documents/Jason-Danmuzi/wt-sched-001/server && env -i PATH="$PATH" HOME="$HOME" PORT=8896 HOST=127.0.0.1 CALL_PROVIDER=simulated DATA_FILE=<스크래치>/sched-tasks.json npx tsx src/index.ts`
   `env -i`는 셸 프로필이 내보낸 모델 키·KAT 설정을 물려받지 않게 한다(키가 없으면 규칙 해석기, `callAt`은 늘 null이므로 예약 시험은 HTTP나 앱의 시각 고르기로 `callAt`을 직접 넣는다). `--env-file`을 쓰지 않고 `server/.env`를 읽지 않는다. 저장소는 파일 잠금이 없으므로 이 `DATA_FILE`을 다른 서버(리뷰 서버 8797/8790 포함)와 같이 쓰지 않는다(spec §4).
+- `SCHEDULER_ENABLED=false`면 `/v1/config`에 `scheduled_calls`가 없다. 앱이 예약 모드를 열지 않는지도 이 서버로 본다.
 - 재시작 유지 확인(AC-007의 수동 짝): 같은 `DATA_FILE`로 위 서버를 띄워 3분 뒤 예약을 만들고, 프로세스를 끈 뒤 다시 띄워 `GET /v1/tasks`에서 `scheduled`가 남았는지, 시각이 되면 시뮬레이터 통화로 넘어가는지 본다. `SCHEDULER_ENABLED=false`로 띄우면 시각이 지나도 걸리지 않는지도 본다. 이 확인은 시뮬레이터 서버에서만 한다.
 - 시험(vitest)은 가짜 시계와 `ScheduleRunner.tick()` 직접 호출로 하고 실제 타이머를 기다리지 않는다.
 - 병합: 병합만으로 걸리는 예약은 없다(지금 앱은 `callAt`을 보내지 않음). 새 앱을 소유자 서버에 붙이는 때부터 예약이 실제로 걸린다. 그 전에 소유자에게 알리고, 원하면 소유자 서버를 `SCHEDULER_ENABLED=false`로 둔다(spec §7 S-1).
@@ -57,7 +58,7 @@ OD-1~OD-10은 결정 대기다. run은 소유자 결정 뒤 시작하며, 결정
 | `server/src/config.ts` | `SCHEDULER_ENABLED`(기본 `true`, 틀린 값이면 키 이름만 든 오류) |
 | `server/src/http/schemas.ts` | `CreateTaskBody.callAt`·`targetKind`, `RescheduleBody` |
 | `server/src/http/app.ts` | `reschedule` 경로, 예약 만들기·취소·바꾸기 응답 전 `flush()`, `features` `scheduled_calls` |
-| `server/src/services/callService.ts` | `create`의 예약 분기(번호 검사 다음 시각·한도), `reschedule`, `scheduledIds`·`fireScheduled`·`markMissedSync`(한 동기 구간), 자리 세기(발신 전 자동 시작 포함), `autoStart`·`planForAutoStart` 실패의 예약 분기(`schedule_blocked`), `assertWithinLimits`의 하루 한도를 `this.clock()`으로, 재시작 복구 거름, `draftIntake` `contactQueries` 한 규칙 |
+| `server/src/services/callService.ts` | `create`의 예약 분기(번호 검사 다음 시각·한도), `reschedule`, `scheduledIds`·`fireScheduled`·`markMissedSync`(한 동기 구간), 자리 세기(통화 중 + 메모리 `starting` 집합), 종료 중 503·재시작 때 발신 전 예약 업무를 `scheduled`로 되돌림, `autoStart`·`planForAutoStart` 실패의 예약 분기(`schedule_blocked`), `assertWithinLimits`의 하루 한도를 `this.clock()`으로, 재시작 복구 거름, `draftIntake` `contactQueries` 한 규칙 |
 | `server/src/brain/prompts.ts` | 해석 프롬프트 `contactQueries` 줄, 사람 상대 칸, `openingLine(targetKind)`, 계획 입력 |
 | `server/src/brain/aiBrain.ts` | `contactQueries` 읽기(배열이 아니면 내지 않음) |
 | `server/src/brain/heuristicBrain.ts` | 사람 상대 규칙 계획 단계 셋 |
@@ -142,7 +143,9 @@ OD-1~OD-10은 결정 대기다. run은 소유자 결정 뒤 시작하며, 결정
 | `app/lib/shell/chat_cards.dart` | 고르기 카드 그리기 |
 | `app/lib/shell/task_feed.dart` | `scheduledCallNoticesProvider` |
 | `app/lib/shell/routine_feed.dart` | `:64` 옆 `_taskIdOf`, `taskId` 누름은 비서 대화로 |
-| `app/lib/features/routines/routines_controller.dart` | `_applyPlan`(`:174-181`)에 예약 알림 입력, `ref.listen(scheduledCallNoticesProvider)`로 다시 맞춤 |
+| `app/lib/features/routines/routines_controller.dart` | 바꾸지 않음(상한은 kolbi_core에서 줄어듦). 예약 알림은 셸의 따로 맞추는 길(design §7) |
+| `app/lib/features/routines/alarms/notification_scheduler.dart`, `platform_notification_scheduler.dart` | `replaceCallNotices` 더함, 두 메서드가 자기 id 범위만 지움 |
+| `app/lib/shell/scheduled_call_alarms.dart`(새 소스) | `scheduledCallNoticesProvider`를 듣고 `replaceCallNotices`를 부르는 맞춤기 |
 | `app/test/support/fakes.dart` | 가짜 연락처·`reschedule`·서버 정보·`flush` 없는 가짜 저장소 응답 |
 | `app/test/architecture_test.dart` | 연락처 패키지는 어댑터 한 곳 |
 
@@ -154,7 +157,7 @@ OD-1~OD-10은 결정 대기다. run은 소유자 결정 뒤 시작하며, 결정
 |---|---|
 | `app/test/srv_features_test.dart`의 걸 시각 행 | 서버 정보에 `scheduled_calls`가 없을 때는 그대로. 있을 때 행은 새 파일에 따로 둠(기존 행은 바꾸지 않는 것이 목표) |
 | `app/test/inbox_test.dart` | 묶음 차례에 "예정"(예약이 없으면 안 보이므로 기존 행은 그대로일 가능성이 큼) |
-| `app/test/routines_test.dart` | `AlarmRequest` 비교에 `taskId`(반복 알림 행은 `routineId` 그대로 통과해야 함) |
+| `app/test/routines_test.dart` | `AlarmRequest` 비교에 `taskId`(반복 알림 행은 `routineId` 그대로 통과해야 함), 반복 알림 상한 64 → 56 행, `replaceAll`이 자기 id 범위만 지움 |
 | `app/test/chat_call_test.dart`·`autopilot_test.dart` | 요청 JSON에 `targetKind`가 더해지는 행(값 비교가 전체 JSON이면 고침) |
 | `app/test/history_test.dart`, `app/test/live_call_test.dart`(상세 화면) | `switch` 더함으로 바뀌지 않음 확인 |
 | `packages/kolbi_core/test/task_steps_test.dart` | `scheduled` 행 더함 |
@@ -200,4 +203,5 @@ grep -rn "Duration(hours: 9)" packages/kolbi_core/lib
 | R4 | `createOnce` 동기 구간이나 실행기의 업무별 처리에 `await`이 끼어듦 | 동시 요청 행(AC-004 3), 겹친 tick·tick 중 취소 행(AC-005 (e)(f)), 코드에 `@MX:WARN` 유지 |
 | R5 | `isOngoing` 뜻을 좁히는 것이 다른 화면(오늘 탭 칸 수·알림 띠)을 흔듦 | `scheduled`만 빼고 나머지는 그대로, 기존 시험 그대로 통과 확인 |
 | R6 | `assertWithinLimits`를 주입 시계로 바꾸면 실제 시각을 가정한 기존 시험이 깨짐 | §B.3 행, 고정 자료를 주입 시계 기준으로 |
-| R7 | `awaiting_approval → failed` 전이를 더한 것이 다른 업무에 쓰임 | 서비스에서 예약에서 온 업무(`callAt` 있음)만 그 전이를 쓰고, AC-025 끝 문장으로 다른 업무는 지금 그대로임을 시험 |
+| R7 | 예약 분기 전용 전이(`awaiting_approval → failed`, `planning`·`awaiting_approval → scheduled`)가 다른 업무에 쓰임 | 서비스에서 예약에서 온 업무(`callAt` 있음)만 쓰고, AC-025 (f)로 시험·grep |
+| R8 | 반복 알림 상한 64 → 56과 id 범위 나누기가 ROUTINE-001 시험을 흔듦 | §B.8 행, 플랫폼 어댑터의 id 범위 지우기를 가짜 스케줄러 시험으로 확인 |

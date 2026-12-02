@@ -28,9 +28,9 @@
                     (지금 경로 그대로, 통화 실패면 failed + 지금 failureCode)
 ```
 
-- `TRANSITIONS`에 `scheduled: ["planning", "canceled", "failed"]`를 더한다. 다른 행은 그대로. `planning → failed`·`awaiting_approval → failed`가 필요한지는 지금 표를 따른다: `planning`에는 `failed`가 있고, `awaiting_approval`에는 없다(`stateMachine.ts:5`). 예약에서 온 업무가 `awaiting_approval`에서 시작 실패를 받으면 `failed`로 가야 하므로 `awaiting_approval` 행에 `failed`를 더한다(이 업무만 그 전이를 쓰는지는 서비스가 정함, 다른 업무는 지금처럼 `awaiting_approval`에 남음).
+- `TRANSITIONS`에 `scheduled: ["planning", "canceled", "failed"]`를 더하고, `planning`·`awaiting_approval` 행에 `scheduled`(종료 중 503·재시작 때 발신 전 예약 업무를 되돌림)를 더한다. 이 두 되돌림과 `awaiting_approval → failed`는 예약 분기(`callAt` 있음)만 쓴다(AC-025 (f)). 다른 행은 그대로. `planning → failed`·`awaiting_approval → failed`가 필요한지는 지금 표를 따른다: `planning`에는 `failed`가 있고, `awaiting_approval`에는 없다(`stateMachine.ts:5`). 예약에서 온 업무가 `awaiting_approval`에서 시작 실패를 받으면 `failed`로 가야 하므로 `awaiting_approval` 행에 `failed`를 더한다(이 업무만 그 전이를 쓰는지는 서비스가 정함, 다른 업무는 지금처럼 `awaiting_approval`에 남음).
 - `scheduled`는 `ACTIVE_CALL_STATUSES`·`TERMINAL_STATUSES`에 넣지 않는다. 그래서 `cancel`은 `finishWithoutCall(task, "canceled")` 분기로 가고(`callService.ts:421-435`), `delete`는 지금 규칙대로 409다(`callService.ts:453-461`).
-- 재시작 복구 `recoverInterruptedTasks`(`callService.ts:132`)의 첫 줄 거름에 `task.status === "scheduled"`를 더해 건너뛴다.
+- 재시작 복구 `recoverInterruptedTasks`(`callService.ts:132`)의 첫 줄 거름에 `task.status === "scheduled"`를 더해 건너뛴다. 예약에서 온 업무 중 `planning`·`awaiting_approval`이고 `startedAt`이 없는 것은 `interrupted` 대신 `scheduled`로 되돌리고 `autoStartBlocked`를 지운다(늦은 창이 다음 확인에서 정함).
 
 ## 2. 데이터
 
@@ -148,7 +148,7 @@ targetKind: z.enum(["business", "person", "unknown"]).optional(),
 
 - `POST /v1/tasks/:id/cancel`: `scheduled`면 제공자 없이 `canceled`, 응답 전 `flush()`. 실행기가 먼저 걸었으면 지금 규칙(`planning`·`awaiting_approval`은 `canceled`, 통화 중이면 끊음).
 - `GET /v1/tasks`, `GET /v1/tasks/:id`, `/v1/stream`: 그대로(`scheduled` 포함, OD-9 (A)).
-- `GET /v1/config`: `features`에 `"scheduled_calls"`를 늘 더함(`server/src/http/app.ts:205-213`). `SCHEDULER_ENABLED=false`여도 알린다(예약은 받고 실행만 멈춤).
+- `GET /v1/config`: `SCHEDULER_ENABLED`가 참일 때만 `features`에 `"scheduled_calls"`를 더함(`server/src/http/app.ts:205-213`). 꺼져 있으면 알리지 않으므로 앱은 예약 모드를 열지 않고, 이미 있는 예약은 서버가 받고 취소·바꾸기도 되지만 실행되지 않는다. 앱은 그 예약 카드에 "이 서버는 지금 예약 전화를 걸지 않아요"를 보인다.
 
 ### 3.4 `POST /v1/intake` 더하기
 
@@ -197,10 +197,11 @@ export class ScheduleRunner {
   - `CallService.fireScheduled(id, now)` — 한 동기 구간:
     1. `this.store.get(id)`로 다시 읽음. 없거나 `status !== "scheduled"`면 아무것도 안 함(그 사이 취소·바꾸기·다른 확인이 처리함).
     2. `dueDecision(callAt, now)`: `wait`면 끝, `missed`면 3번 대신 `markMissedSync`.
-    3. 자리 확인(`now`는 주입 시계): 통화 중 업무 수 + 발신 전 자동 시작 업무 수(`planning`·`awaiting_approval`이면서 `autoStart`, 지금 막 건 예약 포함) ≥ `maxConcurrentCalls`이면 끝(업무는 `scheduled`, 로그 `deferred_concurrency`).
+    3. 자리 확인: 통화 중 업무 수(`dialing`·`ringing`·`in_progress`) + `starting` 집합 크기 ≥ `maxConcurrentCalls`이면 끝(업무는 `scheduled`, 로그 `deferred_concurrency`). `starting`은 `CallService`의 메모리 `Set<string>`이다. 실행기가 `planning`으로 바꿀 때 넣고, 업무가 `dialing`에 이르거나(`approvePlan`의 전이 직후), 끝나거나, `schedule_blocked`·`scheduled` 되돌림이 될 때 뺀다. 저장 파일에 남지 않으므로 재시작 전 업무, 오래 남은 `awaiting_approval`·`autoStartBlocked` 업무(`callService.ts:509-517`·`:546-563`, 재시작 복구 `:135`가 남기는 것)는 자리로 세지 않는다.
     4. 하루 한도 확인을 주입 시계로 함: 지난 24시간(`this.clock()` 기준) `startedAt` 수 ≥ `maxCallsPerDay`이면 `failed`·`schedule_blocked`·하루 한도 문장으로 끝(REQ-025).
     5. `planning`·`autoStart: true`로 전이·저장(`persist`), 그 뒤 `void this.plan(id, input)`(→ `planForAutoStart` → `autoStart` → `approvePlan`).
   - `markMissedSync(id)`: 다시 읽어 `scheduled`일 때만 `failed`·`missed`·`error`·`endedAt`.
+- 종료 중: `approvePlan`이 503 `shutting_down`을 내면 예약 업무는 `scheduled`로 되돌리고(`starting`에서 뺌) 저장한다. 다음 프로세스의 확인이 늦은 창 안이면 건다.
 - 자리 확인을 지난 뒤의 실패(REQ-025): `autoStart`의 `catch`(`callService.ts:546-563`)에서 업무에 `callAt`이 있으면 `autoStartBlocked` 대신 `failed`·`schedule_blocked`로 끝낸다. 이유 문장은 `ServiceError.code`로 고른다: `too_many_active_calls` → "다른 통화가 이어지고 있어 정한 시각에 걸지 못했어요", `daily_limit` → "오늘 걸 수 있는 통화 수를 넘어 걸지 못했어요", `invalid_phone`·`blocked_number` → "걸 수 없는 번호라 걸지 못했어요", 그 밖·`store_unavailable` → "정한 시각에 걸지 못했어요". `planForAutoStart`의 저장 실패 분기(`callService.ts:508-515`)도 같은 처리다.
 - `assertWithinLimits`(`callService.ts:589-599`)의 하루 한도는 지금 `Date.now()`(`:594`)를 쓴다. 이를 `this.clock()`으로 바꾼다. 실제 운영에서 두 값은 같으므로 동작은 바뀌지 않고, 시험의 가짜 시계와 맞는다.
 - `tick()` 안의 예외는 업무마다 잡아 `{taskId, event: "tick_failed"}`로 남기고 나머지 업무와 다음 확인을 막지 않는다.
@@ -340,8 +341,9 @@ once the message is delivered or they ask you to stop.
 
 - kolbi_core `alarm_plan.dart`:
   - `AlarmRequest`(`:69-97`)의 `routineId`를 `String?`로 바꾸고 `taskId`(`String?`)를 더한다. 둘 중 정확히 하나가 있다(생성자 단언). `==`·`hashCode`·`toString`에 `taskId`를 넣는다. 기존 반복 알림 시험은 `routineId`가 있는 그대로 통과해야 한다.
-  - `alarmPlanFor`(`:156`)에 선택 인자 `scheduledCalls: Iterable<ScheduledCallNotice>`(`taskId`, `targetName`, `callAt`)를 더한다. 각 예약은 한 번 울리는 항목(`AlarmRepeatKind.once`)이고 글 "콜비가 {이름}에게 전화를 걸 시각이에요", payload `{"taskId": …}`. 64개 한도 안에서 이른 것을 먼저 남기는 지금 규칙을 같이 쓴다.
-- 맞추기 계기: 지금 `replaceAll`은 반복 알림 맞추기(`app/lib/features/routines/routines_controller.dart:174-181` `_applyPlan`)에서만 불린다. 셸에 공급자 `scheduledCallNoticesProvider`(`app/lib/shell/task_feed.dart` 옆, 업무 목록 `callsControllerProvider`에서 `scheduled` 업무를 `ScheduledCallNotice`로)를 두고, routines 기능의 맞추기가 이 공급자를 읽어 계획에 넣으며 `ref.listen`으로 이 공급자의 값(id·`callAt`·이름 목록)이 바뀔 때 다시 맞춘다. 업무 목록은 목록 읽기·스트림·앱 시작·앞으로 돌아옴 때 바뀌므로 그 모두가 계기가 된다. 기능이 셸을 가져오는 것은 이미 있다(`app/lib/features/calls/presentation/approval_listener.dart:7-8`).
+  - `alarmPlanFor`(`:156`)의 상한을 56개로 줄이고(`maxAlarmRequests`), 새 함수 `callNoticePlanFor(Iterable<ScheduledCallNotice>, {now})`(`taskId`, `targetName`, `callAt`)가 예약 알림을 만든다. 각 예약은 한 번 울리는 항목(`AlarmRepeatKind.once`), id 10000부터, 글 "콜비가 {이름}에게 전화를 걸 시각이에요", payload `{"taskId": …}`, 가장 이른 8개.
+- 따로 맞추는 길: 예약 알림은 반복 알림 목록 읽기와 상관없이 맞춘다. `NotificationScheduler`에 `replaceCallNotices(List<AlarmRequest>)`를 더하고, 반복 알림의 `replaceAll`과 id 범위를 나눈다: 반복 알림 1~9999(상한 56개로 줄임, 지금 64), 예약 알림 10000 이상(가장 이른 8개). 두 메서드는 각자 자기 범위의 대기 알림만 지우고 다시 건다. 그래서 반복 알림 목록 읽기가 실패해도 예약 알림은 맞춰지고, 예약 맞추기가 반복 알림을 지우지 않는다. 플랫폼 어댑터(`platform_notification_scheduler.dart`)는 대기 알림 목록에서 id 범위로 골라 지운다.
+- 맞추기 계기: 지금 `replaceAll`은 반복 알림 맞추기(`app/lib/features/routines/routines_controller.dart:174-181` `_applyPlan`)에서만 불린다. 셸에 공급자 `scheduledCallNoticesProvider`(`app/lib/shell/task_feed.dart` 옆, 업무 목록 `callsControllerProvider`에서 `scheduled` 업무를 `ScheduledCallNotice`로)와 이를 `ref.listen`해 값(id·`callAt`·이름 목록)이 바뀔 때 `replaceCallNotices`를 부르는 작은 맞춤기(셸, `scheduled_call_alarms.dart`)를 둔다. routines 기능의 `_applyPlan`은 바꾸지 않고 상한만 줄어든다. 업무 목록은 목록 읽기·스트림·앱 시작·앞으로 돌아옴 때 바뀌므로 그 모두가 계기가 된다. 기능이 셸을 가져오는 것은 이미 있다(`app/lib/features/calls/presentation/approval_listener.dart:7-8`).
 - 권한: 알림 권한이 `enabled`일 때만 예약 알림을 넣는다. 이 기능 때문에 권한 시트를 띄우지 않는다.
 - 누름: `app/lib/shell/routine_feed.dart:64` `_routineIdOf`는 그대로 두고, 옆에 `_taskIdOf`를 더해 payload에 `taskId`가 있으면 비서 대화로 간다. `routineId`·`taskId`가 모두 없으면 지금처럼 아무것도 안 한다.
 

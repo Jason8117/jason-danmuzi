@@ -65,6 +65,8 @@
 | (e) 첫 `tick()`의 처리 중(가짜 계획이 끝나지 않은 상태)에 둘째 `tick()`을 부름 | 둘째는 바로 돌아가고(한 번에 하나만), `start`는 한 번 |
 | (f) tick이 업무 목록을 받은 뒤 그 업무에 `cancel`이 먼저 처리됨(목록과 처리 사이에 취소를 끼움) | 업무는 `canceled` 그대로, 전이 예외 없음, 같은 tick의 다른 업무는 처리됨 |
 | (g) 업무 하나의 처리에서 예외가 남 | `tick_failed` 로그, 다른 업무와 다음 tick은 정상 |
+| (h) 한도 2, `autoStartBlocked`로 `awaiting_approval`에 남은 업무 하나(`autoStart: true`) + 통화 중 하나 | 자리는 1/2로 세어 예약이 걸림(`starting`에 없는 오래 남은 업무는 세지 않음). 재시작 뒤 남은 `awaiting_approval` 업무가 있어도 같음 |
+| (i) (c)의 A가 `dialing`에 이른 뒤 | A는 `starting`에서 빠지고 통화 중으로 셈(이중으로 세지 않음) |
 
 **AC-006** (REQ-006) — 서버 계약 시험
 - Given 같은 예약,
@@ -74,7 +76,7 @@
 **AC-007** (REQ-007) — 서버 계약 시험 + 시뮬레이터 서버 수동 짝(plan §A.1)
 - Given 임시 `DATA_FILE`의 `JsonFileTaskStore`에 `scheduled` 업무 하나와 `dialing` 업무 하나를 저장한 뒤,
 - When 저장소를 다시 열고 `recoverInterruptedTasks()`를 부르고 실행기를 만들면,
-- Then `dialing`은 지금처럼 `failed`·`interrupted`이고 `scheduled`는 그대로(버전도 그대로)이며, 시각이 되면 tick에서 걸린다. `beginShutdown()`(실행기 `stop()`) 뒤에는 시각이 지나도 tick이 걸지 않고 업무는 `scheduled`로 남는다. `SCHEDULER_ENABLED=false` 설정이면 `start()`가 불리지 않고(인터벌 없음), 예약 만들기·취소·바꾸기는 그대로 되며, 시작 로그에 `scheduler: "off"`와 `scheduledTasks` 수만 있다(이름·시각 없음). `SCHEDULER_ENABLED=maybe`면 `loadConfig`가 키 이름만 든 오류로 멈춘다. 수동 짝: 시뮬레이터 서버를 같은 `DATA_FILE`로 껐다 켜도 `GET /v1/tasks`에 예약이 남고 시각에 시뮬레이터 통화가 된다(progress에 명령과 결과를 적음).
+- Then `dialing`은 지금처럼 `failed`·`interrupted`이고 `scheduled`는 그대로(버전도 그대로)이며, 시각이 되면 tick에서 걸린다. `beginShutdown()`(실행기 `stop()`) 뒤에는 시각이 지나도 tick이 걸지 않고 업무는 `scheduled`로 남는다. 예약에서 온 업무 중 `startedAt` 없는 `planning`·`awaiting_approval`을 저장해 두고 다시 열면 그 업무는 `interrupted`가 아니라 `scheduled`로 돌아오고, `callAt`이 늦은 창 안이면 다음 tick에서 걸리며 밖이면 `missed`다. `callAt` 없는 `planning`은 지금처럼 `interrupted`다. 실행기가 업무를 `planning`으로 바꾼 뒤 `beginShutdown()`이 불려 `approvePlan`이 503을 내면 그 업무는 `scheduled`로 돌아오고 `schedule_blocked`가 아니다. `SCHEDULER_ENABLED=false` 설정이면 `start()`가 불리지 않고(인터벌 없음), 예약 만들기·취소·바꾸기는 그대로 되며, 시작 로그에 `scheduler: "off"`와 `scheduledTasks` 수만 있다(이름·시각 없음). `SCHEDULER_ENABLED=maybe`면 `loadConfig`가 키 이름만 든 오류로 멈춘다. 수동 짝: 시뮬레이터 서버를 같은 `DATA_FILE`로 껐다 켜도 `GET /v1/tasks`에 예약이 남고 시각에 시뮬레이터 통화가 된다(progress에 명령과 결과를 적음).
 
 **AC-008** (REQ-008) — 서버 계약 시험
 - Given `scheduled` 업무,
@@ -89,7 +91,7 @@
 **AC-010** (REQ-010) — 서버 계약 시험
 - Given 시뮬레이터 서버(`SCHEDULER_ENABLED` 켬과 끔 두 설정),
 - When `GET /v1/config`, `GET /v1/tasks`, `GET /v1/tasks/:id`를 부르면,
-- Then 두 설정 모두 `features`에 `scheduled_calls`가 있고 SRV-001의 값은 그대로이며, 업무 목록과 단건에 `scheduled` 업무의 `callAt`·`targetKind`가 있고 `idempotencyKey`·`requestFingerprint`는 없다.
+- Then `SCHEDULER_ENABLED`가 켜진 설정에서만 `features`에 `scheduled_calls`가 있고(꺼진 설정에는 없음) SRV-001의 값은 두 설정 모두 그대로이며, 업무 목록과 단건에 `scheduled` 업무의 `callAt`·`targetKind`가 있고 `idempotencyKey`·`requestFingerprint`는 없다.
 
 ## 서버 — 사람 상대와 AI
 
@@ -177,6 +179,7 @@
 | [시간 바꾸기] 응답 409 `invalid_state` | "이미 전화를 걸기 시작했어요", 목록 다시 읽기 한 번 |
 | [시간 바꾸기] 네트워크 오류 | "연결이 안 돼 바꾸지 못했어요. 다시 해 주세요", 카드 그대로 |
 | [취소] 네트워크 오류 | "연결이 안 돼 취소하지 못했어요. 다시 해 주세요" |
+| 서버 정보에 `scheduled_calls`가 없는 채로 `scheduled` 업무 카드 | "앱을 닫아도 정한 시각에 걸려요" 대신 "이 서버는 지금 예약 전화를 걸지 않아요", [취소]는 있음 |
 | 스트림이 같은 업무를 `dialing`으로 | 지금 업무 카드의 진행 표시 |
 | 스트림이 `failed`+`missed` | 이유 줄 "정한 시각에 걸지 못했어요" |
 | 스트림이 `failed`+`schedule_blocked`+`error: "다른 통화가 이어지고 있어 정한 시각에 걸지 못했어요"` | 그 문장의 이유 줄 |
@@ -194,7 +197,7 @@
 **AC-019** (REQ-019) — core 시험 + 위젯 시험
 - Given 반복 알림 하나와 예약 둘(A, B), 알림 권한 `enabled`인 가짜 스케줄러,
 - When 맞추기를 하고, 이어서 B를 취소한 업무를 스트림으로 받고, A의 시간을 바꾼 업무를 받으면,
-- Then 첫 `replaceAll`에 반복 알림 항목(`routineId` 있음, `taskId` 없음)과 예약 둘의 한 번 알림(`callAt` 시각, 글 "콜비가 A에게 전화를 걸 시각이에요", payload `{"taskId":…}`, `routineId` 없음)이 있다. B 취소 뒤 `replaceAll`이 다시 불리고 B 항목이 빠진다. A 시간 바꾸기 뒤 A 항목의 시각이 바뀐다. 권한이 `disabled`·`unsupported`(웹)이면 예약 알림 항목이 없고 권한 시트도 뜨지 않는다. 예약 70개 + 반복이면 항목은 64개이고 이른 것이 남는다. `taskId` payload를 누르면 비서 화면으로 가고, `routineId` payload의 지금 동작은 그대로다(기존 반복 알림 누름 시험 그대로 통과).
+- Then 반복 알림은 `replaceAll`(id 1~9999, `routineId` 있음)로, 예약 둘은 `replaceCallNotices`(id 10000 이상, `callAt` 시각, 글 "콜비가 A에게 전화를 걸 시각이에요", payload `{"taskId":…}`, `routineId` 없음)로 맞춰진다. B 취소 뒤 `replaceCallNotices`가 다시 불리고 B 항목이 빠지며 `replaceAll`은 다시 불리지 않는다. A 시간 바꾸기 뒤 A 항목의 시각이 바뀐다. 반복 알림 목록 읽기가 실패하는 가짜 저장소에서도 `replaceCallNotices`는 불린다. 가짜 스케줄러에서 `replaceCallNotices`는 반복 알림 항목을, `replaceAll`은 예약 알림 항목을 지우지 않는다. 권한이 `disabled`·`unsupported`(웹)이면 예약 알림 항목이 없고 권한 시트도 뜨지 않는다. 예약 12개면 예약 알림은 이른 8개, 반복 알림 60개면 56개가 남는다(합쳐 64개 이하). `taskId` payload를 누르면 비서 화면으로 가고, `routineId` payload의 지금 동작은 그대로다(기존 반복 알림 누름 시험 그대로 통과).
 
 ## 앱 — 연락처
 
@@ -258,4 +261,5 @@
 | (b) 지난 24시간(가짜 시계 기준) `startedAt` 수가 `MAX_CALLS_PER_DAY` | tick에서 바로 `failed`·`schedule_blocked`·"오늘 걸 수 있는 통화 수를 넘어 걸지 못했어요", 시뮬레이터 `start` 0번 |
 | (c) 저장 파일의 번호가 그 사이 막힌 번호로 바뀜(파일을 손으로 고친 흉내) | `failed`·`schedule_blocked`·"걸 수 없는 번호라 걸지 못했어요" |
 | (d) `planForAutoStart`의 `flush()`가 실패 | `failed`·`schedule_blocked`·"정한 시각에 걸지 못했어요" |
+| (f) 전이 사용처 확인: `callAt` 없는 자동 시작 업무로 (a)~(d)를 돌림, 그리고 `planning → scheduled`·`awaiting_approval → scheduled`·`awaiting_approval → failed`를 부르는 코드를 grep | `callAt` 없는 업무는 모두 지금처럼 `awaiting_approval`+`autoStartBlocked`. 세 전이를 부르는 곳은 예약 분기(`callAt` 확인 뒤)뿐 |
 | (e) 하루 한도 확인이 실제 시계가 아닌 주입 시계를 씀: 고정 자료의 `startedAt`을 가짜 시계 기준 23시간 전으로 두고 실제 시각과 크게 다르게 함 | (b)와 같은 판정(실제 시각과 무관) |

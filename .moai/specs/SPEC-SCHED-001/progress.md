@@ -4,8 +4,8 @@
 
 ```yaml
 plan_status: audit-ready
-plan_audit: review-1 FAIL 0.81 → 0.1.1 applied; review-2 대기
-spec_version: "0.1.1"
+plan_audit: review-1 FAIL 0.81 → 0.1.1; review-2 PASS 0.87, conditions applied → 0.1.2
+spec_version: "0.1.2"
 plan_complete_at: 2026-12-02
 base_sha: 44f4e64   # main, Merge pull request #12 (SRV-001 completed)
 branch: feat/SPEC-SCHED-001
@@ -69,3 +69,11 @@ committed: true
 - 사소: EARS 라벨(REQ-007 Event-driven, REQ-018 State-driven, REQ-022 Ubiquitous "shall not"), 달력 왕복 검사(AC-002 행 둘), 예약 만들기·취소·바꾸기 응답 전 `flush()`(spec §4·S-6, AC-002·008·009), 서울 도우미 다시 씀(REQ-013, plan §B.4, grep), 짧은·긴 표시 두 꼴(REQ-013, AC-013 표), 알림 문장 "…전화를 걸 시각이에요"(REQ-019, OD-3 대가).
 - 옛 AC-025(연습 서버 전체 확인)는 plan §D 완료 확인으로 옮기고 AC-025는 REQ-025에 씀.
 - 이번에도 시험·서버는 돌리지 않았다. 새로 확인한 것: 인용 줄(`autopilot.dart:112-127`, `approval_listener.dart:7-8`, `routine_feed.dart:64`, `taskStore.ts:91`, `callService.ts:508-515`·`:594`, `routines_controller.dart:174-181`, `follow_up.dart:8`, `reminder_text.dart:71`·`:76`, `chat_layout.dart:58`·`:213`, `task_steps.dart:68`, `call_detail_screen.dart:193`·`:281`, `history_screen.dart:14`, `status_chip.dart:32-40`, `home_screen.dart:112`), `app/ios` 목록, 2027-01-01 금요일(`date`).
+
+## plan-audit 2회차 (2026-12-02, spec 0.1.2)
+
+- plan audit 2 PASS 0.87, conditions applied. 보고서 `/Users/jason/Documents/Jason-Danmuzi/Jason-Danmuzi/.moai/reports/plan-audit/SPEC-SCHED-001-audit-2.md`.
+- S-A: 자리 세기 = 통화 중 업무 + 이 프로세스의 메모리 `starting` 집합(실행기가 `planning`으로 바꿀 때 넣고 `dialing`·끝남·막힘·되돌림 때 뺌). 오래 남은 `awaiting_approval`·`autoStartBlocked`·재시작 전 업무는 세지 않음(REQ-005, design §4, AC-005 (h)(i)).
+- S-B: REQ-002 달력 왕복 검사를 "원문의 오프셋으로"로 고침(`Z`는 오프셋 0, `…T01:00:00Z` 유효).
+- 사소: 예약 알림은 따로 맞추는 길(`replaceCallNotices`, id 10000 이상, 8개), 반복 알림은 자기 범위·56개로(REQ-019, design §7, AC-019). `scheduled_calls`는 `SCHEDULER_ENABLED`일 때만 알리고, 앱은 꺼진 서버의 예약 카드에 "이 서버는 지금 예약 전화를 걸지 않아요"(REQ-010·016, AC-010·016). 종료 중 503과 재시작 때 발신 전 예약 업무는 `scheduled`로 되돌림(REQ-007·025, AC-007). 예약 분기 전용 전이 세 개의 사용처 시험(AC-025 (f)).
+- 시험·서버는 돌리지 않았다.
