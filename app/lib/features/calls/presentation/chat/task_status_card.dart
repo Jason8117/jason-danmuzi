@@ -19,6 +19,7 @@ const scheduleStartedLine = '이미 전화를 걸기 시작했어요';
 const rescheduleNetworkLine = '연결이 안 돼 바꾸지 못했어요. 다시 해 주세요';
 const cancelScheduleNetworkLine = '연결이 안 돼 취소하지 못했어요. 다시 해 주세요';
 const scheduleCanceledLine = '예약을 취소했어요. 전화는 걸지 않아요';
+const scheduleHungUpLine = '이미 전화를 걸기 시작해서 통화를 끊었어요';
 
 /// SPEC-CHAT-001 REQ-020: a task created from the conversation, kept current by the task list (and its live
 /// channel). SPEC-CHAT-002 REQ-008 / REQ-009: its call text and [통화 끊기]; approvals go to the slot.
@@ -360,8 +361,10 @@ class _ChatTaskStatusCardState extends ConsumerState<ChatTaskStatusCard> {
     );
     if (ok != true || !mounted) return;
     try {
-      await calls.cancel(task.id);
-      _say(scheduleCanceledLine);
+      final result = await calls.cancel(task.id);
+      // Sync audit 1 S1: the runner may have placed the call while the dialog was open; the server then
+      // hangs it up (or cancels it before dialing). Say what actually happened.
+      _say(result.startedAt != null ? scheduleHungUpLine : scheduleCanceledLine);
     } on ApiException catch (error) {
       if (error.code == 'invalid_state') {
         _say(scheduleStartedLine);

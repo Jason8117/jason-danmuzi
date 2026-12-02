@@ -13,6 +13,9 @@ import '../../application/calls_controller.dart';
 /// REQ-010: the answer when the server did not answer (no response or the 20 s timeout); the task may exist.
 const maybeCalledLine = '전화가 걸렸을 수도 있어요. 업무 탭에서 먼저 확인해 주세요';
 
+/// Sync audit 1 N2: the same doubt for [예약하기].
+const maybeScheduledLine = '예약이 만들어졌을 수도 있어요. 업무 탭에서 먼저 확인해 주세요';
+
 /// SPEC-SRV-001 REQ-005: the server already took this start with another body under the same key.
 const idempotencyReusedLine = '같은 시작 요청이 이미 처리됐어요. 업무 탭에서 확인해 주세요';
 
@@ -94,7 +97,11 @@ Future<void> startCallFromChat(
   } on ApiException catch (error) {
     if (error.code == 'network') {
       // The server may have created the task: say so and read the list once; never send a third time.
-      callbacks.finishStart(const ChatStartFailed(maybeCalledLine));
+      callbacks.finishStart(
+        ChatStartFailed(
+          built.callAt != null ? maybeScheduledLine : maybeCalledLine,
+        ),
+      );
       try {
         await calls.refresh();
       } catch (_) {}

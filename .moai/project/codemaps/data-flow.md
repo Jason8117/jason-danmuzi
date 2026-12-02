@@ -109,7 +109,7 @@ SPEC-SCHED-001부터 `callAt`이 있는 만들기는 `scheduled`에서 시작한
 
 1. **만들기·고치기**: 업무 탭 [반복 알림 만들기] 또는 비서의 알림 부탁(`reminderDraftFor`, 문장은 서버로 가지 않음) → H06 → `POST /v1/routines`(고치기·멈추기·다시 켜기도 `POST`, 지우기는 `DELETE`). 서버는 검증(`openUrl`은 `checkOpenUrl`) → 직렬화된 사슬 안에서 한도 검사 → `routines.json`에 바로 쓰기(임시 파일 + `rename`) → 성공한 뒤에만 메모리 교체와 `routine.updated`/`routine.deleted` 발행. 쓰기가 실패하면 500이고 메모리·이벤트는 그대로다.
 2. **알림 권한**: 첫 저장 뒤 한 번만 목적 안내(CMP-23) → OS 요청 → `routines.notificationAsked` 저장. 거부해도 반복은 남고 안내 줄만 보인다.
-3. **맞추기**: 앱 시작(`startRoutines`), 목록을 읽을 때, 앱에서 바꾼 뒤, 실시간 반복 이벤트를 받을 때, 연결이 끊겼다 다시 이어질 때(목록을 새로 읽음), T07을 열 때 `alarmPlanFor(목록, now)` → `NotificationScheduler.replaceAll`. 플랫폼 구현은 예약만 지우는 `cancelAllPendingNotifications()` 뒤 계획 전부 걸기다. 멈춘 반복은 계획에 없으므로 예약이 남지 않는다. 앱이 꺼진 동안 다른 기기에서 지운 반복은 다음에 앱을 열 때까지 한 번 더 울릴 수 있다.
+3. **맞추기**: 앱 시작(`startRoutines`), 목록을 읽을 때, 앱에서 바꾼 뒤, 실시간 반복 이벤트를 받을 때, 연결이 끊겼다 다시 이어질 때(목록을 새로 읽음), T07을 열 때 `alarmPlanFor(목록, now)` → `NotificationScheduler.replaceAll`. 플랫폼 구현(`AlarmRanges`)은 예약만 지우는 `cancelAllPendingNotifications()` 뒤 반복 계획과 마지막 예약 전화 알림 계획을 모두 다시 건다. 예약 전화 알림만 바꿀 때(`replaceCallNotices`)는 id 10000 이상의 예약된 한 번짜리 알림만 id별로 지우고 다시 건다. 그래서 반복 알림을 건드리지 않고, 이미 떠 있는 알림도 지우지 않는다(SPEC-SCHED-001 sync 감사 1 M1). 멈춘 반복은 계획에 없으므로 예약이 남지 않는다. 앱이 꺼진 동안 다른 기기에서 지운 반복은 다음에 앱을 열 때까지 한 번 더 울릴 수 있다.
 4. **울림**: OS가 정한 시각(Android는 부정확 알람이라 늦을 수 있음)에 "{가린 제목} 시간이에요" / "눌러서 바로 열고, 처리는 직접 해 주세요."를 보인다.
 5. **누름**: `handleReminderTap`이 payload에서 `routineId`만 읽는다. 목록이 없으면 2초까지 기다리고, 그래도 없거나 그 반복이 지워졌거나 멈췄거나 주소가 없거나 다시 본 주소가 거절이면 열지 않고 T07(`/routines/:id`)을 연다. 아니면 목록의 주소를 `UrlOpener.open`으로 열고, 실패하면 T07과 "정한 곳을 열지 못했어요". 알림으로 앱이 켜졌을 때는 첫 프레임 뒤 `launchPayload`로 같은 처리를 한다.
 6. **웹·플러그인 없음**: 예약기는 `unsupported`를 돌려주고 반복 관리만 된다.

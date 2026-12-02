@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { HeuristicBrain } from "../brain/heuristicBrain.js";
 import type { CallBrain } from "../brain/types.js";
 import type { CallPlan, CallTask, CallTaskInput, ProviderId } from "../domain/types.js";
 import { EventBus } from "../events/eventBus.js";
@@ -517,5 +518,31 @@ describe("start failures at the scheduled time (SPEC-SCHED-001 AC-025)", () => {
     store.held[0]!.reject(new Error("disk full"));
     await until(() => expect(flushing.calls.get(c.id).autoStartBlocked?.code).toBe("store_unavailable"));
     expect(flushing.calls.get(c.id).status).toBe("awaiting_approval");
+  });
+});
+
+describe("sync audit 1 follow-ups", () => {
+  it("N3: startedAt comes from the injected clock, like the daily limit", async () => {
+    const s = make({ at: "2020-03-01T09:00:00+09:00" });
+    const task = s.schedule({}, "2020-03-01T10:00:00+09:00");
+    s.at("2020-03-01T10:00:00+09:00");
+    await s.runner.tick();
+    await until(() => expect(s.provider.starts).toEqual([task.id]));
+    expect(s.calls.get(task.id).startedAt).toBe(new Date("2020-03-01T10:00:00+09:00").toISOString());
+  });
+
+  it("N5: a rule plan that throws frees the seat and ends the schedule as blocked", async () => {
+    const spy = vi.spyOn(HeuristicBrain.prototype, "createPlan").mockRejectedValueOnce(new Error("rules broke"));
+    const s = make({ service: { maxConcurrentCalls: 1 } });
+    const a = s.schedule();
+    const b = s.schedule({}, "2026-12-03T10:01:00+09:00");
+    s.at("2026-12-03T10:00:00+09:00");
+    await s.runner.tick();
+    await until(() => expect(s.calls.get(a.id).status).toBe("failed"));
+    expect(s.calls.get(a.id).failureCode).toBe("schedule_blocked");
+    spy.mockRestore();
+    s.at("2026-12-03T10:01:00+09:00");
+    await s.runner.tick();
+    await until(() => expect(s.provider.starts).toEqual([b.id]));
   });
 });

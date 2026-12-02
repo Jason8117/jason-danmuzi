@@ -335,6 +335,7 @@ class CallTask {
     this.failureCode,
     this.callAt,
     this.targetKind,
+    this.startedAt,
   });
 
   factory CallTask.fromJson(Map<String, dynamic> json) => CallTask(
@@ -380,6 +381,7 @@ class CallTask {
     isSimulated: json['provider'] == 'simulated',
     createdAt: _date(json['createdAt']) ?? DateTime.now(),
     updatedAt: _date(json['updatedAt']) ?? DateTime.now(),
+    startedAt: _date(json['startedAt']),
     connectedAt: _date(json['connectedAt']),
     endedAt: _date(json['endedAt']),
   );
@@ -404,6 +406,8 @@ class CallTask {
   final bool isSimulated;
   final DateTime createdAt;
   final DateTime updatedAt;
+  /// When the server started dialing; null before that (SPEC-SCHED-001 sync audit 1 S1).
+  final DateTime? startedAt;
   final DateTime? connectedAt;
   final DateTime? endedAt;
 

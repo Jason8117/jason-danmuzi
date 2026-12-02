@@ -212,6 +212,7 @@ class FakeCallsRepository extends CallsRepository {
     callLog.add('cancel');
     cancelCalls.add(id);
     if (cancelErrors.isNotEmpty) throw cancelErrors.removeAt(0);
+    if (cancelAnswer case final answer?) return answer(id);
     return CallTask.fromJson(taskJson(id: id, version: 99, status: 'canceled'));
   }
 
@@ -224,6 +225,9 @@ class FakeCallsRepository extends CallsRepository {
   final rescheduleCalls = <(String, DateTime)>[];
   Object? rescheduleError;
   CallTask Function(String id, DateTime callAt)? rescheduleAnswer;
+
+  /// SPEC-SCHED-001 sync audit 1: what `cancel` answers when set.
+  CallTask Function(String id)? cancelAnswer;
 
   /// SPEC-SCHED-001: errors for the next `cancel` calls (taken from the front).
   final cancelErrors = <Object>[];

@@ -47,10 +47,10 @@ class _ScheduledCallAlarmsState extends ConsumerState<ScheduledCallAlarms> {
   void _sync(List<ScheduledCallNotice> notices) {
     final key = _keyOf(notices);
     if (key == _applied) return;
-    _applied = key;
     final scheduler = ref.read(notificationSchedulerProvider);
     final now = ref.read(clockProvider)();
-    // One replace at a time, in order.
+    // One replace at a time, in order. Sync audit 1 N1: the key counts as applied only after a successful
+    // replace, so without permission or after a failure the next list change tries again.
     _queue = _queue.then((_) async {
       try {
         if (await scheduler.permission() != NotificationPermission.enabled) {
@@ -59,6 +59,7 @@ class _ScheduledCallAlarmsState extends ConsumerState<ScheduledCallAlarms> {
         await scheduler.replaceCallNotices(
           callNoticePlanFor(notices, now: now),
         );
+        _applied = key;
       } catch (_) {
         // Retried on the next change; never thrown at the screens.
       }

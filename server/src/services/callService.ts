@@ -433,7 +433,15 @@ export class CallService {
     task.autoStart = true;
     this.starting.add(id);
     this.transition(task, "planning");
-    void this.plan(id, this.inputOf(task));
+    // Sync audit 1 N5: whatever the plan step does, the seat is freed when it settles; a throw ends the schedule.
+    void this.plan(id, this.inputOf(task))
+      .catch(() => {
+        const current = this.store.get(id);
+        if (current?.callAt && (current.status === "planning" || current.status === "awaiting_approval")) {
+          this.failSchedule(current, "auto_start_failed");
+        }
+      })
+      .finally(() => this.starting.delete(id));
     return { event: "fire", lateMs };
   }
 
@@ -557,7 +565,8 @@ export class CallService {
     if (planOverride?.questionsToAsk) this.refinable.delete(id);
     // A successful start, manual or automatic, supersedes an earlier blocked auto start (SPEC-INTAKE-001 REQ-015).
     delete task.autoStartBlocked;
-    task.startedAt = now();
+    // Sync audit 1 N3: the same clock the daily limit counts with.
+    task.startedAt = this.clock().toISOString();
     this.transition(task, "dialing");
 
     const session = this.openSession(task.id);

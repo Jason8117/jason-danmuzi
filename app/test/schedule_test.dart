@@ -296,6 +296,18 @@ void main() {
       expect(identical(requests[0], requests[1]), isTrue);
     });
 
+    testWidgets('two network errors on [예약하기]: the reservation may exist (sync audit 1 N2)', (tester) async {
+      await pumpSchedule(
+        tester,
+        intake(callAt: iso(tomorrow10)),
+        setup: (r) => r.createErrors.addAll(const [ApiException('network', 'a'), ApiException('network', 'b')]),
+      );
+      await ct.sendText(tester, '내일 오전 10시에 모닝콜 해 줘');
+      await tapAndSettle(tester, scheduleButton);
+      expect(said(tester, '예약이 만들어졌을 수도 있어요. 업무 탭에서 먼저 확인해 주세요'), 1);
+      expect(said(tester, '전화가 걸렸을 수도 있어요. 업무 탭에서 먼저 확인해 주세요'), 0);
+    });
+
     testWidgets('(e) an answer that is not scheduled is canceled once', (
       tester,
     ) async {
@@ -547,6 +559,23 @@ void main() {
         expect(said(tester, '예약을 취소했어요. 전화는 걸지 않아요'), 1);
       },
     );
+
+    testWidgets('[취소] after the runner already dialed says the call was hung up (sync audit 1 S1)', (
+      tester,
+    ) async {
+      final app = await pumpCard(
+        tester,
+        setup: (r) => r.cancelAnswer = (id) => CallTask.fromJson({
+          ...scheduledJson(id, callAt: at, status: 'canceled', version: 9),
+          'startedAt': shellNow.toIso8601String(),
+        }),
+      );
+      await tapAndSettle(tester, find.byKey(const Key('chat-task-cancel-schedule')));
+      await tapAndSettle(tester, find.byKey(const Key('chat-task-cancel-confirm')));
+      expect(app.calls.cancelCalls, ['s1']);
+      expect(said(tester, '이미 전화를 걸기 시작해서 통화를 끊었어요'), 1);
+      expect(said(tester, '예약을 취소했어요. 전화는 걸지 않아요'), 0);
+    });
 
     testWidgets('[시간 바꾸기] → +1시간 → [바꾸기] reschedules to 11:00', (tester) async {
       final app = await pumpCard(
@@ -860,6 +889,18 @@ void main() {
       expect(scheduler.pending, notice);
       await scheduler.replaceCallNotices(const []);
       expect(scheduler.pending, isEmpty);
+    });
+
+    testWidgets('permission turned on later: the next list change schedules them (sync audit 1 N1)', (
+      tester,
+    ) async {
+      final (repo, scheduler) = await pumpNotices(tester, permission: NotificationPermission.disabled);
+      expect(scheduler.replaceCallNoticesCalls, isEmpty);
+      scheduler.osState = NotificationPermission.enabled;
+      // An unrelated task update re-reads the list; the scheduled ones are the same.
+      repo.live.emit({'type': 'task.updated', 'task': shellTaskJson('other', '치과', version: 2)});
+      await settle(tester);
+      expect([for (final r in scheduler.replaceCallNoticesCalls.last) r.taskId], ['a', 'b']);
     });
 
     testWidgets('twelve schedules: the earliest eight', (tester) async {
