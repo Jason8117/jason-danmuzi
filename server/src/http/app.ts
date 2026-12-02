@@ -22,6 +22,7 @@ import {
   ApprovePlanBody,
   CreateTaskBody,
   IntakeBody,
+  RescheduleBody,
   PlaceSearchBody,
   RoutineInputBody,
   RoutineParams,
@@ -47,6 +48,8 @@ export interface AppDeps {
   placeJudge?: (input: PlaceJudgeInput) => Promise<PlaceRelevance>;
   /** True when an entities route exists, so tasks get transcript spans (SPEC-SRV-001 REQ-019). */
   entitiesEnabled?: boolean;
+  /** SPEC-SCHED-001 REQ-010: SCHEDULER_ENABLED; only then does /v1/config list scheduled_calls. */
+  schedulerEnabled?: boolean;
   /** `{ stream }` keeps the production log settings and only redirects the output (tests capture it). */
   logger?: boolean | { stream: NodeJS.WritableStream };
 }
@@ -210,6 +213,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       ...(deps.entitiesEnabled ? ["entities"] : []),
       "failure_code",
       ...(deps.placeJudge ? ["place_relevance"] : []),
+      ...(deps.schedulerEnabled ? ["scheduled_calls"] : []),
     ],
   }));
 
@@ -227,16 +231,24 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         .send({ error: "invalid_idempotency_key", message: "Idempotency-Key must be 1-128 visible ASCII characters" });
     }
     const body = CreateTaskBody.parse(request.body);
-    const { autoStart, ...input } = body;
-    // Number normalization and the emergency-number block live in CallService (SPEC-POLICY-001 REQ-008).
-    if (rawKey === undefined) return reply.status(201).send(publicTask(calls.create(input, { autoStart })));
+    const { autoStart, callAt, ...input } = body;
+    // Number normalization, the emergency-number block and the callAt rules live in CallService
+    // (SPEC-POLICY-001 REQ-008, SPEC-SCHED-001 REQ-002).
+    if (rawKey === undefined) {
+      const task = calls.create(input, { autoStart, callAt });
+      // SPEC-SCHED-001 spec §4: a schedule is on disk before the app hears about it.
+      if (task.status === "scheduled") await calls.flushStore();
+      return reply.status(201).send(publicTask(task));
+    }
 
     // No await from here to the creation: the lookup and create share one synchronous step.
     const { task, replayed } = calls.createOnce(input, {
       autoStart,
+      callAt,
       idempotency: { key: rawKey, fingerprint: requestFingerprint(body) },
     });
     if (replayed) return reply.status(200).header("idempotent-replayed", "true").send(publicTask(task));
+    if (task.status === "scheduled") await calls.flushStore();
     return reply.status(201).send(publicTask(task));
   });
 
@@ -299,7 +311,22 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return publicTask(await calls.approvePlan(id, plan));
   });
 
-  app.post("/v1/tasks/:id/cancel", async (request) => publicTask(await calls.cancel(TaskParams.parse(request.params).id)));
+  app.post("/v1/tasks/:id/cancel", async (request) => {
+    const { id } = TaskParams.parse(request.params);
+    const wasScheduled = calls.get(id).status === "scheduled";
+    const task = await calls.cancel(id);
+    if (wasScheduled) await calls.flushStore();
+    return publicTask(task);
+  });
+
+  // SPEC-SCHED-001 REQ-009: POST like the other task actions; same value twice gives the same result.
+  app.post("/v1/tasks/:id/reschedule", async (request) => {
+    const { id } = TaskParams.parse(request.params);
+    const { callAt } = RescheduleBody.parse(request.body ?? {});
+    const task = calls.reschedule(id, callAt);
+    await calls.flushStore();
+    return publicTask(task);
+  });
 
   app.post("/v1/tasks/:id/approvals/:approvalId", async (request) => {
     const { id, approvalId } = ApprovalParams.parse(request.params);

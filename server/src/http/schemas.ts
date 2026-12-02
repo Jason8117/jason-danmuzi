@@ -15,6 +15,15 @@ export const CreateTaskBody = z.object({
   autoStart: z.boolean().optional(),
   /** The user's conditions, apart from the goal (SPEC-SRV-001 REQ-006). Old apps send them inside goal only. */
   conditions: z.array(text(200)).max(5).optional(),
+  /** SPEC-SCHED-001 REQ-002: ISO time with offset; checked by CallService after the key lookup. */
+  callAt: z.string().trim().max(40).optional(),
+  /** SPEC-SCHED-001 REQ-012/015: who the callee is, from the intake. */
+  targetKind: z.enum(["business", "person", "unknown"]).optional(),
+});
+
+/** POST /v1/tasks/:id/reschedule (SPEC-SCHED-001 REQ-009). */
+export const RescheduleBody = z.object({
+  callAt: z.string().trim().min(1).max(40),
 });
 
 /** One-line request for POST /v1/intake; 1-1000 UTF-16 units after trimming, like CreateTaskBody.goal (REQ-001). */

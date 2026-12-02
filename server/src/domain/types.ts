@@ -249,6 +249,8 @@ export interface CreateTaskOptions {
   autoStart?: boolean;
   /** Set when the request carried an Idempotency-Key (SPEC-SRV-001 REQ-004). */
   idempotency?: { key: string; fingerprint: string };
+  /** SPEC-SCHED-001 REQ-002: place the call at this time instead of now; checked by CallService. */
+  callAt?: string;
 }
 
 export const ACTIVE_CALL_STATUSES: readonly TaskStatus[] = ["dialing", "ringing", "in_progress"];

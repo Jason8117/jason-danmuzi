@@ -60,6 +60,11 @@ const EnvSchema = z.object({
   APPROVAL_TIMEOUT_SEC: z.coerce.number().int().positive().default(90),
   MAX_CALL_DURATION_SEC: z.coerce.number().int().positive().default(600),
   SIMULATION_SPEED: z.coerce.number().positive().default(1),
+  /** SPEC-SCHED-001 REQ-007: "false" keeps the schedule runner off; schedules are still accepted, canceled and moved. */
+  SCHEDULER_ENABLED: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
   /** Kakao Local REST API key for place search (SPEC-PLACE-001). Server-side only; never sent to the app or logged. */
   KAKAO_REST_API_KEY: optional,
   // The Kakao key travels in a header, so only https leaves the machine; plain http is for loopback test servers.

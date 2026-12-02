@@ -17,6 +17,7 @@ import {
 import { stripConditionsTail, withinIdempotencyWindow } from "../domain/idempotency.js";
 import { checkTargetNumber } from "../domain/phone.js";
 import { usableCallAt } from "../domain/seoulTime.js";
+import { MAX_PENDING_SCHEDULED, dueDecision, validCallAt } from "../domain/schedule.js";
 import { cleanPlaceQuery, placeQueryFor } from "../domain/placeQuery.js";
 import { assertTransition } from "../domain/stateMachine.js";
 import {
@@ -88,6 +89,17 @@ const BLOCKED_NUMBER_MESSAGE = "긴급·특수번호에는 전화할 수 없습�
 const AUTO_START_FAILED_MESSAGE = "자동으로 통화를 시작하지 못했어요.";
 /** The auto start never dials before the task is on disk (SPEC-SRV-001 REQ-004, REQ-008). */
 const STORE_UNAVAILABLE_MESSAGE = "작업을 저장하지 못해 자동으로 전화를 걸지 않았어요. 확인하고 시작해 주세요.";
+/** SPEC-SCHED-001 design.md §3.1. */
+const INVALID_CALL_AT_MESSAGE = "예약 시각은 지금부터 30일 안에서 골라 주세요";
+const TOO_MANY_SCHEDULED_MESSAGE = "예약은 20개까지 할 수 있어요";
+/** SPEC-SCHED-001 REQ-006/025: why a scheduled call did not happen at its time. */
+const MISSED_MESSAGE = "정한 시각에 걸지 못했어요";
+const SCHEDULE_BLOCKED_MESSAGES: Record<string, string> = {
+  too_many_active_calls: "다른 통화가 이어지고 있어 정한 시각에 걸지 못했어요",
+  daily_limit: "오늘 걸 수 있는 통화 수를 넘어 걸지 못했어요",
+  invalid_phone: "걸 수 없는 번호라 걸지 못했어요",
+  blocked_number: "걸 수 없는 번호라 걸지 못했어요",
+};
 const IDEMPOTENCY_REUSED_MESSAGE = "같은 Idempotency-Key로 다른 요청이 이미 처리되었습니다.";
 /** Deterministic intake for brains that do not implement draftIntake (REQ-010). */
 const INTAKE_RULES = new HeuristicBrain();
@@ -95,6 +107,13 @@ const INTAKE_RULES = new HeuristicBrain();
 const RECOVERY_DEADLINE_MS = 10_000;
 /** Prefix of the transcript line that records a user's approval comment (SPEC-APPROVAL-001 OD-3). */
 const GUIDANCE_PREFIX: Record<Language, string> = { ko: "사용자 안내:", en: "User guidance:" };
+
+/** What one schedule check did; logged by the runner as `{taskId, event, lateMs, code?}` only. */
+export interface ScheduleOutcome {
+  event: "fire" | "missed" | "deferred_concurrency" | "blocked";
+  lateMs: number;
+  code?: string;
+}
 
 export interface TerminateActiveCallsOptions {
   /** The termination step's share of the shutdown budget; unfinished hang-ups are abandoned after it. */
@@ -108,6 +127,11 @@ export class CallService {
   private readonly clock: () => Date;
   /** Auto-start tasks whose AI plan may still replace the rule plan (SPEC-SRV-001 REQ-008, design.md §7). */
   private readonly refinable = new Set<string>();
+  /**
+   * SPEC-SCHED-001 REQ-005: tasks the runner moved to planning that have not dialed yet. Memory only, so tasks left
+   * by an earlier process or stuck in awaiting_approval never hold a seat. Emptied by transition().
+   */
+  private readonly starting = new Set<string>();
   private shuttingDown = false;
 
   constructor(
@@ -312,23 +336,130 @@ export class CallService {
       callbackNumber: this.allowedCallbackNumber(input.callbackNumber),
       ...(conditions.length > 0 && { conditions }),
     };
+    // SPEC-SCHED-001 REQ-002/003: after the number check, on the injected clock, still inside the same sync step.
+    let callAt: string | undefined;
+    if (options.callAt !== undefined) {
+      callAt = validCallAt(options.callAt, this.clock()) ?? undefined;
+      if (!callAt) throw new ServiceError(400, "invalid_call_at", INVALID_CALL_AT_MESSAGE);
+      if (this.countScheduled() >= MAX_PENDING_SCHEDULED) {
+        throw new ServiceError(429, "too_many_scheduled", TOO_MANY_SCHEDULED_MESSAGE);
+      }
+    }
     const timestamp = this.clock().toISOString();
     const task: CallTask = {
       ...checked,
       id: randomUUID(),
       version: 0,
-      status: "planning",
+      status: callAt ? "scheduled" : "planning",
       transcript: [],
       approvals: [],
       provider: this.provider.name,
       createdAt: timestamp,
       updatedAt: timestamp,
-      ...(options.autoStart === true && { autoStart: true }),
+      // A schedule always starts by itself at its time, whatever autoStart said (REQ-002).
+      ...((options.autoStart === true || callAt) && { autoStart: true }),
+      ...(callAt && { callAt }),
       ...(options.idempotency && { idempotencyKey: options.idempotency.key, requestFingerprint: options.idempotency.fingerprint }),
     };
     this.persist(task);
-    void this.plan(task.id, checked);
+    if (!callAt) void this.plan(task.id, checked);
     return task;
+  }
+
+  /** SPEC-SCHED-001 REQ-003: scheduled tasks not placed yet. */
+  countScheduled(): number {
+    return this.store.list().filter((task) => task.status === "scheduled").length;
+  }
+
+  /** Waits for the data file write; a failure is only logged (the store keeps retrying, spec §4, S-6). */
+  async flushStore(): Promise<void> {
+    try {
+      await this.store.flush();
+    } catch (error) {
+      this.log.warn({ err: (error as Error).message }, "Schedule change not yet on disk");
+    }
+  }
+
+  /** SPEC-SCHED-001 REQ-009: one synchronous step from the read to the change. */
+  reschedule(id: string, rawCallAt: string): CallTask {
+    this.assertNotShuttingDown();
+    const task = this.get(id);
+    if (task.status !== "scheduled") throw new ServiceError(409, "invalid_state", "The call is no longer scheduled");
+    const callAt = validCallAt(rawCallAt, this.clock());
+    if (!callAt) throw new ServiceError(400, "invalid_call_at", INVALID_CALL_AT_MESSAGE);
+    task.callAt = callAt;
+    this.persist(task);
+    return task;
+  }
+
+  /** SPEC-SCHED-001 REQ-005: ids of scheduled tasks, earliest callAt first. */
+  scheduledIds(): string[] {
+    return this.store
+      .list()
+      .filter((task) => task.status === "scheduled")
+      .sort((a, b) => Date.parse(a.callAt ?? "") - Date.parse(b.callAt ?? "") || a.createdAt.localeCompare(b.createdAt))
+      .map((task) => task.id);
+  }
+
+  // @MX:WARN: [AUTO] Must stay synchronous from the re-read to the planning transition: an await in between lets a
+  // cancel, a reschedule or a second tick act on a stale task, or two schedules take the same last seat.
+  // @MX:REASON: SPEC-SCHED-001 REQ-005, AC-005 (c)(e)(f); the plan itself runs unawaited afterwards.
+  // @MX:SPEC: SPEC-SCHED-001
+  /**
+   * One schedule check for one task (SPEC-SCHED-001 REQ-005/006/025). Returns what happened, or undefined when the
+   * task is no longer scheduled or not due yet.
+   */
+  fireScheduled(id: string): ScheduleOutcome | undefined {
+    if (this.shuttingDown) return undefined;
+    const task = this.store.get(id);
+    if (!task || task.status !== "scheduled" || !task.callAt) return undefined;
+    const at = this.clock();
+    const lateMs = Math.max(0, at.getTime() - Date.parse(task.callAt));
+    const decision = dueDecision(task.callAt, at);
+    if (decision === "wait") return undefined;
+    if (decision === "missed") {
+      task.error = MISSED_MESSAGE;
+      task.failureCode = "missed";
+      this.finishWithoutCall(task, "failed");
+      return { event: "missed", lateMs };
+    }
+    const live = this.store.list().filter((t) => isActiveCall(t.status)).length;
+    if (live + this.starting.size >= this.options.maxConcurrentCalls) return { event: "deferred_concurrency", lateMs };
+    if (this.callsInLastDay() >= this.options.maxCallsPerDay) {
+      this.failSchedule(task, "daily_limit", false);
+      return { event: "blocked", lateMs, code: "daily_limit" };
+    }
+    task.autoStart = true;
+    this.starting.add(id);
+    this.transition(task, "planning");
+    void this.plan(id, this.inputOf(task));
+    return { event: "fire", lateMs };
+  }
+
+  /** The task's own input, as create() checked it, for the plan step of a fired schedule. */
+  private inputOf(task: CallTask): CallTaskInput {
+    const { targetName, phoneNumber, goal, context, language, requesterName, callbackNumber, conditions, targetKind } = task;
+    return {
+      targetName,
+      phoneNumber,
+      goal,
+      language,
+      requesterName,
+      ...(context !== undefined && { context }),
+      ...(callbackNumber !== undefined && { callbackNumber }),
+      ...(conditions !== undefined && { conditions }),
+      ...(targetKind !== undefined && { targetKind }),
+    };
+  }
+
+  /** SPEC-SCHED-001 REQ-025 (OD-10 (A)): a scheduled-origin task never waits in awaiting_approval; it ends with a reason. */
+  private failSchedule(task: CallTask, code: string, log = true): void {
+    delete task.autoStartBlocked;
+    task.error = SCHEDULE_BLOCKED_MESSAGES[code] ?? MISSED_MESSAGE;
+    task.failureCode = "schedule_blocked";
+    // The runner logs blocks it decides itself; this covers failures after the fire, in the auto-start path.
+    if (log) this.log.info({ taskId: task.id, event: "blocked", code }, "Scheduled call blocked");
+    this.finishWithoutCall(task, "failed");
   }
 
   /**
@@ -527,6 +658,7 @@ export class CallService {
     } catch {
       const current = this.store.get(id);
       if (!current || current.status !== "awaiting_approval") return;
+      if (current.callAt) return this.failSchedule(current, "store_unavailable");
       current.autoStartBlocked = { code: "store_unavailable", message: STORE_UNAVAILABLE_MESSAGE };
       this.persist(current);
       return;
@@ -568,6 +700,11 @@ export class CallService {
       try {
         const current = this.store.get(task.id);
         if (!current || current.status !== "awaiting_approval") return;
+        // SPEC-SCHED-001 REQ-007/025: only scheduled-origin tasks take these branches.
+        if (current.callAt) {
+          if (error instanceof ServiceError && error.code === "shutting_down") return this.returnToSchedule(current);
+          return this.failSchedule(current, error instanceof ServiceError ? error.code : "auto_start_failed");
+        }
         current.autoStartBlocked =
           error instanceof ServiceError
             ? { code: error.code, message: error.message }
@@ -575,6 +712,8 @@ export class CallService {
         this.persist(current);
       } catch {
         this.log.warn({ taskId: task.id, reason: "auto_start_not_recorded" }, "Auto start failure could not be recorded");
+      } finally {
+        this.starting.delete(task.id);
       }
     }
   }
@@ -608,11 +747,15 @@ export class CallService {
     if (tasks.filter((t) => isActiveCall(t.status)).length >= this.options.maxConcurrentCalls) {
       throw new ServiceError(429, "too_many_active_calls", "Too many calls are in progress");
     }
-    const since = Date.now() - 24 * 60 * 60 * 1000;
-    const recent = tasks.filter((t) => t.startedAt && Date.parse(t.startedAt) >= since).length;
-    if (recent >= this.options.maxCallsPerDay) {
+    if (this.callsInLastDay() >= this.options.maxCallsPerDay) {
       throw new ServiceError(429, "daily_limit", "Daily call limit reached");
     }
+  }
+
+  /** Calls started in the last 24 hours on the injected clock (SPEC-SCHED-001 REQ-025). */
+  private callsInLastDay(): number {
+    const since = this.clock().getTime() - 24 * 60 * 60 * 1000;
+    return this.store.list().filter((t) => t.startedAt && Date.parse(t.startedAt) >= since).length;
   }
 
   private openSession(taskId: string): CallSession {
@@ -811,6 +954,8 @@ export class CallService {
 
   private transition(task: CallTask, to: TaskStatus): void {
     assertTransition(task.status, to);
+    // A fired schedule holds a seat only until it dials, ends, is blocked or goes back to scheduled.
+    if (to !== "planning" && to !== "awaiting_approval") this.starting.delete(task.id);
     task.status = to;
     this.persist(task);
   }

@@ -3,6 +3,7 @@ import { createContainer } from "./container.js";
 import { buildApp } from "./http/app.js";
 import { logger } from "./logger.js";
 import { JsonFileRoutineStore } from "./routines/routineStore.js";
+import { ScheduleRunner, schedulerStartInfo } from "./services/scheduler.js";
 import { createShutdownHandler } from "./shutdown.js";
 import { JsonFileTaskStore } from "./store/taskStore.js";
 
@@ -30,6 +31,7 @@ const app = await buildApp({
   intakeRoute,
   placeJudge,
   entitiesEnabled,
+  schedulerEnabled: config.SCHEDULER_ENABLED,
 });
 
 if (!config.API_TOKEN) {
@@ -37,6 +39,9 @@ if (!config.API_TOKEN) {
 }
 
 await app.listen({ port: config.PORT, host: config.HOST });
+// SPEC-SCHED-001 REQ-007: after recovery and listen(); SCHEDULER_ENABLED=false leaves schedules in place, unplaced.
+const scheduler = new ScheduleRunner(calls, logger);
+if (config.SCHEDULER_ENABLED) scheduler.start();
 logger.info(
   {
     provider: config.provider,
@@ -48,6 +53,8 @@ logger.info(
     placeSearch: places?.source ?? "off",
     // The count only, never titles or urls (SPEC-ROUTINE-001 REQ-008).
     routines: routines.list().length,
+    // On/off and the count only, never names or times (SPEC-SCHED-001 REQ-007).
+    ...schedulerStartInfo(config.SCHEDULER_ENABLED, calls),
     // Host only — so we can catch stale tunnel URLs without logging secrets.
     publicBaseHost: config.PUBLIC_BASE_URL ? new URL(config.PUBLIC_BASE_URL).host : undefined,
   },
@@ -56,6 +63,7 @@ logger.info(
 
 // Live calls are hung up before app.close(), which also closes the media sockets; total budget 9 s.
 const onSignal = createShutdownHandler({
+  scheduler,
   calls,
   app,
   store,
