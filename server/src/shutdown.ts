@@ -19,6 +19,8 @@ export const DEFAULT_SHUTDOWN_BUDGETS: ShutdownBudgets = {
 };
 
 export interface ShutdownDeps {
+  /** SPEC-SCHED-001 REQ-007: the schedule runner, stopped before anything else. */
+  scheduler?: { stop(): void };
   calls: {
     beginShutdown(): void;
     terminateActiveCalls(options: TerminateActiveCallsOptions): Promise<void>;
@@ -88,6 +90,11 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => v
 
   const run = async (signal: string) => {
     logger.info({ signal }, "Shutting down");
+    try {
+      deps.scheduler?.stop();
+    } catch (error) {
+      logger.warn({ step: "stop_scheduler", err: (error as Error).message }, "Shutdown step failed");
+    }
     try {
       deps.calls.beginShutdown();
     } catch (error) {

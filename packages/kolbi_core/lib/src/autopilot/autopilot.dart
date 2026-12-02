@@ -35,10 +35,14 @@ class AutoDialStart {
     required this.draft,
     required this.origin,
     this.placeAddress,
+    this.targetKind,
   });
 
   final PlanDraft draft;
   final AutoDialOrigin origin;
+
+  /// SPEC-SCHED-001 REQ-015 (1): sent with the countdown's request.
+  final TargetKind? targetKind;
 
   /// The auto-picked place's address, so a place in another city can be spotted before the call (§A.4).
   final String? placeAddress;
@@ -114,6 +118,8 @@ NewCallRequest newCallRequestFor(
   PlanDraft draft, {
   required String requesterName,
   String? callbackNumber,
+  TargetKind? targetKind,
+  DateTime? callAt,
 }) => NewCallRequest(
   targetName: draft.targetName?.trim() ?? '',
   phoneNumber: draft.phoneNumber ?? '',
@@ -124,4 +130,7 @@ NewCallRequest newCallRequestFor(
   callbackNumber: callbackNumber,
   autoStart: true,
   conditions: draft.conditions,
+  // SPEC-SCHED-001 REQ-015: with callAt the request leaves autoStart out (NewCallRequest.toJson).
+  targetKind: targetKind,
+  callAt: callAt,
 );

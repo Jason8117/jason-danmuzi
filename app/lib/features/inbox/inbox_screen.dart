@@ -4,6 +4,7 @@ import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/clock.dart';
 import '../../shell/chat_approvals.dart';
 import '../../shell/kind_registration.dart';
 import '../../shell/navigation.dart';
@@ -127,6 +128,30 @@ class _TaskGroupsView extends ConsumerWidget {
           if (groups.approvals.isNotEmpty) ...[
             const _GroupHeader('승인 요청', key: Key('tasks-group-approvals')),
             for (final task in groups.approvals) row(task, approvals: true),
+          ],
+          // SPEC-SCHED-001 REQ-017: 예정, earliest call first; the row opens its chat card, else the task.
+          if (groups.scheduled.isNotEmpty) ...[
+            const _GroupHeader('예정', key: Key('tasks-group-scheduled')),
+            for (final task in groups.scheduled)
+              ListTile(
+                key: Key('tasks-scheduled-${task.id}'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.schedule_rounded),
+                title: Text(
+                  task.callAt == null
+                      ? task.targetName
+                      : '${task.targetName} · ${scheduledLabel(task.callAt!, now: ref.read(clockProvider)())}',
+                ),
+                trailing: StatusChip(task.status),
+                onTap: () {
+                  final router = GoRouter.of(context);
+                  if (isChatTask(ref, task.id)) {
+                    openAssistant(router);
+                  } else {
+                    openTask(router, task.id);
+                  }
+                },
+              ),
           ],
           if (groups.ongoing.isNotEmpty) ...[
             const _GroupHeader('진행 중', key: Key('tasks-group-ongoing')),

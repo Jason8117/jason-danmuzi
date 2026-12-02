@@ -297,6 +297,8 @@ void main() {
     expect(
       {for (final s in TaskStatus.values) s: s.label},
       {
+        // SPEC-SCHED-001 REQ-013.
+        TaskStatus.scheduled: '예약됨',
         TaskStatus.planning: '계획 세우는 중',
         TaskStatus.awaitingApproval: '확인 필요',
         TaskStatus.dialing: '전화 거는 중',

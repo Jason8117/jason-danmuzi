@@ -8,6 +8,7 @@ import 'package:kolbi_core/kolbi_core.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
+import 'alarm_ranges.dart';
 import 'notification_scheduler.dart';
 
 // SPEC-ROUTINE-001 REQ-023: the only file that imports flutter_local_notifications and timezone.
@@ -117,43 +118,55 @@ class PlatformNotificationScheduler implements NotificationScheduler {
     return permission();
   }
 
-  // @MX:WARN: [AUTO] Clears only pending reminders, never ones already shown (M6 check: cancelAll and cancel(id)
-  // also remove delivered notifications on Android and iOS).
-  // @MX:REASON: design.md D5: a start reconcile must not wipe a 21:00 reminder the user has not tapped yet.
+  late final _ranges = AlarmRanges(_PluginBackend(this));
+
+  // SPEC-SCHED-001 sync audit 1 M1: the range rules (pending-only clearing for routines) live in AlarmRanges.
   @override
   Future<void> replaceAll(List<AlarmRequest> requests) async {
     if (!await _init()) return;
     try {
-      await _plugin.cancelAllPendingNotifications();
-      final now = DateTime.now().toUtc();
-      for (final request in requests) {
-        final (first, match) = _trigger(request.repeat, now);
-        if (first == null) continue;
-        await _plugin.zonedSchedule(
-          id: request.id,
-          scheduledDate: tz.TZDateTime.from(first, _seoul),
-          notificationDetails: const NotificationDetails(
-            android: AndroidNotificationDetails(
-              _channelId,
-              _channelName,
-              importance: Importance.defaultImportance,
-              priority: Priority.defaultPriority,
-            ),
-            iOS: DarwinNotificationDetails(),
-          ),
-          // OD-2: roughly on time, no exact-alarm permission.
-          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-          title: request.text.title,
-          body: request.text.body,
-          payload: request.payload,
-          matchDateTimeComponents: match,
-        );
-      }
+      await _ranges.replaceRoutines(requests);
     } on MissingPluginException {
       return;
     } catch (_) {
       // A failed schedule is retried by the next reconcile; nothing is thrown at the screens.
     }
+  }
+
+  @override
+  Future<void> replaceCallNotices(List<AlarmRequest> requests) async {
+    if (!await _init()) return;
+    try {
+      await _ranges.replaceNotices(requests);
+    } on MissingPluginException {
+      return;
+    } catch (_) {
+      // Retried on the next change.
+    }
+  }
+
+  Future<void> _schedule(AlarmRequest request) async {
+    final (first, match) = _trigger(request.repeat, DateTime.now().toUtc());
+    if (first == null) return;
+    await _plugin.zonedSchedule(
+      id: request.id,
+      scheduledDate: tz.TZDateTime.from(first, _seoul),
+      notificationDetails: const NotificationDetails(
+        android: AndroidNotificationDetails(
+          _channelId,
+          _channelName,
+          importance: Importance.defaultImportance,
+          priority: Priority.defaultPriority,
+        ),
+        iOS: DarwinNotificationDetails(),
+      ),
+      // OD-2: roughly on time, no exact-alarm permission.
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      title: request.text.title,
+      body: request.text.body,
+      payload: request.payload,
+      matchDateTimeComponents: match,
+    );
   }
 
   /// The first fire time (UTC) and how the platform repeats it; once alarms in the past are skipped.
@@ -216,4 +229,27 @@ class PlatformNotificationScheduler implements NotificationScheduler {
       return null;
     }
   }
+}
+
+/// The plugin as [AlarmRanges] sees it.
+class _PluginBackend implements PendingAlarmBackend {
+  _PluginBackend(this._owner);
+
+  final PlatformNotificationScheduler _owner;
+
+  @override
+  Future<List<int>> pendingIds() async => [
+    for (final r in await _owner._plugin.pendingNotificationRequests()) r.id,
+  ];
+
+  @override
+  Future<void> cancelAllPending() => _owner._plugin.cancelAllPendingNotifications();
+
+  // @MX:WARN: [AUTO] The plugin's cancel(id) also removes a notification already shown with that id.
+  // @MX:REASON: Only AlarmRanges.replaceNotices calls it, for pending one-time call notices (sync audit 1 M1).
+  @override
+  Future<void> cancel(int id) => _owner._plugin.cancel(id: id);
+
+  @override
+  Future<void> schedule(AlarmRequest request) => _owner._schedule(request);
 }

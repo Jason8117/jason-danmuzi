@@ -4,6 +4,7 @@ import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/clock.dart';
 import '../../../shell/navigation.dart';
 import '../application/calls_controller.dart';
 import 'trust_notice.dart';
@@ -191,6 +192,20 @@ class _CallDetailScreenState extends ConsumerState<CallDetailScreen> {
           );
 
     switch (task.status) {
+      // SPEC-SCHED-001 REQ-017: a schedule shows when it will call; cancel only, never delete.
+      case TaskStatus.scheduled:
+        return [
+          SectionCard(
+            child: Text(
+              key: const Key('detail-scheduled'),
+              task.callAt == null
+                  ? '예약됨'
+                  : '예약됨 · ${scheduledLabel(task.callAt!, now: ref.read(clockProvider)())}에 걸 예정',
+            ),
+          ),
+          const SizedBox(height: AppSpace.md),
+          _GoalCard(task: task),
+        ];
       case TaskStatus.planning:
         return [
           const SectionCard(
@@ -279,6 +294,15 @@ class _CallDetailScreenState extends ConsumerState<CallDetailScreen> {
   List<Widget> _actions(CallTask task) {
     final danger = Theme.of(context).colorScheme.error;
     return switch (task.status) {
+      TaskStatus.scheduled => [
+        Expanded(
+          child: OutlinedButton(
+            key: const Key('detail-cancel-schedule'),
+            onPressed: _busy ? null : () => _run('cancel', () => _calls.cancel(task.id)),
+            child: _label('cancel', const Text('예약 취소')),
+          ),
+        ),
+      ],
       TaskStatus.planning => [
         Expanded(
           child: OutlinedButton(

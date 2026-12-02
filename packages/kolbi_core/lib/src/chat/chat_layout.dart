@@ -165,7 +165,8 @@ List<ChatThreadItem> chatThreadItems(List<StoredChatEntry> entries) {
 }
 
 /// design.md §4.1: what stage the task card shows.
-enum ChatTaskPhase { preparing, live, wrapping, ended }
+/// [scheduled]: waiting for its call time on the server (SPEC-SCHED-001 REQ-016).
+enum ChatTaskPhase { scheduled, preparing, live, wrapping, ended }
 
 /// The colour family of the result mark (D-13).
 enum ChatResultTone { positive, neutral, critical }
@@ -211,6 +212,7 @@ class ChatTaskCard {
 }
 
 ChatTaskPhase _phaseOf(TaskStatus status) => switch (status) {
+  TaskStatus.scheduled => ChatTaskPhase.scheduled,
   TaskStatus.planning || TaskStatus.awaitingApproval => ChatTaskPhase.preparing,
   TaskStatus.dialing ||
   TaskStatus.ringing ||
@@ -237,6 +239,8 @@ String? failureReasonText(String? code) => switch (code) {
   'ai_failed' => '음성 AI 문제로 통화를 마쳤어요',
   'no_conversation' => '상대가 받았지만 대화가 이어지지 않았어요',
   'interrupted' => '서버가 다시 시작되어 통화가 멈췄어요',
+  // SPEC-SCHED-001 REQ-016: schedule_blocked shows the task's own reason when it has one (chatTaskCardOf).
+  'missed' || 'schedule_blocked' => '정한 시각에 걸지 못했어요',
   _ => '전화를 마치지 못했어요',
 };
 
@@ -276,8 +280,11 @@ ChatTaskCard chatTaskCardOf(CallTask task, DateTime now) {
         : task.status == TaskStatus.failed
         ? '${task.targetName} 통화를 마치지 못했어요. [다시 걸기]로 다시 해 볼 수 있어요'
         : null,
-    reasonText: task.status == TaskStatus.failed
-        ? failureReasonText(task.failureCode)
-        : null,
+    reasonText: task.status != TaskStatus.failed
+        ? null
+        : task.failureCode == 'schedule_blocked' &&
+              (task.error?.trim().isNotEmpty ?? false)
+        ? task.error!.trim()
+        : failureReasonText(task.failureCode),
   );
 }

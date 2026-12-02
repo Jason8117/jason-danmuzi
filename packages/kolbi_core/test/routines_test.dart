@@ -336,7 +336,8 @@ void main() {
           createdAt: DateTime.utc(2026, 11, 1, i),
         ),
     ];
-    expect(alarmPlanFor(sixDays(10), now: now), hasLength(60));
+    // SPEC-SCHED-001 REQ-019: routines keep 56 of the 64 iOS slots (60 before).
+    expect(alarmPlanFor(sixDays(10), now: now), hasLength(56));
 
     // (d) seven weekdays are one daily alarm
     final all = alarmPlanFor([
@@ -344,10 +345,10 @@ void main() {
     ], now: now);
     expect(all.map((r) => r.repeat), const [AlarmRepeat.daily(7, 30)]);
 
-    // (e) an older server or a hand-edited file: never more than 60, earliest first fire kept
+    // (e) an older server or a hand-edited file: never more than 56, earliest first fire kept
     final eleven = sixDays(11);
     final planE = alarmPlanFor(eleven, now: now);
-    expect(planE, hasLength(60));
+    expect(planE, hasLength(56));
     DateTime firstFire(AlarmRequest r) => switch (r.repeat) {
       AlarmRepeat(kind: AlarmRepeatKind.once, :final atUtc) => atUtc!,
       final repeat => nextOccurrence(
@@ -367,8 +368,8 @@ void main() {
           nextOccurrence(weekly([day], r.schedule.time), after: now),
     ]..sort();
     final latestKept = kept.reduce((a, b) => a.isAfter(b) ? a : b);
-    expect(latestKept, everything[59]);
-    expect(planE.map((r) => r.id), List.generate(60, (i) => i + 1));
+    expect(latestKept, everything[55]);
+    expect(planE.map((r) => r.id), List.generate(56, (i) => i + 1));
 
     // Same input, same result.
     expect(alarmPlanFor(eleven, now: now), planE);

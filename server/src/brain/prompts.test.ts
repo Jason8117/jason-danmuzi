@@ -1,6 +1,12 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { CallTask } from "../domain/types.js";
-import { buildAgentInstructions } from "./prompts.js";
+import { EventBus } from "../events/eventBus.js";
+import type { CallProvider, CallSession } from "../providers/types.js";
+import { CallService } from "../services/callService.js";
+import { InMemoryTaskStore } from "../store/taskStore.js";
+import { HeuristicBrain } from "./heuristicBrain.js";
+import { buildAgentInstructions, openingLine } from "./prompts.js";
 
 const AT = "2026-11-21T10:00:00.000Z";
 
@@ -69,3 +75,94 @@ describe("buildAgentInstructions approval comment rule (SPEC-APPROVAL-001)", () 
     expect(rule).toMatch(/rules 2 and 3/i);
   });
 });
+
+// SPEC-SCHED-001 AC-012: person calls get a "Who this is" section and their own greeting; nothing else changes.
+describe("person calls (SPEC-SCHED-001 AC-012, OD-8 (A))", () => {
+  const base = {
+    ...task,
+    goal: "영업시간 확인",
+    plan: { openingLine: "안녕", steps: ["a"], questionsToAsk: ["q"], approvalPoints: [], fallback: "f" },
+  };
+  const at = new Date("2026-12-01T05:05:00Z");
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+
+  it("business and unset targetKind keep the instructions byte for byte", () => {
+    // Hashes taken from the instructions before this SPEC (base 44f4e64).
+    expect(sha(buildAgentInstructions(base, at))).toBe("592ba04f2d08b370737b2ed6beba625f0da002af13dc75d6c7e69abf2bb86adb");
+    expect(sha(buildAgentInstructions({ ...base, targetKind: "business" }, at))).toBe(
+      "592ba04f2d08b370737b2ed6beba625f0da002af13dc75d6c7e69abf2bb86adb",
+    );
+    expect(sha(buildAgentInstructions({ ...base, plan: undefined, language: "en" }, at))).toBe(
+      "3df6f0e3b60f89c67f6f3fd7a58cb9ae19ca7ba1346dd6c0db1ea8e7b21f2f46",
+    );
+    expect(openingLine({ requesterName: "김민수", language: "ko" })).toBe(
+      "안녕하세요, 김민수님을 대신해 전화드린 AI 비서입니다. 문의드릴 게 있어서 연락드렸는데, 잠시 통화 괜찮으실까요?",
+    );
+    expect(openingLine({ requesterName: "Kim", language: "en", targetKind: "business" })).toBe(
+      "Hi, this is an AI assistant calling on behalf of Kim. Do you have a moment for a quick question?",
+    );
+  });
+
+  it("a person call adds the Who this is section and keeps hard rules 1-7", () => {
+    const person = buildAgentInstructions({ ...base, targetKind: "person" }, at);
+    const plain = buildAgentInstructions(base, at);
+    expect(person).toContain("# Who this is");
+    expect(person).toContain("Do not book, buy, pay");
+    expect(person.indexOf("# Who this is")).toBeLessThan(person.indexOf("# Plan"));
+    expect(person.slice(person.indexOf("# Hard rules"))).toBe(plain.slice(plain.indexOf("# Hard rules")));
+    expect(plain).not.toContain("# Who this is");
+  });
+
+  it("a person call opens with the requester's request, disclosing the AI", () => {
+    expect(openingLine({ requesterName: "제이슨", language: "ko", targetKind: "person" })).toBe(
+      "안녕하세요, 제이슨님 부탁으로 전화드린 AI 비서예요.",
+    );
+    expect(openingLine({ requesterName: "Jason", language: "en", targetKind: "person" })).toBe(
+      "Hi, this is an AI assistant calling for Jason.",
+    );
+  });
+
+  it("the rule plan for a person has three steps", async () => {
+    const plan = await new HeuristicBrain().createPlan({
+      targetName: "엄마",
+      phoneNumber: "+821011112222",
+      goal: "모닝콜",
+      language: "ko",
+      requesterName: "제이슨",
+      targetKind: "person",
+    });
+    expect(plan.steps).toEqual(["인사하고 AI 비서임을 밝힘", "전할 말을 전함", "들었는지 확인하고 끝냄"]);
+    expect(plan.openingLine).toBe("안녕하세요, 제이슨님 부탁으로 전화드린 AI 비서예요.");
+    expect(plan.questionsToAsk).toEqual([]);
+    expect(plan.approvalPoints).toEqual([]);
+  });
+
+  it("an immediate person call (no callAt) placed by auto start gets the person instructions", async () => {
+    const calls = new CallService(new InMemoryTaskStore(), new EventBus(), new HeuristicBrain(), provider, {
+      maxConcurrentCalls: 5,
+      maxCallsPerDay: 50,
+      approvalTimeoutMs: 60_000,
+      maxCallDurationMs: 600_000,
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+    });
+    const created = calls.create(
+      { targetName: "엄마", phoneNumber: "010-1111-2222", goal: "모닝콜", language: "ko", requesterName: "제이슨", targetKind: "person" },
+      { autoStart: true },
+    );
+    // Review 2026-12-02: bounded event-loop rounds, no wall-clock timeout.
+    for (let i = 0; i < 100_000 && !provider.sessions.get(created.id); i++) await new Promise<void>((r) => setImmediate(r));
+    expect(provider.sessions.get(created.id)).toBeDefined();
+    const text = provider.sessions.get(created.id)!.agentInstructions();
+    expect(text).toContain("# Who this is");
+    expect(text).toContain("Opening line: 안녕하세요, 제이슨님 부탁으로 전화드린 AI 비서예요.");
+  });
+});
+
+const provider = new (class implements CallProvider {
+  readonly name = "simulated";
+  readonly sessions = new Map<string, CallSession>();
+  async start(session: CallSession) {
+    this.sessions.set(session.taskId, session);
+  }
+  async hangup() {}
+})();

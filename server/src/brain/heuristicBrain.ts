@@ -23,6 +23,19 @@ export class HeuristicBrain implements CallBrain {
   readonly name = "heuristic" as const;
 
   async createPlan(input: CallTaskInput): Promise<CallPlan> {
+    // SPEC-SCHED-001 REQ-012: a call to someone the requester knows only delivers the message.
+    if (input.targetKind === "person") {
+      const ko = input.language === "ko";
+      return {
+        openingLine: openingLine(input),
+        steps: ko
+          ? ["인사하고 AI 비서임을 밝힘", "전할 말을 전함", "들었는지 확인하고 끝냄"]
+          : ["Greet them and say you are an AI assistant", "Deliver the message", "Check they heard it, then end the call"],
+        questionsToAsk: [],
+        approvalPoints: [],
+        fallback: ko ? "받지 않거나 통화가 어려우면 정중히 마무리합니다." : "If they cannot talk, close politely.",
+      };
+    }
     const template = SCENARIO_TEMPLATES[input.language][detectScenario(input.goal)];
     return {
       openingLine: openingLine(input),

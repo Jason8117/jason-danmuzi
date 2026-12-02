@@ -7,6 +7,13 @@
 ```mermaid
 stateDiagram-v2
   [*] --> planning
+  [*] --> scheduled
+  scheduled --> planning
+  scheduled --> failed
+  scheduled --> canceled
+  planning --> scheduled
+  awaiting_approval --> scheduled
+  awaiting_approval --> failed
   planning --> awaiting_approval
   planning --> failed
   planning --> canceled
@@ -31,7 +38,7 @@ stateDiagram-v2
   canceled --> [*]
 ```
 
-`awaiting_approval → failed`는 없다. 재시작 복구(`recoverInterruptedTasks`)는 `transition`을 거치지 않고 상태를 직접 `failed`로 바꾼다.
+SPEC-SCHED-001부터 `callAt`이 있는 만들기는 `scheduled`에서 시작한다. `planning → scheduled`·`awaiting_approval → scheduled`·`awaiting_approval → failed`는 예약 분기(`callAt` 확인 뒤)에서만 쓰고, `callAt` 없는 업무에는 지금처럼 `awaiting_approval → failed`가 없다. 재시작 복구(`recoverInterruptedTasks`)는 `transition`을 거치지 않고 상태를 직접 `failed`로 바꾼다.
 
 ## 1. 작업 생성
 
@@ -102,7 +109,7 @@ stateDiagram-v2
 
 1. **만들기·고치기**: 업무 탭 [반복 알림 만들기] 또는 비서의 알림 부탁(`reminderDraftFor`, 문장은 서버로 가지 않음) → H06 → `POST /v1/routines`(고치기·멈추기·다시 켜기도 `POST`, 지우기는 `DELETE`). 서버는 검증(`openUrl`은 `checkOpenUrl`) → 직렬화된 사슬 안에서 한도 검사 → `routines.json`에 바로 쓰기(임시 파일 + `rename`) → 성공한 뒤에만 메모리 교체와 `routine.updated`/`routine.deleted` 발행. 쓰기가 실패하면 500이고 메모리·이벤트는 그대로다.
 2. **알림 권한**: 첫 저장 뒤 한 번만 목적 안내(CMP-23) → OS 요청 → `routines.notificationAsked` 저장. 거부해도 반복은 남고 안내 줄만 보인다.
-3. **맞추기**: 앱 시작(`startRoutines`), 목록을 읽을 때, 앱에서 바꾼 뒤, 실시간 반복 이벤트를 받을 때, 연결이 끊겼다 다시 이어질 때(목록을 새로 읽음), T07을 열 때 `alarmPlanFor(목록, now)` → `NotificationScheduler.replaceAll`. 플랫폼 구현은 예약만 지우는 `cancelAllPendingNotifications()` 뒤 계획 전부 걸기다. 멈춘 반복은 계획에 없으므로 예약이 남지 않는다. 앱이 꺼진 동안 다른 기기에서 지운 반복은 다음에 앱을 열 때까지 한 번 더 울릴 수 있다.
+3. **맞추기**: 앱 시작(`startRoutines`), 목록을 읽을 때, 앱에서 바꾼 뒤, 실시간 반복 이벤트를 받을 때, 연결이 끊겼다 다시 이어질 때(목록을 새로 읽음), T07을 열 때 `alarmPlanFor(목록, now)` → `NotificationScheduler.replaceAll`. 플랫폼 구현(`AlarmRanges`)은 예약만 지우는 `cancelAllPendingNotifications()` 뒤 반복 계획과 마지막 예약 전화 알림 계획을 모두 다시 건다. 예약 전화 알림만 바꿀 때(`replaceCallNotices`)는 id 10000 이상의 예약된 한 번짜리 알림만 id별로 지우고 다시 건다. 그래서 반복 알림을 건드리지 않고, 이미 떠 있는 알림도 지우지 않는다(SPEC-SCHED-001 sync 감사 1 M1). 멈춘 반복은 계획에 없으므로 예약이 남지 않는다. 앱이 꺼진 동안 다른 기기에서 지운 반복은 다음에 앱을 열 때까지 한 번 더 울릴 수 있다.
 4. **울림**: OS가 정한 시각(Android는 부정확 알람이라 늦을 수 있음)에 "{가린 제목} 시간이에요" / "눌러서 바로 열고, 처리는 직접 해 주세요."를 보인다.
 5. **누름**: `handleReminderTap`이 payload에서 `routineId`만 읽는다. 목록이 없으면 2초까지 기다리고, 그래도 없거나 그 반복이 지워졌거나 멈췄거나 주소가 없거나 다시 본 주소가 거절이면 열지 않고 T07(`/routines/:id`)을 연다. 아니면 목록의 주소를 `UrlOpener.open`으로 열고, 실패하면 T07과 "정한 곳을 열지 못했어요". 알림으로 앱이 켜졌을 때는 첫 프레임 뒤 `launchPayload`로 같은 처리를 한다.
 6. **웹·플러그인 없음**: 예약기는 `unsupported`를 돌려주고 반복 관리만 된다.
@@ -174,14 +181,25 @@ stateDiagram-v2
 6. **승인**: 통화 모델의 `request_user_approval` 인자 `kind`·`amountWon`·`options`를 `checkApprovalDetails`가 필드마다 검사해 승인에 저장한다. 앱 승인 카드는 `amountWon`으로 "{금액}까지만" 칩, `options`로 조건 칩을 만들고, 돈 종류면 말·글 "승인"에 `needsButton` 안내 줄만 낸다(결정 0개).
 7. **끝**: `failed`로 끝나면 `failureCode`를 남기고(KAT 상태 순서, 시뮬레이터 끝 번호 `0486`·`0487`·`0488`), 앱 업무 카드가 `failureReasonText`로 이유 줄을 보인다. AI 요약에는 `outcome.entities`, 대화가 오간 통화는 요약 뒤 `entities` 작업 한 번으로 통화 글 줄마다 `entities`가 붙고 한 번 더 저장된다. 앱 `chatEntitySourceProvider`가 이 구간만 칩으로 넘긴다.
 
+## 예약 전화와 사람 상대 (SPEC-SCHED-001)
+
+1. **해석**: `/v1/intake`가 `callAt`·`callAtRequested`·`targetKind`와 사람 상대면 `contactQueries`(`contactQueriesFor` 한 규칙)를 준다.
+2. **사람 상대의 번호**: 번호가 없으면 앱이 기기 연락처를 본다. 권한을 묻지 않았으면 허락 시트 → OS 창, 거부·웹·오류면 번호 묻기. 읽은 연락처는 `matchContacts(contactQueries, contacts)`로 메모리에서 맞추고 버린다. 하나면 번호를 채운 확인 카드, 여럿이면 고르기 카드, 없으면 번호 묻기. 서버로는 고른 번호 하나만 간다.
+3. **예약 모드**: 걸 시각 신호가 있고 서버가 `scheduled_calls`를 알리면 확인 카드(또는 자동 고르기 없는 장소 후보 → 고른 뒤 확인 카드)가 예약 모드로 열린다. [예약하기]는 `chat_call_start.dart`를 지나 `POST /v1/tasks`에 `callAt`(서울 `+09:00` ISO)·`targetKind`를 싣고 `autoStart`는 싣지 않는다. 응답이 `scheduled`가 아니면 그 업무를 취소한다. 옛 서버면 SRV-001의 안내 뒤 지금 걸기 카드다.
+4. **서버 만들기**: 번호 검사 → `validCallAt`(1분~30일) → 걸지 않은 예약 20개 확인 → `scheduled` 저장 → `flushStore` → 201. 같은 `Idempotency-Key`면 처음 업무를 다시 준다.
+5. **기다림**: 앱은 대화 업무 카드에 "예약됨 · {시각}에 걸 예정", 업무 탭 "예정" 묶음을 보이고, `ScheduledCallAlarms`가 이른 8개의 정보 알림(id 10000부터)을 기기에 건다. [시간 바꾸기]는 `POST /v1/tasks/:id/reschedule`, [취소]는 기존 취소(둘 다 저장을 끝까지 쓴 뒤 응답).
+6. **거는 시각**: `ScheduleRunner`가 15초마다 `scheduledIds()`를 이른 순으로 보고 `fireScheduled(id)`를 부른다. 아직이면 그대로, 10분 넘게 늦었으면 `failed`·`missed`, 자리(통화 중 + `starting`)가 없으면 다음 확인으로, 하루 한도를 넘으면 `failed`·`schedule_blocked`, 아니면 `starting`에 넣고 `planning`으로 옮겨 지금의 자동 시작(빠른 계획 → 저장 → 발신)으로 건다. 그 뒤 시작에 실패하면 `failSchedule`(`schedule_blocked`와 이유), 종료 중 503이면 `scheduled`로 되돌린다.
+7. **끝**: 통화가 끝나면 지금처럼 요약과 업무 카드. 사람 상대 통화는 사람용 첫 말과 `# Who this is` 지시로 말을 전하기만 한다.
+
 ## 재시작 복구 (`CallService.recoverInterruptedTasks`)
 
 기동 시 한 번, 저장소의 모든 작업을 훑는다.
 
 - 종료 상태와 `awaiting_approval`은 그대로 둔다. 승인 대기 작업은 재시작 뒤에도 승인해 발신할 수 있다.
+- SPEC-SCHED-001부터 `scheduled`도 그대로 두고(늦은 창은 실행기가 판단), `callAt`이 있고 발신 전(`startedAt` 없음)인 `planning`·`awaiting_approval` 업무는 `scheduled`로 되돌린다.
 - 나머지(`planning`, `dialing`, `ringing`, `in_progress`, `summarizing`)는 `failed`로 바꾸고 `"서버가 재시작되어 작업이 중단되었습니다."`를 적으며, `endedAt`이 없으면 채우고, `pending` 승인은 `expired`로 바꾼 뒤 저장한다.
 - 메모리에만 있던 세션·승인 Promise·KAT 통화 매핑은 복구하지 않는다. KAT 쪽 실제 통화가 재시작 후 어떻게 끝나는지는 미확인이다.
 
 ---
 
-Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (reminder routines flow; state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (call start mode and countdown flow; state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (chat request flow; state at 6edb151). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-004 (chat history on device; state at 1d0e01f). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-002 (in-chat approvals, call text and hang-up; state at 8026b9e). Updated by /moai sync on 2026-12-01 for SPEC-CHAT-005 (task card, entity chips, attachments and connections sheet flow; state at c56319d).
+Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (reminder routines flow; state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (call start mode and countdown flow; state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (chat request flow; state at 6edb151). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-004 (chat history on device; state at 1d0e01f). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-002 (in-chat approvals, call text and hang-up; state at 8026b9e). Updated by /moai sync on 2026-12-01 for SPEC-CHAT-005 (task card, entity chips, attachments and connections sheet flow; state at c56319d). Updated by /moai sync on 2026-12-02 for SPEC-SCHED-001 (scheduled state, schedule runner, contacts flow; state at d069bc2).

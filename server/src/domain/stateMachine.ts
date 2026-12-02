@@ -1,8 +1,11 @@
 import type { TaskStatus } from "./types.js";
 
+// SPEC-SCHED-001 design.md §1: planning/awaiting_approval -> scheduled and awaiting_approval -> failed are used only by
+// the schedule branch (tasks with callAt); CallService checks callAt before taking them.
 const TRANSITIONS: Record<TaskStatus, readonly TaskStatus[]> = {
-  planning: ["awaiting_approval", "failed", "canceled"],
-  awaiting_approval: ["dialing", "canceled"],
+  scheduled: ["planning", "failed", "canceled"],
+  planning: ["awaiting_approval", "failed", "canceled", "scheduled"],
+  awaiting_approval: ["dialing", "canceled", "failed", "scheduled"],
   dialing: ["ringing", "in_progress", "summarizing", "failed", "canceled"],
   ringing: ["in_progress", "summarizing", "failed", "canceled"],
   in_progress: ["summarizing", "failed", "canceled"],

@@ -185,3 +185,25 @@ describe("shutdown (AC-005)", () => {
     expect(h.at["exit(1)"]! - start).toBe(9000);
   });
 });
+
+describe("shutdown stops the schedule runner first (SPEC-SCHED-001 AC-007)", () => {
+  it("calls scheduler.stop() before beginShutdown", async () => {
+    const order: string[] = [];
+    const onSignal = createShutdownHandler({
+      scheduler: { stop: () => order.push("scheduler.stop") },
+      calls: {
+        beginShutdown: () => order.push("beginShutdown"),
+        terminateActiveCalls: async () => {
+          order.push("terminate");
+        },
+      },
+      app: { close: async () => order.push("close") },
+      store: { finalFlush: async () => ({ ok: true }) },
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+      exit: (code) => order.push(`exit(${code})`),
+    });
+    onSignal("SIGTERM");
+    await vi.runAllTimersAsync();
+    expect(order).toEqual(["scheduler.stop", "beginShutdown", "terminate", "close", "exit(0)"]);
+  });
+});

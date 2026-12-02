@@ -98,6 +98,7 @@ class IntakeResult {
     this.callAt,
     this.callAtRequested = false,
     this.entities = const [],
+    this.contactQueries,
   });
 
   factory IntakeResult.fromJson(Map<String, dynamic> json) {
@@ -130,6 +131,11 @@ class IntakeResult {
           : null,
       callAtRequested: json['callAtRequested'] == true,
       entities: entitiesFromJson(json['entities']),
+      contactQueries: json['contactQueries'] is List
+          ? (json['contactQueries'] as List).whereType<String>().toList(
+              growable: false,
+            )
+          : null,
     );
   }
 
@@ -156,6 +162,10 @@ class IntakeResult {
 
   /// Spans in the request text (REQ-018); kept in screen memory only, never stored (CHAT-005 REQ-020).
   final List<ChatEntity> entities;
+
+  /// SPEC-SCHED-001 REQ-011/020: names to search in the contacts; null when the server sent no such key (older
+  /// server: the app then searches for the target name).
+  final List<String>? contactQueries;
 
   /// The call-time signal: no automatic start of any kind for this request (REQ-012, OD-6 (A)).
   bool get scheduled => callAt != null || callAtRequested;

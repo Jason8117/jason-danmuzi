@@ -69,15 +69,25 @@ class AlarmRepeat {
 class AlarmRequest {
   const AlarmRequest({
     required this.id,
-    required this.routineId,
+    this.routineId,
+    this.taskId,
     required this.repeat,
     required this.text,
     required this.payload,
-  });
+  }) : assert(
+         (routineId == null) != (taskId == null),
+         'exactly one of routineId and taskId',
+       );
 
-  /// 1, 2, 3, … in plan order; the whole plan is replaced each time, so ids need not be stable.
+  /// Routines: 1, 2, 3, … in plan order (below [callNoticeFirstId]); scheduled calls: from [callNoticeFirstId].
+  /// Each plan replaces only its own range, so ids need not be stable.
   final int id;
-  final String routineId;
+
+  /// Set for routine reminders.
+  final String? routineId;
+
+  /// Set for scheduled-call notices (SPEC-SCHED-001 REQ-019).
+  final String? taskId;
   final AlarmRepeat repeat;
   final ReminderText text;
 
@@ -89,19 +99,119 @@ class AlarmRequest {
       other is AlarmRequest &&
       other.id == id &&
       other.routineId == routineId &&
+      other.taskId == taskId &&
       other.repeat == repeat &&
       other.text == text &&
       other.payload == payload;
 
   @override
-  int get hashCode => Object.hash(id, routineId, repeat, text, payload);
+  int get hashCode => Object.hash(id, routineId, taskId, repeat, text, payload);
 
   @override
-  String toString() => 'AlarmRequest($id, $routineId, $repeat)';
+  String toString() => 'AlarmRequest($id, ${routineId ?? taskId}, $repeat)';
 }
 
-/// The platform keeps at most 64 pending notifications on iOS; ten routines of six requests fit in 60.
-const maxAlarmRequests = 60;
+/// The platform keeps at most 64 pending notifications on iOS: 56 for routines plus [maxCallNotices] for
+/// scheduled calls (SPEC-SCHED-001 REQ-019 changes ROUTINE-001 D5's 60).
+const maxAlarmRequests = 56;
+
+// Notification id ranges on one device (SPEC-SCHED-001 REQ-019, sync audit 2 S-B):
+//   routine reminders      1 .. maxAlarmRequests (56), always below callNoticeFirstId
+//   scheduled-call notices callNoticeFirstId .. callNoticeLastId - 1, one stable id per task
+/// SPEC-SCHED-001 REQ-019: scheduled-call notices use ids from here up, routines stay below.
+const callNoticeFirstId = 10000;
+
+/// End (exclusive) of the scheduled-call notice range.
+const callNoticeLastId = callNoticeFirstId + 1000000;
+
+// @MX:NOTE: [AUTO] Sync audit 2 S-B: the id comes from the task id, not the plan order, so a notice already shown
+// for one task is never cancelled because another task took its slot. Plain integer arithmetic below 2^53 so
+// the web build gives the same id.
+// @MX:SPEC: SPEC-SCHED-001
+/// The stable notification id of [taskId]'s call notice, inside the call-notice range.
+int callNoticeIdFor(String taskId) {
+  const span = callNoticeLastId - callNoticeFirstId;
+  var h = 0;
+  for (final unit in taskId.codeUnits) {
+    h = (h * 31 + unit) % span;
+  }
+  return callNoticeFirstId + h;
+}
+
+/// The earliest scheduled calls that get a notice.
+const maxCallNotices = 8;
+
+/// A scheduled task as the notice plan needs it; the shell builds these from the task list.
+@immutable
+class ScheduledCallNotice {
+  const ScheduledCallNotice({
+    required this.taskId,
+    required this.targetName,
+    required this.callAt,
+  });
+
+  final String taskId;
+  final String targetName;
+  final DateTime callAt;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ScheduledCallNotice &&
+      other.taskId == taskId &&
+      other.targetName == targetName &&
+      other.callAt == callAt;
+
+  @override
+  int get hashCode => Object.hash(taskId, targetName, callAt);
+}
+
+const callNoticeBody = '통화 결과는 비서 대화에서 볼 수 있어요.';
+
+/// SPEC-SCHED-001 REQ-019 (OD-3 (A)): an information notice at each call time, earliest [maxCallNotices], from
+/// [callNoticeFirstId]. The sentence stays true if the call is late or missed. Past times are left out.
+List<AlarmRequest> callNoticePlanFor(
+  Iterable<ScheduledCallNotice> calls, {
+  required DateTime now,
+  int Function(String taskId) idFor = callNoticeIdFor,
+}) {
+  final upcoming =
+      [
+        for (final c in calls)
+          if (c.callAt.toUtc().isAfter(now.toUtc())) c,
+      ]..sort((a, b) {
+        final at = a.callAt.compareTo(b.callAt);
+        return at != 0 ? at : a.taskId.compareTo(b.taskId);
+      });
+  final used = <int>{};
+  int idOf(String taskId) {
+    // A collision inside one plan takes the next free id, wrapping inside the range.
+    var id = idFor(taskId);
+    while (!used.add(id)) {
+      id = id + 1 >= callNoticeLastId ? callNoticeFirstId : id + 1;
+    }
+    return id;
+  }
+
+  return [
+    for (final c in upcoming.take(maxCallNotices))
+      AlarmRequest(
+        id: idOf(c.taskId),
+        taskId: c.taskId,
+        repeat: AlarmRepeat.once(c.callAt.toUtc()),
+        text: ReminderText(
+          title: '콜비가 ${_noticeName(c.targetName)}에게 전화를 걸 시각이에요',
+          body: callNoticeBody,
+        ),
+        payload: jsonEncode({'taskId': c.taskId}),
+      ),
+  ];
+}
+
+/// The lock screen never shows digits from a name (OD-8 of ROUTINE-001).
+String _noticeName(String name) {
+  final masked = maskedForLockScreen(name).trim();
+  return masked.isEmpty ? '상대' : masked;
+}
 
 int _byCreation(Routine a, Routine b) {
   final created = a.createdAt.compareTo(b.createdAt);

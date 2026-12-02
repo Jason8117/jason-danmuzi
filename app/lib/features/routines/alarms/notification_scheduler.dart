@@ -12,8 +12,13 @@ abstract interface class NotificationScheduler {
   /// Asks the OS, then returns [permission] as it is afterwards.
   Future<NotificationPermission> request();
 
-  /// Replaces every pending reminder with [requests] ("cancel all, then schedule the plan").
+  /// Replaces every pending routine reminder (ids below [callNoticeFirstId]) with [requests]
+  /// ("cancel all of them, then schedule the plan"); scheduled-call notices are left alone.
   Future<void> replaceAll(List<AlarmRequest> requests);
+
+  /// SPEC-SCHED-001 REQ-019: replaces every pending scheduled-call notice (ids from [callNoticeFirstId]) with
+  /// [requests]; routine reminders are left alone.
+  Future<void> replaceCallNotices(List<AlarmRequest> requests);
 
   /// Payloads of reminders tapped while the app runs.
   Stream<String> get taps;

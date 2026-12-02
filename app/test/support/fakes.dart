@@ -211,11 +211,32 @@ class FakeCallsRepository extends CallsRepository {
   Future<CallTask> cancel(String id) async {
     callLog.add('cancel');
     cancelCalls.add(id);
+    if (cancelErrors.isNotEmpty) throw cancelErrors.removeAt(0);
+    if (cancelAnswer case final answer?) return answer(id);
     return CallTask.fromJson(taskJson(id: id, version: 99, status: 'canceled'));
   }
 
   @override
   Future<void> delete(String id) async {
     callLog.add('delete');
+  }
+
+  /// SPEC-SCHED-001: every `reschedule` (id, time), the next error, and what it answers.
+  final rescheduleCalls = <(String, DateTime)>[];
+  Object? rescheduleError;
+  CallTask Function(String id, DateTime callAt)? rescheduleAnswer;
+
+  /// SPEC-SCHED-001 sync audit 1: what `cancel` answers when set.
+  CallTask Function(String id)? cancelAnswer;
+
+  /// SPEC-SCHED-001: errors for the next `cancel` calls (taken from the front).
+  final cancelErrors = <Object>[];
+
+  @override
+  Future<CallTask> reschedule(String id, DateTime callAt) async {
+    callLog.add('reschedule');
+    rescheduleCalls.add((id, callAt));
+    if (rescheduleError case final error?) throw error;
+    return rescheduleAnswer!(id, callAt);
   }
 }

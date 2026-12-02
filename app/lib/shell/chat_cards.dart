@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../features/assistant/contacts/contact_pick_card.dart';
 import '../features/calls/application/calls_controller.dart';
 import '../features/calls/presentation/chat/chat_approval_card.dart';
 import '../features/calls/presentation/chat/confirm_card.dart';
@@ -42,10 +43,21 @@ sealed class ChatStartResult {
 }
 
 final class ChatStarted extends ChatStartResult {
-  const ChatStarted({required this.taskId, required this.targetName});
+  const ChatStarted({
+    required this.taskId,
+    required this.targetName,
+    this.scheduledAt,
+    this.person = false,
+  });
 
   final String taskId;
   final String targetName;
+
+  /// SPEC-SCHED-001: set when the server kept the task as a schedule; the line then says it was scheduled.
+  final DateTime? scheduledAt;
+
+  /// A person target ("단무지에게"); places keep "에".
+  final bool person;
 }
 
 final class ChatStartFailed extends ChatStartResult {
@@ -216,7 +228,11 @@ class ChatTaskActions {
     required this.entitiesFor,
     required this.isChatApproval,
     this.onHungUp,
+    this.say,
   });
+
+  /// SPEC-SCHED-001 REQ-016: one assistant line (the schedule card's cancel and reschedule answers).
+  final void Function(String text)? say;
 
   /// [다시 걸기]: a confirm card for [draft] (never a countdown, never a request by itself).
   final void Function(PlanDraft draft) redial;
@@ -246,11 +262,15 @@ class ChatCardRegistry {
     this.places,
     this.taskStatus,
     this.approval,
+    this.contactPick,
   });
 
   final ChatCardBuilder countdown;
   final ChatCardBuilder? confirm;
   final ChatCardBuilder? places;
+
+  /// SPEC-SCHED-001 REQ-020: the contact pick card.
+  final ChatCardBuilder? contactPick;
   final Widget Function(
     BuildContext context,
     ChatTaskStatus entry,
@@ -269,6 +289,7 @@ class ChatCardRegistry {
       CountdownPrompt() => countdown,
       ConfirmPrompt() => confirm,
       PlacesPrompt() => places,
+      ContactPickPrompt() => contactPick,
       ProfilePrompt() => null,
     };
     return builder?.call(context, view, callbacks) ?? const SizedBox.shrink();
@@ -288,6 +309,11 @@ final chatCardRegistryProvider = Provider<ChatCardRegistry>(
       prompt: view.entry as ConfirmPrompt,
       sending: view.sending,
       phoneError: view.phoneError,
+      callbacks: callbacks,
+    ),
+    contactPick: (context, view, callbacks) => ChatContactPickCard(
+      key: ValueKey('chat-contact-pick-${view.entry.id}'),
+      prompt: view.entry as ContactPickPrompt,
       callbacks: callbacks,
     ),
     places: (context, view, callbacks) => ChatPlacesCard(

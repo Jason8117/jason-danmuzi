@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:meta/meta.dart';
 
 import '../chat/chat_entities.dart';
+import '../format/seoul_time.dart' show seoulIsoOf;
 import 'entity_json.dart';
 import 'intake_models.dart';
 
@@ -20,6 +21,8 @@ enum CallLanguage {
 }
 
 enum TaskStatus {
+  /// SPEC-SCHED-001 REQ-013: waiting on the server for its call time; not live, not ongoing, not finished.
+  scheduled('예약됨'),
   planning('계획 세우는 중'),
   awaitingApproval('확인 필요'),
   dialing('전화 거는 중'),
@@ -34,6 +37,7 @@ enum TaskStatus {
   final String label;
 
   static const _wire = {
+    'scheduled': scheduled,
     'planning': planning,
     'awaiting_approval': awaitingApproval,
     'dialing': dialing,
@@ -51,7 +55,10 @@ enum TaskStatus {
       this == dialing || this == ringing || this == inProgress;
   bool get isTerminal =>
       this == completed || this == failed || this == canceled;
-  bool get isOngoing => !isTerminal && this != awaitingApproval;
+
+  /// Started and not finished: a scheduled task has not started yet (SPEC-SCHED-001 design.md §6.5).
+  bool get isOngoing =>
+      !isTerminal && this != awaitingApproval && this != scheduled;
 }
 
 enum Speaker { agent, callee, system }
@@ -326,9 +333,18 @@ class CallTask {
     this.kind,
     this.conditions = const [],
     this.failureCode,
+    this.callAt,
+    this.targetKind,
+    this.startedAt,
   });
 
   factory CallTask.fromJson(Map<String, dynamic> json) => CallTask(
+    callAt: json['callAt'] is String
+        ? DateTime.tryParse(json['callAt'] as String)?.toUtc()
+        : null,
+    targetKind: json['targetKind'] is String
+        ? TargetKind.parse(json['targetKind'])
+        : null,
     conditions: json['conditions'] is List
         ? (json['conditions'] as List).whereType<String>().toList(
             growable: false,
@@ -365,6 +381,7 @@ class CallTask {
     isSimulated: json['provider'] == 'simulated',
     createdAt: _date(json['createdAt']) ?? DateTime.now(),
     updatedAt: _date(json['updatedAt']) ?? DateTime.now(),
+    startedAt: _date(json['startedAt']),
     connectedAt: _date(json['connectedAt']),
     endedAt: _date(json['endedAt']),
   );
@@ -389,6 +406,8 @@ class CallTask {
   final bool isSimulated;
   final DateTime createdAt;
   final DateTime updatedAt;
+  /// When the server started dialing; null before that (SPEC-SCHED-001 sync audit 1 S1).
+  final DateTime? startedAt;
   final DateTime? connectedAt;
   final DateTime? endedAt;
 
@@ -403,6 +422,12 @@ class CallTask {
 
   /// Why a failed call failed (SPEC-SRV-001 REQ-022); unknown values are kept and read as "전화를 마치지 못했어요".
   final String? failureCode;
+
+  /// SPEC-SCHED-001 REQ-013: when the call is (or was) to be placed, in UTC; null for calls placed at once.
+  final DateTime? callAt;
+
+  /// Who the callee is, as the intake read it; null on tasks from before SPEC-SCHED-001.
+  final TargetKind? targetKind;
 
   /// The goal as the user wrote it, conditions included; every screen that shows the goal uses this (REQ-006).
   String get displayGoal => goalWithConditions(goal, conditions);
@@ -447,6 +472,8 @@ class NewCallRequest {
     this.autoStart = false,
     this.conditions = const [],
     this.idempotencyKey,
+    this.callAt,
+    this.targetKind,
   });
 
   final String targetName;
@@ -466,6 +493,13 @@ class NewCallRequest {
   /// One UUID v4 per press of a start button; sent as the `Idempotency-Key` header, never in the body (REQ-005).
   final String? idempotencyKey;
 
+  /// SPEC-SCHED-001 REQ-015 (2): set only by [예약하기]; such a request never carries `autoStart`, so a server that
+  /// drops `callAt` does not dial on the spot.
+  final DateTime? callAt;
+
+  /// REQ-015 (1): sent when the intake said business or person.
+  final TargetKind? targetKind;
+
   /// The same request with [key]; the resend reuses this one object (SPEC-SRV-001 REQ-005).
   NewCallRequest withIdempotencyKey(String key) => NewCallRequest(
     targetName: targetName,
@@ -478,6 +512,8 @@ class NewCallRequest {
     autoStart: autoStart,
     conditions: conditions,
     idempotencyKey: key,
+    callAt: callAt,
+    targetKind: targetKind,
   );
 
   Map<String, dynamic> toJson() => {
@@ -489,8 +525,11 @@ class NewCallRequest {
     'requesterName': requesterName,
     if (callbackNumber != null && callbackNumber!.trim().isNotEmpty)
       'callbackNumber': callbackNumber,
-    if (autoStart) 'autoStart': true,
+    if (autoStart && callAt == null) 'autoStart': true,
     if (conditions.isNotEmpty) 'conditions': conditions,
+    if (callAt != null) 'callAt': seoulIsoOf(callAt!),
+    if (targetKind == TargetKind.business || targetKind == TargetKind.person)
+      'targetKind': targetKind!.name,
   };
 }
 

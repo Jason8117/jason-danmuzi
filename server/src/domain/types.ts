@@ -1,6 +1,8 @@
 export type Language = "ko" | "en";
 
 export type TaskStatus =
+  /** SPEC-SCHED-001 REQ-001: waiting on the server for its callAt; neither a live call nor terminal. */
+  | "scheduled"
   | "planning"
   | "awaiting_approval"
   | "dialing"
@@ -124,6 +126,8 @@ export interface CallTaskInput {
   callbackNumber?: string;
   /** Constraints the user set apart from the goal (SPEC-SRV-001 REQ-006); absent when there are none. */
   conditions?: string[];
+  /** SPEC-SCHED-001 REQ-012/015: who the callee is; absent on tasks created before this SPEC. */
+  targetKind?: TargetKind;
 }
 
 export interface CallTask extends CallTaskInput {
@@ -150,6 +154,8 @@ export interface CallTask extends CallTaskInput {
   autoStartBlocked?: AutoStartBlocked;
   /** Why a failed call failed (SPEC-SRV-001 REQ-022); only on `failed` tasks. */
   failureCode?: FailureCode;
+  /** SPEC-SCHED-001 REQ-001: when the user asked the call to be placed (ISO with offset, as sent). Kept after firing. */
+  callAt?: string;
   /** Internal: the Idempotency-Key the task was created with; never sent to clients (REQ-004). */
   idempotencyKey?: string;
   /** Internal: SHA-256 of the creating request body; never sent to clients (REQ-004). */
@@ -165,7 +171,11 @@ export type FailureCode =
   | "media_failed"
   | "ai_failed"
   | "no_conversation"
-  | "interrupted";
+  | "interrupted"
+  /** SPEC-SCHED-001 REQ-006: the late window passed before the scheduled call could be placed. */
+  | "missed"
+  /** SPEC-SCHED-001 REQ-025: the scheduled call could not start at its time; `error` says why. */
+  | "schedule_blocked";
 
 export interface AutoStartBlocked {
   code: string;
@@ -190,6 +200,8 @@ export interface IntakeContent {
   /** The model's raw call time; the service checks it and derives callAtRequested. */
   callAt?: string | null;
   mentions?: Mention[];
+  /** SPEC-SCHED-001 REQ-011: the model's raw value, present only when it was an array; CallService checks each item. */
+  contactQueries?: unknown[];
 }
 
 export type TargetKind = "business" | "person" | "unknown";
@@ -222,6 +234,8 @@ export interface IntakeResult {
   callAt: string | null;
   callAtRequested: boolean;
   entities: EntitySpan[];
+  /** SPEC-SCHED-001 REQ-011: names to search in the phone's contacts; [] unless targetKind is "person". */
+  contactQueries: string[];
 }
 
 /** SPEC-SRV-001 REQ-013: is the first callable place what the user asked for, found in a clear area? */
@@ -239,6 +253,8 @@ export interface CreateTaskOptions {
   autoStart?: boolean;
   /** Set when the request carried an Idempotency-Key (SPEC-SRV-001 REQ-004). */
   idempotency?: { key: string; fingerprint: string };
+  /** SPEC-SCHED-001 REQ-002: place the call at this time instead of now; checked by CallService. */
+  callAt?: string;
 }
 
 export const ACTIVE_CALL_STATUSES: readonly TaskStatus[] = ["dialing", "ringing", "in_progress"];

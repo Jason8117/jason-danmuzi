@@ -2,6 +2,7 @@ import '../network/api_client.dart';
 import '../network/live_channel.dart';
 import '../models/call_models.dart';
 import '../models/intake_models.dart';
+import '../format/seoul_time.dart' show seoulIsoOf;
 
 sealed class CallsEvent {
   const CallsEvent();
@@ -63,6 +64,11 @@ class CallsRepository {
 
   Future<CallTask> cancel(String id) async =>
       _task(await _api.post('/v1/tasks/$id/cancel'));
+
+  /// SPEC-SCHED-001 REQ-009: 409 `invalid_state` once the server started the call, 400 `invalid_call_at`.
+  Future<CallTask> reschedule(String id, DateTime callAt) async => _task(
+    await _api.post('/v1/tasks/$id/reschedule', {'callAt': seoulIsoOf(callAt)}),
+  );
 
   Future<CallTask> decide(
     String taskId,

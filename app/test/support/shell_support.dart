@@ -1,4 +1,5 @@
 // Shared set-up for the SPEC-SHELL-001 tests: the "섞음" task set, a list-counting fake, the fixed clock.
+import 'dart:async';
 import 'dart:ui' show Tristate;
 
 import 'package:callmate/app.dart';
@@ -10,6 +11,7 @@ import 'package:callmate/features/calls/data/calls_repository.dart';
 import 'package:callmate/features/calls/domain/call_models.dart';
 import 'package:callmate/features/calls/presentation/call_detail_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -133,9 +135,13 @@ class CountingCallsRepository extends FakeCallsRepository {
   int listCalls = 0;
   int _opened = 0;
 
+  /// When set, `list` waits for it (the list is still loading, SPEC-SCHED-001 sync audit 2 S-A).
+  Completer<void>? listGate;
+
   @override
-  Future<List<CallTask>> list() {
+  Future<List<CallTask>> list() async {
     listCalls++;
+    await listGate?.future;
     return super.list();
   }
 
@@ -158,6 +164,7 @@ Future<CountingCallsRepository> pumpShell(
   double textScale = 1,
   DateTime? now,
   void Function(CountingCallsRepository repo)? setup,
+  List<Override> overrides = const [],
 }) async {
   await tester.pumpWidget(const SizedBox());
   tester.view.physicalSize = size;
@@ -181,6 +188,7 @@ Future<CountingCallsRepository> pumpShell(
         sharedPreferencesProvider.overrideWithValue(preferences),
         callsRepositoryProvider.overrideWithValue(repo),
         clockProvider.overrideWithValue(() => fixed),
+        ...overrides,
       ],
       child: const CallMateApp(),
     ),

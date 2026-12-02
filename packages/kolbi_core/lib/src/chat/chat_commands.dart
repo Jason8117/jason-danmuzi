@@ -138,17 +138,24 @@ int? _ordinal(Set<String> forms) {
   return null;
 }
 
-String _guidance(ChatPromptKind kind) => switch (kind) {
+// SPEC-SCHED-001 review 2026-12-02: no "예약해" phrase rule (AI-first); [예약하기] is a button, and "걸어" stays
+// today's start command, which is [지금 걸기].
+String _guidance(ChatPromptKind kind, {bool scheduleMode = false}) => switch (kind) {
+  ChatPromptKind.confirm when scheduleMode =>
+    "예약하려면 [예약하기]를 눌러 주세요. 지금 걸려면 [지금 걸기]를 누르거나 '걸어'라고 말해 주세요",
   ChatPromptKind.countdown => "걸려면 [지금 걸기]를 누르거나 '걸어'라고 말해 주세요",
   ChatPromptKind.confirm => "시작하려면 [이대로 시작]을 누르거나 '걸어'라고 말해 주세요",
   ChatPromptKind.places => "후보를 누르거나 '두 번째 거'처럼 번호로 말해 주세요",
   ChatPromptKind.profile => '이름을 적고 [저장하고 계속]을 눌러 주세요',
+  ChatPromptKind.contactPick => '걸 분을 누르거나 [번호 직접 입력]을 눌러 주세요',
 };
 
 const _sendingText = '전화를 거는 중이에요. 끝나면 다시 말씀해 주세요';
 
-ChatAsk _wrongCard(ChatPromptKind kind) =>
-    ChatAsk(ChatAskReason.wrongCard, '지금은 그렇게 할 수 없어요. ${_guidance(kind)}');
+ChatAsk _wrongCard(ChatPromptKind kind, {bool scheduleMode = false}) => ChatAsk(
+  ChatAskReason.wrongCard,
+  '지금은 그렇게 할 수 없어요. ${_guidance(kind, scheduleMode: scheduleMode)}',
+);
 
 // @MX:ANCHOR: [AUTO] The only interpreter of typed and spoken commands for a pending card.
 // @MX:REASON: A wider match turns a new request into a cancel or a pick, and "start" must never mean a call
@@ -206,23 +213,23 @@ ChatCommand chatCommandFor(
     if (any(_edit)) {
       return kind == ChatPromptKind.confirm || kind == ChatPromptKind.countdown
           ? const ChatEdit()
-          : _wrongCard(kind);
+          : _wrongCard(kind, scheduleMode: prompt.scheduleMode);
     }
     if (any(_start)) {
       return kind == ChatPromptKind.confirm || kind == ChatPromptKind.countdown
           ? const ChatStart()
-          : _wrongCard(kind);
+          : _wrongCard(kind, scheduleMode: prompt.scheduleMode);
     }
     if (any(_save)) {
       return kind == ChatPromptKind.profile
           ? const ChatSave()
-          : _wrongCard(kind);
+          : _wrongCard(kind, scheduleMode: prompt.scheduleMode);
     }
     if (_ordinal(forms) case final ordinal?) {
-      if (kind != ChatPromptKind.places) return _wrongCard(kind);
+      if (kind != ChatPromptKind.places) return _wrongCard(kind, scheduleMode: prompt.scheduleMode);
       return _pick(prompt, ordinal, byName: false);
     }
-    if (any(_filler)) return ChatAsk(ChatAskReason.filler, _guidance(kind));
+    if (any(_filler)) return ChatAsk(ChatAskReason.filler, _guidance(kind, scheduleMode: prompt.scheduleMode));
   }
   if (kind == ChatPromptKind.places) return _byName(prompt, forms);
   return const NotACommand();

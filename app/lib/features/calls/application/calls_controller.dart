@@ -94,6 +94,10 @@ class CallsController extends AsyncNotifier<Map<String, CallTask>> {
 
   Future<CallTask> cancel(String id) async => _upsert(await _repo.cancel(id));
 
+  /// SPEC-SCHED-001 REQ-009/016: moves a scheduled call; 409 once the server started it.
+  Future<CallTask> reschedule(String id, DateTime callAt) async =>
+      _upsert(await _repo.reschedule(id, callAt));
+
   Future<CallTask> decide(
     String taskId,
     String approvalId, {

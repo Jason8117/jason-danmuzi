@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/router/app_router.dart';
 import 'features/calls/presentation/approval_listener.dart';
+import 'shell/scheduled_call_alarms.dart';
 
 class CallMateApp extends ConsumerWidget {
   const CallMateApp({super.key});
@@ -20,7 +21,9 @@ class CallMateApp extends ConsumerWidget {
       locale: const Locale('ko'),
       supportedLocales: const [Locale('ko'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      builder: (context, child) => ApprovalListener(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => ScheduledCallAlarms(
+        child: ApprovalListener(child: child ?? const SizedBox.shrink()),
+      ),
     );
   }
 }

@@ -266,7 +266,12 @@ class ConversationController extends Notifier<ConversationState> {
   void finishStart(String promptId, ChatStartResult result) {
     final mine = state.pending?.id == promptId;
     switch (result) {
-      case ChatStarted(:final taskId, :final targetName):
+      case ChatStarted(
+        :final taskId,
+        :final targetName,
+        :final scheduledAt,
+        :final person,
+      ):
         _add(
           ChatTaskStatus(
             id: _newId(),
@@ -275,12 +280,21 @@ class ConversationController extends Notifier<ConversationState> {
             targetName: targetName,
           ),
         );
+        // SPEC-SCHED-001 review 2026-12-02: a schedule is not a started call.
         _add(
-          Summary.started(
-            id: _newId(),
-            createdAt: _now,
-            targetName: targetName,
-          ),
+          scheduledAt == null
+              ? Summary.started(
+                  id: _newId(),
+                  createdAt: _now,
+                  targetName: targetName,
+                )
+              : AssistantSaid(
+                  id: _newId(),
+                  createdAt: _now,
+                  text:
+                      '${scheduledLabel(scheduledAt, now: _now)}에 '
+                      '$targetName${person ? '에게' : '에'} 걸도록 예약했어요',
+                ),
         );
         if (mine) {
           _emit(keepPending: false, sending: false, keepPhoneError: false);
@@ -302,6 +316,7 @@ class ConversationController extends Notifier<ConversationState> {
                 id: _newId(),
                 createdAt: _now,
                 draft: start.draft,
+                targetKind: start.targetKind,
               ),
               keepPending: false,
               sending: false,

@@ -2,13 +2,29 @@ import { SENSITIVE_PLACEHOLDER } from "../domain/approvalComment.js";
 import { seoulTodayLine } from "../domain/seoulTime.js";
 import type { CallTask, CallTaskInput, Language } from "../domain/types.js";
 
-export function openingLine(input: Pick<CallTaskInput, "requesterName" | "language">): string {
+export function openingLine(input: Pick<CallTaskInput, "requesterName" | "language" | "targetKind">): string {
+  // SPEC-SCHED-001 REQ-012 (OD-8 (A)): a person hears whose request this is; the AI is disclosed either way.
+  if (input.targetKind === "person") {
+    return input.language === "ko"
+      ? `안녕하세요, ${input.requesterName}님 부탁으로 전화드린 AI 비서예요.`
+      : `Hi, this is an AI assistant calling for ${input.requesterName}.`;
+  }
   return input.language === "ko"
     ? `안녕하세요, ${input.requesterName}님을 대신해 전화드린 AI 비서입니다. 문의드릴 게 있어서 연락드렸는데, 잠시 통화 괜찮으실까요?`
     : `Hi, this is an AI assistant calling on behalf of ${input.requesterName}. Do you have a moment for a quick question?`;
 }
 
 const LANGUAGE_NAME: Record<Language, string> = { ko: "Korean", en: "English" };
+
+/** SPEC-SCHED-001 REQ-012 (OD-8 (A)): only for targetKind "person"; other calls keep their instructions byte for byte. */
+const PERSON_SECTION = `# Who this is
+You are calling a person the requester knows (family, a friend or a colleague), not a business.
+Deliver the requester's message in Goal warmly and briefly. If Goal is a wake-up or reminder call,
+greet them, say why you are calling, and make sure they heard the message.
+Do not book, buy, pay, sign up or collect any information beyond what Goal asks. End the call politely
+once the message is delivered or they ask you to stop.
+
+`;
 
 /** Rules every live call must follow, regardless of provider or plan. `now` feeds the Today line (SPEC-SRV-001 REQ-007). */
 export function buildAgentInstructions(task: CallTask, now: Date = new Date()): string {
@@ -31,7 +47,7 @@ ${task.conditions?.length ? `\n# Conditions\n${list(task.conditions)}\n` : ""}
 # Information you may share
 ${task.context?.trim() || "(only the requester's name)"}${task.callbackNumber ? `\nCallback number: ${task.callbackNumber}` : ""}
 
-# Plan
+${task.targetKind === "person" ? PERSON_SECTION : ""}# Plan
 Opening line: ${plan?.openingLine ?? openingLine(task)}
 Steps:
 ${list(plan?.steps)}
@@ -62,7 +78,8 @@ ${list(plan?.approvalPoints)}
 export const PLAN_SYSTEM_PROMPT = `You plan short outbound phone calls an AI assistant will make for a user.
 Return JSON with: openingLine (string, must disclose the caller is an AI assistant acting for the requester),
 steps (3-5 strings), questionsToAsk (2-5 strings), approvalPoints (0-3 strings: decisions that need the user's consent such as payments, fees, contracts),
-fallback (string). Write all strings in the requested language. Do not invent personal data.`;
+fallback (string). Write all strings in the requested language. Do not invent personal data.
+When targetKind is "person", the call only delivers the requester's message to someone they know: no booking, inquiry or payment steps.`;
 
 /** SPEC-INTAKE-001 design.md §4. The response schema deliberately has no phone number field (REQ-007 (b)). */
 export const INTAKE_SYSTEM_PROMPT = `You turn a user's one-line request into a draft for a phone call an AI assistant will make for them.
@@ -74,6 +91,7 @@ context (string or null: only information the user said may be shared with the c
 placeQuery (string or null: what to type into a map search to find the place to call — only the place name or category,
 e.g. "치과", "강남역 파스타집"; never dates, times, head counts, request verbs or "근처"/"주변"; null when the request names no place),
 targetKind ("business" for a shop, clinic, office or any place found on a map; "person" for a person such as family, a friend or a named individual; "unknown" when unclear),
+contactQueries (0-4 strings): only when targetKind is "person", names to search in the user's phone contacts for this person — the name as written first, then other names people commonly save for the same relation (e.g. "엄마" → "엄마", "어머니"); never phone numbers; [] otherwise.
 nearby (true only when the user asks for a place near them, e.g. "근처", "주변", "가까운"; otherwise false),
 callAt (string or null): set it ONLY when the user says WHEN THIS CALL should be made — e.g. "내일 10시에 전화해 줘", "내일 7시에 모닝콜 해 줘", "6시에 깨워 줘". A time that belongs to the errand itself (a booking, appointment or visit time, or a time to ask the other side about — e.g. "내일 7시 예약해 줘", "3시에 가능한지 물어봐 줘") stays in goal, and callAt is null. "지금", "바로" or no call time → null. Use ISO 8601 with offset.
 

@@ -122,3 +122,16 @@ describe("--live (owner only; here with a fake fetch)", () => {
     }
   });
 });
+
+describe("contactQueries rows (SPEC-SCHED-001 AC-011)", () => {
+  it("has person rows with titles and a name, plus a business row, and scores the first value", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    const intake = await readFixtures(EVAL_DIR, "intake");
+    const rows = intake.filter((f) => Array.isArray(f.expect.contactQueries));
+    expect(rows.length).toBeGreaterThanOrEqual(4);
+    expect(rows.some((f) => f.expect.targetKind === "business")).toBe(true);
+    const scores = await runOffline(EVAL_DIR, ["intake"]);
+    expect(scores[0]!.contactQueries).toEqual({ rows: rows.length, hits: rows.length });
+    expect(formatScores(scores)).toContain(`contactQueries first: ${rows.length}/${rows.length}`);
+  });
+});

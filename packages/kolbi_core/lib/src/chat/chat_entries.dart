@@ -1,5 +1,7 @@
 import 'package:meta/meta.dart';
 
+import '../contacts/contact_match.dart';
+
 import '../autopilot/autopilot.dart';
 import '../models/intake_models.dart';
 import '../models/place_models.dart';
@@ -279,7 +281,7 @@ final class Working extends ChatEntry {
 }
 
 /// The four card kinds that wait for the user, for the command table.
-enum ChatPromptKind { profile, confirm, countdown, places }
+enum ChatPromptKind { profile, confirm, countdown, places, contactPick }
 
 /// A card in the "지금 할 일" slot (at most one). Never stored, never restored.
 sealed class PendingEntry extends ChatEntry {
@@ -308,12 +310,25 @@ final class ConfirmPrompt extends PendingEntry {
     required super.createdAt,
     required this.draft,
     this.focusNumber = false,
+    this.scheduleMode = false,
+    this.callAt,
+    this.targetKind,
   });
 
   final PlanDraft draft;
 
   /// SPEC-SRV-001 REQ-011: a person without a number; the empty number field takes the focus.
   final bool focusNumber;
+
+  /// SPEC-SCHED-001 REQ-014: the card shows the call time and [예약하기]; only when the server lists
+  /// `scheduled_calls` and the intake had a call-time signal.
+  final bool scheduleMode;
+
+  /// The time the server read (`IntakeResult.callAt`); null when it could not read one. Never read from text.
+  final DateTime? callAt;
+
+  /// REQ-015 (1): sent with every request the card starts.
+  final TargetKind? targetKind;
 
   @override
   ChatPromptKind get promptKind => ChatPromptKind.confirm;
@@ -353,6 +368,29 @@ final class PlacesPrompt extends PendingEntry {
   ChatPromptKind get promptKind => ChatPromptKind.places;
 }
 
+/// SPEC-SCHED-001 REQ-020: more than one contact matched. The candidates live in memory only, never stored
+/// (REQ-022). Picking one opens [draft] with that number.
+final class ContactPickPrompt extends PendingEntry {
+  ContactPickPrompt({
+    required super.id,
+    required super.createdAt,
+    required this.draft,
+    required this.candidates,
+    this.scheduleMode = false,
+    this.callAt,
+    this.targetKind,
+  });
+
+  final PlanDraft draft;
+  final List<ContactCandidate> candidates;
+  final bool scheduleMode;
+  final DateTime? callAt;
+  final TargetKind? targetKind;
+
+  @override
+  ChatPromptKind get promptKind => ChatPromptKind.contactPick;
+}
+
 /// One candidate as the command table sees it.
 @immutable
 class ChatCandidate {
@@ -371,9 +409,13 @@ class ChatPrompt {
     this.candidates,
     this.generation = 0,
     this.seenGeneration,
+    this.scheduleMode = false,
   });
 
   final ChatPromptKind kind;
+
+  /// SPEC-SCHED-001: the confirm card is in schedule mode ([예약하기] / [지금 걸기]); only the hints change.
+  final bool scheduleMode;
 
   /// The create request went out and has not answered.
   final bool sending;

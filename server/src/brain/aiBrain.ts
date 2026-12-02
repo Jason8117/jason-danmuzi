@@ -117,6 +117,8 @@ const IntakeSchema = z.object({
   // SPEC-SRV-001 REQ-009: each new key is read on its own; a bad one is left out, never the whole intake.
   targetKind: z.enum(["business", "person", "unknown"]).optional().catch(undefined),
   nearby: z.boolean().optional().catch(undefined),
+  // SPEC-SCHED-001 REQ-011: not an array means "no model value"; each item is checked by CallService.
+  contactQueries: z.array(z.unknown()).optional().catch(undefined),
   callAt: z.string().nullable().optional().catch(undefined),
   mentions: z
     .array(z.object({ kind: z.enum(["time", "amount"]), text: z.string().min(1).max(100), value: z.union([z.string(), z.number()]) }))
@@ -170,7 +172,7 @@ export class AiBrain implements CallBrain {
     const user = JSON.stringify({ language, request: maskedText, now: seoulIso(this.clock()), timezone: SEOUL_TIMEZONE });
     const answer = await this.router.run("intake", { system: INTAKE_SYSTEM_PROMPT, user }, IntakeSchema);
     if (!answer.ok) return this.fallback.draftIntake(maskedText, language);
-    const { placeQuery, targetKind, nearby, callAt, mentions, ...rest } = answer.value;
+    const { placeQuery, targetKind, nearby, callAt, mentions, contactQueries, ...rest } = answer.value;
     return {
       ...rest,
       ...(placeQuery !== undefined && { placeQuery }),
@@ -178,6 +180,7 @@ export class AiBrain implements CallBrain {
       ...(nearby !== undefined && { nearby }),
       ...(callAt !== undefined && { callAt }),
       ...(mentions !== undefined && { mentions: mentions as Mention[] }),
+      ...(contactQueries !== undefined && { contactQueries }),
       source: "llm",
     };
   }
@@ -190,6 +193,7 @@ export class AiBrain implements CallBrain {
       goal: input.goal,
       conditions: input.conditions ?? [],
       shareableInfo: input.context ?? "",
+      ...(input.targetKind && { targetKind: input.targetKind }),
       now: seoulIso(this.clock()),
       timezone: SEOUL_TIMEZONE,
     });

@@ -50,6 +50,10 @@ final _chatTaskIdsProvider = Provider<String>(
   ),
 );
 
+/// SPEC-SCHED-001 REQ-017: whether [taskId] has a status card in the conversation.
+bool isChatTask(WidgetRef ref, String taskId) =>
+    ref.read(_chatTaskIdsProvider).split('\n').contains(taskId);
+
 // @MX:ANCHOR: [AUTO] The approvals the conversation answers: the slot, spoken commands, the banner and the
 // expiry summary all read this one list.
 // @MX:REASON: OD-4 (A) and OD-5 (A) live in chatApprovalQueue; a second, differently filtered list would let a

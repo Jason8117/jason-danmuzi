@@ -27,3 +27,19 @@ describe("KAKAO_LOCAL_BASE_URL (SPEC-PLACE-001 sync audit 1 I3)", () => {
     }
   });
 });
+
+describe("SCHEDULER_ENABLED (SPEC-SCHED-001 AC-007)", () => {
+  it("defaults to on, reads true/false, and stops on anything else naming only the key", () => {
+    expect(loadConfig({}).SCHEDULER_ENABLED).toBe(true);
+    expect(loadConfig({ SCHEDULER_ENABLED: "true" }).SCHEDULER_ENABLED).toBe(true);
+    expect(loadConfig({ SCHEDULER_ENABLED: "false" }).SCHEDULER_ENABLED).toBe(false);
+    let message = "";
+    try {
+      loadConfig({ SCHEDULER_ENABLED: "maybe-71c2" });
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message).toContain("SCHEDULER_ENABLED");
+    expect(message).not.toContain("maybe-71c2");
+  });
+});
