@@ -99,7 +99,14 @@ class _PlaceSearchScreenState extends ConsumerState<PlaceSearchScreen> {
   }
 
   Future<void> _openDetail(Place place) async {
-    final ask = await PlaceDetailSheet.show(context, place);
+    final ask = await PlaceDetailSheet.show(
+      context,
+      place,
+      source: switch (_controller.value) {
+        PlaceResults(:final source) => source,
+        _ => PlaceSearchSource.unknown,
+      },
+    );
     if (!mounted) return;
     if (ask) {
       _choose(place);

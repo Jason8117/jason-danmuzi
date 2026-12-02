@@ -11,6 +11,7 @@ import '../core/clock.dart';
 import '../core/config/app_settings.dart';
 import '../features/assistant/contacts/contacts_consent_sheet.dart';
 import '../features/assistant/contacts/contacts_port.dart';
+import '../features/connections/calendar_add_sheet.dart';
 import '../features/connections/calendar_consent_sheet.dart';
 import '../features/connections/calendar/calendar_port.dart';
 import '../features/connections/calendar/device_calendar_adapter.dart';
@@ -653,3 +654,18 @@ Future<List<({String target, String name})>> calendarTargets(
         (target: '${c.source}:${w.id}', name: w.name),
   ];
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Adding an event (REQ-016): the calls feature reaches the connections feature's sheet through the shell.
+
+/// Opens the preview of [task]'s appointment; [onIcs] shares the `.ics` file when adding fails.
+Future<void> openCalendarAddSheet(
+  BuildContext context,
+  CallTask task, {
+  required Future<void> Function() onIcs,
+}) => showModalBottomSheet<void>(
+  context: context,
+  showDragHandle: true,
+  isScrollControlled: true,
+  builder: (context) => CalendarAddSheet(task: task, onIcs: onIcs),
+);

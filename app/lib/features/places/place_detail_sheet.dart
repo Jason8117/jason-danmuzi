@@ -1,31 +1,44 @@
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../shell/connections.dart' show openPlaceInMap;
 import 'place_card.dart';
 
 /// SCR-H03 / CMP-06 (SPEC-PLACE-001 REQ-014). Pops with `true` when the user asks to call this place.
-class PlaceDetailSheet extends StatefulWidget {
-  const PlaceDetailSheet({super.key, required this.place});
+class PlaceDetailSheet extends ConsumerStatefulWidget {
+  const PlaceDetailSheet({
+    super.key,
+    required this.place,
+    required this.source,
+  });
 
   final Place place;
 
+  /// Where the result came from; only a Kakao result's id is a Kakao place id (SPEC-INTG-001 design §3.3).
+  final PlaceSearchSource source;
+
   /// Shows the sheet; resolves to true for [여기에 물어보기].
-  static Future<bool> show(BuildContext context, Place place) async =>
+  static Future<bool> show(
+    BuildContext context,
+    Place place, {
+    required PlaceSearchSource source,
+  }) async =>
       await showModalBottomSheet<bool>(
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
-        builder: (context) => PlaceDetailSheet(place: place),
+        builder: (context) => PlaceDetailSheet(place: place, source: source),
       ) ??
       false;
 
   @override
-  State<PlaceDetailSheet> createState() => _PlaceDetailSheetState();
+  ConsumerState<PlaceDetailSheet> createState() => _PlaceDetailSheetState();
 }
 
-class _PlaceDetailSheetState extends State<PlaceDetailSheet> {
+class _PlaceDetailSheetState extends ConsumerState<PlaceDetailSheet> {
   final _title = FocusNode(debugLabel: 'place-detail-title');
 
   @override
@@ -101,7 +114,15 @@ class _PlaceDetailSheetState extends State<PlaceDetailSheet> {
               const SizedBox(height: AppSpace.sm),
               Text(reason, style: muted),
             ],
-            const SizedBox(height: AppSpace.lg),
+            const SizedBox(height: AppSpace.md),
+            // SPEC-INTG-001 REQ-011: a link only, no API key and no location sent.
+            OutlinedButton.icon(
+              key: const Key('place-map'),
+              onPressed: () => openPlaceInMap(ref, place, widget.source),
+              icon: const Icon(Icons.map_outlined),
+              label: const Text('지도에서 보기'),
+            ),
+            const SizedBox(height: AppSpace.sm),
             FilledButton(
               key: const Key('place-ask'),
               onPressed: place.callable

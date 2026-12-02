@@ -7,7 +7,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config/app_settings.dart';
 import '../../../shell/chat_cards.dart';
-import '../../../shell/connections.dart' show gatedLocationReaderProvider;
+import '../../../shell/connections.dart'
+    show gatedLocationReaderProvider, openPlaceInMap;
 import '../../../shell/navigation.dart';
 import '../../../shell/place_search.dart';
 import '../../../shell/server_info.dart';
@@ -182,7 +183,14 @@ class _ChatPlacesCardState extends ConsumerState<ChatPlacesCard>
 
   Future<void> _openDetail(Place place) async {
     _userActs++;
-    final ask = await PlaceDetailSheet.show(context, place);
+    final ask = await PlaceDetailSheet.show(
+      context,
+      place,
+      source: switch (_controller.value) {
+        PlaceResults(:final source) => source,
+        _ => PlaceSearchSource.unknown,
+      },
+    );
     if (mounted && ask) _choose(place);
   }
 
@@ -334,6 +342,13 @@ class _ChatPlacesCardState extends ConsumerState<ChatPlacesCard>
                     onDetail: () => _openDetail(place),
                     onCall: place.callable ? () => _choose(place) : null,
                   ),
+                ),
+                // SPEC-INTG-001 REQ-011: each candidate opens in the chosen map app.
+                IconButton(
+                  key: Key('chat-place-map-${index + 1}'),
+                  tooltip: '지도에서 보기',
+                  icon: const Icon(Icons.map_outlined),
+                  onPressed: () => openPlaceInMap(ref, place, source),
                 ),
               ],
             ),

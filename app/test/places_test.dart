@@ -11,6 +11,7 @@ import 'package:callmate/features/calls/presentation/plan_card_screen.dart';
 import 'package:callmate/features/places/place_search_screen.dart';
 import 'package:callmate/shell/navigation.dart';
 import 'package:callmate/shell/place_search.dart';
+import 'package:callmate/shell/routine_feed.dart' show urlOpenerProvider;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +27,7 @@ import 'package:callmate/features/places/location/platform_location_reader.dart'
 
 import 'support/fake_location_reader.dart';
 import 'support/fake_places_repository.dart';
+import 'support/fake_url_opener.dart';
 import 'support/fakes.dart' show taskJson;
 import 'support/fake_speech_recognizer.dart';
 import 'support/shell_support.dart';
@@ -518,6 +520,46 @@ void main() {
   });
 
   // AC-015 / REQ-015, AC-004 (app) / REQ-004
+  // SPEC-INTG-001 AC-011: [지도에서 보기] opens the chosen map app's link; a Kakao result uses its place id; when
+  // the app link does not open, the Google Maps web link is tried once more.
+  testWidgets('[지도에서 보기] on the detail sheet', (tester) async {
+    final opener = FakeUrlOpener()..result = false;
+    await openPlaces(
+      tester,
+      overrides: [urlOpenerProvider.overrideWithValue(opener)],
+    );
+    await tapAndSettle(tester, find.byKey(detailKey('k1')));
+    await tapAndSettle(tester, find.byKey(const Key('place-map')));
+    expect(opener.opened, [
+      'https://map.kakao.com/link/map/k1',
+      startsWith('https://www.google.com/maps/search/?api=1&query='),
+    ]);
+  });
+
+  testWidgets(
+    '[지도에서 보기] on a chat candidate; a simulated result searches by name',
+    (tester) async {
+      final opener = FakeUrlOpener();
+      final places = FakePlacesRepository(
+        result: PlaceSearchResult(
+          source: PlaceSearchSource.simulated,
+          places: kakaoFour.places,
+        ),
+      );
+      await pumpPlacesApp(
+        tester,
+        intake: missingNumber(),
+        places: places,
+        overrides: [urlOpenerProvider.overrideWithValue(opener)],
+      );
+      await sendRequest(tester, pastaRequest);
+      await tapAndSettle(tester, find.byKey(const Key('chat-place-map-1')));
+      expect(opener.opened, [
+        'https://map.kakao.com/link/search/${Uri.encodeComponent('라 파스타 서울 강남구 테헤란로 12')}',
+      ]);
+    },
+  );
+
   testWidgets('choosing a place fills the plan card', (tester) async {
     final draft = missingNumber(conditions: const ['창가 자리']);
     Future<void> expectPlan(String name, String phone) async {
