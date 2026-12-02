@@ -6,6 +6,7 @@ import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config/app_settings.dart';
+import '../../../shell/connections.dart' show busyTimesSourceProvider;
 import '../../../shell/navigation.dart';
 import '../../../shell/server_info.dart';
 import '../application/calls_controller.dart';
@@ -112,8 +113,11 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
           callbackNumber: settings.callbackNumber,
           autoStart: true,
           conditions: List.unmodifiable(_conditions),
+          // SPEC-INTG-001 sync audit 1 S1: person instructions and no busy ranges for a person.
+          targetKind: widget.draft.targetKind,
         ),
         currentServerInfo(ref),
+        busy: ref.read(busyTimesSourceProvider),
       );
       HapticFeedback.lightImpact();
       // SPEC-SHELL-001 REQ-005: the new task opens on the tasks tab; back returns to the tasks list.

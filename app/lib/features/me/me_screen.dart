@@ -15,17 +15,19 @@ String maskCallbackNumber(String number) {
   return '${digits.substring(0, 3)}-${'*' * middle}-${digits.substring(digits.length - 4)}';
 }
 
-/// SCR-M01: profile card, then the design.md D6 groups (SPEC-SHELL-001 REQ-017). Only the profile card and
-/// "서버 연결(개발용)" open settings; every other item is shown, disabled, as "곧 쓸 수 있어요".
+/// SCR-M01: profile card, then the design.md D6 groups (SPEC-SHELL-001 REQ-017). The profile card and
+/// "서버 연결(개발용)" open settings, "연결 앱 · 스킬" opens the connections (SPEC-INTG-001 REQ-002); every other
+/// item is shown, disabled, as "곧 쓸 수 있어요".
 class MeScreen extends ConsumerWidget {
   const MeScreen({super.key});
 
   static const _groups = [
-    ('비서', ['연결 앱 · 스킬', '연락처', '기억', '맡기는 방식']),
+    ('비서', [_connections, '연락처', '기억', '맡기는 방식']),
     ('권한과 안전', ['권한 설정', '알림', '안전하게 쓰는 법']),
     ('앱', ['화면 · 언어', _server, '문의 · 신고', '계정']),
   ];
   static const _server = '서버 연결(개발용)';
+  static const _connections = '연결 앱 · 스킬';
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -54,7 +56,13 @@ class MeScreen extends ConsumerWidget {
                       _MeItem(
                         key: Key('me-item-$item'),
                         label: item,
-                        onTap: item == _server ? openSettings : null,
+                        onTap: switch (item) {
+                          _server => openSettings,
+                          _connections => () => context.pushNamed(
+                            RouteNames.connections,
+                          ),
+                          _ => null,
+                        },
                       ),
                   ],
                 ),

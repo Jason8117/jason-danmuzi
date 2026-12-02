@@ -16,6 +16,7 @@ import 'package:callmate/shell/navigation.dart';
 import 'package:callmate/shell/place_search.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart' show describeError;
@@ -140,6 +141,7 @@ Future<ChatApp> pumpChat(
   double textScale = 1,
   bool open = true,
   List<StoredChatEntry> seed = const [],
+  List<Override> overrides = const [],
 }) async {
   await tester.pumpWidget(const SizedBox());
   tester.view.physicalSize = size;
@@ -173,6 +175,7 @@ Future<ChatApp> pumpChat(
         conversationStoreProvider.overrideWithValue(store),
         // SPEC-SCHED-001: only tests that pass one; others keep the platform adapter (unsupported on the host).
         if (contacts != null) contactsPortProvider.overrideWithValue(contacts),
+        ...overrides,
       ],
       child: const CallMateApp(),
     ),

@@ -1,4 +1,5 @@
 import { SENSITIVE_PLACEHOLDER } from "../domain/approvalComment.js";
+import { unexpiredBusyTimes } from "../domain/busyTimes.js";
 import { seoulTodayLine } from "../domain/seoulTime.js";
 import type { CallTask, CallTaskInput, Language } from "../domain/types.js";
 
@@ -26,6 +27,33 @@ once the message is delivered or they ask you to stop.
 
 `;
 
+const SEOUL_MS = 9 * 3600_000;
+const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+const two = (n: number) => String(n).padStart(2, "0");
+
+/** "12월 5일(토) 14:00~15:00" in Seoul time; an end at the next midnight reads 24:00. */
+function seoulRangeLine(start: string, end: string): string {
+  const s = new Date(Date.parse(start) + SEOUL_MS);
+  const e = new Date(Date.parse(end) + SEOUL_MS);
+  const sameDayMidnight =
+    e.getUTCHours() === 0 && e.getUTCMinutes() === 0 && e.getTime() - s.getTime() <= 24 * 3600_000 && e.getUTCDate() !== s.getUTCDate();
+  const endClock = sameDayMidnight ? "24:00" : `${two(e.getUTCHours())}:${two(e.getUTCMinutes())}`;
+  const endDate = sameDayMidnight || e.getUTCDate() === s.getUTCDate() ? "" : `${e.getUTCMonth() + 1}월 ${e.getUTCDate()}일 `;
+  return `- ${s.getUTCMonth() + 1}월 ${s.getUTCDate()}일(${WEEKDAYS[s.getUTCDay()]}) ${two(s.getUTCHours())}:${two(s.getUTCMinutes())}~${endDate}${endClock}`;
+}
+
+// @MX:NOTE: [AUTO] SPEC-INTG-001 REQ-020: times only, never a reason; ranges already over at [now] are left out and
+// the whole section is absent when none is left, so a task without busy times keeps its instructions byte for byte.
+function unavailableSection(task: CallTask, now: Date): string {
+  const left = unexpiredBusyTimes(task.busyTimes ?? [], now);
+  if (left.length === 0) return "";
+  return `# User is unavailable (Asia/Seoul)
+${left.map(({ start, end }) => seoulRangeLine(start, end)).join("\n")}
+Do not confirm a time that overlaps these ranges. Ask for another time. If no non-overlapping time is offered, ask the user with request_user_approval. Only say that the time is difficult; do not invent a reason.
+
+`;
+}
+
 /** Rules every live call must follow, regardless of provider or plan. `now` feeds the Today line (SPEC-SRV-001 REQ-007). */
 export function buildAgentInstructions(task: CallTask, now: Date = new Date()): string {
   const plan = task.plan;
@@ -44,7 +72,7 @@ ${task.targetName}
 # Goal
 ${task.goal}
 ${task.conditions?.length ? `\n# Conditions\n${list(task.conditions)}\n` : ""}
-# Information you may share
+${unavailableSection(task, now)}# Information you may share
 ${task.context?.trim() || "(only the requester's name)"}${task.callbackNumber ? `\nCallback number: ${task.callbackNumber}` : ""}
 
 ${task.targetKind === "person" ? PERSON_SECTION : ""}# Plan

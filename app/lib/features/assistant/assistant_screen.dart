@@ -15,6 +15,8 @@ import '../../core/clock.dart';
 import '../../core/config/app_settings.dart';
 import '../../shell/chat_approvals.dart';
 import '../../shell/chat_cards.dart';
+import '../../shell/connections.dart'
+    show contactsEnabled, recordContactsConsent;
 import '../../shell/navigation.dart';
 import '../../shell/request_intake.dart';
 import '../../shell/routine_feed.dart';
@@ -842,6 +844,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       );
     }
 
+    // SPEC-INTG-001 REQ-005: contacts turned off on the connections screen are not read at all.
+    if (!contactsEnabled(ref)) return ask();
     // REQ-021: a missing plugin or any platform error means "ask for the number", never an exception.
     List<DeviceContact> contacts;
     try {
@@ -855,6 +859,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
           ref.read(contactsConsentDeclinedProvider.notifier).decline();
           return ask();
         }
+        // SPEC-INTG-001 sync audit 1 N1: the connections screen will not ask again.
+        await recordContactsConsent(ref);
+        if (!mounted) return;
         permission = await port.request();
         if (!mounted) return;
       }
@@ -993,10 +1000,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       case ChatPlusAction.file:
         await _pick(_picker.pickFiles);
       case ChatPlusAction.connections:
-        await showChatConnectionsSheet(
-          context,
-          ref.read(chatLocationPortProvider),
-        );
+        await showChatConnectionsSheet(context);
       case null:
         break;
     }

@@ -1,0 +1,269 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:http/http.dart' as http;
+import 'package:kolbi_core/kolbi_core.dart';
+
+import 'calendar_port.dart';
+
+const _api = 'https://www.googleapis.com/calendar/v3';
+
+/// REQ-015: one Google Calendar request waits at most this long.
+const googleRequestLimit = Duration(seconds: 10);
+
+/// Only the primary calendar: `calendar.events.owned` cannot list calendars (research R9.1, REQ-015 fallback).
+const googlePrimaryCalendar = WritableCalendar(
+  id: 'primary',
+  name: '구글 캘린더 · 기본',
+  isDefault: true,
+);
+
+String _rfc3339(DateTime time) {
+  final t = time.toUtc();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${t.year.toString().padLeft(4, '0')}-${two(t.month)}-${two(t.day)}T${two(t.hour)}:${two(t.minute)}:${two(t.second)}Z';
+}
+
+// @MX:WARN: [AUTO] Holds a Google access token in a local variable for one request; it is never stored, logged,
+// printed or sent anywhere but the Authorization header to googleapis.com (REQ-014).
+// @MX:REASON: GoogleSignInClientAuthorization.toString() prints the token, so nothing here may print or log it.
+/// Google Calendar over `http` with a token fetched silently for each use (REQ-014, REQ-015).
+/// [onCheck] records the result on the device: ok, or failed for a permission problem; a network, timeout or
+/// server error records nothing, so being offline never reads as "다시 연결해 주세요".
+class GoogleCalendarAdapter implements CalendarPort {
+  GoogleCalendarAdapter({
+    required this._auth,
+    required this._client,
+    required this._onCheck,
+  });
+
+  final GoogleAuth _auth;
+  final http.Client _client;
+  final void Function(GoogleCheck) _onCheck;
+
+  @override
+  Future<List<WritableCalendar>> calendars() async => const [
+    googlePrimaryCalendar,
+  ];
+
+  /// The silent token, or a [CalendarFailure]. A null token is a permission problem only when Google answers a
+  /// plain request (the device is online); otherwise it is a network problem.
+  Future<String> _token() async {
+    String? token;
+    try {
+      token = await _auth.silentToken(const [googleCalendarScope]);
+    } on GoogleNetworkException {
+      throw const CalendarFailure(CalendarFailureKind.network);
+    }
+    if (token != null) return token;
+    try {
+      await _client
+          .get(Uri.parse('$_api/calendars/primary/events?maxResults=1'))
+          .timeout(googleRequestLimit);
+    } catch (_) {
+      throw const CalendarFailure(CalendarFailureKind.network);
+    }
+    _onCheck(GoogleCheck.failed);
+    throw const CalendarFailure(CalendarFailureKind.permission);
+  }
+
+  Future<http.Response> _send(
+    Future<http.Response> Function(Map<String, String> headers) request,
+  ) async {
+    final token = await _token();
+    http.Response response;
+    try {
+      response = await request({'Authorization': 'Bearer $token'})
+          .timeout(googleRequestLimit);
+    } catch (_) {
+      throw const CalendarFailure(CalendarFailureKind.network);
+    }
+    final status = response.statusCode;
+    if (status == 401 || status == 403) {
+      _onCheck(GoogleCheck.failed);
+      throw const CalendarFailure(CalendarFailureKind.permission);
+    }
+    if (status >= 300) {
+      throw const CalendarFailure(CalendarFailureKind.server);
+    }
+    _onCheck(GoogleCheck.ok);
+    return response;
+  }
+
+  /// One silent check (the detail sheet opens it once): records ok/failed, nothing when offline.
+  Future<void> check() async {
+    try {
+      await _send(
+        (headers) => _client.get(
+          Uri.parse('$_api/calendars/primary/events?maxResults=1'),
+          headers: headers,
+        ),
+      );
+    } on CalendarFailure {
+      // Already recorded (or deliberately not, when offline).
+    }
+  }
+
+  @override
+  Future<List<CalendarEventView>> events(
+    DateTime from,
+    DateTime to, {
+    List<String>? calendarIds,
+  }) async {
+    final uri = Uri.parse('$_api/calendars/primary/events').replace(
+      queryParameters: {
+        'timeMin': _rfc3339(from),
+        'timeMax': _rfc3339(to),
+        'singleEvents': 'true',
+        'orderBy': 'startTime',
+        'maxResults': '250',
+      },
+    );
+    final response = await _send(
+      (headers) => _client.get(uri, headers: headers),
+    );
+    final items =
+        (jsonDecode(utf8.decode(response.bodyBytes))
+                as Map<String, dynamic>)['items']
+            as List<dynamic>? ??
+        const [];
+    return [
+      for (final item in items)
+        if (item is Map<String, dynamic>) ?parseGoogleEvent(item),
+    ];
+  }
+
+  @override
+  Future<void> insert(CalendarEventDraft draft, {String? calendarId}) => _send(
+    (headers) => _client.post(
+      Uri.parse('$_api/calendars/primary/events'),
+      headers: {...headers, 'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'summary': draft.title,
+        'description': draft.note,
+        'start': {'dateTime': seoulIsoOf(draft.start)},
+        'end': {'dateTime': seoulIsoOf(draft.end)},
+      }),
+    ),
+  );
+}
+
+/// One Google event as start, end and title; `date`-only events are Seoul all-day dates (REQ-017 N1).
+@visibleForTesting
+CalendarEventView? parseGoogleEvent(Map<String, dynamic> item) {
+  final start = item['start'];
+  final end = item['end'];
+  if (start is! Map || end is! Map) return null;
+  final title = item['summary'] is String ? item['summary'] as String : '';
+  final startDate = start['date'];
+  final endDate = end['date'];
+  if (startDate is String && endDate is String) {
+    final s = DateTime.tryParse(startDate);
+    final e = DateTime.tryParse(endDate);
+    if (s == null || e == null) return null;
+    final days = DateTime.utc(
+      e.year,
+      e.month,
+      e.day,
+    ).difference(DateTime.utc(s.year, s.month, s.day)).inDays;
+    return CalendarEventView.allDay(
+      year: s.year,
+      month: s.month,
+      day: s.day,
+      days: days < 1 ? 1 : days,
+      title: title,
+    );
+  }
+  final s = start['dateTime'] is String
+      ? DateTime.tryParse(start['dateTime'] as String)
+      : null;
+  final e = end['dateTime'] is String
+      ? DateTime.tryParse(end['dateTime'] as String)
+      : null;
+  if (s == null || e == null) return null;
+  return CalendarEventView(start: s.toUtc(), end: e.toUtc(), title: title);
+}
+
+/// Build values (`--dart-define`), never in the repository (plan §A.4). iOS takes the iOS client id; Android needs
+/// the web client id as `serverClientId` (google_sign_in_android).
+const _iosClientId = String.fromEnvironment('KOLBI_GOOGLE_IOS_CLIENT_ID');
+const _serverClientId = String.fromEnvironment('KOLBI_GOOGLE_SERVER_CLIENT_ID');
+
+/// The real Google sign-in (google_sign_in 7.2.0). The only file that imports the package (REQ-023).
+class PlatformGoogleAuth implements GoogleAuth {
+  PlatformGoogleAuth() {
+    forbidRealAdapterInTests('PlatformGoogleAuth');
+  }
+
+  GoogleSignIn get _signIn => GoogleSignIn.instance;
+  Future<void>? _ready;
+  GoogleSignInAccount? _account;
+
+  @override
+  bool get configured {
+    if (kIsWeb) return false;
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.iOS => _iosClientId.isNotEmpty,
+      TargetPlatform.android => _serverClientId.isNotEmpty,
+      _ => false,
+    };
+  }
+
+  Future<void> _init() => _ready ??= _signIn.initialize(
+    clientId: _iosClientId.isEmpty ? null : _iosClientId,
+    serverClientId: _serverClientId.isEmpty ? null : _serverClientId,
+  );
+
+  @override
+  Future<void> authenticate() async {
+    await _init();
+    _account = await _signIn.authenticate(
+      scopeHint: const [googleCalendarScope],
+    );
+  }
+
+  @override
+  Future<bool> authorize(List<String> scopes) async {
+    await _init();
+    final account = _account;
+    if (account == null) return false;
+    try {
+      await account.authorizationClient.authorizeScopes(scopes);
+      return true;
+    } on GoogleSignInException {
+      return false;
+    }
+  }
+
+  /// The account first (iOS turns an offline restore into an exception here, not a null, research R9.1), then
+  /// that account's silent authorization (null only when the permission is missing).
+  @override
+  Future<String?> silentToken(List<String> scopes) async {
+    await _init();
+    try {
+      final account = _account ??= await _signIn
+          .attemptLightweightAuthentication();
+      if (account == null) return null;
+      final authorization = await account.authorizationClient
+          .authorizationForScopes(scopes);
+      return authorization?.accessToken;
+    } on GoogleSignInException {
+      throw const GoogleNetworkException();
+    }
+  }
+
+  /// Android revokes only accounts seen in this run, so the account and its grant are looked up first.
+  @override
+  Future<void> disconnect() async {
+    await _init();
+    try {
+      await silentToken(const [googleCalendarScope]);
+    } catch (_) {
+      // Best effort: disconnect still signs out.
+    }
+    _account = null;
+    await _signIn.disconnect();
+  }
+}

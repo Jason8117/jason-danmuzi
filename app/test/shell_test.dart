@@ -5,10 +5,13 @@ import 'package:callmate/features/calls/domain/call_models.dart';
 import 'package:callmate/features/calls/domain/intake_models.dart';
 import 'package:callmate/features/calls/presentation/plan_card_screen.dart';
 import 'package:callmate/shell/navigation.dart';
+import 'package:callmate/shell/place_search.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support/fake_connections.dart';
+import 'support/fake_location_reader.dart';
 import 'support/fakes.dart';
 import 'support/shell_support.dart';
 
@@ -403,7 +406,14 @@ void main() {
     Finder inMe(Finder finder) =>
         find.descendant(of: find.byKey(meScreen), matching: finder);
     Future<void> openMe(Map<String, Object> prefs) async {
-      await pumpShell(tester, prefs: prefs);
+      await pumpShell(
+        tester,
+        prefs: prefs,
+        overrides: [
+          ...connectionFakes(),
+          locationReaderProvider.overrideWithValue(FakeLocationReader()),
+        ],
+      );
       await tapAndSettle(tester, find.byKey(tabMe));
     }
 
@@ -441,19 +451,29 @@ void main() {
     }
 
     // Not available yet: labelled, disabled, and tapping changes nothing.
-    final skills = find.byKey(const Key('me-item-연결 앱 · 스킬'));
+    final memory = find.byKey(const Key('me-item-기억'));
     expect(
-      find.descendant(of: skills, matching: find.text('곧 쓸 수 있어요')),
+      find.descendant(of: memory, matching: find.text('곧 쓸 수 있어요')),
       findsOneWidget,
     );
     expect(
-      tester.getSemantics(skills).flagsCollection.isEnabled,
+      tester.getSemantics(memory).flagsCollection.isEnabled,
       Tristate.isFalse,
     );
-    await tester.tap(skills, warnIfMissed: false);
+    await tester.tap(memory, warnIfMissed: false);
     await settle(tester);
     expect(find.byKey(meScreen), findsOneWidget);
     expect(find.text('AI 비서와 기록'), findsNothing);
+
+    // SPEC-INTG-001 REQ-002: "연결 앱 · 스킬" opens the connections screen.
+    final skills = find.byKey(const Key('me-item-연결 앱 · 스킬'));
+    expect(
+      find.descendant(of: skills, matching: find.text('곧 쓸 수 있어요')),
+      findsNothing,
+    );
+    await tapAndSettle(tester, skills);
+    expect(find.byKey(const Key('connections-screen')), findsOneWidget);
+    await goBack(tester);
 
     // The profile card and the server item open settings.
     await tapAndSettle(tester, card);

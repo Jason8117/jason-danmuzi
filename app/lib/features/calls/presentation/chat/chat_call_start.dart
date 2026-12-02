@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/config/app_settings.dart';
 import '../../../../core/widgets/trust_notice.dart';
 import '../../../../shell/chat_cards.dart';
+import '../../../../shell/connections.dart' show busyTimesSourceProvider;
 import '../../../../shell/server_info.dart';
 import '../../application/calls_controller.dart';
 
@@ -27,20 +28,40 @@ const tooManyScheduledLine = '예약은 20개까지 할 수 있어요';
 // @MX:WARN: [AUTO] Sends the same request object a second time after a network error.
 // @MX:REASON: Safe only because the server replays the same Idempotency-Key (SPEC-SRV-001 REQ-004/005); a server
 // without the `idempotency` feature never gets a key and never gets a resend.
+/// Where a new task's busy ranges come from (the shell's `busyTimesSourceProvider`, SPEC-INTG-001 REQ-018).
+typedef BusyTimesSource = Future<List<TimeRange>?> Function(
+  NewCallRequest request,
+  ServerInfo? server,
+);
+
 /// The request with a fresh key when the server supports it, created once; a network error is retried once with
 /// the very same object. Without the feature: no key, no retry (today's behaviour).
+/// SPEC-INTG-001 REQ-018: [busy] is asked once, before the key, and the resend carries the same ranges; a
+/// 400 `invalid_busy_times` is answered by one more request without them under a new key (no sentence shown).
 Future<CallTask> createWithOneResend(
   CallsController calls,
   NewCallRequest request,
-  ServerInfo? server,
-) async {
-  if (server?.has('idempotency') != true) return calls.create(request);
-  final keyed = request.withIdempotencyKey(newIdempotencyKey());
+  ServerInfo? server, {
+  BusyTimesSource? busy,
+}) async {
+  final ranges = busy == null ? null : await busy(request, server);
+  final withBusy = ranges == null ? request : request.withBusyTimes(ranges);
+  final keyed = server?.has('idempotency') == true;
+  NewCallRequest key(NewCallRequest r) =>
+      keyed ? r.withIdempotencyKey(newIdempotencyKey()) : r;
+  final first = key(withBusy);
   try {
-    return await calls.create(keyed);
+    try {
+      return await calls.create(first);
+    } on ApiException catch (error) {
+      if (!keyed || !error.isNetwork) rethrow;
+      return await calls.create(first);
+    }
   } on ApiException catch (error) {
-    if (!error.isNetwork) rethrow;
-    return calls.create(keyed);
+    if (error.code != 'invalid_busy_times' || withBusy.busyTimes == null) {
+      rethrow;
+    }
+    return calls.create(key(request.withBusyTimes(null)));
   }
 }
 
@@ -73,6 +94,7 @@ Future<void> startCallFromChat(
       calls,
       built,
       currentServerInfo(ref),
+      busy: ref.read(busyTimesSourceProvider),
     );
     // REQ-015 (3): a server that dropped callAt made an ordinary task; it never had autoStart, so it waits
     // for approval. Cancel it once and say so.

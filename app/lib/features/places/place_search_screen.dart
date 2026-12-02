@@ -5,6 +5,7 @@ import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../shell/connections.dart' show gatedLocationReaderProvider;
 import '../../shell/navigation.dart';
 import '../../shell/place_search.dart';
 import 'location_consent_sheet.dart';
@@ -45,7 +46,7 @@ class _PlaceSearchScreenState extends ConsumerState<PlaceSearchScreen> {
     super.initState();
     _controller = PlaceSearchController(
       repository: ref.read(placesRepositoryProvider),
-      location: ref.read(locationReaderProvider),
+      location: ref.read(gatedLocationReaderProvider),
       start: widget.start,
     )..addListener(_onState);
     _controller.begin();
@@ -98,7 +99,14 @@ class _PlaceSearchScreenState extends ConsumerState<PlaceSearchScreen> {
   }
 
   Future<void> _openDetail(Place place) async {
-    final ask = await PlaceDetailSheet.show(context, place);
+    final ask = await PlaceDetailSheet.show(
+      context,
+      place,
+      source: switch (_controller.value) {
+        PlaceResults(:final source) => source,
+        _ => PlaceSearchSource.unknown,
+      },
+    );
     if (!mounted) return;
     if (ask) {
       _choose(place);

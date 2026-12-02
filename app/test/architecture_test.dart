@@ -198,7 +198,11 @@ void main() {
         for (final uri in directiveUris(file))
           if (speech.any(uri.startsWith)) file,
     ];
-    expect(found, isNotEmpty, reason: 'the speech adapter imports the packages');
+    expect(
+      found,
+      isNotEmpty,
+      reason: 'the speech adapter imports the packages',
+    );
     expect(
       found.where(
         (f) =>
@@ -219,9 +223,8 @@ void main() {
     ]) {
       expect(plist, contains('<key>$key</key>'), reason: key);
     }
-    final manifest = File(
-      'android/app/src/main/AndroidManifest.xml',
-    ).readAsStringSync();
+    final manifest = File('android/app/src/main/AndroidManifest.xml')
+        .readAsStringSync();
     expect(manifest, contains('android.permission.RECORD_AUDIO'));
     expect(manifest, contains('android.speech.RecognitionService'));
     expect(manifest, isNot(contains('BLUETOOTH')));
@@ -339,14 +342,21 @@ void main() {
       File('ios/Runner/Info.plist').readAsStringSync(),
       contains('<key>NSContactsUsageDescription</key>'),
     );
-    final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+    final manifest = File('android/app/src/main/AndroidManifest.xml')
+        .readAsStringSync();
     expect(manifest, contains('android.permission.READ_CONTACTS'));
     expect(manifest, isNot(contains('android.permission.WRITE_CONTACTS')));
     final source = File(adapter).readAsStringSync();
     expect(source, contains('kIsWeb'));
     expect(source, contains('MissingPluginException'));
     // The device list never reaches storage or the network from the adapter.
-    for (final banned in ['shared_preferences', 'http', 'ApiClient', 'print(', 'debugPrint']) {
+    for (final banned in [
+      'shared_preferences',
+      'http',
+      'ApiClient',
+      'print(',
+      'debugPrint',
+    ]) {
       expect(source, isNot(contains(banned)), reason: banned);
     }
   });
@@ -368,9 +378,8 @@ void main() {
 
   // SPEC-ROUTINE-001 AC-023 / REQ-023: reboot rescheduling, no exact-alarm permission, desugaring on.
   test('platform files declare boot rescheduling without exact alarms', () {
-    final manifest = File(
-      'android/app/src/main/AndroidManifest.xml',
-    ).readAsStringSync();
+    final manifest = File('android/app/src/main/AndroidManifest.xml')
+        .readAsStringSync();
     expect(manifest, contains('android.permission.RECEIVE_BOOT_COMPLETED'));
     expect(manifest, contains('ScheduledNotificationReceiver'));
     expect(manifest, contains('ScheduledNotificationBootReceiver'));
@@ -460,5 +469,71 @@ void main() {
     expect(storage, hasLength(1));
     expect(storage.single, contains('tools:node="remove"'));
     expect(storage.single, isNot(contains('maxSdkVersion')));
+  });
+
+  // SPEC-INTG-001 AC-023 / REQ-023: each calendar package sits in its one adapter; the token stays in the Google
+  // adapter; no test imports the packages; the review flag is read in one place (AC-024); the new files hold no
+  // date or time parsing of text (AC-025).
+  test('connection packages, the token and the review flag stay in their one place', () {
+    final sources = [
+      ...dartFiles('lib'),
+      ...dartFiles('../packages/kolbi_ui/lib'),
+      ...dartFiles('../packages/kolbi_core/lib'),
+    ];
+    Set<String> importing(List<String> files, String prefix) => {
+      for (final file in files)
+        for (final uri in directiveUris(file))
+          if (uri.startsWith(prefix)) file,
+    };
+    expect(importing(sources, 'package:device_calendar_plus'), {
+      'lib/features/connections/calendar/device_calendar_adapter.dart',
+    });
+    expect(importing(sources, 'package:google_sign_in'), {
+      'lib/features/connections/calendar/google_calendar_adapter.dart',
+    });
+    expect(
+      importing(dartFiles('test'), 'package:device_calendar_plus'),
+      isEmpty,
+    );
+    expect(importing(dartFiles('test'), 'package:google_sign_in'), isEmpty);
+
+    Set<String> containing(List<String> files, String text) => {
+      for (final file in files)
+        if (File(file).readAsStringSync().contains(text)) file,
+    };
+    expect(containing(dartFiles('lib'), 'accessToken'), {
+      'lib/features/connections/calendar/google_calendar_adapter.dart',
+    });
+    expect(containing(sources, 'KOLBI_FAKE_CONNECTIONS'), {
+      'lib/shell/connections.dart',
+    });
+
+    const newFiles = [
+      'lib/features/connections',
+      'lib/shell/connections.dart',
+      'lib/shell/connections_list.dart',
+      'lib/shell/fake_connections_banner.dart',
+      '../packages/kolbi_core/lib/src/connections',
+    ];
+    final parsing = <String>[
+      for (final root in newFiles)
+        for (final file in root.endsWith('.dart') ? [root] : dartFiles(root))
+          if (File(file).readAsStringSync().contains('RegExp(')) file,
+    ];
+    expect(parsing, isEmpty);
+  });
+
+  test('platform files declare the calendar permissions', () {
+    final plist = File('ios/Runner/Info.plist').readAsStringSync();
+    for (final key in [
+      'NSCalendarsUsageDescription',
+      'NSCalendarsFullAccessUsageDescription',
+    ]) {
+      expect(plist, contains('<key>$key</key>'), reason: key);
+    }
+    final manifest = File('android/app/src/main/AndroidManifest.xml')
+        .readAsStringSync();
+    expect(manifest, contains('android.permission.READ_CALENDAR'));
+    expect(manifest, contains('android.permission.WRITE_CALENDAR'));
   });
 }

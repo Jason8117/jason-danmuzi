@@ -19,6 +19,11 @@ export const CreateTaskBody = z.object({
   callAt: z.string().trim().max(40).optional(),
   /** SPEC-SCHED-001 REQ-012/015: who the callee is, from the intake. */
   targetKind: z.enum(["business", "person", "unknown"]).optional(),
+  /** SPEC-INTG-001 REQ-019: start/end only; the shape and the clock rules are checked by CallService after the key lookup. */
+  busyTimes: z
+    .array(z.object({ start: z.string().trim().max(40), end: z.string().trim().max(40) }))
+    .max(30)
+    .optional(),
 });
 
 /** POST /v1/tasks/:id/reschedule (SPEC-SCHED-001 REQ-009). */

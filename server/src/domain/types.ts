@@ -1,3 +1,4 @@
+import type { BusyTime } from "./busyTimes.js";
 export type Language = "ko" | "en";
 
 export type TaskStatus =
@@ -160,6 +161,11 @@ export interface CallTask extends CallTaskInput {
   idempotencyKey?: string;
   /** Internal: SHA-256 of the creating request body; never sent to clients (REQ-004). */
   requestFingerprint?: string;
+  /**
+   * Internal, SPEC-INTG-001 REQ-019: the user's busy ranges (start/end only) for the call instructions. Never sent to
+   * clients; pruned on every save and removed once the task finishes or is rescheduled.
+   */
+  busyTimes?: BusyTime[];
 }
 
 /** design.md §8.1. The app reads unknown values as "전화를 마치지 못했어요". */
@@ -255,6 +261,8 @@ export interface CreateTaskOptions {
   idempotency?: { key: string; fingerprint: string };
   /** SPEC-SCHED-001 REQ-002: place the call at this time instead of now; checked by CallService. */
   callAt?: string;
+  /** SPEC-INTG-001 REQ-019: busy ranges; shape-checked and pruned by CallService after the key lookup. */
+  busyTimes?: BusyTime[];
 }
 
 export const ACTIVE_CALL_STATUSES: readonly TaskStatus[] = ["dialing", "ringing", "in_progress"];

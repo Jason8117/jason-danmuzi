@@ -6,9 +6,12 @@ import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config/app_settings.dart';
+import '../../../shell/connections.dart' show busyTimesSourceProvider;
 import '../../../shell/navigation.dart';
+import '../../../shell/server_info.dart';
 import '../application/calls_controller.dart';
 import 'call_templates.dart';
+import 'chat/chat_call_start.dart' show createWithOneResend;
 import 'trust_notice.dart';
 
 class NewCallScreen extends ConsumerStatefulWidget {
@@ -60,20 +63,24 @@ class _NewCallScreenState extends ConsumerState<NewCallScreen> {
     setState(() => _submitting = true);
 
     late CallTask created;
+    // SPEC-INTG-001 REQ-018: the one way in for new tasks (busy ranges, and the keyed resend it brings).
+    final calls = ref.read(callsControllerProvider.notifier);
+    final busy = ref.read(busyTimesSourceProvider);
     final ok = await runWithFeedback(context, () async {
-      created = await ref
-          .read(callsControllerProvider.notifier)
-          .create(
-            NewCallRequest(
-              targetName: _target.text.trim(),
-              phoneNumber: _phone.text.trim(),
-              goal: _goal.text.trim(),
-              context: _context.text.trim(),
-              language: _language,
-              requesterName: settings.requesterName,
-              callbackNumber: settings.callbackNumber,
-            ),
-          );
+      created = await createWithOneResend(
+        calls,
+        NewCallRequest(
+          targetName: _target.text.trim(),
+          phoneNumber: _phone.text.trim(),
+          goal: _goal.text.trim(),
+          context: _context.text.trim(),
+          language: _language,
+          requesterName: settings.requesterName,
+          callbackNumber: settings.callbackNumber,
+        ),
+        await serverInfoWithin(ref, const Duration(seconds: 2)),
+        busy: busy,
+      );
     });
 
     if (!mounted) return;

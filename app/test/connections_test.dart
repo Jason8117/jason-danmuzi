@@ -1,0 +1,566 @@
+// SPEC-INTG-001 AC-002 (list), AC-003 (consent), AC-004 (disconnect), AC-007/008 (contacts, location reused),
+// AC-009 (calendar choice), AC-010 (mail), AC-012 (map app), AC-013 (Google connect), AC-022 (web).
+import 'package:callmate/features/assistant/contacts/contacts_port.dart';
+import 'package:callmate/features/connections/calendar/calendar_port.dart';
+import 'package:callmate/features/places/location/location_reader.dart';
+import 'package:callmate/shell/connections.dart';
+import 'package:callmate/shell/place_search.dart';
+import 'package:callmate/shell/routine_feed.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kolbi_core/kolbi_core.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/fake_connections.dart';
+import 'support/fake_contacts.dart';
+import 'support/fake_location_reader.dart';
+import 'support/fake_url_opener.dart';
+import 'support/shell_support.dart';
+
+const profile = <String, Object>{
+  'requesterName': '김민수',
+  'trustNoticeAcknowledged': true,
+};
+
+class World {
+  World({
+    FakeContacts? contacts,
+    FakeLocationReader? location,
+    ScriptedCalendar? device,
+    ScriptedGoogleAuth? auth,
+  }) : contacts = contacts ?? FakeContacts(),
+       location = location ?? FakeLocationReader(),
+       device = device ?? ScriptedCalendar(),
+       auth = auth ?? ScriptedGoogleAuth();
+
+  final FakeContacts contacts;
+  final FakeLocationReader location;
+  final ScriptedCalendar device;
+  final ScriptedGoogleAuth auth;
+  final google = ScriptedCalendar();
+  final opener = FakeUrlOpener();
+
+  List<Override> overrides({MapPlatform platform = MapPlatform.android}) => [
+    contactsPortProvider.overrideWithValue(contacts),
+    locationReaderProvider.overrideWithValue(location),
+    deviceCalendarPortProvider.overrideWithValue(device),
+    googleAuthProvider.overrideWithValue(auth),
+    googleCalendarPortProvider.overrideWithValue(google),
+    connectionPlatformProvider.overrideWithValue(platform),
+    fakeConnectionsEnabledProvider.overrideWithValue(false),
+    urlOpenerProvider.overrideWithValue(opener),
+  ];
+}
+
+Future<SharedPreferences> openConnections(
+  WidgetTester tester,
+  World world, {
+  Map<String, Object> prefs = const {},
+  MapPlatform platform = MapPlatform.android,
+}) async {
+  await pumpShell(
+    tester,
+    prefs: {...profile, ...prefs},
+    overrides: world.overrides(platform: platform),
+  );
+  await tapAndSettle(tester, find.byKey(tabMe));
+  await tapAndSettle(tester, find.byKey(const Key('me-item-연결 앱 · 스킬')));
+  return SharedPreferences.getInstance();
+}
+
+Finder row(String id) => find.byKey(Key('connection-$id'));
+
+Finder inRow(String id, String text) =>
+    find.descendant(of: row(id), matching: find.text(text));
+
+Future<void> openRow(WidgetTester tester, String id) =>
+    tapAndSettle(tester, row(id));
+
+final connect = find.byKey(const Key('connection-connect'));
+final disconnect = find.byKey(const Key('connection-disconnect'));
+final confirmDisconnect = find.byKey(
+  const Key('connection-disconnect-confirm'),
+);
+final cancelDisconnect = find.byKey(const Key('connection-disconnect-cancel'));
+final consentAllow = find.byKey(const Key('calendar-consent-allow'));
+final consentLater = find.byKey(const Key('calendar-consent-later'));
+
+void main() {
+  testWidgets(
+    'AC-002: groups, status words, last use, soon folded as (3), rows open the detail',
+    (tester) async {
+      final world = World(
+        contacts: FakeContacts(status: ContactsPermission.granted),
+        location: FakeLocationReader(state: LocationAccess.deniedForever),
+      );
+      await openConnections(
+        tester,
+        world,
+        prefs: {
+          'connections.deviceContacts.lastUsedAt': '2026-11-26T06:10:00.000Z',
+          'connections.google.linked': true,
+          'connections.google.lastCheck': 'failed',
+        },
+      );
+      expect(find.byKey(const Key('connections-list')), findsOneWidget);
+      expect(find.text('기기'), findsOneWidget);
+      expect(find.text('Google'), findsOneWidget);
+      expect(find.text('곧 연결할 수 있어요 (3)'), findsOneWidget);
+      expect(find.text('곧 연결할 수 있어요 (7)'), findsNothing);
+      expect(inRow('deviceContacts', '연결됨 · 오늘 오후 3:10에 씀'), findsOneWidget);
+      expect(inRow('deviceCalendar', '연결 안 됨'), findsOneWidget);
+      expect(inRow('location', '권한 거부'), findsOneWidget);
+      expect(inRow('googleCalendar', '다시 연결해 주세요'), findsOneWidget);
+      expect(inRow('deviceMail', '읽기 없음'), findsOneWidget);
+      expect(inRow('maps', '카카오맵으로 열어요'), findsOneWidget);
+      expect(row('gmail'), findsNothing);
+      await tapAndSettle(tester, find.byKey(const Key('connections-soon')));
+      expect(inRow('gmail', '준비 중'), findsOneWidget);
+      expect(inRow('outlookMail', '준비 중'), findsOneWidget);
+      expect(inRow('outlookCalendar', '준비 중'), findsOneWidget);
+      expect(find.text('연결하지 않은 앱의 정보는 읽지 않아요'), findsOneWidget);
+      await openRow(tester, 'deviceCalendar');
+      expect(find.byKey(const Key('connection-detail')), findsOneWidget);
+      // Opening the list asked nothing and read nothing.
+      expect(world.location.requestCalls, 0);
+      expect(world.device.requests + world.device.reads, 0);
+      expect(world.auth.silentCalls, 0);
+    },
+  );
+
+  group('calendar consent (AC-003)', () {
+    testWidgets(
+      'the consent sheet comes before the OS dialog; [나중에] changes nothing',
+      (tester) async {
+        final world = World();
+        final prefs = await openConnections(tester, world);
+        await openRow(tester, 'deviceCalendar');
+        await tapAndSettle(tester, connect);
+        expect(find.byKey(const Key('calendar-consent-sheet')), findsOneWidget);
+        expect(world.device.requests, 0);
+        final sheet = find.byKey(const Key('calendar-consent-sheet'));
+        Finder inSheet(Finder f) => find.descendant(of: sheet, matching: f);
+        for (final label in ['읽는 것', '쓰는 것', '밖으로 보내는 것', '보내지 않는 것']) {
+          expect(inSheet(find.text(label)), findsOneWidget, reason: label);
+        }
+        expect(
+          inSheet(find.textContaining('콜비 서버와 통화를 거는 AI(외부 AI 통화 모델 제공자)')),
+          findsOneWidget,
+        );
+        expect(
+          inSheet(find.textContaining('상대 업체에는 그 시간이 어렵다고만 말해요')),
+          findsOneWidget,
+        );
+        await tapAndSettle(tester, consentLater);
+        expect(world.device.requests, 0);
+        expect(
+          prefs.getInt('connections.deviceCalendar.consentVersion'),
+          isNull,
+        );
+      },
+    );
+
+    testWidgets(
+      '[연결하기]: one OS request, connected, version stored; reconnect skips the sheet; an older version asks again',
+      (tester) async {
+        final world = World();
+        final prefs = await openConnections(tester, world);
+        await openRow(tester, 'deviceCalendar');
+        await tapAndSettle(tester, connect);
+        await tapAndSettle(tester, consentAllow);
+        expect(world.device.requests, 1);
+        expect(
+          prefs.getInt('connections.deviceCalendar.consentVersion'),
+          calendarConsentVersion,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('connection-detail')),
+            matching: find.text('연결됨'),
+          ),
+          findsOneWidget,
+        );
+
+        await tapAndSettle(tester, disconnect);
+        await tapAndSettle(tester, confirmDisconnect);
+        await tapAndSettle(tester, connect);
+        expect(find.byKey(const Key('calendar-consent-sheet')), findsNothing);
+        expect(world.device.requests, 2);
+
+        await prefs.setInt(
+          'connections.deviceCalendar.consentVersion',
+          calendarConsentVersion - 1,
+        );
+        await tapAndSettle(tester, disconnect);
+        await tapAndSettle(tester, confirmDisconnect);
+        await tapAndSettle(tester, connect);
+        expect(find.byKey(const Key('calendar-consent-sheet')), findsOneWidget);
+      },
+    );
+  });
+
+  group('disconnect (AC-004)', () {
+    testWidgets(
+      'device calendar: off with [설정 열기], OS permission untouched; [취소] changes nothing',
+      (tester) async {
+        final world = World(
+          device: ScriptedCalendar(status: PermissionView.granted),
+        );
+        final prefs = await openConnections(
+          tester,
+          world,
+          prefs: {
+            'connections.deviceCalendar.enabled': true,
+            'connections.deviceCalendar.consentVersion': calendarConsentVersion,
+          },
+        );
+        await openRow(tester, 'deviceCalendar');
+        await tapAndSettle(tester, disconnect);
+        await tapAndSettle(tester, cancelDisconnect);
+        expect(prefs.getBool('connections.deviceCalendar.enabled'), isTrue);
+        await tapAndSettle(tester, disconnect);
+        await tapAndSettle(tester, confirmDisconnect);
+        expect(prefs.getBool('connections.deviceCalendar.enabled'), isFalse);
+        expect(world.device.status, PermissionView.granted);
+        final detail = find.byKey(const Key('connection-detail'));
+        expect(
+          find.descendant(of: detail, matching: find.text('쓰지 않음')),
+          findsOneWidget,
+        );
+        await tapAndSettle(
+          tester,
+          find.byKey(const Key('connection-settings')),
+        );
+        expect(world.device.settingsOpened, 1);
+      },
+    );
+
+    for (final throws in [false, true]) {
+      testWidgets(
+        'Google: disconnect tried once, link and check cleared, consent kept (throws: $throws)',
+        (tester) async {
+          final world = World(
+            auth: ScriptedGoogleAuth()..disconnectThrows = throws,
+          );
+          final prefs = await openConnections(
+            tester,
+            world,
+            prefs: {
+              'connections.google.linked': true,
+              'connections.google.lastCheck': 'ok',
+              'connections.googleCalendar.consentVersion':
+                  calendarConsentVersion,
+            },
+          );
+          await openRow(tester, 'googleCalendar');
+          await tapAndSettle(tester, disconnect);
+          await tapAndSettle(tester, confirmDisconnect);
+          expect(world.auth.disconnects, 1);
+          expect(prefs.getBool('connections.google.linked'), isFalse);
+          expect(prefs.containsKey('connections.google.lastCheck'), isFalse);
+          expect(
+            prefs.getInt('connections.googleCalendar.consentVersion'),
+            calendarConsentVersion,
+          );
+          final detail = find.byKey(const Key('connection-detail'));
+          expect(
+            find.descendant(of: detail, matching: find.text('연결 안 됨')),
+            findsOneWidget,
+          );
+        },
+      );
+    }
+  });
+
+  testWidgets('AC-007: contacts states and the existing consent sheet', (
+    tester,
+  ) async {
+    for (final (permission, text) in [
+      (ContactsPermission.granted, '연결됨'),
+      (ContactsPermission.permanentlyDenied, '권한 거부'),
+      (ContactsPermission.unsupported, '이 기기에서는 쓸 수 없어요'),
+    ]) {
+      await openConnections(
+        tester,
+        World(contacts: FakeContacts(status: permission)),
+      );
+      expect(
+        inRow('deviceContacts', text),
+        findsOneWidget,
+        reason: '$permission',
+      );
+    }
+    final world = World();
+    await openConnections(tester, world);
+    await openRow(tester, 'deviceContacts');
+    await tapAndSettle(tester, connect);
+    expect(find.textContaining('연락처는 이 기기 안에서만 찾아요'), findsOneWidget);
+    await tapAndSettle(tester, find.byKey(const Key('contacts-consent-allow')));
+    expect(world.contacts.requests, 1);
+  });
+
+  testWidgets(
+    'AC-008: opening the list never asks; [연결] → location notice → one OS request',
+    (tester) async {
+      final world = World();
+      await openConnections(tester, world);
+      expect(inRow('location', '연결 안 됨'), findsOneWidget);
+      expect(world.location.requestCalls, 0);
+      await openRow(tester, 'location');
+      await tapAndSettle(tester, connect);
+      expect(world.location.requestCalls, 0);
+      expect(
+        find.byKey(const Key('location-consent-continue')),
+        findsOneWidget,
+      );
+      await tapAndSettle(
+        tester,
+        find.byKey(const Key('location-consent-continue')),
+      );
+      expect(world.location.requestCalls, 1);
+    },
+  );
+
+  testWidgets('AC-009: the chosen calendar is stored as device:<id>', (
+    tester,
+  ) async {
+    final world = World(
+      device: ScriptedCalendar(
+        status: PermissionView.granted,
+        calendarList: const [
+          WritableCalendar(id: 'personal', name: '개인', isDefault: true),
+          WritableCalendar(id: 'work', name: '회사'),
+        ],
+      ),
+    );
+    final prefs = await openConnections(
+      tester,
+      world,
+      prefs: {
+        'connections.deviceCalendar.enabled': true,
+        'connections.deviceCalendar.consentVersion': calendarConsentVersion,
+      },
+    );
+    await openRow(tester, 'deviceCalendar');
+    await tapAndSettle(
+      tester,
+      find.byKey(const Key('calendar-target-device:work')),
+    );
+    expect(prefs.getString('connections.calendar.target'), 'device:work');
+  });
+
+  // SPEC-INTG-001 sync audit 1 M1: "쓸 캘린더" (which calendars are read), defaulting on connect to the writable
+  // calendars that are not hidden.
+  testWidgets(
+    'audit 1 M1: connecting stores the default calendars to read; the detail changes them',
+    (tester) async {
+      final world = World(
+        device: ScriptedCalendar(
+          readableList: const [
+            ReadableCalendar(id: 'personal', name: '개인'),
+            ReadableCalendar(id: 'holidays', name: '대한민국 공휴일', readOnly: true),
+            ReadableCalendar(id: 'hidden', name: '숨긴 캘린더', hidden: true),
+          ],
+        ),
+      );
+      final prefs = await openConnections(tester, world);
+      await openRow(tester, 'deviceCalendar');
+      await tapAndSettle(tester, connect);
+      await tapAndSettle(tester, consentAllow);
+      expect(prefs.getStringList('connections.deviceCalendar.readIds'), [
+        'personal',
+      ]);
+      expect(find.text('쓸 캘린더'), findsOneWidget);
+      await tapAndSettle(
+        tester,
+        find.byKey(const Key('calendar-read-holidays')),
+      );
+      expect(prefs.getStringList('connections.deviceCalendar.readIds'), [
+        'personal',
+        'holidays',
+      ]);
+      await tapAndSettle(
+        tester,
+        find.byKey(const Key('calendar-read-personal')),
+      );
+      await tapAndSettle(
+        tester,
+        find.byKey(const Key('calendar-read-holidays')),
+      );
+      expect(
+        prefs.getStringList('connections.deviceCalendar.readIds'),
+        isEmpty,
+      );
+      expect(find.text('읽을 캘린더를 고르지 않아 일정을 읽지 않아요'), findsOneWidget);
+    },
+  );
+
+  // Sync audit 2 R1/R2: a list that cannot be read says so (not "none chosen"); stale ids are not shown or cleared.
+  testWidgets(
+    'audit 2 R1: the calendar list cannot be read and nothing is stored',
+    (tester) async {
+      final world =
+          World(device: ScriptedCalendar(status: PermissionView.granted))
+            ..device.readableFailWith = const CalendarFailure(
+              CalendarFailureKind.server,
+            );
+      await openConnections(
+        tester,
+        world,
+        prefs: {
+          'connections.deviceCalendar.enabled': true,
+          'connections.deviceCalendar.consentVersion': calendarConsentVersion,
+        },
+      );
+      await openRow(tester, 'deviceCalendar');
+      expect(find.text('캘린더 목록을 읽지 못했어요'), findsOneWidget);
+      expect(find.text('읽을 캘린더를 고르지 않아 일정을 읽지 않아요'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'audit 2 R2: a stored id no longer on the device is not shown and not cleared',
+    (tester) async {
+      final world = World(
+        device: ScriptedCalendar(status: PermissionView.granted),
+      );
+      final prefs = await openConnections(
+        tester,
+        world,
+        prefs: {
+          'connections.deviceCalendar.enabled': true,
+          'connections.deviceCalendar.consentVersion': calendarConsentVersion,
+          'connections.deviceCalendar.readIds': ['personal', 'gone'],
+        },
+      );
+      await openRow(tester, 'deviceCalendar');
+      expect(find.byKey(const Key('calendar-read-gone')), findsNothing);
+      expect(
+        tester
+            .widget<CheckboxListTile>(
+              find.byKey(const Key('calendar-read-personal')),
+            )
+            .value,
+        isTrue,
+      );
+      expect(prefs.getStringList('connections.deviceCalendar.readIds'), [
+        'personal',
+        'gone',
+      ]);
+    },
+  );
+
+  // Audit 1 N1: contacts and location keep their own consent version.
+  testWidgets('audit 1 N1: contacts consent is stored under its own version', (
+    tester,
+  ) async {
+    final world = World();
+    final prefs = await openConnections(tester, world);
+    await openRow(tester, 'deviceContacts');
+    await tapAndSettle(tester, connect);
+    await tapAndSettle(tester, find.byKey(const Key('contacts-consent-allow')));
+    expect(
+      prefs.getInt('connections.deviceContacts.consentVersion'),
+      contactsConsentVersion,
+    );
+  });
+
+  testWidgets('AC-010: device mail is information only', (tester) async {
+    await openConnections(tester, World());
+    await openRow(tester, 'deviceMail');
+    expect(connect, findsNothing);
+    expect(
+      find.text(
+        '휴대폰 메일 앱의 메일은 다른 앱이 읽을 수 없어요. 메일 보내기가 생기면 메일 앱의 작성 화면을 열어 드려요',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+    'AC-012: Kakao Map by default; picking Google stores it; the Google row opens the same picker',
+    (tester) async {
+      final world = World();
+      final prefs = await openConnections(tester, world);
+      await openRow(tester, 'maps');
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is RadioGroup<MapApp> && w.groupValue == MapApp.kakao,
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('maps-app-kakao')), findsOneWidget);
+      await tapAndSettle(tester, find.byKey(const Key('maps-app-google')));
+      expect(prefs.getString('connections.maps.app'), 'google');
+      await tester.tapAt(const Offset(10, 10));
+      await settle(tester);
+      await openRow(tester, 'googleMaps');
+      expect(find.text('Google 지도는 계정 연결 없이 링크로 열어요'), findsOneWidget);
+      expect(find.byKey(const Key('maps-app-google')), findsOneWidget);
+    },
+  );
+
+  group('Google connect (AC-013)', () {
+    testWidgets(
+      'consent, then authenticate and authorize exactly the one scope',
+      (tester) async {
+        final world = World();
+        final prefs = await openConnections(tester, world);
+        await openRow(tester, 'googleCalendar');
+        await tapAndSettle(tester, connect);
+        expect(world.auth.authentications, 0);
+        await tapAndSettle(tester, consentAllow);
+        expect(world.auth.authentications, 1);
+        expect(world.auth.authorizations, 1);
+        expect(world.auth.scopesAsked.single, [
+          'https://www.googleapis.com/auth/calendar.events.owned',
+        ]);
+        expect(prefs.getBool('connections.google.linked'), isTrue);
+      },
+    );
+
+    testWidgets('a refusal stays not connected with the sentence', (
+      tester,
+    ) async {
+      final world = World(auth: ScriptedGoogleAuth()..refuse = true);
+      final prefs = await openConnections(tester, world);
+      await openRow(tester, 'googleCalendar');
+      await tapAndSettle(tester, connect);
+      await tapAndSettle(tester, consentAllow);
+      expect(find.text('권한을 주지 않아 연결하지 않았어요'), findsOneWidget);
+      expect(prefs.getBool('connections.google.linked') ?? false, isFalse);
+    });
+
+    testWidgets('needsReauth detail says so and asks again only on [연결]', (
+      tester,
+    ) async {
+      final world = World(auth: ScriptedGoogleAuth(token: null));
+      await openConnections(
+        tester,
+        world,
+        prefs: {
+          'connections.google.linked': true,
+          'connections.google.lastCheck': 'failed',
+          'connections.googleCalendar.consentVersion': calendarConsentVersion,
+        },
+      );
+      await openRow(tester, 'googleCalendar');
+      expect(find.text('Google 캘린더를 다시 연결해 주세요'), findsOneWidget);
+      expect(world.auth.authentications + world.auth.authorizations, 0);
+    });
+  });
+
+  testWidgets(
+    'AC-022: on the web the device rows and Google are phone-only, without [연결]',
+    (tester) async {
+      await openConnections(tester, World(), platform: MapPlatform.web);
+      for (final id in ['deviceContacts', 'deviceCalendar', 'deviceMail']) {
+        expect(inRow(id, '휴대폰 앱에서만 쓸 수 있어요'), findsOneWidget, reason: id);
+      }
+      expect(inRow('googleCalendar', '휴대폰 앱에서 연결해 주세요'), findsOneWidget);
+      await openRow(tester, 'googleCalendar');
+      expect(connect, findsNothing);
+    },
+  );
+}

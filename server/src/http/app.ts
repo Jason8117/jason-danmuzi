@@ -57,10 +57,10 @@ export interface AppDeps {
 type RequestWithRawBody = FastifyRequest & { rawBody?: string };
 
 // @MX:ANCHOR: [AUTO] Every task that leaves the server (eight exits, design.md §2.2) goes through publicTask.
-// @MX:REASON: The Idempotency-Key and request fingerprint are internal (SPEC-SRV-001 REQ-004, AC-004).
-/** The task as clients see it: without the internal idempotency fields. */
+// @MX:REASON: The Idempotency-Key, request fingerprint and busy ranges are internal (SPEC-SRV-001 REQ-004, SPEC-INTG-001 REQ-019).
+/** The task as clients see it: without the internal idempotency fields and busy ranges. */
 export function publicTask(task: CallTask): CallTask {
-  const { idempotencyKey: _key, requestFingerprint: _fingerprint, ...rest } = task;
+  const { idempotencyKey: _key, requestFingerprint: _fingerprint, busyTimes: _busy, ...rest } = task;
   return rest;
 }
 
@@ -212,6 +212,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       "approval_details",
       ...(deps.entitiesEnabled ? ["entities"] : []),
       "failure_code",
+      // SPEC-INTG-001 REQ-021: POST /v1/tasks takes busyTimes.
+      "busy_times",
       ...(deps.placeJudge ? ["place_relevance"] : []),
       ...(deps.schedulerEnabled ? ["scheduled_calls"] : []),
     ],
@@ -231,11 +233,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         .send({ error: "invalid_idempotency_key", message: "Idempotency-Key must be 1-128 visible ASCII characters" });
     }
     const body = CreateTaskBody.parse(request.body);
-    const { autoStart, callAt, ...input } = body;
+    const { autoStart, callAt, busyTimes, ...input } = body;
     // Number normalization, the emergency-number block and the callAt rules live in CallService
     // (SPEC-POLICY-001 REQ-008, SPEC-SCHED-001 REQ-002).
     if (rawKey === undefined) {
-      const task = calls.create(input, { autoStart, callAt });
+      const task = calls.create(input, { autoStart, callAt, busyTimes });
       // SPEC-SCHED-001 spec §4: a schedule is on disk before the app hears about it.
       if (task.status === "scheduled") await calls.flushStore();
       return reply.status(201).send(publicTask(task));
@@ -245,6 +247,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const { task, replayed } = calls.createOnce(input, {
       autoStart,
       callAt,
+      busyTimes,
       idempotency: { key: rawKey, fingerprint: requestFingerprint(body) },
     });
     if (replayed) return reply.status(200).header("idempotent-replayed", "true").send(publicTask(task));

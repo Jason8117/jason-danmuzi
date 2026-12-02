@@ -605,69 +605,67 @@ void main() {
       return a;
     }
 
-    testWidgets('location on top, seven folded rows, nothing asked or stored', (
-      tester,
-    ) async {
-      final handle = tester.ensureSemantics();
-      final a = await openConnections(tester, LocationAccess.granted);
-      final before = storedValue(a.app);
-      expect(find.byKey(const Key('chat-connections-sheet')), findsOneWidget);
-      expect(find.text('켜짐 · 근처 가게 찾기에 써요'), findsOneWidget);
-      final soon = find.byKey(const Key('chat-connections-soon'));
-      expect(tester.getSize(soon).height, greaterThanOrEqualTo(48));
-      expect(find.text('곧 연결할 수 있어요 (7)'), findsOneWidget);
-      expect(find.byKey(const Key('chat-connection-contacts')), findsNothing);
-      expect(
-        tester.getRect(find.byKey(const Key('chat-connection-location'))).top,
-        lessThan(tester.getRect(soon).top),
-      );
-      await tester.tap(soon);
-      await settle(tester);
-      final rows = [
-        'contacts',
-        'calendar',
-        'mail',
-        'maps',
-        'google-calendar',
-        'gmail',
-        'google-maps',
-      ];
-      final tops = [
-        for (final r in rows)
-          tester.getRect(find.byKey(Key('chat-connection-$r'))).top,
-      ];
-      expect([...tops]..sort(), tops);
-      expect(find.bySemanticsLabel('연락처, 준비 중'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('chat-connection-contacts')));
-      await settle(tester);
-      expect(find.text('연결하지 않은 앱의 정보는 읽지 않아요'), findsOneWidget);
-      await tester.tap(soon);
-      await settle(tester);
-      expect(find.byKey(const Key('chat-connection-contacts')), findsNothing);
-      await tester.tapAt(const Offset(10, 10));
-      await settle(tester);
-      expect(a.app.location.accessCalls, 1);
-      expect(a.app.location.requestCalls, 0);
-      expect(storedValue(a.app), before);
-      handle.dispose();
-    });
+    // SPEC-INTG-001 REQ-002 replaced the seven "준비 중" rows with the connections list; the location row still
+    // only reads the state (never asks) and opening the sheet stores nothing in the chat records.
+    testWidgets(
+      'the connections list, location read but never asked, nothing stored',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        final a = await openConnections(tester, LocationAccess.granted);
+        final before = storedValue(a.app);
+        expect(find.byKey(const Key('chat-connections-sheet')), findsOneWidget);
+        expect(find.byKey(const Key('connections-list')), findsOneWidget);
+        expect(find.text('곧 연결할 수 있어요 (7)'), findsNothing);
+        final soon = find.byKey(const Key('connections-soon'));
+        expect(tester.getSize(soon).height, greaterThanOrEqualTo(48));
+        expect(find.text('곧 연결할 수 있어요 (3)'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('connection-location')),
+            matching: find.text('연결됨'),
+          ),
+          findsOneWidget,
+        );
+        final rows = [
+          'deviceContacts',
+          'deviceCalendar',
+          'location',
+          'maps',
+          'deviceMail',
+          'googleCalendar',
+          'googleMaps',
+        ];
+        final tops = [
+          for (final r in rows)
+            tester.getRect(find.byKey(Key('connection-$r'))).top,
+        ];
+        expect([...tops]..sort(), tops);
+        expect(find.text('연결하지 않은 앱의 정보는 읽지 않아요'), findsOneWidget);
+        await tester.tapAt(const Offset(10, 10));
+        await settle(tester);
+        expect(a.app.location.requestCalls, 0);
+        expect(storedValue(a.app), before);
+        handle.dispose();
+      },
+    );
 
-    testWidgets('the five location states', (tester) async {
+    testWidgets('the location states read without asking', (tester) async {
       for (final (access, text) in [
-        (LocationAccess.notDetermined, '근처 가게를 찾을 때 물어봐요'),
-        (LocationAccess.denied, '근처 가게를 찾을 때 물어봐요'),
-        (LocationAccess.deniedForever, '꺼짐'),
-        (LocationAccess.unavailable, '지금은 쓸 수 없어요'),
+        (LocationAccess.notDetermined, '연결 안 됨'),
+        (LocationAccess.denied, '연결 안 됨'),
+        (LocationAccess.deniedForever, '권한 거부'),
+        (LocationAccess.unavailable, '이 기기에서는 쓸 수 없어요'),
       ]) {
         final a = await openConnections(tester, access);
-        expect(find.text(text), findsOneWidget, reason: '$access');
-        if (access == LocationAccess.deniedForever) {
-          await tester.tap(
-            find.byKey(const Key('chat-connection-location-settings')),
-          );
-          await settle(tester);
-          expect(a.app.location.settingsCalls, 1);
-        }
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('connection-location')),
+            matching: find.text(text),
+          ),
+          findsOneWidget,
+          reason: '$access',
+        );
+        expect(a.app.location.requestCalls, 0);
       }
     });
   });

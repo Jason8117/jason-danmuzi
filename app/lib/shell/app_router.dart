@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 
+import '../features/connections/connections_screen.dart';
 import '../features/assistant/assistant_screen.dart';
 import '../features/calls/presentation/call_templates.dart';
 import '../features/calls/presentation/home_screen.dart';
@@ -104,6 +105,11 @@ final routerProvider = Provider<GoRouter>((ref) {
                 path: '/settings',
                 name: RouteNames.settings,
                 builder: (context, state) => const SettingsScreen(),
+              ),
+              GoRoute(
+                path: '/connections',
+                name: RouteNames.connections,
+                builder: (context, state) => const ConnectionsScreen(),
               ),
             ],
           ),

@@ -4,6 +4,7 @@ import { buildAgentInstructions, openingLine } from "../brain/prompts.js";
 import type { CallBrain } from "../brain/types.js";
 import { sanitizeApprovalComment } from "../domain/approvalComment.js";
 import { checkApprovalDetails } from "../domain/approvalDetails.js";
+import { INVALID_BUSY_TIMES_MESSAGE, busyTimesShapeOk, keepBusyTimes, unexpiredBusyTimes } from "../domain/busyTimes.js";
 import { entitySpans } from "../domain/entities.js";
 import {
   answeredHistory,
@@ -337,6 +338,10 @@ export class CallService {
       callbackNumber: this.allowedCallbackNumber(input.callbackNumber),
       ...(conditions.length > 0 && { conditions }),
     };
+    // SPEC-INTG-001 REQ-019: clock-free shape check first; only this one may refuse the busy ranges.
+    if (options.busyTimes && !busyTimesShapeOk(options.busyTimes)) {
+      throw new ServiceError(400, "invalid_busy_times", INVALID_BUSY_TIMES_MESSAGE);
+    }
     // SPEC-SCHED-001 REQ-002/003: after the number check, on the injected clock, still inside the same sync step.
     let callAt: string | undefined;
     if (options.callAt !== undefined) {
@@ -346,6 +351,10 @@ export class CallService {
         throw new ServiceError(429, "too_many_scheduled", TOO_MANY_SCHEDULED_MESSAGE);
       }
     }
+    // SPEC-INTG-001 REQ-019: ranges that ended before the call time or start 15+ days after it are dropped silently.
+    const busyTimes = options.busyTimes
+      ? keepBusyTimes(options.busyTimes, callAt ? new Date(callAt) : this.clock())
+      : [];
     const timestamp = this.clock().toISOString();
     const task: CallTask = {
       ...checked,
@@ -361,7 +370,10 @@ export class CallService {
       ...((options.autoStart === true || callAt) && { autoStart: true }),
       ...(callAt && { callAt }),
       ...(options.idempotency && { idempotencyKey: options.idempotency.key, requestFingerprint: options.idempotency.fingerprint }),
+      ...(busyTimes.length > 0 && { busyTimes }),
     };
+    // REQ-021: the count only, never a time.
+    if (options.busyTimes) this.log.info({ taskId: task.id, busyCount: busyTimes.length }, "Busy times received");
     this.persist(task);
     if (!callAt) void this.plan(task.id, checked);
     return task;
@@ -389,6 +401,8 @@ export class CallService {
     const callAt = validCallAt(rawCallAt, this.clock());
     if (!callAt) throw new ServiceError(400, "invalid_call_at", INVALID_CALL_AT_MESSAGE);
     task.callAt = callAt;
+    // SPEC-INTG-001 REQ-019: the ranges were read for the old time's window.
+    delete task.busyTimes;
     this.persist(task);
     return task;
   }
@@ -972,7 +986,14 @@ export class CallService {
     this.persist(task);
   }
 
+  // @MX:NOTE: [AUTO] SPEC-INTG-001 REQ-019: the one place busy ranges are cleared, so every path (transition, restart
+  // recovery, shutdown) drops them: all of them on a finished task, ended ones (on the injected clock) otherwise.
   private persist(task: CallTask): void {
+    if (task.busyTimes) {
+      const left = isTerminal(task.status) ? [] : unexpiredBusyTimes(task.busyTimes, this.clock());
+      if (left.length > 0) task.busyTimes = left;
+      else delete task.busyTimes;
+    }
     task.version += 1;
     task.updatedAt = now();
     this.store.save(task);

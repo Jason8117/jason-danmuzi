@@ -139,6 +139,19 @@
 | `http/app.ts`·`schemas.ts` 더한 것 | `CreateTaskBody.callAt`·`targetKind`, `RescheduleBody`, `POST /v1/tasks/:id/reschedule`, `AppDeps.schedulerEnabled` → `features`의 `scheduled_calls` | `index.ts` |
 | `config.ts` 더한 것 | `SCHEDULER_ENABLED`(`true`·`false`, 기본 `true`) | `index.ts` |
 
+### SPEC-INTG-001 추가분(서버, 2026-12-03)
+
+업체 통화에 바쁜 시간 전달. 새 패키지는 없다.
+
+| 파일 | 공개 인터페이스 | 사용처 |
+|---|---|---|
+| `domain/busyTimes.ts` | `BusyTime{start,end}`, `MAX_BUSY_TIMES`(30), `MAX_BUSY_RANGE_MS`(24시간), `BUSY_KEEP_HORIZON_MS`(15일), `INVALID_BUSY_TIMES_MESSAGE`, `busyTimesShapeOk(list)`(시계 없음), `keepBusyTimes(list, callTime)`, `unexpiredBusyTimes(list, now)` | `services/callService.ts`, `brain/prompts.ts` |
+| `domain/schedule.ts` 더한 것 | `zonedInstant(raw)`(오프셋 있는 ISO·달력 왕복, 시계 없음, `validCallAt`과 바쁜 구간이 같이 씀) | `domain/busyTimes.ts` |
+| `domain/types.ts` 더한 것 | `CallTask.busyTimes`(내부, 밖으로 나가지 않음) | 전체 |
+| `services/callService.ts` 더한 것 | `create(input, {autoStart, callAt, busyTimes})`(같은 키 찾기 뒤 맨 앞 모양 검사 → 400 `invalid_busy_times`, 걸 시각 기준 `keepBusyTimes`, 로그 `busyCount`), `persist`의 지우기(끝난 상태면 모두, 아니면 끝난 구간), `reschedule`의 지우기 | `http/app.ts` |
+| `brain/prompts.ts` 더한 것 | `unavailableSection`(`# User is unavailable (Asia/Seoul)` 칸, 구간이 없으면 빈 글자) | `buildAgentInstructions` |
+| `http/app.ts`·`schemas.ts` 더한 것 | `CreateTaskBody.busyTimes`(`{start,end}` 40자 이하, 30개 이하), `publicTask`가 `busyTimes`를 뺌, `features`의 `busy_times` | `index.ts` |
+
 ## Flutter 앱 (`app/lib/`)
 
 SPEC-MODULE-001 이후 아래 표에서 "다시 내보내기"로 표시한 파일은 본문이 공용 패키지로 옮겨졌고, 옛 경로에는 `export` 줄만 남아 있다(테스트 import를 고치지 않기 위함). 앱 소스는 배럴 `package:kolbi_core/kolbi_core.dart`·`package:kolbi_ui/kolbi_ui.dart`를 가져오며, 공개 인터페이스는 각 배럴의 `show` 목록과 같다. 패키지 쪽 위치는 아래 「공용 패키지」 절에 있다.
@@ -389,7 +402,7 @@ SPEC-CHAT-005 추가분(대화 화면 디자인):
 | `KolbiLinkedText(text, entities:, onTap:)` | kolbi_ui `widgets/chat_text.dart` | 주어진 구간을 칩 글자로(점선 밑줄, 누를 곳 48, 칩마다 자기 의미 노드) |
 | `KolbiAttachmentView`, `KolbiAttachmentTile`, `KolbiAttachmentStrip`, `KolbiAttachmentBubble`, `kAttachmentNotice` | kolbi_ui `widgets/chat_attachments.dart` | 첨부 타일·미리보기 줄·첨부 말풍선, "AI는 아직 첨부를 읽지 못해요" |
 | `KolbiChatBubble`(묶음 모양·시각·`entities`), `TranscriptView(lineBuilder:)` | kolbi_ui `widgets/chat_bubble.dart`, `transcript_view.dart` | 기존 생성자 그대로 선택 인자만 더함 |
-| `ChatTaskActions`, `chatEntitySourceProvider`, `chatTaskListProvider`, `ChatLocationPort`, `chatLocationPortProvider` | 앱 `shell/chat_cards.dart` | 업무 카드 손잡이, 칩 구간 원천(SPEC-SRV-001부터 서버 구간, 처음엔 빈 목록이었음), 비서가 읽는 업무 목록, 연결 시트의 위치 읽기(묻지 않음) |
+| `ChatTaskActions`, `chatEntitySourceProvider`, `chatTaskListProvider` | 앱 `shell/chat_cards.dart` | 업무 카드 손잡이, 칩 구간 원천(SPEC-SRV-001부터 서버 구간, 처음엔 빈 목록이었음), 비서가 읽는 업무 목록(연결 시트의 위치 읽기 `ChatLocationPort`는 SPEC-INTG-001 sync 감사 1차 뒤 지움) |
 | `AttachmentFileStore`(`MemoryAttachmentFileStore`·`DeviceAttachmentFileStore`), `attachmentFileStoreProvider` | 앱 `core/chat/attachment_files.dart` | 첨부 파일 저장소(기기: 앱 캐시 `chat_attachments/`, 웹·데스크톱·시험: 메모리) |
 | `AttachmentPicker`, `PlatformAttachmentPicker`, `attachmentPickerProvider` | 앱 `features/assistant/attachments/attachment_picker.dart` | 고르기 포트와 `image_picker`·`file_picker` 어댑터 |
 | `showChatEntryMenu`, `showChatPlusSheet`, `showChatMenuSheet`, `showChatTokenSheet`, `showChatConnectionsSheet`, `copyChatText` | 앱 `features/assistant/chat_menus.dart` | 항목 메뉴, [+] 시트, 메뉴 시트, 칩 시트, 연결 시트 |
@@ -435,6 +448,20 @@ SPEC-SCHED-001 추가분(예약 전화와 사람 상대):
 | 예약 모드 확인 카드, `schedule_time_sheet.dart`, 업무 카드의 예약 상태·[시간 바꾸기]·[취소] | 앱 `features/calls/presentation/chat/` | `chat_call_start.dart` 단일 출입구 그대로 |
 | `ScheduledCallAlarms`, `scheduledCallNoticesProvider`, `NotificationScheduler.replaceCallNotices` | 앱 `shell/scheduled_call_alarms.dart`, `shell/task_feed.dart`, `features/routines/alarms/` | 업무 목록이 바뀌면 예약 알림만 바꿈(반복 맞추기와 따로, id 범위로 나눔) |
 
+SPEC-INTG-001 추가분(연결 서비스 1단계):
+
+| 이름 | 위치 | 내용 |
+|---|---|---|
+| `ConnectionId`, `ConnectionGroup`, `ConnectionStatus`, `PermissionView`, `GoogleCheck`, `connectionStateFor`, `googleCalendarStateFor`, `ConnectionInfo`·`connectionInfoOf`, `calendarConsentVersion`(1), `deviceMailNotice`, `lastUsedLabel` | `kolbi_core` `connections/connection.dart` | 연결 상태 표 둘과 연결마다의 설명 문장(읽는 것·쓰는 것·밖으로 보내는 것·보내지 않는 것) |
+| `TimeRange`, `CalendarEventView`, `busyWindow`(14일), `busyMaxRanges`(30), `busyMaxRangeLength`(24시간), `busyRangesFor`, `dedupeEvents`, `overlapping` | `kolbi_core` `connections/busy_times.dart` | 바쁜 구간(시작·끝만, 종일은 서울 날짜, 합치고 나눔), 기기·Google 중복 합치기, 겹침 |
+| `MapApp`(카카오맵·Google 지도·기기 지도), `MapPlatform`, `mapLinkFor`, `webMapLinkFor`, `kakaoPlaceIdFor` | `kolbi_core` `connections/map_links.dart` | 링크만, API 키·위치 없음 |
+| `CalendarEventDraft`, `calendarEventDraftFor(task)`, `calendarDraftTimeLabel`, `calendarDraftNote` | `kolbi_core` `connections/calendar_draft.dart` | 서버 AI `outcome.appointment`로만 일정 초안 |
+| `NewCallRequest.busyTimes` | `kolbi_core` `models/call_models.dart` | 만들기 본문의 `busyTimes`(비면 키 없음) |
+| `CalendarPort`·`DeviceCalendarPort`·`GoogleAuth`·`CalendarFailure`·`forbidRealAdapterInTests` / `DeviceCalendarAdapter` / `GoogleCalendarAdapter`·`PlatformGoogleAuth` / `FakeDeviceCalendar`·`FakeGoogleAuth` | 앱 `features/connections/calendar/` | 포트와 어댑터(각 패키지를 가져오는 유일한 파일), 검토 모드 가짜 |
+| `ConnectionsScreen`, 상세 시트, `calendar_consent_sheet.dart`, `calendar_add_sheet.dart` | 앱 `features/connections/` | 연결 화면·동의·일정 넣기 미리 보기 |
+| `fakeConnectionsEnabledProvider`·`useFakeConnections`, `ConnectionPrefs`, `connectionStatusOf`, `connectedCalendars`, `GatedLocationReader`, `busyTimesFor`·`busyTimesSourceProvider`, `openPlaceInMap`, `connectConnection`·`disconnectConnection`·`checkGoogleOnce`, `openCalendarAddSheet` / `ConnectionsList` / `FakeConnectionsBanner` | 앱 `shell/connections.dart`, `shell/connections_list.dart`, `shell/fake_connections_banner.dart` | 기능끼리 가져오지 않게 셸에 둔 다리 |
+| `createWithOneResend(..., busy:)` | 앱 `features/calls/presentation/chat/chat_call_start.dart` | 대화·계획 카드·업무 화면 만들기가 바쁜 구간을 한 번 계산해 같은 객체로 다시 보냄, 400 `invalid_busy_times`면 구간 없이 새 키로 한 번 |
+
 `kolbi_ui` 추가분(SPEC-CHAT-001): `KolbiChatBubble`(사용자 말은 오른쪽·받아쓴 말은 마이크 아이콘, 비서 말은 왼쪽, 처리 중 줄은 도는 표시), `KolbiChatNote`(가운데 한 줄 요약), `KolbiChatCard`(대화 카드 틀: 머리·상태·본문은 함께 스크롤, 버튼 줄은 늘 보임).
 
 테스트(SPEC-CHAT-001): `kolbi_core` `test/chat_commands_test.dart`(명령 예시 표 68줄, 저장 항목 직렬화, 메모리 저장소), `kolbi_ui` `test/chat_widgets_test.dart`, 앱 `test/chat_test.dart`(대화 배치·갈래·확인 카드·진행 상태 카드·이름 양식·접근성·SCR-A02 삭제·연습 서버 시연 대본), `test/chat_countdown_test.dart`(카운트다운 카드, 출입구, 비서 경로·장소 경로 이식). 앱 `test/autopilot_test.dart`는 SCR-A02 묶음을 지우고 남은 시험만 둠.
@@ -443,4 +470,4 @@ SPEC-SCHED-001 추가분(예약 전화와 사람 상대):
 
 ---
 
-Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-UX-001 (state at c2e732d). Updated by /moai sync on 2026-11-27 for SPEC-MODULE-001 (state at 6cdf8af). Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (state at 5ee6eef). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (chat entries, command table, conversation store port, chat cards, SCR-A02 removed; state at 6edb151). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-004 (chat retention rules, widened ConversationStore, device adapter, change signal, ChatHistory, settings section, delete UI; state at 1d0e01f). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-002 (chat approval rules, shell chat approvals, approval card and call text cards; state at 8026b9e). Updated by /moai sync on 2026-12-01 for SPEC-CHAT-005 (chat layout, entity spans, attachments, chat chrome widgets, shell task actions; state at c56319d). Updated by /moai sync on 2026-12-02 for SPEC-SRV-001 (model layer, idempotency, approval details, entity spans, failure codes, eval; app-side server fields; state at 3d60b6c). Updated by /moai sync on 2026-12-02 for SPEC-SCHED-001 (domain/schedule.ts, scheduler.ts, contactQueries, person prompt; seoul_time, contact_match, call notices, contacts adapter; state at d069bc2).
+Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-UX-001 (state at c2e732d). Updated by /moai sync on 2026-11-27 for SPEC-MODULE-001 (state at 6cdf8af). Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (state at 5ee6eef). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (chat entries, command table, conversation store port, chat cards, SCR-A02 removed; state at 6edb151). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-004 (chat retention rules, widened ConversationStore, device adapter, change signal, ChatHistory, settings section, delete UI; state at 1d0e01f). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-002 (chat approval rules, shell chat approvals, approval card and call text cards; state at 8026b9e). Updated by /moai sync on 2026-12-01 for SPEC-CHAT-005 (chat layout, entity spans, attachments, chat chrome widgets, shell task actions; state at c56319d). Updated by /moai sync on 2026-12-02 for SPEC-SRV-001 (model layer, idempotency, approval details, entity spans, failure codes, eval; app-side server fields; state at 3d60b6c). Updated by /moai sync on 2026-12-02 for SPEC-SCHED-001 (domain/schedule.ts, scheduler.ts, contactQueries, person prompt; seoul_time, contact_match, call notices, contacts adapter; state at d069bc2). Updated by /moai sync on 2026-12-03 for SPEC-INTG-001 (domain/busyTimes.ts, unavailableSection; kolbi_core connections, calendar ports and adapters, connections shell bridge; state at 70cee21).
