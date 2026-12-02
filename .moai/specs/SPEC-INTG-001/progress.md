@@ -240,3 +240,80 @@ deviations: 23   # §E.2 "계획과 다른 점"
 blockers: none
 evidence: .moai/state/verify/SPEC-INTG-001/{red,final}/ (로컬)
 ```
+
+## §E.4 Sync-phase Audit-Ready Signal
+
+```yaml
+sync_complete_at: 2026-12-03
+sync_commit_sha: pending-backfill   # sync 커밋은 자기 SHA를 적을 수 없음. 뒤 커밋에서 채움
+sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
+sync_audit: pending
+spec_version: 0.1.4
+run_start_sha: d1c2344   # 코드 기준선(main, SCHED-001 completed 병합). 계획 커밋은 ea62973까지
+run_commit_sha: 70cee21   # run 증거 기록. 이 sync 커밋 직전 HEAD
+milestone_commits: [ffa24d5 (소유자 결정), 38e6aec (M1), 2c29ca7 (M2), d7d3d89 (M3), a19f363 (M4), ea20903 (M5), 799abfb (M6), 0f77566 (AC-009 시험 행 둘), 70cee21 (run 증거)]
+route: B   # 작업 폴더 /Users/jason/Documents/Jason-Danmuzi/wt-intg-001의 feat/SPEC-INTG-001, PR은 아직(병합은 소유자)
+pushed_state: not-pushed
+measured_by: "run 단계 기록에서 옮김. manager-docs는 시험을 다시 돌리지 않았고 .moai/state/verify/SPEC-INTG-001/final/(head.txt = 0f77566)의 출력 끝줄, git diff, grep만 직접 읽음. 0f77566 뒤 커밋 70cee21은 progress.md만 바꿈. sync는 문서만 바꿈"
+server_tests_at_sync: "npx vitest run -> Test Files 42 passed (42), Tests 801 passed (801), exit 0, 두 번(final/server-test-1.txt, server-test-2.txt, 기준 761)"
+server_typecheck_at_sync: "tsc --noEmit -> exit 0 (final/server-tsc.txt)"
+server_eval_offline_at_sync: "npm run eval -- --offline -> exit 0 (final/server-eval.txt). intake 17/19(SRV-001부터 recorded/synthetic에 일부러 넣은 callAt 오탐 1·놓침 1), intake: contactQueries first: 4/4"
+app_tests_at_sync: "flutter test -> 00:33 +587: All tests passed!, exit 0 (final/app-test.txt, 기준 +519는 새 의존을 pubspec에 넣은 뒤 잼)"
+app_analyze_at_sync: "루트 flutter analyze -> 1 issue found, exit 1 (기준선 info app/test/support/fakes.dart:67:5 use_null_aware_elements 그대로, 새 문제 0; final/root-analyze.txt)"
+kolbi_core_tests_at_sync: "dart test -> 00:00 +409: All tests passed!, exit 0 (final/core-test.txt, 기준 +355). dart analyze -> No issues found!, exit 0 (final/core-analyze.txt)"
+kolbi_ui_tests_at_sync: "flutter test -> 00:01 +95: All tests passed!, exit 0 (final/ui-test.txt, 기준 +95). kolbi_ui 변경 없음"
+acceptance_distinct_ac_ids: 25   # AC-001~AC-025, REQ/AC 25/25
+ac_result: "25 / 25 PASS (§E.2 AC 결과표). AC-006·008·012·014 일부 행은 코드·단위 시험으로만, AC-009는 기기 확인 전, AC-022는 지도 열기 모드 차이(계획과 다른 점 10)"
+coverage: "재지 않음. 서버에 coverage 패키지가 없고 Dart 쪽도 없음(SRV-001·SCHED-001과 같음). 새 소스마다 전용 시험 파일이 있음(§E.2 AC 표)"
+frontmatter_status_transitions:
+  spec.md: in-progress -> implemented   # version 0.1.3 -> 0.1.4, updated 2026-12-03, HISTORY 0.1.4 행
+spec_body_annotation:   # sync 커밋은 본문 요구사항·인수 기준을 바꾸지 않음
+  spec.md: "HISTORY 0.1.4 행만(sync 기록, AC 결과, 측정, 의존, 커밋, 계획과 다른 점 23개 요약, 웹 검토, 알려진 한계)"
+  acceptance.md: "끝에 sync 주석 8줄(AC 결과, 부분 확인, AC-015 primary, AC-022 지도 모드, AC-019 수동 짝, 계획과 다른 점, 웹 검토로 본 AC, 알려진 한계)"
+changelog_entry_position: not-applicable   # 저장소에 CHANGELOG.md 없음. 사용자에게 보이는 변화는 README「연결 앱과 캘린더」에 적음
+mx_scan: skipped   # 문서만 바꾼 sync. run이 단 @MX 표지(connection.dart connectionStateFor의 @MX:ANCHOR, shell/connections.dart fakeConnectionsEnabledProvider·busyTimesFor의 @MX:ANCHOR, busyTimes.ts·callService.ts persist·prompts.ts unavailableSection의 @MX:NOTE 등)는 그대로
+divergence:
+  changed_files: "git diff --name-status d1c2344..70cee21 (.moai 제외) -> 68개(추가 29, 고침 39), 5978 더함·300 뺌. 영역별: server/src 15, packages/kolbi_core 11, packages/kolbi_ui 0, app/lib 24, app/test 13, app/ios 1, app/android 1, app/pubspec.yaml 1, pubspec.lock 1, docs 1(12 §1 표·§2.12·§2.17·개정 이력, 계획 커밋 2848a1b·42fc2d6에서 바뀜). .moai 포함 75개, 7228 더함·303 뺌"
+  protected_paths: "final/deps.txt(git diff d1c2344 -- app/pubspec.yaml pubspec.lock server/package.json server/package-lock.json packages/*/pubspec.yaml) -> app/pubspec.yaml에 device_calendar_plus: 0.12.0·google_sign_in: 7.2.0 두 줄, 루트 pubspec.lock에 새 항목 10개(device_calendar_plus·_android·_ios·_platform_interface, google_identity_services_web, google_sign_in·_android·_ios·_platform_interface·_web), 기존 항목의 판 변경 0. server/package.json·package-lock.json·packages/*/pubspec.yaml 변경 0"
+  new_dependency_note: "두 패키지 판은 M3 첫 확인(plan §A.3, research.md R9·R9.1)에서 정하고 작업 트리에서만 flutter pub get. device_calendar_plus는 Android minSdk 24·compileSdk 35, iOS 13 이상 요구(앱은 minSdk 24·compileSdk 36, iOS 15.0)"
+  plan_deviations: 23   # 전문은 §E.2 "계획과 다른 점" 1~23
+  test_notes:
+    - "M1·M2·M4·M5 대부분·M6 RED는 §E.2 'RED 증거'. M3 어댑터·셸 코드는 시험보다 먼저 씀(관문 하나만 줄을 지워 RED 확인), M5 대화 후보 지도 시험과 0f77566의 AC-009 행 둘은 코드 뒤라 처음부터 통과"
+    - "실제 어댑터(DeviceCalendarAdapter, PlatformGoogleAuth) 생성자는 FLUTTER_TEST 환경에서 StateError를 던짐(forbidRealAdapterInTests). 그래서 연결 목록을 여는 기존 시험(chat_design_test, shell_test)에 connectionFakes()를 더함"
+owner_decisions:
+  - "OD-1~OD-11: 2026-12-02 소유자 결정, 모두 권장값 (A)(spec HISTORY 0.1.3)"
+  - "plan-audit: 1회차 FAIL 0.84 -> 0.1.1, 2회차 PASS 0.89(조건 반영) -> 0.1.2"
+  - "웹 검토(2026-12-03): 소유자 \"이어서 진행\", 고칠 것 없음"
+  - "서버 다루기: run·sync는 server/.env를 읽지 않음. sync는 서버를 띄우거나 멈추지 않음. 검토용 연습 서버(8797)와 웹 앱(8790)은 오케스트레이터가 다룸. 소유자 개발 서버 8787은 건드리지 않음"
+owner_screen_review:   # 2026-12-03, AI 키 없는 연습 서버 + --dart-define=KOLBI_FAKE_CONNECTIONS=true 디버그 웹 빌드, Chrome. 화면 내용은 오케스트레이터가 확인해 전함
+  - note: "모든 화면 위에 '검토용 가짜 연결' 띠"
+    decision: "확인(REQ-024, AC-024)"
+  - note: "내 정보 -> 연결 앱 · 스킬 목록에 기기(연락처·캘린더·위치·지도·메일)와 Google(구글 캘린더·구글 지도). 웹에서는 연락처·위치·메일이 '휴대폰 앱에서만 쓸 수 있어요'"
+    decision: "확인(REQ-002·022, AC-002·AC-022)"
+  - note: "구글 캘린더(가짜) 상세 -> 동의 시트(읽는 것·쓰는 것·밖으로 보내는 것·보내지 않는 것) -> 연결됨, 쓸 캘린더 '검토용 캘린더', 바쁜 시간 스위치, [연결 끊기]"
+    decision: "확인(REQ-003·004·013, AC-003·AC-004·AC-013)"
+  - note: "가짜 모드에서 업체 통화를 걸었을 때 저장 파일에 busyTimes 없음, 서버 로그에 busyCount 0건"
+    decision: "확인(REQ-024 가짜 모드는 바쁜 구간을 만들지 않음, M2 서버 경로)"
+  - note: "장소 후보 카드의 지도 아이콘 -> 새 탭에서 카카오맵 검색 링크(연습 장소라 카카오 장소 ID 없음)"
+    decision: "확인(REQ-011, AC-011). 새 탭은 계획과 다른 점 10(externalApplication)"
+  - note: "[캘린더에 추가]는 연습 서버에 AI 요약(appointment)이 없어 화면에서 확인하지 못함. 업무 갱신이 실시간 스트림이라 SCHED-001 때 쓴 탭 안 대체도 쓸 수 없었음"
+    decision: "위젯 시험으로만 확인(AC-016·AC-017·AC-025). 소유자 확인 항목으로 넘김"
+known_limits:
+  - "실기기 캘린더 권한 창·읽기·넣기(iOS·Android), 종일 일정의 기기 DateTime 표현(AC-009·AC-016 수동)"
+  - "실제 Google 로그인·권한·disconnect() 효과, 오프라인 Android getCredential 결과"
+  - "기기 지도 링크 두 꼴(maps.apple.com, geo:)이 열리는지(research R5 미확인)"
+  - "테스트 상태 OAuth의 갱신 토큰 만료(Google 동의 화면이 테스트 상태면 갱신 토큰이 짧게 끝날 수 있음, 확인 전)"
+  - "소유자 준비: Google Cloud OAuth 클라이언트 ID(iOS·웹), --dart-define=KOLBI_GOOGLE_IOS_CLIENT_ID·KOLBI_GOOGLE_SERVER_CLIENT_ID, iOS Info.plist URL 스킴(되돌린 클라이언트 ID). 값이 없으면 구글 캘린더 줄은 '이 빌드에는 Google 연결 설정이 없어요'"
+  - "병합 뒤 소유자 서버(8787)에 새 서버·새 앱을 붙이고 캘린더를 연결하면 실제 업체 통화 지시문에 '# User is unavailable (Asia/Seoul)' 칸이 들어감(바쁜 시간 스위치로 끔)"
+  - "서버 변경이 main에 병합되면 소유자 tsx watch가 다시 시작됨"
+  - "calendar.events.owned로는 calendarList를 부를 수 없어 Google은 primary 캘린더 하나만 읽고 넣음"
+  - "커버리지 수치 없음"
+debt_carried:
+  - "웹 앱으로 [캘린더에 추가] 미리 보기·겹침을 화면으로 본 적 없음(AI 요약 appointment가 있는 서버 필요)"
+handoff:
+  - "SPEC-INTG-002: Gmail 읽기·Outlook 메일·캘린더를 같은 연결 화면(ConnectionsList)·CalendarPort 위에. ConnectionId의 gmail·outlookMail·outlookCalendar는 지금 '준비 중'"
+  - "SPEC-CHAT-003: 결과 뒤 후속 행동(캘린더에 넣기, 지도 열기)을 대화 안에서. openCalendarAddSheet·openPlaceInMap(셸)을 씀"
+  - "소유자: 실기기 캘린더·Google 확인, OAuth 클라이언트 준비, 병합 때 바쁜 시간 기본값(켜짐) 확인"
+owner_checks_pending: ["실기기 캘린더 권한·읽기·넣기", "실제 Google 로그인·권한·해제", "기기 지도 링크", "테스트 상태 OAuth 갱신 토큰 만료", "OAuth 클라이언트 ID·dart-define·iOS URL 스킴 준비", "병합 뒤 업체 통화 지시문의 바쁜 시간 칸", "서버 병합 때 tsx watch 재시작"]
+docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,dependencies,data-flow,entry-points}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", "docs/product/10_PRODUCT_PLAN.md", "docs/product/11_ARCHITECTURE.md", "docs/product/12_IMPLEMENTATION_PLAN.md", "README.md"]
+```

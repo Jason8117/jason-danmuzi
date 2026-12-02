@@ -181,3 +181,14 @@
 - Given `outcome.summary`에 "12월 9일 오후 4시로 바꿨어요"가 있고 `outcome.appointment`는 12월 5일 14:00인 업무,
 - When 미리 보기를 열면,
 - Then 시각은 12월 5일 오후 2:00(서버 AI 값)이다. `app/lib`·`packages/kolbi_core/lib`의 새 파일에 날짜·시각 낱말을 찾는 정규식(`시`, `오후`, `월`, `일`을 문장에서 찾는 패턴)이 없다(grep: `RegExp(` 를 새 파일에서 찾아 지도 인코딩 외에는 없음).
+
+sync 주석(2026-12-03, 본문 기준은 바꾸지 않음):
+
+- AC-001~AC-025 25/25 PASS. 시험 이름 대응 표와 명령 출력은 `progress.md` §E.2(출력 전문 `.moai/state/verify/SPEC-INTG-001/final/`, RED 원문 `red/`).
+- 부분 확인: AC-006의 지도 열기 `lastUsedAt`은 코드(`openPlaceInMap`)로만, AC-008의 위치 `off`는 관문 단위 시험으로만(실제 검색 요청 본문을 보는 위젯 시험 없음), AC-012의 고른 뒤 링크 꼴은 `kolbi_core` `map_links_test`와 코드로만, AC-014의 앱 로그에 토큰이 없음은 grep으로만 확인했다. AC-009는 위젯·구조 시험으로만 통과했고 iOS·Android 기기 확인은 하지 못했다.
+- AC-015: run 첫 확인에서 `calendarList`를 `calendar.events.owned`로 부를 수 없음이 드러나, "목록 호출이 403이면 primary" 행은 "목록을 부르지 않고 `primary` 하나를 돌려줌"으로 확인했다(범위는 넓히지 않음).
+- AC-022: 지도는 `LaunchMode.platformDefault`가 아니라 기존 `UrlOpener`(url_launcher를 가져오는 유일한 파일)의 `externalApplication`으로 열린다. 웹에서는 새 탭이다. 판정의 나머지(웹 문구, [연결] 없음)는 그대로 통과.
+- AC-019 수동 짝: 연습 서버(8899, 스크래치 `DATA_FILE`)에서 앞으로의 구간과 끝난 구간 → 201·앞으로의 구간만 저장, 오프셋 없는 구간 → 400 `invalid_busy_times`, 끝·취소·재시작(`failed interrupted`) 뒤 `busyTimes` 없음, 로그는 `busyCount`만(`final/practice-server-check.txt`).
+- 계획과 다르게 한 점 23개는 `progress.md` §E.2 "계획과 다른 점"에 있다. 판정 기준을 바꾼 것은 없다.
+- 오케스트레이터 확인과 소유자 웹 검토(2026-12-03, AI 키 없는 연습 서버 + `--dart-define=KOLBI_FAKE_CONNECTIONS=true` 디버그 웹 빌드, Chrome): 화면으로 본 AC는 AC-024(모든 화면 위 "검토용 가짜 연결" 띠, 가짜 모드에서 업체 통화를 걸어도 저장 파일에 `busyTimes` 없음·서버 로그 `busyCount` 0건), AC-002(내 정보 → 연결 앱 · 스킬의 기기·Google 묶음), AC-022(웹에서 연락처·위치·메일 "휴대폰 앱에서만 쓸 수 있어요"), AC-003·AC-013(구글 캘린더(가짜) 동의 시트의 읽는 것·쓰는 것·밖으로 보내는 것·보내지 않는 것 → 연결됨), AC-009·AC-018의 상세 설정(쓸 캘린더 "검토용 캘린더", 바쁜 시간 스위치), AC-004([연결 끊기]), AC-011(장소 후보 카드 지도 아이콘 → 새 탭의 카카오맵 검색 링크, 연습 장소라 장소 ID 없음). AC-016·AC-017([캘린더에 추가] 미리 보기·겹침)은 연습 서버에 AI 요약 `appointment`가 없고 업무 갱신이 실시간 스트림이라 탭 안 대체도 쓸 수 없어 화면으로 보지 못했고 위젯 시험으로만 확인했다. 소유자는 "이어서 진행"으로 답했고 고칠 것을 요청하지 않았다.
+- 알려진 한계(병합 뒤 소유자 확인): 실기기 캘린더 권한·읽기·넣기(AC-009·AC-016), 실제 Google 로그인·권한·해제(AC-013·AC-004), 기기 지도 링크 두 꼴, 테스트 상태 OAuth 갱신 토큰 만료, 소유자 준비(OAuth 클라이언트 ID, `KOLBI_GOOGLE_IOS_CLIENT_ID`·`KOLBI_GOOGLE_SERVER_CLIENT_ID`, iOS URL 스킴), 병합 뒤 캘린더를 연결하면 실제 업체 통화 지시문에 바쁜 시간 칸이 들어감(AC-020), Gmail·Outlook은 SPEC-INTG-002.
