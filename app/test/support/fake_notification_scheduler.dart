@@ -44,15 +44,28 @@ class FakeNotificationScheduler implements NotificationScheduler {
     return permission();
   }
 
+  /// Every `replaceCallNotices` argument, in order (SPEC-SCHED-001).
+  final replaceCallNoticesCalls = <List<AlarmRequest>>[];
+
+  bool _isCallNotice(AlarmRequest r) => r.id >= callNoticeFirstId;
+
+  @override
+  Future<void> replaceCallNotices(List<AlarmRequest> requests) async {
+    replaceCallNoticesCalls.add(requests);
+    pending = [...pending.where((r) => !_isCallNotice(r)), ...requests];
+  }
+
   @override
   Future<void> replaceAll(List<AlarmRequest> requests) async {
     replaceAllCalls.add(requests);
     final gate = hold;
+    // Like the platform adapter, only the routine range is replaced (SPEC-SCHED-001 REQ-019).
+    final notices = pending.where(_isCallNotice).toList();
     if (gate == null) {
-      pending = requests;
+      pending = [...requests, ...notices];
       return;
     }
-    pending = const [];
+    pending = notices;
     for (final request in requests) {
       await gate.future;
       pending = [...pending.where((p) => p.id != request.id), request];

@@ -61,6 +61,17 @@ final routineLiveStatusProvider = Provider<LiveStatus>(
 /// How long a reminder that launched the app waits for the routine list (design.md D9.5).
 const reminderListWait = Duration(seconds: 2);
 
+/// SPEC-SCHED-001 REQ-019: a scheduled-call notice carries `{"taskId": …}`.
+String? _taskIdOf(String payload) {
+  try {
+    final json = jsonDecode(payload);
+    final id = json is Map ? json['taskId'] : null;
+    return id is String && id.isNotEmpty ? id : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 String? _routineIdOf(String payload) {
   try {
     final json = jsonDecode(payload);
@@ -79,6 +90,11 @@ Future<void> handleReminderTap(
   ProviderContainer container,
   String payload,
 ) async {
+  // SPEC-SCHED-001 REQ-019: a call notice only informs; tapping it opens the assistant conversation.
+  if (_taskIdOf(payload) != null) {
+    openAssistant(container.read(routerProvider));
+    return;
+  }
   final id = _routineIdOf(payload);
   if (id == null) return;
   final router = container.read(routerProvider);

@@ -4,6 +4,7 @@ import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/clock.dart';
 import '../../../shell/navigation.dart';
 import '../application/calls_controller.dart';
 import 'trust_notice.dart';
@@ -199,7 +200,7 @@ class _CallDetailScreenState extends ConsumerState<CallDetailScreen> {
               key: const Key('detail-scheduled'),
               task.callAt == null
                   ? '예약됨'
-                  : '예약됨 · ${scheduledLabel(task.callAt!, now: DateTime.now())}에 걸 예정',
+                  : '예약됨 · ${scheduledLabel(task.callAt!, now: ref.read(clockProvider)())}에 걸 예정',
             ),
           ),
           const SizedBox(height: AppSpace.md),

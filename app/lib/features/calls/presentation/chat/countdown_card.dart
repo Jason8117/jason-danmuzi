@@ -176,6 +176,7 @@ class _ChatCountdownCardState extends ConsumerState<ChatCountdownCard>
         _draft,
         requesterName: settings.requesterName,
         callbackNumber: settings.callbackNumber,
+        targetKind: widget.prompt.start.targetKind,
       ),
       callbacks: widget.callbacks,
     );
@@ -205,8 +206,12 @@ class _ChatCountdownCardState extends ConsumerState<ChatCountdownCard>
               start: placeStart,
               autoPick: false,
             )
-          : (id, at) =>
-                ConfirmPrompt(id: id, createdAt: at, draft: start.draft),
+          : (id, at) => ConfirmPrompt(
+              id: id,
+              createdAt: at,
+              draft: start.draft,
+              targetKind: start.targetKind,
+            ),
     );
   }
 

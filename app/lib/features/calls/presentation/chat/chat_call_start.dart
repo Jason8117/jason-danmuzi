@@ -16,6 +16,11 @@ const maybeCalledLine = '전화가 걸렸을 수도 있어요. 업무 탭에서 
 /// SPEC-SRV-001 REQ-005: the server already took this start with another body under the same key.
 const idempotencyReusedLine = '같은 시작 요청이 이미 처리됐어요. 업무 탭에서 확인해 주세요';
 
+/// SPEC-SCHED-001 REQ-015 (3)(4): the schedule answers.
+const scheduleNotAcceptedLine = '이 서버가 예약을 받지 못해 취소했어요';
+const invalidCallAtLine = '예약 시각은 지금부터 30일 안에서 골라 주세요';
+const tooManyScheduledLine = '예약은 20개까지 할 수 있어요';
+
 // @MX:WARN: [AUTO] Sends the same request object a second time after a network error.
 // @MX:REASON: Safe only because the server replays the same Idempotency-Key (SPEC-SRV-001 REQ-004/005); a server
 // without the `idempotency` feature never gets a key and never gets a resend.
@@ -59,12 +64,22 @@ Future<void> startCallFromChat(
   // Read before the await: the card may be gone when the answer arrives.
   final calls = ref.read(callsControllerProvider.notifier);
   if (!callbacks.beginStart()) return;
+  final built = request(settings);
   try {
     final created = await createWithOneResend(
       calls,
-      request(settings),
+      built,
       currentServerInfo(ref),
     );
+    // REQ-015 (3): a server that dropped callAt made an ordinary task; it never had autoStart, so it waits
+    // for approval. Cancel it once and say so.
+    if (built.callAt != null && created.status != TaskStatus.scheduled) {
+      try {
+        await calls.cancel(created.id);
+      } catch (_) {}
+      callbacks.finishStart(const ChatStartFailed(scheduleNotAcceptedLine));
+      return;
+    }
     HapticFeedback.lightImpact();
     callbacks.finishStart(
       ChatStarted(taskId: created.id, targetName: created.targetName),
@@ -76,6 +91,14 @@ Future<void> startCallFromChat(
       try {
         await calls.refresh();
       } catch (_) {}
+      return;
+    }
+    if (error.code == 'invalid_call_at') {
+      callbacks.finishStart(const ChatStartFailed(invalidCallAtLine));
+      return;
+    }
+    if (error.code == 'too_many_scheduled') {
+      callbacks.finishStart(const ChatStartFailed(tooManyScheduledLine));
       return;
     }
     if (error.code == 'idempotency_key_reused') {

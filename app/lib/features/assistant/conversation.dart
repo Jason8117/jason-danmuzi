@@ -302,6 +302,7 @@ class ConversationController extends Notifier<ConversationState> {
                 id: _newId(),
                 createdAt: _now,
                 draft: start.draft,
+                targetKind: start.targetKind,
               ),
               keepPending: false,
               sending: false,

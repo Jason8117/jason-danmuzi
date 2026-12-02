@@ -164,10 +164,18 @@ class _ChatPlacesCardState extends ConsumerState<ChatPlacesCard>
                 draft: draft,
                 origin: AutoDialOrigin.place,
                 placeAddress: place.address,
+                targetKind: start.targetKind,
               ),
               placeStart: start,
             )
-          : (id, at) => ConfirmPrompt(id: id, createdAt: at, draft: draft),
+          : (id, at) => ConfirmPrompt(
+              id: id,
+              createdAt: at,
+              draft: draft,
+              targetKind: start.targetKind,
+              scheduleMode: start.scheduleMode,
+              callAt: start.callAt,
+            ),
     );
   }
 

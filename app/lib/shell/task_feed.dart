@@ -19,6 +19,24 @@ final taskGroupsProvider = Provider<TaskGroups>((ref) {
   return groupTasks(tasks, now: ref.watch(clockProvider)());
 });
 
+/// SPEC-SCHED-001 REQ-019: the scheduled tasks as the call-notice plan needs them, earliest first.
+final scheduledCallNoticesProvider = Provider<List<ScheduledCallNotice>>((ref) {
+  final tasks =
+      ref.watch(callsControllerProvider).value?.values ?? const <CallTask>[];
+  return [
+    for (final t in tasks)
+      if (t.status == TaskStatus.scheduled && t.callAt != null)
+        ScheduledCallNotice(
+          taskId: t.id,
+          targetName: t.targetName,
+          callAt: t.callAt!,
+        ),
+  ]..sort((a, b) {
+    final at = a.callAt.compareTo(b.callAt);
+    return at != 0 ? at : a.taskId.compareTo(b.taskId);
+  });
+});
+
 /// The history tab's days.
 final historyDaysProvider = Provider<List<HistoryDay>>((ref) {
   final tasks =

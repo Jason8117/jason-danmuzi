@@ -313,6 +313,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     entitiesFor: ref.read(chatEntitySourceProvider),
     isChatApproval: (taskId) => queue.any((i) => i.taskId == taskId),
     onHungUp: _chat.hungUp,
+    say: _chat.say,
   );
 
   /// The head approval when the user starts a sentence (typing or listening), once per sentence.
@@ -682,6 +683,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
           start: AutoDialStart(
             draft: result.draft,
             origin: AutoDialOrigin.intake,
+            targetKind: result.targetKind,
           ),
         ),
       );
@@ -700,7 +702,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       );
     } else {
       chat.show(
-        (id, at) => ConfirmPrompt(id: id, createdAt: at, draft: result.draft),
+        (id, at) => ConfirmPrompt(
+          id: id,
+          createdAt: at,
+          draft: result.draft,
+          targetKind: result.targetKind,
+        ),
       );
     }
   }
@@ -724,7 +731,53 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         result.targetKind == TargetKind.person &&
         draft.phoneNumber == null;
     final chat = _chat;
+    // SPEC-SCHED-001 REQ-014/023: a server that lists scheduled_calls gets the schedule card; the time is the
+    // server's callAt only (no text rule here).
+    var info = currentServerInfo(ref);
+    if (result.scheduled && info == null) {
+      info = await serverInfoWithin(ref, const Duration(seconds: 2));
+      if (!mounted) return true;
+    }
+    final scheduleAware = info?.has('scheduled_calls') ?? false;
+    if (result.scheduled && scheduleAware) {
+      final callAt = result.callAt;
+      final now = ref.read(clockProvider)();
+      chat.say(
+        callAt == null
+            ? '언제 걸지 골라 주세요'
+            : '${scheduledLabel(callAt, now: now)}에 걸게요. 확인하고 예약해 주세요',
+      );
+      if (draft.phoneNumber == null && !person) {
+        if (placeSearchStartFor(text, result) case final start?) {
+          chat.show(
+            (id, at) => PlacesPrompt(
+              id: id,
+              createdAt: at,
+              start: start.forSchedule(callAt),
+              autoPick: false,
+            ),
+          );
+          return true;
+        }
+      }
+      if (person) {
+        await _personNumber(result, scheduleMode: true, callAt: callAt);
+        return true;
+      }
+      chat.show(
+        (id, at) => ConfirmPrompt(
+          id: id,
+          createdAt: at,
+          draft: draft,
+          scheduleMode: true,
+          callAt: callAt,
+          targetKind: result.targetKind,
+        ),
+      );
+      return true;
+    }
     if (result.scheduled) {
+      // SPEC-SRV-001 REQ-012: an older server cannot schedule.
       chat.say('정한 시각에 거는 전화는 아직 못 해요. 지금 걸려면 확인하고 시작해 주세요');
       if (draft.phoneNumber == null && !person) {
         if (placeSearchStartFor(text, result) case final start?) {
@@ -744,7 +797,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         return true;
       }
       chat.show(
-        (id, at) => ConfirmPrompt(id: id, createdAt: at, draft: draft),
+        (id, at) => ConfirmPrompt(
+          id: id,
+          createdAt: at,
+          draft: draft,
+          targetKind: result.targetKind,
+        ),
       );
       return true;
     }

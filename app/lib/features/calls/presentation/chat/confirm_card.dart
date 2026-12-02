@@ -5,10 +5,12 @@ import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/clock.dart';
 import '../../../../core/config/app_settings.dart';
 import '../../../../shell/chat_cards.dart';
 import '../../../../shell/navigation.dart';
 import 'chat_call_start.dart';
+import 'schedule_time_sheet.dart';
 
 /// Server limit on `goal`, like the plan card (SPEC-INTAKE-001 REQ-021).
 const _maxGoalLength = 1000;
@@ -57,6 +59,46 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
 
   /// The error shown under the number; cleared when the number is edited.
   String? _phoneError;
+
+  /// SPEC-SCHED-001 REQ-014: the time from the server's `callAt`, or the one the user picked. Never from text.
+  late DateTime? _callAt = widget.prompt.callAt;
+
+  bool get _scheduleMode => widget.prompt.scheduleMode;
+
+  DateTime get _now => ref.read(clockProvider)();
+
+  bool _canSchedule(AppSettings settings) =>
+      _canStart(settings) &&
+      _callAt != null &&
+      scheduleRangeOf(_callAt!, now: _now) == ScheduleRange.ok;
+
+  Future<void> _pickTime() async {
+    final picked = await showScheduleTimeSheet(
+      context,
+      now: _now,
+      initial: _callAt,
+      applyLabel: '이 시각으로',
+    );
+    if (picked != null && mounted) setState(() => _callAt = picked);
+  }
+
+  /// [예약하기]: the same gate, with `callAt` and without `autoStart` (REQ-015 (2)).
+  void _schedule() {
+    final callAt = _callAt;
+    if (callAt == null) return;
+    startCallFromChat(
+      context,
+      ref,
+      request: (settings) => newCallRequestFor(
+        _currentDraft(),
+        requesterName: settings.requesterName,
+        callbackNumber: settings.callbackNumber,
+        targetKind: widget.prompt.targetKind,
+        callAt: callAt,
+      ),
+      callbacks: widget.callbacks,
+    );
+  }
 
   bool get _askNumber => _draft.phoneNumber == null;
 
@@ -130,6 +172,8 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
         _currentDraft(),
         requesterName: settings.requesterName,
         callbackNumber: settings.callbackNumber,
+        // SPEC-SCHED-001 REQ-015 (1): business/person instructions also for calls placed now.
+        targetKind: widget.prompt.targetKind,
       ),
       callbacks: widget.callbacks,
     );
@@ -172,7 +216,11 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
           next: (id, at) => CountdownPrompt(
             id: id,
             createdAt: at,
-            start: AutoDialStart(draft: draft, origin: AutoDialOrigin.intake),
+            start: AutoDialStart(
+              draft: draft,
+              origin: AutoDialOrigin.intake,
+              targetKind: widget.prompt.targetKind,
+            ),
           ),
         );
       default:
@@ -356,6 +404,7 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
               ],
             ),
           ),
+          if (_scheduleMode) ..._scheduleRows(theme, busy),
           if (_draft.source == IntakeSource.heuristic)
             Padding(
               padding: const EdgeInsets.only(top: AppSpace.sm),
@@ -369,16 +418,30 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
         ],
       ),
       actions: [
-        FilledButton(
-          key: const Key('chat-confirm-start'),
-          onPressed: busy || !_canStart(settings) ? null : _start,
-          child: const Text('이대로 시작'),
-        ),
-        OutlinedButton(
-          key: const Key('chat-confirm-detail'),
-          onPressed: busy ? null : _detail,
-          child: const Text('자세히 보기'),
-        ),
+        if (_scheduleMode) ...[
+          FilledButton(
+            key: const Key('chat-confirm-schedule'),
+            onPressed: busy || !_canSchedule(settings) ? null : _schedule,
+            child: const Text('예약하기'),
+          ),
+          OutlinedButton(
+            key: const Key('chat-confirm-start'),
+            onPressed: busy || !_canStart(settings) ? null : _start,
+            child: const Text('지금 걸기'),
+          ),
+        ] else
+          FilledButton(
+            key: const Key('chat-confirm-start'),
+            onPressed: busy || !_canStart(settings) ? null : _start,
+            child: const Text('이대로 시작'),
+          ),
+        // The plan card has no call time, so a schedule stays in the chat card.
+        if (!_scheduleMode)
+          OutlinedButton(
+            key: const Key('chat-confirm-detail'),
+            onPressed: busy ? null : _detail,
+            child: const Text('자세히 보기'),
+          ),
         TextButton(
           key: const Key('chat-confirm-cancel'),
           onPressed: busy ? null : widget.callbacks.cancelled,
@@ -386,6 +449,34 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
         ),
       ],
     );
+  }
+}
+
+extension on _ChatConfirmCardState {
+  /// The time row (long label), the quiet-hours line (REQ-018) and the range line (REQ-014).
+  List<Widget> _scheduleRows(ThemeData theme, bool busy) {
+    final at = _callAt;
+    final range = at == null ? null : scheduleRangeOf(at, now: _now);
+    final quiet = at == null ? null : quietHourOf(at);
+    final small = theme.textTheme.bodySmall;
+    return [
+      _Row(
+        label: '걸 시각',
+        onTap: busy ? null : _pickTime,
+        child: Text(
+          key: const Key('plan-call-at'),
+          at == null ? '시각을 골라 주세요' : scheduledLongLabel(at, now: _now),
+        ),
+      ),
+      if (quiet != null)
+        Text(quiet.line, key: const Key('chat-quiet-hours'), style: small),
+      if (range?.line case final line?)
+        Text(
+          line,
+          key: const Key('chat-call-at-range'),
+          style: small?.copyWith(color: theme.colorScheme.error),
+        ),
+    ];
   }
 }
 

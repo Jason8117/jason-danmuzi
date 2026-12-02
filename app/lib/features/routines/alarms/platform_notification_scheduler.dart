@@ -121,10 +121,23 @@ class PlatformNotificationScheduler implements NotificationScheduler {
   // also remove delivered notifications on Android and iOS).
   // @MX:REASON: design.md D5: a start reconcile must not wipe a 21:00 reminder the user has not tapped yet.
   @override
-  Future<void> replaceAll(List<AlarmRequest> requests) async {
+  Future<void> replaceAll(List<AlarmRequest> requests) =>
+      _replaceRange(requests, (id) => id < callNoticeFirstId);
+
+  @override
+  Future<void> replaceCallNotices(List<AlarmRequest> requests) =>
+      _replaceRange(requests, (id) => id >= callNoticeFirstId);
+
+  // SPEC-SCHED-001 REQ-019: routines and scheduled-call notices each replace only their own id range.
+  Future<void> _replaceRange(
+    List<AlarmRequest> requests,
+    bool Function(int id) mine,
+  ) async {
     if (!await _init()) return;
     try {
-      await _plugin.cancelAllPendingNotifications();
+      for (final pending in await _plugin.pendingNotificationRequests()) {
+        if (mine(pending.id)) await _plugin.cancel(id: pending.id);
+      }
       final now = DateTime.now().toUtc();
       for (final request in requests) {
         final (first, match) = _trigger(request.repeat, now);

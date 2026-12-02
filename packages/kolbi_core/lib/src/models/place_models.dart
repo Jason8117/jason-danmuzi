@@ -131,6 +131,8 @@ class PlaceSearchStart {
     this.keywordFrom = PlaceKeywordFrom.sentence,
     this.targetKind = TargetKind.unknown,
     this.scheduled = false,
+    this.scheduleMode = false,
+    this.callAt,
   });
 
   final PlanDraft draft;
@@ -150,4 +152,21 @@ class PlaceSearchStart {
 
   /// The call-time signal (REQ-012): no auto pick, and choosing a place opens the confirm card.
   final bool scheduled;
+
+  /// SPEC-SCHED-001 REQ-014: the confirm card the chosen place opens is in schedule mode, with [callAt].
+  final bool scheduleMode;
+  final DateTime? callAt;
+
+  /// The same start in schedule mode (the server lists `scheduled_calls`).
+  PlaceSearchStart forSchedule(DateTime? at) => PlaceSearchStart(
+    draft: draft,
+    requestText: requestText,
+    keyword: keyword,
+    nearby: nearby,
+    keywordFrom: keywordFrom,
+    targetKind: targetKind,
+    scheduled: true,
+    scheduleMode: true,
+    callAt: at,
+  );
 }

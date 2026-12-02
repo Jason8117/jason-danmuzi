@@ -14,6 +14,8 @@ import '../../shell/task_feed.dart';
 (StatusCategory, String) historyChipOf(CallTask task) => switch (task.status) {
   TaskStatus.failed => (StatusCategory.failed, '실패'),
   TaskStatus.canceled => (StatusCategory.waiting, '취소됨'),
+  // SPEC-SCHED-001 design.md §6.5: never listed here (not finished), named for a complete switch.
+  TaskStatus.scheduled => (StatusCategory.waiting, '예약됨'),
   _ => switch (task.outcome?.result) {
     OutcomeResult.success => (StatusCategory.done, '완료'),
     OutcomeResult.partial => (StatusCategory.waiting, '일부 달성'),

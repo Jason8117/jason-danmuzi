@@ -217,7 +217,11 @@ class ChatTaskActions {
     required this.entitiesFor,
     required this.isChatApproval,
     this.onHungUp,
+    this.say,
   });
+
+  /// SPEC-SCHED-001 REQ-016: one assistant line (the schedule card's cancel and reschedule answers).
+  final void Function(String text)? say;
 
   /// [다시 걸기]: a confirm card for [draft] (never a countdown, never a request by itself).
   final void Function(PlanDraft draft) redial;
