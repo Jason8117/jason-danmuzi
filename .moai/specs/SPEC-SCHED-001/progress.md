@@ -230,8 +230,8 @@ pushed: false
 ```yaml
 sync_complete_at: 2026-12-02
 sync_commit_sha: 17e7c16
-sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
-sync_audit: "audit-1 FAIL 0.836, M1·S1·S2·N1-N3·N5 fixed, re-audit pending"   # 아래 'sync 감사 1차 후속'
+sync_status: completed   # sync 감사 2차 PASS 0.887 뒤(spec 0.1.5)
+sync_audit: "audit-2 PASS 0.887 → completed"   # audit-1 FAIL 0.836 → M1·S1·S2·N1-N3·N5 고침(4c7ffc0) → audit-2 PASS 0.887, S-A·S-B·N-2 고침(4398888)   # 아래 'sync 감사 1차 후속'
 spec_version: 0.1.4
 run_start_sha: 44f4e64   # 코드 기준선(main, SRV-001 completed 병합). 계획 커밋은 df29c17까지
 run_commit_sha: d069bc2   # 예약 모드 머리말·명령 안내 수정. 이 sync 커밋 직전 HEAD
@@ -323,8 +323,27 @@ docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/pro
 - **N3**: `startedAt`도 주입 시계(`this.clock()`)를 쓴다. 하루 한도와 같은 시계다.
 - **N5**: 실행기가 건 업무는 계획 단계가 끝나면(성공이든 실패든) `finally`에서 자리(`starting`)를 비운다. 규칙 계획이 예외를 던지면 `schedule_blocked`로 끝낸다(시험 있음).
 - **N4**: 감사 기록대로 고치지 않고 남겼다. 고른 연락처 한 사람의 표시 이름이 비서 줄로 대화 기록에 남는다.
-- **남은 위험**: 앱 시작 때 반복 맞추기가 예약 전화 알림 맞추기보다 먼저 돌면, 이전 실행의 예약 전화 알림이 지워졌다가 업무 목록을 읽은 뒤 다시 걸린다. 오프라인이면 다시 걸릴 때까지 빈다. 예약 전화 알림 id는 계획 차례대로 매기므로, 이미 뜬 예약 알림과 같은 id를 다시 쓰면 그 알림이 지워질 수 있다(정보 알림만 해당).
+- **남은 위험(1차 후속 때 적은 것, 2차 후속에서 고침)**: (a) 업무 목록을 읽기 전·읽기 실패 때 예약 알림 맞추기가 빈 목록으로 기기의 예약 알림을 지울 수 있었다. 반복 맞추기가 먼저 돌 때도 이전 실행의 예약 알림이 지워졌다. 2차 후속(S-A)에서 목록을 모르는 동안은 맞추지 않게 했다. 반복 맞추기가 먼저 돌아 예약 알림이 지워지는 경우는 목록을 읽은 뒤 다시 걸린다(오프라인이면 그때까지 빔). (b) 계획 차례로 정하던 예약 알림 id는 2차 후속(S-B)에서 업무 id로 정하는 고정 id로 바꿨다.
 - **확인**(`audit1-fix/`):
   - 서버 시험 3번 모두 `Tests 761 passed (761)`, exit 0. `tsc --noEmit` exit 0.
   - 앱 +517, kolbi_core +353·`dart analyze` 문제 없음, kolbi_ui +95.
   - 루트 `flutter analyze`는 기준선 info 1건 그대로.
+
+### sync 감사 2차 후속 (2026-12-02, 커밋 `4398888`, 감사 PASS 0.887)
+
+감사 보고서는 기본 체크아웃의 `.moai/reports/sync-audit/SPEC-SCHED-001-audit-2.md`이고, 탐침 결과는 `audit2/probe-notice-id-reuse.txt`다. 고칠 때마다 시험을 먼저 썼다. RED 기록은 `red/audit2-core-ids.txt`·`red/audit2-app.txt`(`callNoticeIdFor`가 없어 로드 실패)다.
+
+- **S-A**: `scheduledCallNoticesProvider`가 업무 목록에 값이 없으면(읽는 중, 또는 앞선 목록 없이 실패) `null`을 내고, `ScheduledCallAlarms`는 그때 맞추지 않는다. 그래서 앱 시작이나 오프라인 때 예약 알림을 빈 목록으로 지우지 않는다. 시험은 읽는 중·실패 때 기존 알림이 그대로이고, 값이 오면 맞추는 것을 본다.
+- **S-B**: `callNoticeIdFor(taskId)`를 더했다.
+  - 업무 id에서 정해지는 고정 id다(31배 누적, 범위 안 나머지, 2^53 아래 정수 계산이라 웹에서도 같은 값).
+  - 범위는 10000~1009999다. 한 계획 안에서 겹치면 다음 빈 id로 옮긴다.
+  - 반복 알림 id는 1~56이라 겹치지 않는다(`alarm_plan.dart` 머리 주석에 범위를 적음).
+  - N-1: 회귀 시험은 이제 실제 `callNoticePlanFor` 결과를 쓴다(`sublist` 없음). a의 알림이 뜬 뒤 b만 남은 계획으로 바꿔도 a의 떠 있는 알림은 지워지지 않는다.
+- **N-2**: [취소] 결과가 `completed`·`failed`면 "이미 통화가 끝났어요"라고 말한다.
+- **N-3**: 감사의 판단대로 그대로 두었다(해가 없음).
+- **확인**(`audit2-fix/`):
+  - 서버 `Tests 761 passed (761)`, `tsc` exit 0.
+  - 앱 +519, kolbi_core +355·`dart analyze` 문제 없음, kolbi_ui +95.
+  - 루트 `flutter analyze`는 기준선 info 1건 그대로.
+- **상태**: implemented → completed(spec 0.1.5).
+
