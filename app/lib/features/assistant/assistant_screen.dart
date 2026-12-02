@@ -996,10 +996,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       case ChatPlusAction.file:
         await _pick(_picker.pickFiles);
       case ChatPlusAction.connections:
-        await showChatConnectionsSheet(
-          context,
-          ref.read(chatLocationPortProvider),
-        );
+        await showChatConnectionsSheet(context);
       case null:
         break;
     }

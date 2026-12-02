@@ -1,6 +1,11 @@
 // SPEC-INTG-001: scripted calendars and Google sign-in; nothing touches a real calendar, Google or a plugin (D-6).
+import 'package:callmate/features/assistant/contacts/contacts_port.dart';
 import 'package:callmate/features/connections/calendar/calendar_port.dart';
+import 'package:callmate/shell/connections.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:kolbi_core/kolbi_core.dart';
+
+import 'fake_contacts.dart';
 
 /// A calendar port with counters. [failWith] makes every read/insert throw; [readDelay] slows reads.
 class ScriptedCalendar implements DeviceCalendarPort {
@@ -113,3 +118,18 @@ class ScriptedGoogleAuth implements GoogleAuth {
     if (disconnectThrows) throw StateError('revoke failed');
   }
 }
+
+/// Fakes for every connection adapter, for app-level tests that open the connections list without caring
+/// about it (the list reads each permission state).
+List<Override> connectionFakes({
+  ContactsPort? contacts,
+  DeviceCalendarPort? device,
+  GoogleAuth? auth,
+  CalendarPort? google,
+}) => [
+  contactsPortProvider.overrideWithValue(contacts ?? FakeContacts()),
+  deviceCalendarPortProvider.overrideWithValue(device ?? ScriptedCalendar()),
+  googleAuthProvider.overrideWithValue(auth ?? ScriptedGoogleAuth()),
+  googleCalendarPortProvider.overrideWithValue(google ?? ScriptedCalendar()),
+  fakeConnectionsEnabledProvider.overrideWithValue(false),
+];

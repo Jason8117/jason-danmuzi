@@ -2,7 +2,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:kolbi_core/kolbi_core.dart' show ChatEntity, ChatEntityKind;
 import 'package:kolbi_ui/kolbi_ui.dart';
 
-import '../../shell/chat_cards.dart' show ChatLocationPort, ChatLocationState;
+import '../../shell/connections_list.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -205,146 +205,29 @@ Future<ChatTokenAction?> showChatTokenSheet(
   ),
 );
 
-/// design.md §12: a row of the connections sheet that is not ready yet.
-typedef _Soon = ({String key, String name, IconData icon});
-
-const _device = <_Soon>[
-  (key: 'contacts', name: '연락처', icon: Icons.person_outline),
-  (key: 'calendar', name: '캘린더', icon: Icons.calendar_today_outlined),
-  (key: 'mail', name: '메일', icon: Icons.mail_outline),
-  (key: 'maps', name: '지도', icon: Icons.map_outlined),
-];
-
-const _google = <_Soon>[
-  (key: 'google-calendar', name: '구글 캘린더', icon: Icons.event_outlined),
-  (key: 'gmail', name: 'Gmail', icon: Icons.alternate_email),
-  (key: 'google-maps', name: '구글 지도', icon: Icons.place_outlined),
-];
-
-/// SPEC-CHAT-005 REQ-025: the connections sheet. Location is the one real row (read once, never asked);
-/// the seven others are folded under "곧 연결할 수 있어요 (7)" and do nothing. Nothing is stored or sent.
-Future<void> showChatConnectionsSheet(
-  BuildContext context,
-  ChatLocationPort location,
-) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  builder: (context) => _ConnectionsSheet(location: location),
-);
-
-class _ConnectionsSheet extends StatefulWidget {
-  const _ConnectionsSheet({required this.location});
-
-  final ChatLocationPort location;
-
-  @override
-  State<_ConnectionsSheet> createState() => _ConnectionsSheetState();
-}
-
-class _ConnectionsSheetState extends State<_ConnectionsSheet> {
-  late final Future<ChatLocationState> _state = widget.location.state();
-  bool _open = false;
-
-  Widget _soon(BuildContext context, _Soon row) => Semantics(
-    label: '${row.name}, 준비 중',
-    excludeSemantics: true,
-    child: ListTile(
-      key: Key('chat-connection-${row.key}'),
-      enabled: false,
-      leading: Icon(row.icon),
-      title: Text(row.name),
-      trailing: const Text('준비 중'),
-    ),
-  );
-
-  Widget _group(BuildContext context, String label) => Padding(
-    padding: const EdgeInsets.fromLTRB(
-      AppSpace.lg,
-      AppSpace.sm,
-      AppSpace.lg,
-      AppSpace.xs,
-    ),
-    child: Text(
-      label,
-      style: Theme.of(context).textTheme.labelLarge
-          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SafeArea(
-      child: SingleChildScrollView(
-        child: Column(
-          key: const Key('chat-connections-sheet'),
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(AppSpace.lg),
-              child: Text('앱·서비스 연결', style: theme.textTheme.titleMedium),
-            ),
-            FutureBuilder<ChatLocationState>(
-              future: _state,
-              builder: (context, snapshot) {
-                final state = snapshot.data;
-                return ListTile(
-                  key: const Key('chat-connection-location'),
-                  leading: const Icon(Icons.location_on_outlined),
-                  title: const Text('위치'),
-                  subtitle: switch (state) {
-                    null => const Align(
-                      alignment: Alignment.centerLeft,
-                      child: SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    ),
-                    ChatLocationState.on => const Text('켜짐 · 근처 가게 찾기에 써요'),
-                    ChatLocationState.ask => const Text('근처 가게를 찾을 때 물어봐요'),
-                    ChatLocationState.off => const Text('꺼짐'),
-                    ChatLocationState.unavailable => const Text('지금은 쓸 수 없어요'),
-                  },
-                  trailing: state == ChatLocationState.off
-                      ? TextButton(
-                          key: const Key('chat-connection-location-settings'),
-                          onPressed: widget.location.openSettings,
-                          child: const Text('설정 열기'),
-                        )
-                      : null,
-                );
-              },
-            ),
-            // Read like an expansion tile: the screen reader hears whether it is open.
-            Semantics(
-              expanded: _open,
-              child: ListTile(
-                key: const Key('chat-connections-soon'),
-                title: const Text('곧 연결할 수 있어요 (7)'),
-                trailing: Icon(_open ? Icons.expand_less : Icons.expand_more),
-                onTap: () => setState(() => _open = !_open),
-              ),
-            ),
-            if (_open) ...[
-              _group(context, '기기'),
-              for (final row in _device) _soon(context, row),
-              _group(context, 'Google'),
-              for (final row in _google) _soon(context, row),
-            ],
-            Padding(
-              padding: const EdgeInsets.all(AppSpace.lg),
-              child: Text(
-                '연결하지 않은 앱의 정보는 읽지 않아요',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+/// SPEC-CHAT-005 REQ-025 → SPEC-INTG-001 REQ-002: the connections sheet now shows the shell's connections list
+/// (the same one as "내 정보 → 연결 앱 · 스킬"). Opening it asks nothing: the location row only reads the state.
+Future<void> showChatConnectionsSheet(BuildContext context) =>
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            key: const Key('chat-connections-sheet'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(AppSpace.lg),
+                child: Text(
+                  '앱·서비스 연결',
+                  style: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
-            ),
-          ],
+              const ConnectionsList(),
+            ],
+          ),
         ),
       ),
     );
-  }
-}

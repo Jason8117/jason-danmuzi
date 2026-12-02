@@ -11,6 +11,9 @@ abstract final class RouteNames {
   static const history = 'history';
   static const me = 'me';
   static const settings = 'settings';
+
+  /// SPEC-INTG-001 REQ-002: the connections screen under "내 정보".
+  static const connections = 'connections';
   static const assistant = 'assistant';
 
   // SPEC-ASSIST-001 REQ-009: screens opened from the assistant are its child routes (research R1-G3).

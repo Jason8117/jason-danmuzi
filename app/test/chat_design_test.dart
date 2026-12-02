@@ -26,6 +26,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'chat_attachment_test.dart' show FakeAttachmentPicker, picked;
+import 'support/fake_connections.dart';
 import 'support/fake_location_reader.dart';
 import 'support/fake_speech_recognizer.dart';
 import 'support/shell_support.dart';
@@ -145,6 +146,7 @@ Future<DesignApp> pumpDesign(
         clockProvider.overrideWithValue(clock ?? () => shellNow),
         speechRecognizerProvider.overrideWithValue(FakeSpeechRecognizer()),
         conversationStoreProvider.overrideWithValue(memory),
+        ...connectionFakes(),
         ...overrides,
       ],
       child: const CallMateApp(),
@@ -1125,7 +1127,7 @@ void main() {
         await guidelines(tester, 'plus $size');
         await tester.tap(find.byKey(const Key('chat-attach-connections')));
         await settle(tester);
-        await tester.tap(find.byKey(const Key('chat-connections-soon')));
+        await tester.tap(find.byKey(const Key('connections-soon')));
         await settle(tester);
         expect(tester.takeException(), isNull);
         await guidelines(tester, 'connections $size');

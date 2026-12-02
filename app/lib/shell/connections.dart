@@ -2,18 +2,22 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/clock.dart';
 import '../core/config/app_settings.dart';
+import '../features/assistant/contacts/contacts_consent_sheet.dart';
 import '../features/assistant/contacts/contacts_port.dart';
+import '../features/connections/calendar_consent_sheet.dart';
 import '../features/connections/calendar/calendar_port.dart';
 import '../features/connections/calendar/device_calendar_adapter.dart';
 import '../features/connections/calendar/fake_calendar.dart';
 import '../features/connections/calendar/google_calendar_adapter.dart';
 import '../features/places/location/location_reader.dart';
+import '../features/places/location_consent_sheet.dart';
 import 'place_search.dart' show locationReaderProvider;
 import 'routine_feed.dart' show urlOpenerProvider;
 
@@ -237,9 +241,13 @@ PermissionView _locationView(LocationAccess a) => switch (a) {
   LocationAccess.unavailable => PermissionView.unsupported,
 };
 
+/// A missing plugin or a platform error reads as unsupported; programming errors (an [Error], such as a real
+/// adapter created in a test) are not hidden.
 Future<PermissionView> _safe(Future<PermissionView> Function() read) async {
   try {
     return await read();
+  } on Error {
+    rethrow;
   } catch (_) {
     return PermissionView.unsupported;
   }
@@ -490,4 +498,158 @@ Future<Uri> openPlaceInMap(
     await prefs.markUsed(ConnectionId.maps, ref.read(clockProvider)());
   }
   return link;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Connect and disconnect (REQ-003, REQ-004, REQ-007, REQ-008, REQ-013)
+
+const googleRefusedLine = '권한을 주지 않아 연결하지 않았어요';
+const googleFailedLine = 'Google 연결을 마치지 못했어요';
+const permissionInSettingsLine = '휴대폰 설정에서 허용해 주세요';
+const googleRevokeHintLine = 'Google 계정 설정에서도 콜비 권한을 지울 수 있어요';
+
+Future<bool> _showLocationConsent(BuildContext context) async {
+  final allowed = await showModalBottomSheet<bool>(
+    context: context,
+    showDragHandle: true,
+    builder: (context) => SafeArea(
+      child: LocationConsentSheet(
+        onContinue: () => Navigator.of(context).pop(true),
+      ),
+    ),
+  );
+  return allowed ?? false;
+}
+
+/// The consent sheet when the stored sentence version is not the current one (REQ-003).
+Future<bool> _consented(
+  BuildContext context,
+  ConnectionPrefs prefs,
+  ConnectionId id,
+) async {
+  if (prefs.consentVersion(id) == calendarConsentVersion) return true;
+  final info = connectionInfoOf(id);
+  final Future<bool> sheet = switch (id) {
+    ConnectionId.deviceContacts => showContactsConsentSheet(context),
+    ConnectionId.location => _showLocationConsent(context),
+    _ => showCalendarConsentSheet(context, info),
+  };
+  final allowed = await sheet;
+  if (allowed) await prefs.setConsent(id, calendarConsentVersion);
+  return allowed;
+}
+
+PermissionView _fromContacts(ContactsPermission p) => _contactsView(p);
+
+// @MX:NOTE: [AUTO] REQ-003: the app's consent sheet always comes before the OS dialog or the Google screen; the
+// permission is asked only after [연결하기]. Returns a sentence to show, or null when it simply connected.
+/// [연결] on a connection's detail.
+Future<String?> connectConnection(
+  BuildContext context,
+  WidgetRef ref,
+  ConnectionId id,
+) async {
+  final prefs = ref.read(connectionPrefsProvider);
+  if (!await _consented(context, prefs, id)) return null;
+  try {
+    if (id == ConnectionId.googleCalendar) {
+      final auth = ref.read(googleAuthProvider);
+      try {
+        await auth.authenticate();
+      } catch (_) {
+        await prefs.setGoogleLinked(false);
+        return googleFailedLine;
+      }
+      if (!await auth.authorize(const [googleCalendarScope])) {
+        await prefs.setGoogleLinked(false);
+        return googleRefusedLine;
+      }
+      await prefs.setGoogleLinked(true);
+      await prefs.setGoogleCheck(GoogleCheck.ok);
+      return null;
+    }
+    final PermissionView view;
+    switch (id) {
+      case ConnectionId.deviceContacts:
+        final port = ref.read(contactsPortProvider);
+        view = _fromContacts(await port.request());
+      case ConnectionId.deviceCalendar:
+        final port = ref.read(deviceCalendarPortProvider);
+        view = await port.request();
+      case ConnectionId.location:
+        final reader = ref.read(locationReaderProvider);
+        view = _locationView(await reader.request());
+      default:
+        return null;
+    }
+    if (view == PermissionView.granted) {
+      await prefs.setEnabled(id, true);
+      return null;
+    }
+    return view == PermissionView.permanentlyDenied
+        ? permissionInSettingsLine
+        : null;
+  } finally {
+    ref.invalidate(connectionsProvider);
+  }
+}
+
+/// [연결 끊기] after the confirmation (REQ-004, OD-9). Device connections only switch off (the OS permission
+/// stays, [설정 열기] is shown); Google tries to revoke and forgets the link whatever happens. Consent is kept.
+/// Returns a hint to show, or null.
+Future<String?> disconnectConnection(WidgetRef ref, ConnectionId id) async {
+  final prefs = ref.read(connectionPrefsProvider);
+  String? hint;
+  if (id == ConnectionId.googleCalendar) {
+    try {
+      await ref.read(googleAuthProvider).disconnect();
+    } catch (_) {
+      hint = googleRevokeHintLine;
+    }
+    await prefs.setGoogleLinked(false);
+    await prefs.setGoogleCheck(GoogleCheck.none);
+  } else {
+    await prefs.setEnabled(id, false);
+  }
+  ref.invalidate(connectionsProvider);
+  return hint;
+}
+
+/// [설정 열기] for a device connection.
+Future<void> openConnectionSettings(WidgetRef ref, ConnectionId id) async {
+  try {
+    switch (id) {
+      case ConnectionId.deviceContacts:
+        await ref.read(contactsPortProvider).openSettings();
+      case ConnectionId.deviceCalendar:
+        await ref.read(deviceCalendarPortProvider).openSettings();
+      case ConnectionId.location:
+        await ref.read(locationReaderProvider).openSettings();
+      default:
+        break;
+    }
+  } catch (_) {}
+}
+
+/// REQ-014: the Google detail checks once when it opens (the list never does).
+Future<void> checkGoogleOnce(WidgetRef ref) async {
+  final prefs = ref.read(connectionPrefsProvider);
+  if (!prefs.googleLinked) return;
+  final port = ref.read(googleCalendarPortProvider);
+  if (port is GoogleCalendarAdapter) await port.check();
+  ref.invalidate(connectionsProvider);
+}
+
+/// The calendars an event can go to: the device ones, then Google's primary (REQ-009, REQ-015).
+Future<List<({String target, String name})>> calendarTargets(
+  WidgetRef ref,
+) async {
+  final calendars = await ref.read(connectedCalendarsProvider.future);
+  return [
+    for (final c in calendars)
+      for (final w in await c.port.calendars().catchError(
+        (Object _) => const <WritableCalendar>[],
+      ))
+        (target: '${c.source}:${w.id}', name: w.name),
+  ];
 }
