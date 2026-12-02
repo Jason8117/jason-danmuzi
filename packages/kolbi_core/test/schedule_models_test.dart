@@ -202,14 +202,14 @@ void main() {
     ScheduledCallNotice n(String id, String name, DateTime at) =>
         ScheduledCallNotice(taskId: id, targetName: name, callAt: at);
 
-    test('one-time notices from id 10000 at callAt, earliest eight, taskId payload', () {
+    test('one-time notices with stable ids at callAt, earliest eight, taskId payload', () {
       final notices = [
         for (var i = 11; i >= 0; i--)
           n('t$i', '사람$i', now.add(Duration(hours: i + 1))),
       ];
       final plan = callNoticePlanFor(notices, now: now);
       expect(plan, hasLength(8));
-      expect(plan.first.id, 10000);
+      expect(plan.first.id, callNoticeIdFor('t0'));
       expect(plan.first.taskId, 't0');
       expect(plan.first.routineId, isNull);
       expect(
@@ -220,7 +220,7 @@ void main() {
       expect(jsonDecode(plan.first.payload), {'taskId': 't0'});
       expect(
         [for (final r in plan) r.id],
-        [for (var i = 0; i < 8; i++) 10000 + i],
+        [for (var i = 0; i < 8; i++) callNoticeIdFor('t$i')],
       );
     });
 
@@ -261,6 +261,33 @@ void main() {
         chatCommandFor('네', prompt),
         isA<ChatAsk>().having((a) => a.text, 'text', "시작하려면 [이대로 시작]을 누르거나 '걸어'라고 말해 주세요"),
       );
+    });
+  });
+
+  group('stable call-notice ids (sync audit 2 S-B)', () {
+    test('a task keeps its id whatever the plan order; ids stay in their own range', () {
+      final at = DateTime.utc(2026, 12, 2, 15);
+      ScheduledCallNotice n(String id, int h) =>
+          ScheduledCallNotice(taskId: id, targetName: id, callAt: at.add(Duration(hours: h)));
+      final both = callNoticePlanFor([n('a', 1), n('b', 2)], now: now);
+      final onlyB = callNoticePlanFor([n('b', 2)], now: now);
+      expect(onlyB.single.id, both.last.id);
+      expect(both.first.id, isNot(both.last.id));
+      for (final id in [for (var i = 0; i < 500; i++) callNoticeIdFor('task-$i')]) {
+        expect(id, greaterThanOrEqualTo(callNoticeFirstId));
+        expect(id, lessThan(callNoticeLastId));
+      }
+      // Routine ids are 1..maxAlarmRequests, far below the call-notice range.
+      expect(maxAlarmRequests, lessThan(callNoticeFirstId));
+    });
+
+    test('a hash collision inside one plan moves to the next free id', () {
+      final at = DateTime.utc(2026, 12, 2, 15);
+      final plan = callNoticePlanFor([
+        for (var i = 0; i < 8; i++)
+          ScheduledCallNotice(taskId: 'x$i', targetName: 'x', callAt: at.add(Duration(minutes: i))),
+      ], now: now, idFor: (_) => callNoticeFirstId + 5);
+      expect({for (final r in plan) r.id}, hasLength(8));
     });
   });
 }

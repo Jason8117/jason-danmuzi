@@ -228,6 +228,8 @@ export 'src/routines/alarm_plan.dart'
         maxAlarmRequests,
         alarmPlanFor,
         callNoticeFirstId,
+        callNoticeLastId,
+        callNoticeIdFor,
         maxCallNotices,
         ScheduledCallNotice,
         callNoticeBody,

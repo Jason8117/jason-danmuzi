@@ -37,14 +37,16 @@ class _ScheduledCallAlarmsState extends ConsumerState<ScheduledCallAlarms> {
   @override
   void initState() {
     super.initState();
-    ref.listenManual<List<ScheduledCallNotice>>(
+    ref.listenManual<List<ScheduledCallNotice>?>(
       scheduledCallNoticesProvider,
       (_, next) => _sync(next),
       fireImmediately: true,
     );
   }
 
-  void _sync(List<ScheduledCallNotice> notices) {
+  void _sync(List<ScheduledCallNotice>? notices) {
+    // Sync audit 2 S-A: an unknown list (loading, or offline at start) never replaces the device's notices.
+    if (notices == null) return;
     final key = _keyOf(notices);
     if (key == _applied) return;
     final scheduler = ref.read(notificationSchedulerProvider);

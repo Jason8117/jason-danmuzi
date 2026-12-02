@@ -72,7 +72,7 @@ void main() {
       backend.log.where((l) => l == 'cancel(1)' || l == 'cancel(2)'),
       isEmpty,
     );
-    expect(backend.pending.keys.toSet(), {1, 2, 10000});
+    expect(backend.pending.keys.toSet(), {1, 2, callNoticeIdFor('a')});
   });
 
   test('replacing routines keeps the last notice plan; replacing notices never touches routines', () async {
@@ -80,7 +80,7 @@ void main() {
     final ranges = AlarmRanges(backend);
     await ranges.replaceNotices(notices(['a', 'b']));
     await ranges.replaceRoutines([routine(1)]);
-    expect(backend.pending.keys.toSet(), {1, 10000, 10001});
+    expect(backend.pending.keys.toSet(), {1, callNoticeIdFor('a'), callNoticeIdFor('b')});
     await ranges.replaceNotices(const []);
     expect(backend.pending.keys.toSet(), {1});
     await ranges.replaceRoutines(const []);
@@ -95,20 +95,21 @@ void main() {
       await backend.schedule(routine(3));
       final ranges = AlarmRanges(backend);
       await ranges.replaceNotices(notices(['a']));
-      expect(backend.pending.keys.toSet(), {3, 10000});
+      expect(backend.pending.keys.toSet(), {3, callNoticeIdFor('a')});
       expect(backend.log, isNot(contains('cancelAllPending')));
     },
   );
 
-  test(
-    'a shown one-time notice is never canceled (it is no longer pending)',
-    () async {
-      final backend = FakeAlarmBackend();
-      final ranges = AlarmRanges(backend);
-      await ranges.replaceNotices(notices(['a', 'b']));
-      backend.fire(10000);
-      await ranges.replaceNotices(notices(['a', 'b']).sublist(1));
-      expect(backend.log, isNot(contains('cancel(10000)')));
-    },
-  );
+  test('a shown one-time notice is never canceled, even when another task is planned next (audit 2 S-B, N-1)', () async {
+    final backend = FakeAlarmBackend();
+    final ranges = AlarmRanges(backend);
+    await ranges.replaceNotices(notices(['a', 'b']));
+    final shownId = callNoticeIdFor('a');
+    backend.fire(shownId); // a's call time came; its notice is shown
+    // The real plan after a's schedule is gone: only b, with b's own id.
+    await ranges.replaceNotices(notices(['b']));
+    expect(backend.delivered, contains(shownId));
+    expect(backend.log, isNot(contains('cancel($shownId)')));
+    expect(backend.pending.keys.toSet(), {callNoticeIdFor('b')});
+  });
 }

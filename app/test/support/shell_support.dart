@@ -1,4 +1,5 @@
 // Shared set-up for the SPEC-SHELL-001 tests: the "섞음" task set, a list-counting fake, the fixed clock.
+import 'dart:async';
 import 'dart:ui' show Tristate;
 
 import 'package:callmate/app.dart';
@@ -134,9 +135,13 @@ class CountingCallsRepository extends FakeCallsRepository {
   int listCalls = 0;
   int _opened = 0;
 
+  /// When set, `list` waits for it (the list is still loading, SPEC-SCHED-001 sync audit 2 S-A).
+  Completer<void>? listGate;
+
   @override
-  Future<List<CallTask>> list() {
+  Future<List<CallTask>> list() async {
     listCalls++;
+    await listGate?.future;
     return super.list();
   }
 

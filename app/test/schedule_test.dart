@@ -577,6 +577,20 @@ void main() {
       expect(said(tester, '예약을 취소했어요. 전화는 걸지 않아요'), 0);
     });
 
+    testWidgets('[취소] after the call already ended says it ended (audit 2 N-2)', (tester) async {
+      await pumpCard(
+        tester,
+        setup: (r) => r.cancelAnswer = (id) => CallTask.fromJson({
+          ...scheduledJson(id, callAt: at, status: 'completed', version: 9),
+          'startedAt': shellNow.toIso8601String(),
+        }),
+      );
+      await tapAndSettle(tester, find.byKey(const Key('chat-task-cancel-schedule')));
+      await tapAndSettle(tester, find.byKey(const Key('chat-task-cancel-confirm')));
+      expect(said(tester, '이미 통화가 끝났어요'), 1);
+      expect(said(tester, '이미 전화를 걸기 시작해서 통화를 끊었어요'), 0);
+    });
+
     testWidgets('[시간 바꾸기] → +1시간 → [바꾸기] reschedules to 11:00', (tester) async {
       final app = await pumpCard(
         tester,
@@ -808,11 +822,11 @@ void main() {
     }
 
     testWidgets(
-      'one notice per schedule from id 10000; cancel and move resync; routines untouched',
+      'one notice per schedule with its stable id; cancel and move resync; routines untouched',
       (tester) async {
         final (repo, scheduler) = await pumpNotices(tester);
         final first = scheduler.replaceCallNoticesCalls.last;
-        expect([for (final r in first) r.id], [10000, 10001]);
+        expect([for (final r in first) r.id], [callNoticeIdFor('a'), callNoticeIdFor('b')]);
         expect(first.first.taskId, 'a');
         expect(first.first.routineId, isNull);
         expect(first.first.text.title, '콜비가 A에게 전화를 걸 시각이에요');
@@ -901,6 +915,36 @@ void main() {
       repo.live.emit({'type': 'task.updated', 'task': shellTaskJson('other', '치과', version: 2)});
       await settle(tester);
       expect([for (final r in scheduler.replaceCallNoticesCalls.last) r.taskId], ['a', 'b']);
+    });
+
+    testWidgets('a task list that is loading or failed never clears call notices (audit 2 S-A)', (tester) async {
+      final scheduler = FakeNotificationScheduler();
+      final kept = callNoticePlanFor([
+        ScheduledCallNotice(taskId: 'a', targetName: 'A', callAt: seoul(1, 10)),
+      ], now: shellNow);
+      scheduler.pending = kept;
+      final hold = Completer<void>();
+      final repo = await pumpShell(
+        tester,
+        tasks: [scheduledTask('a', name: 'A', callAt: seoul(1, 10))],
+        setup: (r) => r.listGate = hold,
+        overrides: [notificationSchedulerProvider.overrideWithValue(scheduler)],
+      );
+      expect(scheduler.replaceCallNoticesCalls, isEmpty);
+      expect(scheduler.pending, kept);
+      hold.complete();
+      await settle(tester);
+      expect([for (final r in scheduler.replaceCallNoticesCalls.last) r.taskId], ['a']);
+      expect(repo.listCalls, greaterThan(0));
+
+      final failing = FakeNotificationScheduler()..pending = kept;
+      await pumpShell(
+        tester,
+        setup: (r) => r.listError = const ApiException('network', 'offline'),
+        overrides: [notificationSchedulerProvider.overrideWithValue(failing)],
+      );
+      expect(failing.replaceCallNoticesCalls, isEmpty);
+      expect(failing.pending, kept);
     });
 
     testWidgets('twelve schedules: the earliest eight', (tester) async {

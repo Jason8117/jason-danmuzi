@@ -115,8 +115,28 @@ class AlarmRequest {
 /// scheduled calls (SPEC-SCHED-001 REQ-019 changes ROUTINE-001 D5's 60).
 const maxAlarmRequests = 56;
 
+// Notification id ranges on one device (SPEC-SCHED-001 REQ-019, sync audit 2 S-B):
+//   routine reminders      1 .. maxAlarmRequests (56), always below callNoticeFirstId
+//   scheduled-call notices callNoticeFirstId .. callNoticeLastId - 1, one stable id per task
 /// SPEC-SCHED-001 REQ-019: scheduled-call notices use ids from here up, routines stay below.
 const callNoticeFirstId = 10000;
+
+/// End (exclusive) of the scheduled-call notice range.
+const callNoticeLastId = callNoticeFirstId + 1000000;
+
+// @MX:NOTE: [AUTO] Sync audit 2 S-B: the id comes from the task id, not the plan order, so a notice already shown
+// for one task is never cancelled because another task took its slot. Plain integer arithmetic below 2^53 so
+// the web build gives the same id.
+// @MX:SPEC: SPEC-SCHED-001
+/// The stable notification id of [taskId]'s call notice, inside the call-notice range.
+int callNoticeIdFor(String taskId) {
+  const span = callNoticeLastId - callNoticeFirstId;
+  var h = 0;
+  for (final unit in taskId.codeUnits) {
+    h = (h * 31 + unit) % span;
+  }
+  return callNoticeFirstId + h;
+}
 
 /// The earliest scheduled calls that get a notice.
 const maxCallNotices = 8;
@@ -152,6 +172,7 @@ const callNoticeBody = '통화 결과는 비서 대화에서 볼 수 있어요.'
 List<AlarmRequest> callNoticePlanFor(
   Iterable<ScheduledCallNotice> calls, {
   required DateTime now,
+  int Function(String taskId) idFor = callNoticeIdFor,
 }) {
   final upcoming =
       [
@@ -161,10 +182,20 @@ List<AlarmRequest> callNoticePlanFor(
         final at = a.callAt.compareTo(b.callAt);
         return at != 0 ? at : a.taskId.compareTo(b.taskId);
       });
+  final used = <int>{};
+  int idOf(String taskId) {
+    // A collision inside one plan takes the next free id, wrapping inside the range.
+    var id = idFor(taskId);
+    while (!used.add(id)) {
+      id = id + 1 >= callNoticeLastId ? callNoticeFirstId : id + 1;
+    }
+    return id;
+  }
+
   return [
-    for (final (i, c) in upcoming.take(maxCallNotices).indexed)
+    for (final c in upcoming.take(maxCallNotices))
       AlarmRequest(
-        id: callNoticeFirstId + i,
+        id: idOf(c.taskId),
         taskId: c.taskId,
         repeat: AlarmRepeat.once(c.callAt.toUtc()),
         text: ReminderText(

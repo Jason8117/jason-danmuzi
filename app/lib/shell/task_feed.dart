@@ -19,10 +19,13 @@ final taskGroupsProvider = Provider<TaskGroups>((ref) {
   return groupTasks(tasks, now: ref.watch(clockProvider)());
 });
 
-/// SPEC-SCHED-001 REQ-019: the scheduled tasks as the call-notice plan needs them, earliest first.
-final scheduledCallNoticesProvider = Provider<List<ScheduledCallNotice>>((ref) {
-  final tasks =
-      ref.watch(callsControllerProvider).value?.values ?? const <CallTask>[];
+/// SPEC-SCHED-001 REQ-019: the scheduled tasks as the call-notice plan needs them, earliest first. Null while the
+/// task list has no value (still loading, or failed without an earlier list): nothing is known, so nothing may be
+/// cleared (sync audit 2 S-A).
+final scheduledCallNoticesProvider = Provider<List<ScheduledCallNotice>?>((ref) {
+  final list = ref.watch(callsControllerProvider);
+  if (!list.hasValue) return null;
+  final tasks = list.value?.values ?? const <CallTask>[];
   return [
     for (final t in tasks)
       if (t.status == TaskStatus.scheduled && t.callAt != null)
