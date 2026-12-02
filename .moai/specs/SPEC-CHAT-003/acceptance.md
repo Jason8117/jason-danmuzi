@@ -14,7 +14,7 @@ AC 번호는 REQ 번호와 같다. 모든 시험은 가짜만 쓴다(에픽 D-6)
 - (e) Given 대화 칸이 골라져 있고 목록이 위로 스크롤되어 있다, When `tab-chat`을 누르면, Then 목록이 맨 아래로 간다.
 - (b) Given 360×640, 글자 배율 1.5, Then 탭 라벨이 한 줄이고 넘침 오류가 없다.
 - (f) Given 1456×839, Then 알약의 폭이 480 이하이고 가로 가운데에 있다.
-- (g) 구조 시험(`architecture_test.dart`): `app/lib` 아래 모든 `showModalBottomSheet(` 호출의 인자에 `useRootNavigator: true`가 있고, `showDialog(`·`showDatePicker(`·`showTimePicker(` 호출에 `useRootNavigator: false`가 없다. 새로 만든 시트(띠 목록, 캘린더 없음)도 포함된다.
+- (g) 구조 시험(`architecture_test.dart`): `app/lib` 아래 모든 `showModalBottomSheet(` 호출의 인자에 `useRootNavigator: true`가 있고, `showDialog(`·`showDatePicker(`·`showTimePicker(` 호출에 `useRootNavigator: false`가 없으며, `showBottomSheet(` 호출이 없다. 새로 만든 시트(띠 목록, 캘린더 없음)도 포함된다.
 - (g) Given 360×640, 글자 배율 1.5, When 대화 칸에서 각각 예약 시각 시트(`schedule_time_sheet`), 연락처 동의 시트, 캘린더 미리 보기 시트(가짜 연결)를 열면, Then [확인]·[허용]·[추가] 단추의 영역이 화면 안이고 알약과 겹치지 않으며(`getRect`), 그 단추를 누르면 시트의 동작이 한 번 일어난다(가짜 기록).
 - (g) Given 대화 칸에서 메뉴 시트가 열려 있다, When 알약의 `tab-tasks` 자리를 누르면, Then 고른 칸이 그대로 대화이다(그 자리는 시트의 막이므로 시트가 닫히거나 그대로이고, 칸은 바뀌지 않음). 업무 칸에서 업무 상세의 시트를 연 채 같은 동작을 해도 같다.
 
@@ -129,6 +129,8 @@ AC 번호는 REQ 번호와 같다. 모든 시험은 가짜만 쓴다(에픽 D-6)
 - Given 기기 기록에 공유 안내를 본 적 없음, When [결과 공유]를 누르면, Then 칩 아래에 "공유 시트에서 받는 사람을 골라 보내요. 콜비가 직접 보내지 않아요"가 보이고 가짜 공유 `shareText`가 1번 불린다. When 두 번째로 누르면, Then 안내 줄 없이 `shareText`만 불린다.
 - Given `keyFacts`에 "카드 1234 5678 9012 3456로 결제", When 공유하면, Then 넘긴 글에 "1234 5678 9012 3456"이 없고 대화 화면과 같은 가린 꼴(`maskCardNumbersForDisplay` 결과)이 있다. 업무 상세의 [공유]도 같은 글을 넘긴다.
 - (OD-11 (B)) Given 업체 상대 "강남치과"(`targetKind: business`), 번호 "02-555-1234", `summary`에 "02-555-1234로 다시 연락 주세요", `followUps`에 "010-9876-5432 김 실장에게 확인", When 공유하면, Then 글에 "전화 02-555-1234" 한 줄이 있고 요약의 "02-555-1234"는 남으며 "010-9876-5432"는 가린 꼴이다.
+- (OD-11 (B)) Given 업체 상대(`targetKind: business`, 번호 "02-555-1234"), `summary`에 "(02-555-1234) 번호로 예약했어요", `followUps`에 "010-9876-5432로 확인", When 공유하면, Then "(02-555-1234)"는 그대로 남고 "010-9876-5432로"는 "[전화번호]로"가 된다(조사·괄호가 붙어도 글 안에서 찾음).
+- Given 같은 업무, When 업무 상세의 [요약 복사]를 누르면, Then 클립보드(가짜 `copyText`)에 넘긴 글이 [공유] 글과 같고 같은 가림이 걸려 있다.
 - (OD-11 (B)) Given 사람 상대(`targetKind: person`, 번호 "010-1111-2222"), `summary`에 같은 번호, When 공유하면, Then "전화" 줄이 없고 글 속 "010-1111-2222"가 가린 꼴이다.
 - (OD-11 (B)) Given `targetKind`가 없거나 `unknown`인 업무(번호 "02-555-1234"), `summary`에 같은 번호, When 공유하면, Then "전화" 줄이 없고 글 속 "02-555-1234"가 가린 꼴이다(업체 판정은 `business`일 때만).
 - Given 공유 안내를 본 뒤 "대화 모두 지우기"를 하면, Then 다음 [결과 공유]에서 안내 줄이 다시 보인다(`chat.shareNoticeSeen` 지워짐).
@@ -167,6 +169,7 @@ AC 번호는 REQ 번호와 같다. 모든 시험은 가짜만 쓴다(에픽 D-6)
 - Given 양식 카드가 자리에 있다, When 승인이 오면, Then 승인 카드가 자리를 차지하고 양식 카드는 사라진 뒤 돌아온다.
 - When [저장] 성공, Then 알림 권한 사전 안내(지금 `afterRoutineCreated`)가 한 번 열린다.
 - Given 360×640, 글자 배율 1.5, 진행 중 업무 1개(띠 보임), 열 곳 칸까지 펼친 양식 카드, 제목 칸 입력 중(가짜 키보드 높이 300), Then 넘침 오류가 없고 카드 몸통이 스크롤되며 [저장]이 스크롤 끝에서 화면 안에 들어온다.
+- Given 같은 배치에서 반복을 "매달"로 두고 날짜 고르기를 열면, Then 고르기 목록(또는 그 시트)의 모든 항목 영역이 알약과 겹치지 않거나 알약 위에 그려진다(`getRect`, 알약을 눌러도 칸이 바뀌지 않음).
 - 업무 탭의 [반복 알림 만들기]는 지금처럼 시트를 연다(`routines_test.dart` 기존 시험 그대로).
 
 **AC-022 알림 카드** (REQ-022)

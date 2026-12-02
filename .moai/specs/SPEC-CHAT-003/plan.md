@@ -53,8 +53,8 @@
 |---|---|
 | `packages/kolbi_core/lib/src/models/call_models.dart` | `CallOutcome.nextActions`(`NextAction`: `kind`(모르는 값은 버림)·`label`·`followUp`·`reminderTitle`·`reminderSchedule`), `:238-279` 근처 |
 | `packages/kolbi_core/lib/src/chat/chat_entries.dart` | `ChatRoutine`(종류 `routine`, `routineId`·`title`), `SummaryKind.calendarAdded`, `fromJson` 분기(`:53` 근처) |
-| `packages/kolbi_core/lib/src/follow_up.dart` | `buildShareText`에 업체 상대 번호 줄, 전화번호 꼴 가림(상대 번호 남김), 카드 번호 가림(design §6.4, OD-11). 상세 화면 [공유]도 함께 바뀜. 기존 `app/test/follow_up_test.dart`의 공유 글 단언 중 번호 줄이 더해지는 업체 상대 예시는 §B.7 |
-| `packages/kolbi_core/lib/src/chat/chat_retention.dart`, `packages/kolbi_core/lib/src/approval_comment.dart` | 같은 꼴의 `_phonePiece`(`:47`)·`_phoneToken`(`:43`)을 한 함수 `isPhoneToken`으로 모아 공유 글 가림과 함께 씀(감사 2회차 N1). 두 곳의 동작은 그대로(기존 시험이 지킴) |
+| `packages/kolbi_core/lib/src/follow_up.dart` | `buildShareText`에 업체(`business`) 상대 번호 줄, 글 안에서 번호 꼴을 찾아 가림(조사·괄호가 붙어도, 상대 번호는 남김), 카드 번호 가림(design §6.4, OD-11). 상세 화면 [공유]와 [요약 복사](`follow_up_actions.dart:163-166`)도 같은 글을 쓰므로 함께 바뀜(의도, 감사 3회차 N3). 기존 `app/test/follow_up_test.dart`의 공유 글 단언 중 번호 줄이 더해지는 업체 상대 예시는 §B.7 |
+| `packages/kolbi_core/lib/src/chat/chat_retention.dart`, `packages/kolbi_core/lib/src/approval_comment.dart` | 같은 꼴의 `_phonePiece`(`:47`)·`_phoneToken`(`:43`)을 한 조각 판정 함수 `isPhoneToken`으로 모음. 두 곳의 동작은 그대로(기존 시험이 지킴). 함수에 주석 "// Paired with the server approvalComment.ts and the CHAT-004 storage/display masks; do not widen." 을 단다(감사 3회차 N2). 공유 글의 "글 안에서 찾기"는 이 함수를 쓰지 않고 `follow_up.dart` 곁에 같은 숫자 꼴로 따로 둔다(감사 3회차 S1) |
 | `packages/kolbi_core/lib/kolbi_core.dart` | 새 파일 내보내기 |
 
 ### §B.3 서버 — 새 파일 (소스 2, 시험 1)
@@ -88,7 +88,7 @@
 | `app/lib/shell/chat_pinned_bar.dart` | 고정 상태 띠와 목록 시트(셸이 업무 묶음을 가짐) |
 | `app/lib/features/assistant/chat_welcome.dart` | 빈 대화 첫 모습의 날짜·인사·최근 장소 칩·이름 안내(오늘 화면에서 옮긴 `todayDateLabel`·`todayGreeting` 포함) |
 | `app/lib/features/calls/presentation/chat/task_result_block.dart` | 결과 블록과 후속 칩 줄(칩 실행은 `ChatTaskActions`의 새 콜백) |
-| `app/lib/features/routines/routine_form_fields.dart` | 양식 칸 위젯(시트와 카드가 함께 씀) |
+| `app/lib/features/routines/routine_form_fields.dart` | 양식 칸 위젯(시트와 카드가 함께 씀). 날짜 `DropdownButton`(지금 `routine_sheet.dart:282`)은 대화 칸 "지금 할 일" 자리(가지 Navigator 안)에서 목록이 알약 밑에 깔릴 수 있으므로, M6에서 루트 오버레이에 띄우는 선택(루트로 여는 선택 시트)이나 펼쳐지지 않는 고르기(`SegmentedButton`·칩)로 바꿈(감사 3회차 N1, AC-021) |
 | `app/lib/features/routines/chat_routine_cards.dart` | 반복 알림 양식 카드(대기 카드)와 알림 카드(기록 항목) |
 | `app/test/chat_first_screen_test.dart` | REQ-001~004·009 |
 | `app/test/chat_pinned_test.dart` | REQ-005~008·010 |
@@ -104,7 +104,7 @@
 | `app/lib/shell/navigation.dart` | 새 `isChatOnTop(router)` = 셸의 고른 가지가 대화 그리고 `router.state.uri.path == '/'`(`router.canPop()` 쓰지 않음, 시트는 세지 않음, 감사 1회차 M1·2회차 S1). `openAssistant`는 `goBranch(chatIndex, initialLocation: true)`로 대화 가지만 첫 화면으로(`router.pop()` 되풀이 없음, 셸이 없으면 `router.go('/')`, OD-12, 감사 2회차 S2). `openAssistantForApproval`은 `isChatOnTop`이면 그대로, 아니면 같은 `goBranch`(`:59-77`의 `startsWith('$assistant/')` 대신). `closeAssistant` 없앰. 비서 아래 경로 넷의 경로 이름(`:93-108`). `openSettings`(`:110-114`)도 `startsWith(namedLocation(assistant))`로 "비서 위"를 가르므로 "고른 가지 = 대화"로 바꿈(대화 칸 위면 `/chat/settings`, 아니면 `/settings`) |
 | `app/lib/shell/tab_scaffold.dart` | 떠 있는 알약 네 칸(`Stack`, 알약은 마지막 자식), 비서 단추 없앰, 알약이 보이는 동안만 알약 높이 + 안전 영역을 모든 칸의 `MediaQuery.padding.bottom`으로(키보드로 숨은 동안은 기기 값, 감사 2회차 S3)(지금 `removePadding(removeBottom: true)` 대신, 감사 S2), 넓은 화면 가운데 480, 키보드 때 숨김, 대화 칸 다시 누르면 맨 아래, 대화 칸 점, 대화 칸일 때 짙은 테마(`:61-363`) |
 | 하단 시트 14곳(감사 2회차 M1′, REQ-001 (g)) | `useRootNavigator: true`를 더함: `app/lib/features/assistant/chat_menus.dart:23`·`:49`·`:76`·`:130`·`:182`·`:211`, `app/lib/features/assistant/contacts/contacts_consent_sheet.dart:9`, `app/lib/features/calls/presentation/chat/schedule_time_sheet.dart:13`, `app/lib/features/places/place_detail_sheet.dart:29`, `app/lib/features/connections/connection_detail_sheet.dart:21`, `app/lib/features/connections/calendar_consent_sheet.dart:11`, `app/lib/core/widgets/trust_notice.dart:29`, `app/lib/shell/connections.dart:579`·`:742`. 이미 루트인 3곳(`routine_sheet.dart:37`, `routine_detail_screen.dart:115`, `notification_consent_sheet.dart:88`)과 대화 상자 5곳(`chat_delete_dialog.dart:13`, `call_detail_screen.dart:96`·`:112`, `task_status_card.dart:346`, `connection_detail_sheet.dart:92`, 기본값이 루트)은 그대로. 이 SPEC이 새로 만드는 시트도 같은 규칙 |
-| `app/test/architecture_test.dart` | 구조 시험 하나 더함: 모든 `showModalBottomSheet(` 호출에 `useRootNavigator: true`, 대화 상자 호출에 `useRootNavigator: false` 없음(AC-001 (g)) |
+| `app/test/architecture_test.dart` | 구조 시험 하나 더함: 모든 `showModalBottomSheet(` 호출에 `useRootNavigator: true`, 대화 상자 호출에 `useRootNavigator: false` 없음, `showBottomSheet(` 호출 없음(AC-001 (g), 감사 3회차 N1) |
 | `app/lib/shell/chat_cards.dart` | 등록부에 결과 블록 콜백·알림 양식 카드·알림 카드(`:221-256`) |
 | `app/lib/shell/routine_feed.dart` | 예약 통화 알림 탭이 `showTaskInChat`(`:93-96`) |
 | `app/lib/features/assistant/assistant_screen.dart` | 칸 방식(닫기 없음, 위 막대의 연습 서버 알약, 연결 끊김 줄), 빈 모습에 `chat_welcome`, 고정 띠 자리, 알림 부탁이 양식 카드로(`:628-634`), `_taskActions`에 후속 콜백(`:311-319`) |

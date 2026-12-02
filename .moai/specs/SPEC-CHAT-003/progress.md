@@ -4,8 +4,8 @@
 
 ```yaml
 plan_status: audit-ready
-plan_audit: review-1 FAIL 0.80 → 0.1.1 전부 반영; review-2 FAIL 0.85 (must-pass M1′ 하나, should S1~S4, nice N1~N5) → 0.1.2 전부 반영, review-3(마지막) 전
-spec_version: "0.1.2"
+plan_audit: review-1 FAIL 0.80 → 0.1.1 전부 반영; review-2 FAIL 0.85 (must-pass M1′ 하나, should S1~S4, nice N1~N5) → 0.1.2 전부 반영, review-3 PASS 0.88 → 0.1.3 조건 반영(S1, N1~N4)
+spec_version: "0.1.3"
 plan_complete_at: 2026-12-03
 base_sha: 664015d   # main, Merge pull request #14 (INTG-001 completed)
 branch: feat/SPEC-CHAT-003
@@ -55,3 +55,10 @@ committed: true
 - REQ·AC 수: 25·25 그대로(REQ-001 (c)·(d)·(g), REQ-002, REQ-009, REQ-016, REQ-019, REQ-023에 합침). OD 12 그대로, OD-1(대가에 시트 14곳)·OD-11(업체 판정 `business`만, 하이픈 없는 번호의 남는 위험) 문구만 바뀜.
 - 지적별 반영 위치: spec HISTORY 0.1.2 행. 처리하지 않은 것 없음.
 - 확인하지 못한 것: 루트로 띄운 시트 안의 `context`·셸 provider 사용(plan §A.3-4, run 첫 확인), `showDialog` 기본값의 이 Flutter 판 소스 확인, `goBranch` 직후 동작의 실행 확인.
+
+## 계획 감사 3회차 PASS 0.88, 조건 반영(0.1.3, 2026-12-03)
+
+- 입력: `.moai/reports/plan-audit/SPEC-CHAT-003-audit-3.md`(PASS 0.88, 계획 재작성 결함 없음).
+- 반영: S1 공유 글 번호는 글 안에서 찾아 가림(조사·괄호 포함), N1 `showBottomSheet(` 금지와 양식 카드 날짜 드롭다운, N2 `isPhoneToken` "넓히지 말 것" 주석, N3 [요약 복사]도 같은 가림(의도), N4 통화 화면 위 `openAssistant`는 통화 화면을 닫음(통화는 계속, 대화 칸 카드에서 다시 봄). 위치는 spec HISTORY 0.1.3 행.
+- 확인한 것: `follow_up_actions.dart:163-166` `_copy`가 `buildShareText`를 클립보드로 넘김(grep·읽기).
+- REQ 25·AC 25·OD 12 그대로. 열린 결정 12개는 run 전에 소유자가 정한다(plan §A.2).
