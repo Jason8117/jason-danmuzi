@@ -98,14 +98,145 @@ committed: true
 
 ## §E.2 Run-phase Evidence
 
+작성: manager-develop(TDD), 2026-12-02~03. 작업 트리 `wt-intg-001`, 브랜치 `feat/SPEC-INTG-001`, base `d1c2344`. push하지 않음.
+
 ### 진행 표
 
 | M | 상태 | 커밋 |
 |---|---|---|
-| 결정 기록 | 끝남 | (이 커밋) |
-| M1 kolbi_core 순수 계산 | 대기 | |
-| M2 서버 바쁜 구간 | 대기 | |
-| M3 앱 포트·어댑터·관문 | 대기 | |
-| M4 연결 화면 | 대기 | |
-| M5 첫 쓰임 | 대기 | |
-| M6 회귀·개인 정보·검토 | 대기 | |
+| 결정 기록 | 끝남 | `ffa24d5` |
+| M1 kolbi_core 순수 계산 | 끝남 | `38e6aec` |
+| M2 서버 바쁜 구간 | 끝남 | `2c29ca7` |
+| M3 앱 포트·어댑터·관문 | 끝남 | `d7d3d89` |
+| M4 연결 화면 | 끝남 | `a19f363` |
+| M5 첫 쓰임 | 끝남 | `ea20903` |
+| M6 회귀·개인 정보·검토 | 끝남 | `799abfb` |
+| AC-009 시험 행 둘 | 끝남 | `0f77566` |
+
+### 첫 확인(plan §A.3) 결과
+
+자세한 근거는 `research.md` R9·R9.1. 요약:
+
+| 항목 | 결과 |
+|---|---|
+| 1 기기 캘린더 판 | `device_calendar_plus` 0.12.0 고정. Android minSdk 24·compile 35, iOS 13 이상 요구. 이 앱은 Flutter 3.50.1 기본 minSdk 24·compileSdk 36, iOS 15.0 → 맞음 |
+| 2a `disconnect()` | 문서상 Google 쪽 권한을 거둠("revoking previous authorization"). Android 구현은 이번 실행에서 본 계정만 거두므로 어댑터가 끊기 전에 조용한 확인으로 계정을 채움. 해제가 예외를 던질 때만 "Google 계정 설정에서도 콜비 권한을 지울 수 있어요"를 보임 |
+| 2b 오프라인 `authorizationForScopes` | 권한 없음은 null, 그 밖의 실패는 예외. 단 iOS는 계정 id 없이 부르면 오프라인 복원 실패도 null이 될 수 있음 → 어댑터가 `attemptLightweightAuthentication()`으로 계정을 먼저 얻고(오프라인이면 예외) 그 계정으로 권한을 받음. 그래도 null이면 토큰 없이 Google에 한 번 닿아 보고(응답 → 권한 실패, 예외·시간 초과 → 네트워크) 구분. blocker 아님 |
+| 2c·2d 플랫폼 설정 | iOS `GIDClientID`(또는 `initialize(clientId:)`)와 `CFBundleURLTypes` 되돌린 클라이언트 ID 스킴, Android `serverClientId`(웹 클라이언트 ID) 필수. 값은 `--dart-define=KOLBI_GOOGLE_IOS_CLIENT_ID`·`KOLBI_GOOGLE_SERVER_CLIENT_ID`로 받음. 값이 없으면 구글 캘린더 줄은 "이 빌드에는 Google 연결 설정이 없어요" |
+| 3 받기 | 작업 트리에서만 `flutter pub get`. 루트 `pubspec.lock`에 열 개 항목이 더해졌고 기존 항목의 판 변경 0 |
+| 4 API 주소 | events list·insert 공식 문서로 확인(`fields` 매개 변수는 문서에 없어 쓰지 않음) |
+| 5 `calendarList` | `calendar.events.owned`로 부를 수 **없음**(허용 범위 넷에 없음). 계획의 대안대로 목록 없이 `primary` 하나만 읽고 넣음. 범위는 넓히지 않음(OD-4 재결정 불필요) |
+| 6 반복 회차 | `listEvents`가 회차를 펼침(문서 원문). blocker 아님 |
+
+### RED 증거(`.moai/state/verify/SPEC-INTG-001/red/`, 로컬, gitignore)
+
+| 파일 | 내용 |
+|---|---|
+| `m1-kolbi-core.txt` | 새 core 시험 넷이 컴파일 오류로 실패(`PermissionView` 등 없음), exit 1 |
+| `m2-server.txt` | 서버 새 시험 19개 실패(모듈 없음, 400·저장·지시문 칸 없음) |
+| `m3-contacts-gate.txt` | 관문 줄을 잠시 지운 상태에서 `contacts_test` "(f) contacts off" 실패(다시 넣고 통과) |
+| `m4-connections-screen.txt` | `connections_test.dart` 컴파일 실패(화면·포트 없음) |
+| `m5-busy-send.txt` | `createWithOneResend`에 `busy` 인자 없음으로 컴파일 실패 |
+| `m5-calendar-add.txt` | `calendar_add_test.dart` 7개 중 6개 실패([캘린더에 추가] 없음) |
+| `m5-map-open.txt` | `places_test` "[지도에서 보기] on the detail sheet" 실패 |
+| `m6-review-structure.txt` | 띠 없음(가짜 모드 시험 실패), 구조 시험은 띠 파일 없음으로 실패 |
+
+### 계획과 다른 점
+
+1. 결정 기록 때 spec 본문 §5 표의 상태 칸과 머리말 한 줄을 "결정됨"으로 고침(SCHED-001과 같은 방식). 요구사항·인수 기준 본문은 그대로.
+2. core 이름: 설계의 `ConnectionState`는 Flutter의 `ConnectionState`(widgets)와 이름이 겹쳐 `ConnectionStatus`로 함. Google 상태는 `connectionStateFor`에 넣지 않고 따로 `googleCalendarStateFor(supported, linked, lastCheck)`로 둠(design §3.1 표 둘을 함수 둘로).
+3. `busyRangesFor`가 합친 뒤 24시간을 넘는 구간을 24시간 단위로 나눔. 서버 모양 검사가 24시간 초과를 400으로 거절하므로(REQ-019), 여러 날 종일 일정 하나 때문에 구간 전체가 빠지는 일을 막으려는 것. 나눈 조각도 30개 한도에 셈.
+4. `server/src/domain/idempotency.ts`는 고치지 않음. 지문이 이미 파싱된 본문 전체(`busyTimes` 포함)로 계산되어 같은 키 + 다른 `busyTimes`가 422가 됨(시험으로 확인).
+5. `app.ts`의 400 응답 꼴은 새로 만들지 않음. 서비스의 `ServiceError(400, "invalid_busy_times")`가 기존 오류 처리기로 그대로 나감.
+6. `validCallAt`의 꼴·달력 왕복 검사를 `zonedInstant`(시계 없음)로 뽑아 바쁜 구간과 같이 씀. 지울 때 쓰는 `unexpiredBusyTimes`도 `busyTimes.ts`에 둠(계획에 없던 이름). 지시문의 서울 시각 줄은 `prompts.ts` 안 작은 함수로 만듦.
+7. AC-015의 "목록 호출이 403이면 primary" 행은 첫 확인 결과에 따라 "목록을 부르지 않고 `primary` 하나를 요청 없이 돌려줌"으로 확정(`google_calendar_adapter_test` 첫 시험).
+8. Google 끊기: 해제 전에 조용한 확인으로 계정을 채움(Android). 안내 줄은 해제가 예외를 던질 때만 보임(문서상 해제가 권한을 거두므로 성공 때는 보이지 않음).
+9. 오프라인 구분: `PlatformGoogleAuth.silentToken`이 `GoogleSignInException`을 `GoogleNetworkException`으로 바꾸고, 어댑터는 null 토큰일 때 토큰 없는 요청 한 번으로 온라인 여부를 봄(위 첫 확인 2b).
+10. 지도 열기는 새 `url_launcher` 가져오기를 만들지 않고 ROUTINE-001의 `UrlOpener`(url_launcher를 가져오는 유일한 파일, 기존 구조 시험)를 씀. 그래서 웹에서도 `LaunchMode.externalApplication`(새 탭)으로 열리며, AC-022의 `platformDefault` 문구와 다름. 앱 링크가 열리지 않으면 Google 지도 웹 링크로 한 번 더 엶.
+11. 위치 `off`: 셸 `GatedLocationReader`가 `unavailable`을 돌려 장소 찾기는 좌표 없이 동네를 묻는 기존 흐름(`PlaceAskArea`)으로 감. OS 권한은 건드리지 않음.
+12. 사용 스위치 기본값: 연락처·위치는 켜짐(이 SPEC 전부터 쓰던 흐름 유지), 캘린더는 꺼짐(연결해야 켜짐). 동의 판은 연락처·위치에도 기록(기존 동의 시트를 연결 화면에서 띄운 뒤).
+13. [연결]은 기기 연결에서 늘 OS `request()`를 부름(이미 허용이면 바로 돌아옴). AC-003의 "다시 연결하면 바로 `request()`"를 그대로 만족.
+14. `device_calendar_plus`의 `writeOnly`는 읽기가 안 되므로 `notAsked`로 봄(연결됨이 아님).
+15. AC-024 가드: 실제 어댑터(`DeviceCalendarAdapter`, `PlatformGoogleAuth`) 생성자가 `FLUTTER_TEST` 환경에서 `StateError`를 던지고, 셸의 권한 읽기는 `Error`를 숨기지 않음. 그래서 연결 목록을 여는 기존 시험(`chat_design_test`, `shell_test`)에 `connectionFakes()`를 더함.
+16. 시험 파일: 계획 밖으로 `connections_gate_test.dart`(셸 규칙), `review_mode_test.dart`(띠)를 만들고, 지도 위젯 시험은 `places_test.dart`에 더함. `ChatLocationPort`·`chatLocationPortProvider`(셸)는 시트가 더 쓰지 않지만 범위 밖이라 남김.
+17. TDD 순서: M3 어댑터·셸 코드는 시험보다 먼저 씀(관문 하나만 줄을 지워 RED 확인). M5 대화 후보 지도 시험과 `0f77566`의 AC-009 행 둘은 코드 뒤에 써서 처음부터 통과. 나머지(M1·M2·M4·M5 대부분·M6)는 RED 뒤 GREEN.
+18. 업무 화면 직접 만들기(`new_call_screen.dart`)는 `createWithOneResend` 앞에서 서버 정보를 최대 2초 기다림(`serverInfoWithin`). 기능 목록이 있어야 키·바쁜 구간을 붙일 수 있기 때문.
+19. 미리 보기의 겹침 읽기 구간은 일정 앞뒤 하루씩 넓혀 그날 종일 일정도 받음(계산은 `overlapping`이 함).
+20. 문장 하나 더함: Google 로그인 자체가 실패하면 "Google 연결을 마치지 못했어요"(거절 문장과 구분).
+21. 서식: 고친 파일만 `dart format`. 그중 `follow_up_actions.dart`·`chat_attachment_test.dart`는 원래 서식이 안 맞아 파일 전체가 다시 정렬됨(+63/-17, +60/-60).
+22. 연습 서버: 지시대로 포트 8899, `env -i PATH HOME CALL_PROVIDER=simulated PORT HOST DATA_FILE`만 씀(계획의 8898·`SCHEDULER_ENABLED=false`와 다름). plan §D 1~5의 가짜 모드 웹(Chrome) 확인은 하지 않음(오케스트레이터·소유자 검토 몫).
+23. iOS `Info.plist`에는 캘린더 권한 문장 둘만 넣음(`NSCalendarsUsageDescription`, `NSCalendarsFullAccessUsageDescription`). Google URL 스킴은 클라이언트 ID가 정해진 뒤 소유자가 넣음(plan §A.4).
+
+### 연습 서버 확인(8899, `env -i`, `DATA_FILE` 스크래치, 2026-12-02 23:57~)
+
+원문: `.moai/state/verify/SPEC-INTG-001/final/practice-server-check.txt`.
+
+- `/v1/config` `features`에 `busy_times`.
+- 앞으로의 구간 하나 + 이미 끝난 구간 하나 → 201, 응답·`GET`에 `busyTimes` 없음, 저장 파일에는 앞으로의 구간만(`awaiting_approval [{'start': '2026-12-03T14:59:48Z', ...}]`).
+- 오프셋 없는 구간 → `{"error":"invalid_busy_times","message":"바쁜 시간 형식이 맞지 않아요"} 400`.
+- 시뮬레이터 통화 끝 → 저장 파일 `completed None`. 취소 → `canceled None`.
+- 통화 중(`in_progress`) 서버 강제 종료(이 작업 트리 8899 프로세스만, 명령 경로 확인) 뒤 저장 파일은 `ringing`과 구간, 다시 켜면 `failed interrupted`, `busyTimes` 없음.
+- 로그: `"msg":"Busy times received",...,"busyCount":1`, 구간 날짜 문자열 0건.
+- 확인 뒤 8899를 끔(`8899 closed`). 8787·8797·8790은 쓰지 않음.
+
+### 측정(이 작업 트리)
+
+| 확인 | 기준(run 시작) | 끝(HEAD `0f77566`) |
+|---|---|---|
+| 서버 vitest | 761 통과(40 파일) | 801 통과(42 파일), 두 번 모두 |
+| `tsc --noEmit` | — | exit 0 |
+| `npm run eval -- --offline` | — | exit 0, intake 17/19(기존 `callAt` 오탐 1·놓침 1), contactQueries 4/4 |
+| kolbi_core `dart test` | +355 | +409, `dart analyze` 문제 없음 |
+| kolbi_ui `flutter test` | +95 | +95 |
+| 앱 `flutter test` | +519(새 의존을 pubspec에 넣은 뒤 잼) | +587 |
+| 루트 `flutter analyze` | info 1(`app/test/support/fakes.dart:67:5`) | 같은 info 1건만(exit 1은 info 때문) |
+| 의존 | — | 앱 `device_calendar_plus: 0.12.0`, `google_sign_in: 7.2.0` 두 줄, lock 새 항목 10, 기존 판 변경 0, 서버 의존 변경 없음 |
+
+### AC 결과표
+
+| AC | 결과 | 시험(파일: 이름) |
+|---|---|---|
+| AC-001 | PASS | core `connection_state_test.dart`: 상태 표 10행, Google 표 7행, ConnectionInfo 넷, status words, lastUsedLabel |
+| AC-002 | PASS | `connections_test.dart`: "AC-002: groups, status words, last use, soon folded as (3)…"; `chat_attachment_test.dart`: "the connections list, location read but never asked, nothing stored" |
+| AC-003 | PASS | `connections_test.dart`: calendar consent (AC-003) 두 시험 |
+| AC-004 | PASS | `connections_test.dart`: disconnect (AC-004) 세 시험(기기, Google 성공·예외) |
+| AC-005 | PASS | (a) `calendar_add_test.dart` "no connected calendar or no appointment"; (b) `connections_gate_test.dart` "no busy ranges for the calendar off (AC-005 b)"(읽기·권한 0번); (c) `contacts_test.dart` "(f) contacts off in the connections" |
+| AC-006 | PASS(일부) | `connections_gate_test.dart` "device records use the connections. prefix…"; `calendar_add_test.dart` 성공 때 `lastUsedAt`, 실패 때 그대로. 지도 열기의 `lastUsedAt`은 코드(`openPlaceInMap`)로만 확인 |
+| AC-007 | PASS | `connections_test.dart` "AC-007"; `architecture_test.dart` "only the contacts adapter imports flutter_contacts" |
+| AC-008 | PASS(일부) | `connections_test.dart` "AC-008"; `connections_gate_test.dart` location gate. 위치 `off`에서 실제 검색 요청 본문을 보는 위젯 시험은 없음(관문이 좌표를 내지 않음을 단위 시험으로 확인) |
+| AC-009 | PASS(기기 확인 전) | `connections_test.dart` "AC-009"; `calendar_add_test.dart` "AC-009: the calendar chosen…"; `connections_gate_test.dart` "a weekly event expanded by the port…"; `architecture_test.dart` "platform files declare the calendar permissions". 실기기 권한 창·캘린더 앱 확인은 병합 뒤 소유자 |
+| AC-010 | PASS | `connections_test.dart` "AC-010" |
+| AC-011 | PASS | core `map_links_test.dart`; `places_test.dart` "[지도에서 보기] on the detail sheet", "[지도에서 보기] on a chat candidate; a simulated result searches by name" |
+| AC-012 | PASS(일부) | `connections_test.dart` "AC-012". 고른 뒤 넘긴 링크가 Google 꼴인지는 core `map_links_test`와 `openPlaceInMap` 코드로 확인 |
+| AC-013 | PASS | `connections_test.dart` Google connect (AC-013) 세 시험 |
+| AC-014 | PASS(일부) | `google_calendar_adapter_test.dart`(Bearer·쓸 때마다 토큰, 401·403 → failed, 5xx·예외·10초 → 그대로, null 토큰 온라인/오프라인); `connections_gate_test.dart` "Google needsReauth comes from the stored check only"; `connections_test.dart` "needsReauth detail…". 앱 로그 수집기로 토큰이 없음을 보는 시험은 없음(앱은 토큰을 로그에 쓰지 않음, grep) |
+| AC-015 | PASS | `google_calendar_adapter_test.dart` 전체 |
+| AC-016 | PASS | `calendar_add_test.dart` AC-016 네 시험; 기존 `follow_up_test.dart` 통과 |
+| AC-017 | PASS | core `busy_times_test.dart` dedupe/overlapping; `calendar_add_test.dart` "AC-017" 둘 |
+| AC-018 | PASS | core `busy_times_test.dart`; `connections_gate_test.dart` busy ranges 그룹; `busy_times_send_test.dart` 여섯 시험(업무 화면 포함) |
+| AC-019 | PASS | server `src/domain/busyTimes.test.ts`, `src/http/busyTimes.test.ts`(표·같은 키·지우기·재시작·`awaiting_approval`) + 연습 서버 |
+| AC-020 | PASS | server `src/brain/prompts.test.ts` "busy times section (SPEC-INTG-001 AC-020)" |
+| AC-021 | PASS | server `src/http/busyTimes.test.ts` "features and logs"; 앱 `connections_gate_test.dart` "no busy ranges for a server without busy_times" |
+| AC-022 | PASS(차이 있음) | `connections_test.dart` "AC-022"; `connections_gate_test.dart` 웹 상태. 지도는 `platformDefault`가 아니라 기존 UrlOpener의 externalApplication(다른 점 10) |
+| AC-023 | PASS | `architecture_test.dart` "connection packages, the token and the review flag stay in their one place"; `prompts.test.ts` 해석·계획·요약 프롬프트 검사; `final/grep-privacy.txt` |
+| AC-024 | PASS | `connections_gate_test.dart` useFakeConnections·가짜 모드 live 서버; `review_mode_test.dart` 둘; `calendar_add_test.dart` "AC-024"; `architecture_test.dart` 플래그 위치; 실제 어댑터 생성자 가드 |
+| AC-025 | PASS | core `calendar_draft_test.dart`; `calendar_add_test.dart` "AC-016/025"; `architecture_test.dart` RegExp 검사 |
+
+### 확인하지 못한 것과 남은 위험
+
+- 실기기: iOS·Android 캘린더 권한 창, 실제 기기 캘린더 읽기·넣기, 종일 일정의 기기 `DateTime` 표현, 기기 지도 링크 두 꼴(`maps.apple.com`, `geo:`)이 열리는지(plan M5 수동 확인 — 시뮬레이터·에뮬레이터를 띄우지 않음).
+- 실제 Google: 로그인·권한·`disconnect()` 효과, 오프라인 Android `getCredential` 결과, 테스트 상태 OAuth의 갱신 만료. 소유자 준비(plan §A.4)와 `--dart-define` 두 값, iOS URL 스킴이 필요.
+- 가짜 모드 웹 끝까지 확인(plan §D 1~5)은 하지 않음.
+- 병합 뒤 소유자 서버에 새 앱을 붙이고 캘린더를 연결하면 업체 통화 지시문에 바쁜 시간 칸이 들어감(spec §7 I-5). 서버 변경이 main에 병합되면 소유자 `tsx watch`가 다시 시작됨.
+
+## §E.3 Run-phase Audit-Ready Signal
+
+```yaml
+run_status: audit-ready
+run_complete_at: 2026-12-03
+head_sha: 0f77566
+ac_pass: 25/25   # 일부 행은 코드·단위 시험으로만 확인(AC-006·008·012·014), AC-009는 기기 확인 전, AC-022는 지도 열기 모드 차이
+deviations: 23   # §E.2 "계획과 다른 점"
+blockers: none
+evidence: .moai/state/verify/SPEC-INTG-001/{red,final}/ (로컬)
+```
