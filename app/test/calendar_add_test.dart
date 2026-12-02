@@ -246,6 +246,18 @@ void main() {
     },
   );
 
+  testWidgets(
+    'audit 2 R1: the list cannot be read and nothing is stored: the preview says so',
+    (tester) async {
+      final device = ScriptedCalendar(status: PermissionView.granted)
+        ..readableFailWith = const CalendarFailure(CalendarFailureKind.server);
+      await openTask(tester, device: device);
+      await tapAndSettle(tester, addButton);
+      expect(find.text('캘린더 목록을 읽지 못해 겹치는 일정은 보지 않았어요'), findsOneWidget);
+      expect(find.text('읽을 캘린더를 고르지 않아 겹치는 일정은 보지 않았어요'), findsNothing);
+    },
+  );
+
   testWidgets('AC-017: at most three overlap lines', (tester) async {
     await openTask(
       tester,

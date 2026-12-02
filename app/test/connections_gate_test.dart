@@ -318,6 +318,7 @@ void main() {
         },
         events: [ev(5, 14, 15)],
       );
+      h.device.readableList = readable;
       await h.busy(business);
       expect(h.device.readIds, [
         ['work'],
@@ -350,6 +351,53 @@ void main() {
       expect(await h.busy(business), isNull);
       expect(h.device.reads, 0);
     });
+  });
+
+  // Sync audit 2 R2: stored ids that are no longer on the device are left out when reading; when the list cannot be
+  // read, the stored choice is used as it is and never cleared.
+  group('stale calendar ids (audit 2 R2)', () {
+    test('ids missing from the device list are not read', () async {
+      final h = await harness(
+        prefs: {
+          'connections.deviceCalendar.enabled': true,
+          'connections.deviceCalendar.readIds': ['work', 'gone'],
+        },
+        events: [ev(5, 14, 15)],
+      );
+      h.device.readableList = const [ReadableCalendar(id: 'work', name: '회사')];
+      await h.busy(business);
+      expect(h.device.readIds, [
+        ['work'],
+      ]);
+      expect(h.prefs.getStringList('connections.deviceCalendar.readIds'), [
+        'work',
+        'gone',
+      ]);
+    });
+
+    test(
+      'a list that cannot be read keeps the stored ids as they are',
+      () async {
+        final h = await harness(
+          prefs: {
+            'connections.deviceCalendar.enabled': true,
+            'connections.deviceCalendar.readIds': ['work', 'gone'],
+          },
+          events: [ev(5, 14, 15)],
+        );
+        h.device.readableFailWith = const CalendarFailure(
+          CalendarFailureKind.server,
+        );
+        await h.busy(business);
+        expect(h.device.readIds, [
+          ['work', 'gone'],
+        ]);
+        expect(h.prefs.getStringList('connections.deviceCalendar.readIds'), [
+          'work',
+          'gone',
+        ]);
+      },
+    );
   });
 
   // Audit 1 N2: the permission check counts against the same 2-second limit as the read.

@@ -351,13 +351,21 @@ final connectionsProvider = FutureProvider<List<ConnectionRow>>((ref) async {
 
 /// A calendar the user connected, with the record name and the port.
 class ConnectedCalendar {
-  const ConnectedCalendar(this.id, this.port, {this.readIds});
+  const ConnectedCalendar(
+    this.id,
+    this.port, {
+    this.readIds,
+    this.listFailed = false,
+  });
 
   final ConnectionId id;
   final CalendarPort port;
 
   /// The device calendars that may be read (sync audit 1 M1, REQ-009); null for Google (its primary only).
   final List<String>? readIds;
+
+  /// The device calendar list could not be read (sync audit 2 R1); with nothing stored, nothing is read.
+  final bool listFailed;
 
   /// True when no calendar was chosen to read: nothing is read (adding still works).
   bool get readsNothing => readIds != null && readIds!.isEmpty;
@@ -377,14 +385,18 @@ class ConnectedCalendar {
 /// The calendars that are `connected` now (device first). Cheap when none is: no adapter is created.
 Future<List<ConnectedCalendar>> connectedCalendars(Ref ref) async {
   final prefs = ref.read(connectionPrefsProvider);
+  final deviceOn =
+      prefs.enabled(ConnectionId.deviceCalendar) &&
+      await connectionStatusOf(ref, ConnectionId.deviceCalendar) ==
+          ConnectionStatus.connected;
+  final device = deviceOn ? await _deviceReadIds(ref) : null;
   return [
-    if (prefs.enabled(ConnectionId.deviceCalendar) &&
-        await connectionStatusOf(ref, ConnectionId.deviceCalendar) ==
-            ConnectionStatus.connected)
+    if (device != null)
       ConnectedCalendar(
         ConnectionId.deviceCalendar,
         ref.read(deviceCalendarPortProvider),
-        readIds: await _deviceReadIds(ref),
+        readIds: device.ids,
+        listFailed: device.listFailed,
       ),
     if (prefs.googleLinked &&
         await connectionStatusOf(ref, ConnectionId.googleCalendar) ==
@@ -396,19 +408,30 @@ Future<List<ConnectedCalendar>> connectedCalendars(Ref ref) async {
   ];
 }
 
-/// The stored choice, or the default (writable, not hidden) when none was stored; empty when it cannot be read.
-Future<List<String>> _deviceReadIds(Ref ref) async {
+/// The device calendars to read: the stored choice without ids the device no longer has (sync audit 2 R2), or the
+/// default (writable, not hidden) when none was stored. When the list cannot be read, the stored choice is used as
+/// it is (never cleared) and, with nothing stored, nothing is read ([listFailed], audit 2 R1).
+Future<({List<String> ids, bool listFailed})> _deviceReadIds(Ref ref) async {
   final stored = ref.read(connectionPrefsProvider).readCalendarIds;
-  if (stored != null) return stored;
+  List<ReadableCalendar> list;
   try {
-    return defaultReadCalendarIds(
-      await ref.read(deviceCalendarPortProvider).readableCalendars(),
-    );
+    list = await ref.read(deviceCalendarPortProvider).readableCalendars();
   } on Error {
     rethrow;
   } catch (_) {
-    return const [];
+    return (ids: stored ?? const <String>[], listFailed: true);
   }
+  if (stored == null) {
+    return (ids: defaultReadCalendarIds(list), listFailed: false);
+  }
+  final present = {for (final c in list) c.id};
+  return (
+    ids: [
+      for (final id in stored)
+        if (present.contains(id)) id,
+    ],
+    listFailed: false,
+  );
 }
 
 final connectedCalendarsProvider = FutureProvider<List<ConnectedCalendar>>((
@@ -730,12 +753,13 @@ Future<void> recordContactsConsent(WidgetRef ref) => ref
     .setConsent(ConnectionId.deviceContacts, contactsConsentVersion);
 
 /// Every device calendar for the "쓸 캘린더" choice; empty when it cannot be read.
-Future<List<ReadableCalendar>> deviceReadableCalendars(WidgetRef ref) async {
+/// Null when the list cannot be read (sync audit 2 R1).
+Future<List<ReadableCalendar>?> deviceReadableCalendars(WidgetRef ref) async {
   try {
     return await ref.read(deviceCalendarPortProvider).readableCalendars();
   } on Error {
     rethrow;
   } catch (_) {
-    return const [];
+    return null;
   }
 }

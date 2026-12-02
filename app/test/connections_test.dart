@@ -396,6 +396,61 @@ void main() {
     },
   );
 
+  // Sync audit 2 R1/R2: a list that cannot be read says so (not "none chosen"); stale ids are not shown or cleared.
+  testWidgets(
+    'audit 2 R1: the calendar list cannot be read and nothing is stored',
+    (tester) async {
+      final world =
+          World(device: ScriptedCalendar(status: PermissionView.granted))
+            ..device.readableFailWith = const CalendarFailure(
+              CalendarFailureKind.server,
+            );
+      await openConnections(
+        tester,
+        world,
+        prefs: {
+          'connections.deviceCalendar.enabled': true,
+          'connections.deviceCalendar.consentVersion': calendarConsentVersion,
+        },
+      );
+      await openRow(tester, 'deviceCalendar');
+      expect(find.text('캘린더 목록을 읽지 못했어요'), findsOneWidget);
+      expect(find.text('읽을 캘린더를 고르지 않아 일정을 읽지 않아요'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'audit 2 R2: a stored id no longer on the device is not shown and not cleared',
+    (tester) async {
+      final world = World(
+        device: ScriptedCalendar(status: PermissionView.granted),
+      );
+      final prefs = await openConnections(
+        tester,
+        world,
+        prefs: {
+          'connections.deviceCalendar.enabled': true,
+          'connections.deviceCalendar.consentVersion': calendarConsentVersion,
+          'connections.deviceCalendar.readIds': ['personal', 'gone'],
+        },
+      );
+      await openRow(tester, 'deviceCalendar');
+      expect(find.byKey(const Key('calendar-read-gone')), findsNothing);
+      expect(
+        tester
+            .widget<CheckboxListTile>(
+              find.byKey(const Key('calendar-read-personal')),
+            )
+            .value,
+        isTrue,
+      );
+      expect(prefs.getStringList('connections.deviceCalendar.readIds'), [
+        'personal',
+        'gone',
+      ]);
+    },
+  );
+
   // Audit 1 N1: contacts and location keep their own consent version.
   testWidgets('audit 1 N1: contacts consent is stored under its own version', (
     tester,

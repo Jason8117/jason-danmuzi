@@ -9,6 +9,9 @@ import 'calendar/calendar_port.dart';
 /// Sync audit 1 M1: shown when no device calendar is chosen to read.
 const noReadCalendarLine = '읽을 캘린더를 고르지 않아 일정을 읽지 않아요';
 
+/// Sync audit 2 R1: the device calendar list could not be read.
+const calendarListFailedLine = '캘린더 목록을 읽지 못했어요';
+
 /// SPEC-INTG-001 REQ-002: one connection's detail — what it reads, writes and sends, and [연결] /
 /// [연결 끊기] / [설정 열기]. [googleMaps] opens the map picker from the Google group (REQ-012).
 Future<void> showConnectionDetail(
@@ -42,6 +45,7 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
   bool _busy = false;
   List<({String target, String name})>? _targets;
   List<ReadableCalendar>? _readable;
+  bool _readableFailed = false;
 
   ConnectionId get id => widget.id;
 
@@ -68,6 +72,7 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
       setState(() {
         _targets = targets;
         _readable = readable;
+        _readableFailed = id == ConnectionId.deviceCalendar && readable == null;
       });
     }
   }
@@ -147,7 +152,12 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
   /// Sync audit 1 M1 (REQ-009): which device calendars are read; the default is the writable, visible ones.
   Widget _readChoice(ConnectionPrefs prefs) {
     final readable = _readable ?? const <ReadableCalendar>[];
-    final chosen = prefs.readCalendarIds ?? defaultReadCalendarIds(readable);
+    final present = {for (final c in readable) c.id};
+    // Sync audit 2 R2: ids no longer on the device are neither shown nor counted (and not cleared here).
+    final chosen = [
+      for (final x in prefs.readCalendarIds ?? defaultReadCalendarIds(readable))
+        if (present.contains(x)) x,
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -164,7 +174,10 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
               if (on ?? false) c.id,
             ]),
           ),
-        if (chosen.isEmpty) const Text(noReadCalendarLine),
+        if (_readableFailed)
+          const Text(calendarListFailedLine)
+        else if (_readable != null && chosen.isEmpty)
+          const Text(noReadCalendarLine),
       ],
     );
   }

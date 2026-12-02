@@ -66,8 +66,14 @@ class ScriptedCalendar implements DeviceCalendarPort {
   @override
   Future<List<WritableCalendar>> calendars() async => calendarList;
 
+  /// When set, `readableCalendars()` throws it (sync audit 2 R1/R2).
+  CalendarFailure? readableFailWith;
+
   @override
-  Future<List<ReadableCalendar>> readableCalendars() async => readableList;
+  Future<List<ReadableCalendar>> readableCalendars() async {
+    if (readableFailWith case final failure?) throw failure;
+    return readableList;
+  }
 
   @override
   Future<List<CalendarEventView>> events(
