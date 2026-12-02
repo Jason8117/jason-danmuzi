@@ -12,7 +12,9 @@ base `44f4e64`(main, SRV-001 병합) 작업 트리 `wt-sched-001`에서 직접 �
 ## R2. 자동 시작 경로(예약 실행이 다시 쓰는 것)
 
 - `create`(`:285`) → `plan`(`:463`) → `autoStart`가 참이면 `planForAutoStart`(`:491`, 규칙 계획을 바로 넣음, SRV-001 OD-4 (A)) → `autoStart`(`:546`) → `approvePlan`(`:392`, 번호 재검사 `:401`, 한도 `assertWithinLimits` `:589-599`).
-- `autoStart` 실패는 `autoStartBlocked`로 남고 업무는 `awaiting_approval`에 머문다(`:546-563`). 예약 실행에서는 한도를 먼저 따로 보아 `missed`/미룸으로 가르는 것이 사용자에게 낫다(design §4).
+- `autoStart` 실패는 `autoStartBlocked`로 남고 업무는 `awaiting_approval`에 머문다(`:546-563`). 동시 한도는 `dialing·ringing·in_progress`만 세므로(`:590-592`) 같은 확인에서 건 `planning` 업무는 자리로 세지 않는다. 그래서 거는 시각의 확인만으로는 `approvePlan`의 429를 막지 못한다(plan-audit 1회차 M2). spec 0.1.1은 자리 확인에 발신 전 자동 시작 업무를 함께 세고, 그 뒤의 실패는 예약에서 온 업무만 `schedule_blocked`로 끝낸다(REQ-025, OD-10).
+- 하루 한도는 `Date.now()`로 센다(`:594`). 주입 시계로 바꾼다(REQ-025).
+- 저장은 300ms 모아 쓰기(`server/src/store/taskStore.ts:91`), `planForAutoStart`는 발신 전에 `flush()`를 기다린다(`callService.ts:508-515`).
 - 한도: `MAX_CONCURRENT_CALLS` 기본 2, `MAX_CALLS_PER_DAY` 기본 30(`server/src/config.ts:58-59`).
 
 ## R3. 시각
@@ -40,12 +42,22 @@ base `44f4e64`(main, SRV-001 병합) 작업 트리 `wt-sched-001`에서 직접 �
 - `TaskStatus.parse`는 모르는 값을 `failed`로 읽는다(`packages/kolbi_core/lib/src/models/call_models.dart:48`). `isOngoing => !isTerminal && this != awaitingApproval`(`:54` 부근)이라 `scheduled`를 더하면 따로 빼야 한다.
 - 업무 묶음 `groupTasks`(`packages/kolbi_core/lib/src/tasks/task_groups.dart:58`), 업무 탭 묶음 머리(`app/lib/features/inbox/inbox_screen.dart:127-135`).
 
+## R6b. 새 상태가 닿는 `switch`와 화면(plan-audit 1회차 S6, grep으로 확인)
+
+- `packages/kolbi_core/lib/src/chat/chat_layout.dart:213` `_phaseOf`, `tasks/task_steps.dart:68`, `app/lib/features/calls/presentation/call_detail_screen.dart:193`·`:281`, `app/lib/features/history/history_screen.dart:14` `historyChipOf`, `packages/kolbi_ui/lib/src/widgets/status_chip.dart:32-40`.
+- `chat/chat_approval.dart:40`은 `!isTerminal`로 거르지만 예약 업무에는 승인이 없다.
+- `app/lib/features/calls/presentation/home_screen.dart:112`는 `LiveStatus`의 `switch`이고 파일에 `TaskStatus` 사용이 없다.
+- 서울 시각 도우미가 이미 있다: `seoulOffset`(`packages/kolbi_core/lib/src/follow_up.dart:8`), `chatClockLabel`(`chat/chat_layout.dart:58`), `clockLabel`(`routines/reminder_text.dart:76`), 요일 이름(`reminder_text.dart:71`).
+- 기능이 셸을 가져오는 일은 이미 있다(`app/lib/features/calls/presentation/approval_listener.dart:7-8`). 알림 누름은 `app/lib/shell/routine_feed.dart:64` `_routineIdOf`, `AlarmRequest.routineId`는 필수 필드다(`alarm_plan.dart:69-97`).
+- 대화 요청은 `newCallRequestFor`가 늘 `autoStart: true`로 만든다(`packages/kolbi_core/lib/src/autopilot/autopilot.dart:112-127`). `CreateTaskBody`는 `.strict()`가 아니라 옛 서버는 모르는 `callAt`을 버린다(`schemas.ts:6`).
+
 ## R7. 연락처 관련 지금 상태
 
 - 앱 의존에 연락처 패키지가 없다(`app/pubspec.yaml`). `permission_handler: ^13.0.2`는 있고 받아쓰기 어댑터가 쓴다(`app/lib/features/assistant/speech/platform_speech_recognizer.dart:6`).
 - iOS `Info.plist`에 `NSContactsUsageDescription`이 없고, Android 매니페스트에 `READ_CONTACTS`가 없다.
 - CHAT-005 연결 시트의 "연락처" 줄은 준비 중 표시뿐이다(`app/lib/features/assistant/chat_menus.dart:212`).
-- `flutter_contacts`의 최신 판·플랫폼 요구는 이 계획에서 확인하지 않았다(네트워크 조회 없음). run M5 처음에 확인한다(plan §E R2).
+- `flutter_contacts`의 최신 판·플랫폼 요구는 이 계획에서 확인하지 않았다(네트워크 조회 없음). run M5 처음에 확인한다(plan §A.3).
+- `app/ios`에는 `Podfile`이 없다(`Flutter`, `Runner`, `Runner.xcodeproj`, `Runner.xcworkspace`, `RunnerTests`). `permission_handler`가 iOS에서 권한별 빌드 설정을 요구하는지는 확인하지 않은 가설이다(plan §A.3 2번).
 
 ## R8. `/v1/config` 기능 알림
 

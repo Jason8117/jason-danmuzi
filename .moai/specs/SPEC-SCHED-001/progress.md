@@ -4,27 +4,27 @@
 
 ```yaml
 plan_status: audit-ready
-plan_audit: not-run   # plan-auditor 1회차 대기
-spec_version: "0.1.0"
+plan_audit: review-1 FAIL 0.81 → 0.1.1 applied; review-2 대기
+spec_version: "0.1.1"
 plan_complete_at: 2026-12-02
 base_sha: 44f4e64   # main, Merge pull request #12 (SRV-001 completed)
 branch: feat/SPEC-SCHED-001
 worktree: wt-sched-001
 tier: L
 artifacts: [spec.md, plan.md, acceptance.md, design.md, research.md, progress.md]
-req_count: 24
-ac_count: 25   # AC-001~024는 REQ와 같은 번호, AC-025는 연습 서버 전체 확인
+req_count: 25
+ac_count: 25   # AC 번호 = REQ 번호. 연습 서버 전체 확인은 plan §D 완료 확인(번호 없음)
 milestones: 6   # M1 서버 도메인, M2 서버 서비스·HTTP·실행기, M3 서버 AI, M4 kolbi_core, M5 앱 연락처, M6 앱 예약 화면과 회귀
 planned_files:
   server_new: 5        # 소스 2 + 시험 3
-  server_changed: 13   # 평가 자료 2 포함
+  server_changed: 15   # 평가 자료 2, config.ts 포함
   kolbi_core_new: 5    # 소스 2 + 시험 3
-  kolbi_core_changed: 8
+  kolbi_core_ui_changed: 13   # kolbi_ui status_chip, autopilot.dart 포함
   app_new: 7           # 소스 5 + 시험 2
-  app_changed: 13
+  app_changed: 18      # iOS 권한 빌드 설정 파일은 plan §A.3 결과에 따라
 server_change: additive (/v1 더하기, 새 상태 값 scheduled는 OD-9)
 new_dependency: flutter_contacts (앱, 버전은 run M5에서 확인·고정, OD-7)
-open_decisions: 9   # OD-1~OD-9 모두 권장값을 적고 소유자 결정 대기
+open_decisions: 10   # OD-1~OD-10 모두 권장값을 적고 소유자 결정 대기
 dev_server_coordination: required (D-11) — run은 따로 띄운 시뮬레이터 서버만, 병합하면 예약이 실제로 걸림
 committed: true
 ```
@@ -49,3 +49,23 @@ committed: true
 | OD-7 패키지 | (A) `flutter_contacts` + `permission_handler` |
 | OD-8 사람 상대 통화 내용 | (A) 사람 상대 지시문, 기록 고지 없음 |
 | OD-9 옛 앱 호환 | (A) 받아들임 |
+| OD-10 거는 시각의 시작 실패 | (A) 자리 확인에 발신 전 자동 시작 업무를 세고 자리가 없으면 미룸, 그 뒤 실패는 `failed`·`schedule_blocked`(이유 문장), `awaiting_approval`에 남기지 않음 |
+
+## plan-audit 1회차 반영 (2026-12-02, spec 0.1.1)
+
+- 보고서: `/Users/jason/Documents/Jason-Danmuzi/Jason-Danmuzi/.moai/reports/plan-audit/SPEC-SCHED-001-audit-1.md`(FAIL 0.81, must-pass MP-S 실패).
+- M1: 시각·예약 한도 검사를 같은 키 찾기 뒤(`create` 안, 번호 검사 다음)로 옮김. REQ-002·003·004, design §3.1 차례를 코드(`app.ts:220-241`, `callService.ts:262-296`)에 맞춤. AC-004 4행(1분 5초 예약 → 10초 뒤 같은 키 재전송 → 200 재생)·5행.
+- M2: OD-10 더함. REQ-005 자리 확인(발신 전 자동 시작 업무 포함), REQ-025·AC-025(시작 실패 다섯 경우, `awaiting_approval`에 남지 않음). `awaiting_approval → failed` 전이를 예약에서 온 업무만 씀.
+- S1: REQ-015 (2)(3), AC-015 (a)(e)(h). `callAt` 요청은 `autoStart` 없음, `scheduled_calls`가 있을 때만 `callAt`, 응답이 `scheduled`가 아니면 취소.
+- S2: REQ-005·006·008·009·016, design §4(한 번에 하나, id 다시 읽기, 한 동기 구간), AC-005 (e)(f)(g), AC-008·009 실행기가 먼저 건 행, AC-016 409·네트워크 문구.
+- S3: REQ-015 (1), AC-015 (f)(g), AC-012 끝 문장. 지금 바로 거는 사람 상대 통화에도 `targetKind`.
+- S4: REQ-011 한 규칙, REQ-020 옛 서버 앱 기본값, design §3.4, AC-011 표.
+- S5: REQ-019 맞추기 계기, design §7(`AlarmRequest.taskId`, `scheduledCallNoticesProvider`, `routine_feed.dart` `_taskIdOf`), AC-019 취소·바꾸기 뒤 다시 맞춤, spec §7 S-4 고침(`approval_listener.dart:7-8`).
+- S6: plan §B.5·§B.7·§B.8에 `chat_layout`·`task_steps`·`chat_approval`(바뀌지 않음 확인)·`status_chip`·`call_detail_screen`·`history_screen`·`home_screen`(감사가 짚은 `:112`는 `LiveStatus` `switch`라 바뀌지 않을 것으로 봄), design §6.5, REQ-017, AC-017.
+- S7: REQ-007 `SCHEDULER_ENABLED`·시작 로그, spec §4 "`DATA_FILE` 하나에 서버 하나", S-1 서술 고침, AC-007·010.
+- S8: REQ-014 범위 밖이면 [예약하기] 꺼짐과 안내 줄, AC-014 (d)(e).
+- S9: plan §A.3 M5 첫 확인(버전, iOS 권한 빌드 설정, 기기 수동 확인), spec §7 S-7. 사실로 적지 않고 가설로 둠.
+- S10: REQ-025·design §4, `assertWithinLimits` 하루 한도를 `this.clock()`으로, AC-025 (e).
+- 사소: EARS 라벨(REQ-007 Event-driven, REQ-018 State-driven, REQ-022 Ubiquitous "shall not"), 달력 왕복 검사(AC-002 행 둘), 예약 만들기·취소·바꾸기 응답 전 `flush()`(spec §4·S-6, AC-002·008·009), 서울 도우미 다시 씀(REQ-013, plan §B.4, grep), 짧은·긴 표시 두 꼴(REQ-013, AC-013 표), 알림 문장 "…전화를 걸 시각이에요"(REQ-019, OD-3 대가).
+- 옛 AC-025(연습 서버 전체 확인)는 plan §D 완료 확인으로 옮기고 AC-025는 REQ-025에 씀.
+- 이번에도 시험·서버는 돌리지 않았다. 새로 확인한 것: 인용 줄(`autopilot.dart:112-127`, `approval_listener.dart:7-8`, `routine_feed.dart:64`, `taskStore.ts:91`, `callService.ts:508-515`·`:594`, `routines_controller.dart:174-181`, `follow_up.dart:8`, `reminder_text.dart:71`·`:76`, `chat_layout.dart:58`·`:213`, `task_steps.dart:68`, `call_detail_screen.dart:193`·`:281`, `history_screen.dart:14`, `status_chip.dart:32-40`, `home_screen.dart:112`), `app/ios` 목록, 2027-01-01 금요일(`date`).
