@@ -9,6 +9,7 @@
 - 탭은 `AppTab` 네 값 `today('/')`·`tasks('/inbox')`·`history('/history')`·`me('/me')`(`app/lib/shell/routes.dart:36-45`). 탭 막대는 오늘·업무·[비서 단추]·기록·내 정보(`app/lib/shell/tab_scaffold.dart:196-229`), 비서 단추 키 `assistant-button`(`:321`), 라벨 배율 상한 1.3(`:143`), 업무 배지는 `taskGroupsProvider.badgeCount`(`:104`, 읽기 문장 `:211`).
 - `TabScaffold`는 `Scaffold`가 아닌 `Material` + `Column`이고, 위 칸에 실제 높이를 `MediaQuery`로 넘긴다(`:107-127`). 승인 자리 높이 규칙이 이 높이를 쓴다.
 - 라우터: `StatefulShellRoute` 네 가지, 첫 가지에 `/`(오늘)·`/calls/new`·`/plan`(`app/lib/shell/app_router.dart:35-61`), 비서는 셸 밖 `/assistant`와 아래 `plan`·`places`·`dial`(넘김)·`settings`·`new`(`:117-169`).
+- 승인 알림 띠(`app/lib/features/calls/presentation/approval_listener.dart`): "비서가 맨 위"를 `router.state.uri.path == assistantLocation(router)`로 판정한다(`_assistantOnTop` `:45`, 대화 승인 건너뛰기 `:75`). 띠는 12초·`SnackBarBehavior.floating`·`HapticFeedback.heavyImpact`(`:84-89`). `openAssistantForApproval`은 `startsWith('$assistant/')`로 "비서 아래 경로"를 가른다(`navigation.dart:59-77`). 대화를 `/`로 옮기면 두 판정이 모두 근거를 잃으므로 셸 판정 `isChatOnTop`으로 바꾼다(감사 1회차 M1, design §2).
 - 이동 함수는 `navigation.dart`에만: `openTask`(`:20-28`), `openTab`(`:40-47`), `openAssistant`(`:51-56`), `openAssistantForApproval`(`:60-80`), `closeAssistant`(`:84-90`), 비서 아래 경로 넷(`:96-111`).
 
 ### R1.2 오늘 화면
@@ -85,8 +86,9 @@
 | `assistant-close` | `shell_test`, `chat_approval_test`, `chat_design_test`, `chat_countdown_test`, `chat_test`, `assistant_test`, `chat_attachment_test`, `chat_storage_test` | 12 |
 | `today-briefing`, `shortcut-` | `assistant_test`, `today_test` | — |
 | `openAssistant(` | 10 파일 | (함수 이름이 그대로면 고치지 않음) |
+| `'/assistant` 경로(감사 1회차 S1) | `shell_test`, `chat_approval_test`, `routines_test`, `chat_test`, `chat_countdown_test`(9), `places_test`(11), `assistant_test`, `accessibility_test`, `autopilot_test`, `intake_flow_test`, `chat_task_card_test` | 38 |
 
-`app/test/support/shell_support.dart:227-234`의 상수 셋을 바꾸면 대부분의 시작 줄이 따라온다. 뜻이 바뀌는 단언(탭 순서, 닫기, 오늘 대시보드 순서, 바로가기)은 plan §B.7에 적었다.
+`grep -rn "'/assistant" app/test | wc -l` = 38(이 작업 트리, 2026-12-03). `app/test/support/shell_support.dart:227-234`의 상수 셋을 바꾸면 대부분의 시작 줄이 따라온다. 뜻이 바뀌는 단언(탭 순서, 닫기, 오늘 대시보드 순서, 바로가기)은 plan §B.7에 적었다.
 
 ## R6. 이미 된 것(다시 만들지 않음)
 
@@ -105,6 +107,8 @@
 ## R7. 확인하지 못한 것
 
 - 시험 실행 기준선(run §A.3-1에서 잰다).
+- 꺼진 앱을 알림으로 켤 때 업무 목록·대화 기록이 실제로 몇 초 안에 준비되는지(2초 한도가 충분한지).
+- 다른 칸 화면 가운데 `padding.bottom`을 쓰지 않는 곳의 정확한 목록(run M3 첫 확인).
 - go_router 18에서 옛 `/assistant/...` 넘김의 `extra` 보존(run §A.3-2).
 - 떠 있는 탭 막대와 키보드·85% 자리의 실제 배치(run §A.3-3, 360×640).
 - 실제 AI 모델이 `nextActions`를 얼마나 알맞게 고르는지(가짜 모델 시험만 함, 소유자 `--live` 평가는 SRV-001 OD-2처럼 병합 뒤).

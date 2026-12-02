@@ -6,16 +6,24 @@ AC 번호는 REQ 번호와 같다. 모든 시험은 가짜만 쓴다(에픽 D-6)
 
 **AC-001 탭 막대** (REQ-001)
 - Given 앱을 새로 연다, When 첫 화면이 그려지면, Then 대화 칸(키 `chat-screen`)이 보이고 탭 막대에 `tab-chat`·`tab-tasks`·`tab-history`·`tab-me` 네 개가 이 순서로 있으며 `assistant-button`은 없다.
-- Given 승인 대기 업무 2개, Then `tab-tasks`의 읽기 문장이 "업무, 승인 대기 2개"이다(지금 배지 그대로).
-- Given 대화 칸에서 입력칸에 초점을 주어 키보드가 올라오면(`viewInsets.bottom > 0`을 가짜로), Then 탭 막대가 그려지지 않고, 키보드가 내려가면 다시 그려진다.
-- Given 대화 칸이 골라져 있고 목록이 위로 스크롤되어 있다, When `tab-chat`을 누르면, Then 목록이 맨 아래로 간다.
-- Given 360×640, 글자 배율 1.5, Then 탭 라벨이 한 줄이고 넘침 오류가 없다.
+- (a) Given 승인 대기 업무 2개, Then `tab-tasks`의 읽기 문장이 "업무, 승인 대기 2개"이다(지금 배지 그대로).
+- (c) Given 360×640, 업무 칸에 업무 20개, When 목록 끝까지 스크롤하면, Then 마지막 줄의 아래 끝이 알약의 위 끝보다 위에 있다(`tester.getRect` 비교). 기록·내 정보 칸도 같다.
+- (c) Given 업무 칸, When 승인 알림 띠(스낵바)가 뜨면, Then 띠의 아래 끝이 알약의 위 끝보다 위에 있다.
+- (d) Given 대화 칸에서 입력칸에 초점을 주어 키보드가 올라오면(`viewInsets.bottom > 0`을 가짜로), Then 탭 막대가 그려지지 않고, 키보드가 내려가면 다시 그려진다.
+- (e) Given 대화 칸이 골라져 있고 목록이 위로 스크롤되어 있다, When `tab-chat`을 누르면, Then 목록이 맨 아래로 간다.
+- (b) Given 360×640, 글자 배율 1.5, Then 탭 라벨이 한 줄이고 넘침 오류가 없다.
+- (f) Given 1456×839, Then 알약의 폭이 480 이하이고 가로 가운데에 있다.
 
 **AC-002 비서 경로** (REQ-002)
-- Given 업무 탭의 업무 상세가 열려 있다, When `openAssistant(router)`을 부르면, Then 상세가 닫히고 대화 칸이 골라진다.
+- Given 업무 탭의 업무 상세가 열려 있다, When `openAssistant(router)`을 부르면, Then 대화 칸이 골라지고, 다시 업무 칸을 누르면 그 상세가 그대로 있다(OD-12 (A)).
+- Given 대화 칸 위에 계획 카드가 쌓여 있고 사용자가 업무 칸에 있다, When `openAssistant(router)`을 부르면, Then 대화 칸 첫 화면(대화 목록)이 보이고 계획 카드는 닫혀 있다.
 - Given 기록 탭, When `openAssistant(router, fill: '○○에 전화해서')`를 부르면, Then 대화 칸의 입력칸에 그 글이 들어 있고 보내지지 않았다.
 - When 라우터를 `/assistant`, `/assistant/dial`, `/assistant/plan`(초안 없음)으로 보내면, Then 모두 대화 칸에 도착하고 오류 화면이 없다.
 - Then 대화 칸에 `assistant-close`가 없고 `chat-menu`는 있다.
+- 승인 띠(CHAT-002 REQ-011): Given 대화 칸이 보이고(`isChatOnTop` 참) 대화 승인 A가 자리에 있다, Then 승인 띠(키 없는 `SnackBar`, 글 "{곳} 통화: {질문}")가 없고 가짜 진동 기록이 0번이다.
+- Given 사용자가 업무 칸에 있다, When 대화 승인 A가 생기면, Then 승인 띠가 한 번 뜬다.
+- Given 대화 칸 위에 계획 카드가 쌓여 있다, When 대화 승인 A가 생기면, Then 승인 띠가 뜬다. When 띠의 [답하기]를 누르면, Then 계획 카드가 닫히고 대화 칸의 자리에 A가 있다.
+- Given 다른 칸에서 띠가 떠 있고 A가 자리의 맨 앞이다, When 대화 칸을 고르면, Then 그 띠가 닫힌다(지금 `_closeHeadBanner` 규칙 그대로).
 - Given 대화 칸에서 확인 카드의 [자세히] 등으로 계획 카드를 연다, When 뒤로 가면, Then 대화 칸으로 돌아오고 입력 글이 남아 있다.
 
 **AC-003 빈 대화 첫 모습** (REQ-003)
@@ -38,6 +46,8 @@ AC 번호는 REQ 번호와 같다. 모든 시험은 가짜만 쓴다(에픽 D-6)
 **AC-006 띠 그리기** (REQ-006)
 - Given 업무가 없다, Then 띠(키 `chat-pinned-bar`)가 없다.
 - Given 진행 중 1, 승인 대기 0, 예정 1(내일 10:00), Then 띠 글이 "진행 중 1 · 예정 1 · 내일 오전 10:00 예정"이고 "승인 대기"가 없다.
+- Given 진행 중 2, 승인 대기 1, 예정 1(오늘 16:30), Then 띠 글이 "승인 대기 1 · 진행 중 2 · 예정 1 · 오늘 오후 4:30 예정"이고 "승인 대기 1"이 강조색이다.
+- Then 화면 읽기 순서(`tester.semantics` 순회)가 위 막대 → 띠 → 대화 목록 → 입력 막대 → 탭 막대다.
 - Given 대화를 끝까지 스크롤한다, Then 띠의 화면 위치가 바뀌지 않는다.
 - Given 진행 중 1에서 2로 바뀌면, Then 공손한 알림(`SemanticsService` 가짜 기록)이 한 번 있다.
 
@@ -56,13 +66,18 @@ AC 번호는 REQ 번호와 같다. 모든 시험은 가짜만 쓴다(에픽 D-6)
 - Given 저장된 대화 30줄, When 앱을 다시 켜면, Then 대화 칸이 골라져 있고 목록이 맨 아래다.
 - Given 대화 승인 대기 1, When 앱을 다시 켜면, Then 그 승인 카드가 자리에 있다.
 - Given 예약 업무 X(대화에 항목 있음), When 예약 통화 알림 탭(`handleReminderTap`에 업무 ID 꼴 값)을 처리하면, Then 대화 칸에서 X 카드가 화면에 있고 강조된다. 항목이 없으면 X 상세가 열린다.
+- Given 앱이 꺼져 있고 예약 업무 X가 기록에 있다, When 앱 시작 알림(`startReminderTaps`의 첫 값)으로 X의 알림이 오고 가짜 업무 저장소가 1초 뒤에 목록을 준다, Then 목록이 온 뒤 대화 칸에서 X 카드가 화면에 있고 강조된다(기록이 비어 보이는 시작 직후에 상세로 가지 않음).
+- Given 같은 조건에서 가짜 저장소가 3초 동안 답하지 않는다, Then 2초 뒤 X 상세가 열린다.
 - Given 반복 알림 R(열 곳 있음), When 그 알림 탭을 처리하면, Then 지금처럼 가짜 URL 열기가 R의 주소로 한 번 불린다(대화 칸으로 가지 않음).
 - When 승인 알림 띠의 [답하기]를 누르면, Then 대화 칸의 자리에 그 승인 카드가 있다(CHAT-002 AC 그대로).
 
 **AC-010 새 결과 점** (REQ-010)
 - Given 대화에 항목이 있는 업무 X가 진행 중이고 사용자가 기록 탭에 있다, When X가 `completed`가 되면, Then `tab-chat`의 읽기 문장이 "대화, 새 결과 있음"이고 점이 보인다.
 - When `tab-chat`을 누르면, Then 점이 사라지고, X 카드가 화면 밖이면 "새 결과 1" 단추가 보이며 누르면 X 카드로 간다.
-- Given 대화에 항목이 없는 업무가 끝나면, Then 점이 생기지 않는다. Given 사용자가 대화 칸에 있을 때 끝나면, Then 점이 생기지 않는다.
+- Given 대화에 항목이 없는 업무가 끝나면, Then 점이 생기지 않는다. Given 사용자가 대화 칸(`isChatOnTop` 참)에 있을 때 끝나면, Then 점이 생기지 않는다.
+- Given 대화 칸 위에 계획 카드가 쌓인 동안 X가 끝났다, Then 점이 생기고, 계획 카드를 닫으면 점이 사라진다.
+- Given 점이 있다, When X를 저장소에서 지우거나 "대화 모두 지우기"를 하면, Then 점이 사라진다.
+- 대화 목록에 새 항목이 더해지지 않아도(X 카드만 바뀜) "새 결과 1" 단추가 보이며, 기존 "새 메시지 N" 셈(`_unread`)은 0 그대로다.
 
 ## 결과를 대화 안에서
 
@@ -86,6 +101,8 @@ AC 번호는 REQ 번호와 같다. 모든 시험은 가짜만 쓴다(에픽 D-6)
   - `nextActions` [`add_calendar`] + 약속 없음 → 없음(조건 불만족).
   - `nextActions` [`open_map`] + `targetKind: person` → 없음.
   - `nextActions` 없음 + 약속 있음 + `offersCalendarDraft` → [`add_calendar`, `share_result`]; 결과 없음 → [].
+  - `result: failed` + `nextActions` [`share_result`] → []; `result: failed` + `nextActions` 없음 → [](구조 대체도 실패 결과에는 공유 없음).
+  - 함수 인자는 업무 하나뿐이다(캘린더 연결 여부를 받지 않음). 연결이 없어도 `add_calendar` 칩은 생기고 누른 뒤 시트가 갈린다(AC-014).
   - `nextActions`에 모르는 종류 `send_sms` → 버려짐(읽기 단계).
   - `call_again`이 서버 목록에 있어도 칩 줄에 두 번 생기지 않는다([다시 걸기]는 줄 끝 고정 단추).
 - 위젯: Given AC-011의 업무, Then 칩 줄에 "확인 전화 다시 걸기"(서버 글, 조건 바꿔 다시)와 끝의 [다시 걸기]·[자세히 보기]가 있다.
@@ -102,8 +119,12 @@ AC 번호는 REQ 번호와 같다. 모든 시험은 가짜만 쓴다(에픽 D-6)
 - Given 사람 상대 업무(`targetKind: person`), Then 다시 만든 초안의 `targetKind`가 `person`이다.
 
 **AC-016 결과 공유** (REQ-016)
-- Given 기기 기록에 공유 안내를 본 적 없음, When [결과 공유]를 누르면, Then 칩 아래에 "공유 시트에서 받는 사람을 골라 보내요. 콜비가 직접 보내지 않아요"가 보이고 가짜 공유 `shareText`가 1번 불리며 글이 `buildShareText(task)`와 같다(전화번호 없음).
-- When 두 번째로 누르면, Then 안내 줄 없이 `shareText`만 불린다.
+- Given 기기 기록에 공유 안내를 본 적 없음, When [결과 공유]를 누르면, Then 칩 아래에 "공유 시트에서 받는 사람을 골라 보내요. 콜비가 직접 보내지 않아요"가 보이고 가짜 공유 `shareText`가 1번 불린다. When 두 번째로 누르면, Then 안내 줄 없이 `shareText`만 불린다.
+- Given `keyFacts`에 "카드 1234 5678 9012 3456로 결제", When 공유하면, Then 넘긴 글에 "1234 5678 9012 3456"이 없고 대화 화면과 같은 가린 꼴(`maskCardNumbersForDisplay` 결과)이 있다. 업무 상세의 [공유]도 같은 글을 넘긴다.
+- (OD-11 (B)) Given 업체 상대 "강남치과", 번호 "02-555-1234", `summary`에 "02-555-1234로 다시 연락 주세요", `followUps`에 "010-9876-5432 김 실장에게 확인", When 공유하면, Then 글에 "전화 02-555-1234" 한 줄이 있고 요약의 "02-555-1234"는 남으며 "010-9876-5432"는 가린 꼴이다.
+- (OD-11 (B)) Given 사람 상대(`targetKind: person`, 번호 "010-1111-2222"), `summary`에 같은 번호, When 공유하면, Then "전화" 줄이 없고 글 속 "010-1111-2222"가 가린 꼴이다.
+- Given 공유 안내를 본 뒤 "대화 모두 지우기"를 하면, Then 다음 [결과 공유]에서 안내 줄이 다시 보인다(`chat.shareNoticeSeen` 지워짐).
+- 통화 글·승인 의견·요청자 이름은 넘긴 글에 없다(`buildShareText` 기존 단언 그대로).
 
 **AC-017 지도에서 보기** (REQ-017)
 - Given 업체 상대 "강남치과", 지도 앱 카카오맵, When [지도에서 보기]를 누르면, Then 가짜 URL 열기가 `https://map.kakao.com/link/search/강남치과`(퍼센트 인코딩)로 1번 불린다. 열기 실패면 웹 지도 링크로 한 번 더.
@@ -123,7 +144,7 @@ AC 번호는 REQ 번호와 같다. 모든 시험은 가짜만 쓴다(에픽 D-6)
 **AC-020 기능 표시와 로그** (REQ-020)
 - `GET /v1/config`의 `features`에 `next_actions`가 있다(`app.inject`).
 - `nextActions`가 있는 끝난 업무의 `GET /v1/tasks/:id`에 `outcome.nextActions`가 있다.
-- 요약 로그(가짜 로거)에 종류별 개수가 있고 `label`·`title` 글이 없다.
+- `callService`에 가짜 로거를 주고 가짜 모델이 `nextActions` 둘(`add_calendar`, `share_result`)을 준 요약을 저장하면, 로그에 "Next actions suggested" 한 줄과 `{add_calendar: 1, share_result: 1}`이 있고 `label` 글이 로그 어디에도 없다. `nextActions`가 없으면 그 줄이 없다.
 - `SUMMARY_SYSTEM_PROMPT`에 `nextActions`와 여섯 종류 이름이 있다(문자열 단언).
 - `npm run eval -- --offline`이 통과한다.
 
@@ -137,6 +158,7 @@ AC 번호는 REQ 번호와 같다. 모든 시험은 가짜만 쓴다(에픽 D-6)
 - When [취소], Then 카드가 닫히고 요약 "취소했어요"가 남으며 `create` 0번.
 - Given 양식 카드가 자리에 있다, When 승인이 오면, Then 승인 카드가 자리를 차지하고 양식 카드는 사라진 뒤 돌아온다.
 - When [저장] 성공, Then 알림 권한 사전 안내(지금 `afterRoutineCreated`)가 한 번 열린다.
+- Given 360×640, 글자 배율 1.5, 진행 중 업무 1개(띠 보임), 열 곳 칸까지 펼친 양식 카드, 제목 칸 입력 중(가짜 키보드 높이 300), Then 넘침 오류가 없고 카드 몸통이 스크롤되며 [저장]이 스크롤 끝에서 화면 안에 들어온다.
 - 업무 탭의 [반복 알림 만들기]는 지금처럼 시트를 연다(`routines_test.dart` 기존 시험 그대로).
 
 **AC-022 알림 카드** (REQ-022)
@@ -161,4 +183,4 @@ AC 번호는 REQ 번호와 같다. 모든 시험은 가짜만 쓴다(에픽 D-6)
 - 탭 막대·띠·칩·양식·알림 카드가 있는 화면에서 `androidTapTargetGuideline`·`iOSTapTargetGuideline`·`textContrastGuideline`(짙은 대화 테마)를 통과한다.
 - 360 폭·배율 1.5에서 칩 줄이 줄 바꿈되고 넘침 오류가 없다.
 - 칩의 읽기 문장이 "{label}, 단추"이다. 결과 블록에 머리줄 "알아낸 내용"·"해야 할 일"이 머리줄 의미로 있다.
-- 기존 승인 카드 높이 시험(SPEC-UX-001 REQ-011)이 대화 칸(탭 막대 있음)에서 그대로 통과한다.
+- 기존 승인 카드 높이 시험(SPEC-UX-001 REQ-011)이 대화 칸에서 승인 대기 1(띠 보임)·탭 막대 있음·360×640 배치로 그대로 통과한다.

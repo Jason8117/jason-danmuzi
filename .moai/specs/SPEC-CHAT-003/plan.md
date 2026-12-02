@@ -21,6 +21,7 @@
 - 리뷰 서버 8797/8790도 건드리지 않는다.
 - 연습 서버는 이 작업 트리에서 따로 띄운다(INTG-001과 같은 방식, `env -i`로 셸 프로필의 모델 키·KAT 설정을 물려받지 않고 `--env-file`을 쓰지 않음): `cd /Users/jason/Documents/Jason-Danmuzi/wt-chat-003/server && env -i PATH="$PATH" HOME="$HOME" PORT=8901 HOST=127.0.0.1 CALL_PROVIDER=simulated SCHEDULER_ENABLED=false DATA_FILE=<스크래치>/chat003-tasks.json npx tsx src/index.ts`. AI 키가 없으므로 규칙 해석기가 요약하고 `nextActions`는 나오지 않는다. 앱 쪽 연습 서버 확인은 구조 대체 칩(다시 걸기·약속 없으면 캘린더 없음·공유)만 보인다.
 - AI 경로(`nextActions`가 있는 결과)는 가짜 `TextModel`을 쓰는 서버 단위 시험과, 가짜 업무 목록에 `nextActions`를 넣은 앱 위젯 시험으로 확인한다. 소유자 웹 검토에서 AI 칩을 보려면 테스트용 업무 데이터 파일(`DATA_FILE`)에 `nextActions`가 든 끝난 업무를 넣어 연습 서버를 띄운다(plan §D 완료 확인).
+- 연습 서버 데이터 예(감사 N8): 웹 검토용 `DATA_FILE`의 끝난 업무 `outcome`은 `{"result":"success","source":"llm","summary":…,"keyFacts":[…],"followUps":[…],"appointment":{"title":"강남치과 진료","startsAt":"2026-12-05T15:00:00+09:00"},"nextActions":[…]}`처럼 `source: "llm"`·`result: success`·`appointment`가 있어야 [캘린더에 넣기] 칩이 보인다(`offersCalendarDraft`, `follow_up.dart:45-50`). 서버는 `DATA_FILE`을 검사 없이 읽고(`server/src/store/taskStore.ts:101`) `publicTask`가 `outcome`을 그대로 내보낸다.
 - 병합 뒤 소유자 서버(`tsx watch`)가 다시 시작되며 진행 중 통화가 끝날 수 있다. 병합은 통화가 없는 때 소유자에게 알린 뒤 한다.
 
 ### §A.2 결정 기본값
@@ -40,27 +41,29 @@
 | 파일 | 내용 |
 |---|---|
 | `packages/kolbi_core/lib/src/chat/pinned_status.dart` | `ChatPinnedStatus`(진행 중·승인 대기·예정 수, 가장 이른 예정 시각, 하나뿐인 업무 ID)와 `chatPinnedStatus(TaskGroups, {Set<String> chatApprovalTaskIds})` |
-| `packages/kolbi_core/lib/src/chat/follow_up_chips.dart` | `FollowUpChip`(종류·글·알림 초안), `followUpChipsFor(CallTask, {required bool calendarConnected})` |
+| `packages/kolbi_core/lib/src/chat/follow_up_chips.dart` | `FollowUpChip`(종류·글·알림 초안), `followUpChipsFor(CallTask)`(인자는 업무 하나, 캘린더 연결은 받지 않음, design §5.2) |
 | `packages/kolbi_core/test/pinned_status_test.dart` | 띠 표 시험 |
 | `packages/kolbi_core/test/follow_up_chips_test.dart` | 칩 표 시험(서버 제안, 구조 대체, 조건) |
 | `packages/kolbi_core/test/chat_rules_frozen_test.dart` | 낱말 집합 셋의 지금 모양 고정(REQ-023) |
 
-### §B.2 kolbi_core — 고치는 파일 (3)
+### §B.2 kolbi_core — 고치는 파일 (4)
 
 | 파일 | 바꿈 |
 |---|---|
 | `packages/kolbi_core/lib/src/models/call_models.dart` | `CallOutcome.nextActions`(`NextAction`: `kind`(모르는 값은 버림)·`label`·`followUp`·`reminderTitle`·`reminderSchedule`), `:238-279` 근처 |
 | `packages/kolbi_core/lib/src/chat/chat_entries.dart` | `ChatRoutine`(종류 `routine`, `routineId`·`title`), `SummaryKind.calendarAdded`, `fromJson` 분기(`:53` 근처) |
+| `packages/kolbi_core/lib/src/follow_up.dart` | `buildShareText`에 업체 상대 번호 줄, 전화번호 꼴 가림(상대 번호 남김), 카드 번호 가림(design §6.4, OD-11). 상세 화면 [공유]도 함께 바뀜. 기존 `app/test/follow_up_test.dart`의 공유 글 단언 중 번호 줄이 더해지는 업체 상대 예시는 §B.7 |
 | `packages/kolbi_core/lib/kolbi_core.dart` | 새 파일 내보내기 |
 
-### §B.3 서버 — 새 파일 (소스 1, 시험 1)
+### §B.3 서버 — 새 파일 (소스 2, 시험 1)
 
 | 파일 | 내용 |
 |---|---|
 | `server/src/domain/nextActions.ts` | `NextAction` 타입, `sanitizeNextActions(raw, {result, hasAppointment, followUpCount})`: 종류·길이·개수·`followUp` 범위·가림·`RoutineScheduleBody` 검사 |
 | `server/src/domain/nextActions.test.ts` | 검사 표 시험 |
+| `server/src/routines/schedule.ts` | `RoutineScheduleBody`를 `http/schemas.ts:101`에서 옮겨 내보냄(감사 N2: `domain`이 `http`에 기대지 않게). 동작 그대로 |
 
-### §B.4 서버 — 고치는 파일 (6)
+### §B.4 서버 — 고치는 파일 (8)
 
 | 파일 | 바꿈 |
 |---|---|
@@ -69,9 +72,11 @@
 | `server/src/brain/aiBrain.ts` | 요약 스키마에 `nextActions: z.unknown().optional()`(`:45-52` 근처, 잘못된 값이 결과 전체를 실패시키지 않게 `appointment`와 같은 방식), `:220-224`에서 `sanitizeNextActions` |
 | `server/src/http/app.ts` | `features`에 `next_actions`(`:208-218`) |
 | `server/src/brain/models/eval.ts` | 요약 평가 예시에 `nextActions` 기대(오프라인 표) |
+| `server/src/services/callService.ts` | 요약 저장(`:937`) 뒤 `nextActions`가 있으면 정보 로그 한 줄 "Next actions suggested" `{taskId, nextActions: {종류: 개수}}`(감사 S5, REQ-020) |
+| `server/src/http/schemas.ts` | `RoutineScheduleBody`를 `routines/schedule.ts`에서 가져옴 |
+| `server/src/services/callService.test.ts`(또는 같은 자리의 기존 시험) | 로그 줄 단언(가짜 로거) |
 | `server/src/brain/aiBrain.test.ts`, `server/src/http/app.test.ts` | 요약 결과·`features` 단언 |
 
-`logger.ts`의 요약 로그에는 종류별 개수만 더한다(고칠 곳은 run이 `aiBrain.ts`의 로그 줄에서 정함).
 
 ### §B.5 앱 — 새 파일 (소스 6, 시험 4)
 
@@ -88,26 +93,28 @@
 | `app/test/chat_follow_up_test.dart` | REQ-011~018 |
 | `app/test/chat_routine_test.dart` | REQ-021·022 |
 
-### §B.6 앱 — 고치는 파일 (예상 17)
+### §B.6 앱 — 고치는 파일 (예상 21)
 
 | 파일 | 바꿈 |
 |---|---|
 | `app/lib/shell/app_router.dart` | 첫 가지 `/`를 대화 칸으로, `/places`·`/chat/settings` 더함, `/assistant`와 아래 경로를 넘김으로(`:35-61`, `:117-169`) |
 | `app/lib/shell/routes.dart` | `AppTab.chat`(`today` 대신), 새 경로 이름(`:36-45`) |
-| `app/lib/shell/navigation.dart` | `openAssistant*`가 대화 칸을 고름, `closeAssistant` 없앰 또는 대화 칸 고르기, `openAssistantPlan`·`openAssistantPlaces`·`openAssistantSettings`·`openAssistantManual`의 경로 이름(`:46-111`) |
-| `app/lib/shell/tab_scaffold.dart` | 떠 있는 알약 네 칸, 비서 단추 없앰, 키보드 때 숨김, 대화 칸 다시 누르면 맨 아래, 대화 칸 점, 대화 칸일 때 짙은 테마(`:61-363`) |
+| `app/lib/shell/navigation.dart` | 새 `isChatOnTop(router)`(고른 가지 = 대화, 그 가지에 쌓인 화면 없음, 감사 M1). `openAssistant`는 대화 칸을 고른 뒤 대화 칸 가지만 닫음(OD-12). `openAssistantForApproval`은 세 분기(대화 칸이 맨 위 → 그대로, 대화 칸 위에 쌓임 → 닫음, 다른 칸 → 대화 칸 고름)를 `isChatOnTop`과 가지 판정으로(`:59-77`의 `startsWith('$assistant/')` 대신). `closeAssistant` 없앰. 비서 아래 경로 넷의 경로 이름(`:93-108`). `openSettings`(`:110-114`)도 `startsWith(namedLocation(assistant))`로 "비서 위"를 가르므로 "고른 가지 = 대화"로 바꿈(대화 칸 위면 `/chat/settings`, 아니면 `/settings`) |
+| `app/lib/shell/tab_scaffold.dart` | 떠 있는 알약 네 칸(`Stack`, 알약은 마지막 자식), 비서 단추 없앰, 알약 높이 + 안전 영역을 모든 칸의 `MediaQuery.padding.bottom`으로(지금 `removePadding(removeBottom: true)` 대신, 감사 S2), 넓은 화면 가운데 480, 키보드 때 숨김, 대화 칸 다시 누르면 맨 아래, 대화 칸 점, 대화 칸일 때 짙은 테마(`:61-363`) |
 | `app/lib/shell/chat_cards.dart` | 등록부에 결과 블록 콜백·알림 양식 카드·알림 카드(`:221-256`) |
 | `app/lib/shell/routine_feed.dart` | 예약 통화 알림 탭이 `showTaskInChat`(`:93-96`) |
 | `app/lib/features/assistant/assistant_screen.dart` | 칸 방식(닫기 없음, 위 막대의 연습 서버 알약, 연결 끊김 줄), 빈 모습에 `chat_welcome`, 고정 띠 자리, 알림 부탁이 양식 카드로(`:628-634`), `_taskActions`에 후속 콜백(`:311-319`) |
-| `app/lib/features/assistant/chat_thread.dart` | 위 막대 아래 띠 자리 인자 하나(자리 배치 `:479-486`는 그대로) |
+| `app/lib/features/assistant/chat_thread.dart` | 위 막대 아래 띠 자리 인자 하나, "새 결과 N"용 인자 `unseenTaskIds`와 카드가 보이면 알리는 콜백(기존 `_unread`와 따로 셈, 감사 N4), 자리 상한을 `height − padding.bottom`으로(`:335`). 자리 배치 `:479-486`는 그대로 |
 | `app/lib/features/assistant/conversation.dart` | `recordTask`(이미 있으면 안 더함), `calendarAdded` 요약, 알림 카드 항목 더하기, `openConfirm`에 "부탁할 일 고치는 중" 선택(`:190`) |
 | `app/lib/features/calls/presentation/chat/task_status_card.dart` | 끝난 카드 아래 결과 블록(`:276-319`) |
 | `app/lib/features/calls/presentation/chat/confirm_card.dart` | 처음부터 "부탁할 일" 칸을 고치는 상태로 여는 인자(`:53` 근처) |
 | `app/lib/features/calls/presentation/new_call_screen.dart`, `plan_card_screen.dart` | 만든 뒤 `recordTaskInChat`(`new_call_screen.dart:70`, `plan_card_screen.dart:104`) |
 | `app/lib/features/calls/presentation/home_screen.dart` | 지움(내용은 `chat_welcome.dart`로) |
 | `app/lib/features/routines/routine_sheet.dart` | 칸을 `routine_form_fields.dart`로 뽑음(동작 그대로) |
-| `app/lib/shell/connections.dart` | 캘린더 없음 시트(연결 상세 열기·`.ics`), 넣기 성공 콜백(`:738-746`) |
-| `app/lib/features/calls/presentation/approval_listener.dart` | [답하기]가 대화 칸으로(함수 안 바꿈이 `navigation.dart`에 있으면 고치지 않음) |
+| `app/lib/shell/connections.dart` | 캘린더 없음 시트(연결 상세 열기·`.ics`), `openCalendarAddSheet`에 넣기 성공 콜백 인자(`:738-746`). 지도: 상대 이름으로 `Place`를 만들어 `openPlaceInMap`에 출처 없이 넘김 → 카카오 장소 ID가 없으므로 검색 링크(`:545-567`, 감사 N7) |
+| `app/lib/features/connections/calendar_add_sheet.dart` | [추가] 성공 때 부르는 콜백 인자(대화의 "캘린더에 일정을 넣었어요" 요약용, 감사 N7). 지금 동작·문장 그대로 |
+| `app/lib/features/calls/presentation/approval_listener.dart` | **반드시 고침(감사 M1)**: `_assistantOnTop`(`:45`)과 대화 승인 건너뛰기(`:75`)를 `isChatOnTop(router)`로. 경로 문자열 비교를 쓰지 않음. 라우터 변화와 함께 고른 가지 변화에도 다시 확인(`_scheduleRecheck`를 셸의 가지 변화에도 걸음) |
+| 다른 칸의 아래 여백 | `inbox_screen.dart`·`history_screen.dart`·`me_screen.dart`·`settings_screen.dart`·`connections_screen.dart`·`call_detail_screen.dart`·`routine_detail_screen.dart` 가운데 `padding.bottom`을 쓰지 않는 목록·아래 단추가 있으면 그 여백을 더함(run M3 첫 확인에서 파일별로 정함, AC-001 (c)) |
 
 ### §B.7 바뀌는 기존 앱 시험(예상, M3에서 확정)
 
@@ -124,6 +131,9 @@
 | `chat_test.dart`, `chat_design_test.dart`, `chat_countdown_test.dart`, `chat_attachment_test.dart`, `chat_storage_test.dart` | `assistant-close`로 닫던 줄(합 12곳, 8파일) |
 | `app/test/routines_test.dart` | 비서의 알림 부탁이 시트 대신 양식 카드(ROUTINE-001 REQ-017 단언) |
 | `app/test/schedule_test.dart` | 예약 통화 알림 탭이 대화 칸의 그 업무로 |
+| 경로 단언(감사 S1) | `grep -rn "'/assistant" app/test` 38줄·11파일: `shell_test`, `chat_approval_test`, `routines_test`, `chat_test`, `chat_countdown_test`(9줄), `places_test`(11줄), `assistant_test`, `accessibility_test`, `autopilot_test`(`:378-379`), `intake_flow_test`(`:42`), `chat_task_card_test`(`:320`). 고치는 규칙: `expect(currentPath(tester), '/assistant…')`는 새 경로(`/`, `/plan`, `/places`, `/calls/new`, `/chat/settings`)로 바꾸고, `/assistant…`로 들어가던 시작 줄은 `openAssistant`·대화 칸 고르기로 바꾼다. 옛 주소 넘김은 `chat_first_screen_test.dart`의 넘김 시험(AC-002) 하나만 `/assistant…`를 쓴다 |
+| `app/test/chat_approval_test.dart` | 비서가 열려 있을 때 띠 없음 시험이 `/assistant` 경로로 들어감 → 대화 칸(`isChatOnTop`)으로. 단언의 뜻(자리의 승인은 띠 없음)은 그대로, AC-002 띠 행 넷을 더함 |
+| `app/test/follow_up_test.dart`(공유 글, `buildShareText` 시험이 여기 있음) | 업체 상대 예시에 "전화 …" 줄이 더해짐, 카드 번호·다른 번호 가림 행 더함(OD-11) |
 
 ## §C TDD 차례(마일스톤 안)
 
@@ -144,7 +154,7 @@ cd /Users/jason/Documents/Jason-Danmuzi/wt-chat-003
 flutter analyze
 (cd server && npx vitest run && npx tsc --noEmit && npm run eval -- --offline)
 # AI 우선·개인 정보 고정(REQ-023·024)
-grep -rn "keyFacts\|followUps\|summary" app/lib/features/calls/presentation/chat/task_result_block.dart | grep -n "RegExp\|contains(" || echo "no text rules"
+# (AI 우선 글 규칙 없음은 grep이 아니라 kolbi_core·앱 구조 시험이 파일 전체의 `RegExp(`·`.contains(`를 봄, AC-023, 감사 N6)
 git diff 664015d -- packages/kolbi_core/lib/src/chat/chat_commands.dart packages/kolbi_core/lib/src/chat/chat_approval.dart packages/kolbi_core/lib/src/routines/reminder_intent.dart   # 빈 출력
 git diff 664015d --stat -- app/pubspec.yaml server/package.json   # 빈 출력(새 의존 없음)
 ```

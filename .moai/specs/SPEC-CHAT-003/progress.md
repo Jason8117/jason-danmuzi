@@ -4,8 +4,8 @@
 
 ```yaml
 plan_status: audit-ready
-plan_audit: not-run   # plan-auditor 전
-spec_version: "0.1.0"
+plan_audit: review-1 FAIL 0.80 (must-fix M1·M2, should S1~S9, nice N1~N8) → 0.1.1 전부 반영, review-2 전
+spec_version: "0.1.1"
 plan_complete_at: 2026-12-03
 base_sha: 664015d   # main, Merge pull request #14 (INTG-001 completed)
 branch: feat/SPEC-CHAT-003
@@ -17,16 +17,16 @@ ac_count: 25    # AC 번호 = REQ 번호. 연습 서버·웹 검토는 plan §D 
 milestones: 6   # M1 kolbi_core 순수 계산, M2 서버 nextActions, M3 대화를 첫 칸으로, M4 고정 띠·도착 위치, M5 결과·후속, M6 알림 카드·회귀·문서
 planned_files:
   kolbi_core_new: 5       # 소스 2 + 시험 3
-  kolbi_core_changed: 3
-  server_new: 2           # 소스 1 + 시험 1
-  server_changed: 6       # 시험 두 파일 포함
+  kolbi_core_changed: 4   # follow_up.dart(공유 글 가림) 더함
+  server_new: 3           # 소스 2(routines/schedule.ts 더함) + 시험 1
+  server_changed: 8       # callService.ts·http/schemas.ts 더함, 시험 포함
   app_new: 10             # 소스 6 + 시험 4
-  app_changed: 17         # 예상, plan §B.6 (home_screen.dart 지움 포함)
-  app_tests_changed: 14   # 예상, plan §B.7
+  app_changed: 21         # 예상, plan §B.6 (approval_listener·calendar_add_sheet·다른 칸 여백 더함, home_screen.dart 지움 포함)
+  app_tests_changed: 17   # 예상, plan §B.7 (경로 단언 38곳·11파일, follow_up_test 더함)
 scope_split: 한 SPEC 권장(OD-10 (A)). 나누면 M3·M4 / M5·M6+M2 사이
 server_change: additive (요약 결과 nextActions, features next_actions)
 new_dependency: none
-open_decisions: 10   # OD-1~OD-10 모두 권장값 (A), 소유자 결정 대기
+open_decisions: 12   # OD-1(일부 2026-11-29 결정)~OD-12, 권장값: OD-11만 (B), 나머지 (A). 소유자 결정 대기
 dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버만, 병합 때 소유자 tsx watch 재시작
 committed: true
 ```
@@ -38,3 +38,12 @@ committed: true
 - 확인하지 못한 것: 시험 실행 기준선, go_router 옛 주소 넘김의 `extra` 보존, 떠 있는 탭 막대와 키보드·85% 자리 배치, 실제 AI의 `nextActions` 품질(`research.md` R7).
 - 하지 않은 것: `server/.env` 읽기, 서버 시작, 패키지 받기, `.moai/config/gate.yaml` 수정, 기본 체크아웃 접근, push.
 - 함께 고친 문서: 에픽 overview의 CHAT-003 행, 12 §1 표의 CHAT-003 행과 §2.13 상태 줄(계획 중, draft).
+
+## 감사 1회차 반영(0.1.1, 2026-12-03)
+
+- 입력: `.moai/reports/plan-audit/SPEC-CHAT-003-audit-1.md`(기본 체크아웃의 보고서, FAIL 0.80).
+- 확인한 것(이 작업 트리에서 읽고 grep): `approval_listener.dart:45`·`:75`·`:84-89`, `navigation.dart:62`·`:111`(경로 접두 판정 둘), `chat_thread.dart:190-206`(`_unread`), `grep -rn "'/assistant" app/test` 38줄·11파일, `callService.ts:937`(요약 저장)·`this.log`, `http/schemas.ts:101` `RoutineScheduleBody`(내보내지 않음), `chat_retention.dart:56` `maskCardNumbersForDisplay`, `buildShareText` 시험은 `app/test/follow_up_test.dart`, `calendar_add_sheet.dart:25`, `server/src/store/taskStore.ts:101`.
+- REQ·AC 수: 25·25 그대로(지적은 REQ-001·002·006·009·010·013·016·020에 합침). OD 10 → 12(OD-11 공유 글 전화번호, OD-12 `openAssistant`가 닫는 범위). OD-10은 (A) 그대로.
+- 지적별 반영 위치는 spec HISTORY 0.1.1 행.
+- 처리하지 않은 것: 없음. N1(한 REQ에 동작 여럿)은 REQ를 나누지 않고 REQ-001에 (a)~(f) 기호를 달아 AC 행과 짝지었다(상한 25 때문).
+- 확인하지 못한 것: `SemanticsService` 공손한 알림을 위젯 시험에서 기록하는 방법(AC-006, Flutter 판에 따름), go_router 넘김의 `extra` 보존, 알약 배치 실측, 시험 기준선(모두 run 첫 확인).
