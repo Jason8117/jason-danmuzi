@@ -224,3 +224,82 @@ analyze_baseline_unchanged: true
 new_dependency: flutter_contacts 2.6.0
 pushed: false
 ```
+
+## §E.4 Sync-phase Audit-Ready Signal
+
+```yaml
+sync_complete_at: 2026-12-02
+sync_commit_sha: pending-backfill   # sync 커밋은 자기 SHA를 적을 수 없음. 뒤 커밋에서 채움
+sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
+sync_audit: pending
+spec_version: 0.1.4
+run_start_sha: 44f4e64   # 코드 기준선(main, SRV-001 completed 병합). 계획 커밋은 df29c17까지
+run_commit_sha: d069bc2   # 예약 모드 머리말·명령 안내 수정. 이 sync 커밋 직전 HEAD
+milestone_commits: [188a38b (소유자 결정), 7e533a0 (M1), fe6718a (M2), 4d525f8 (M3), ca8b366 (M4), cac8981 (M5), 554444b (M6), a2082eb (run 증거), 5ba931d (검토 수정: 예약 문구·결정적 서버 시험), d4b5b91 (수정 기록), d069bc2 (검토 수정: 예약 모드 머리말·명령 안내)]
+route: B   # 작업 폴더 /Users/jason/Documents/Jason-Danmuzi/wt-sched-001의 feat/SPEC-SCHED-001, PR은 아직(병합은 소유자)
+pushed_state: not-pushed
+measured_by: "run 단계 기록에서 옮김. manager-docs는 시험을 다시 돌리지 않았고 .moai/state/verify/SPEC-SCHED-001/final/(HEAD 554444b)과 review-fix/(5ba931d·d069bc2 뒤)의 출력 끝줄, git diff, grep만 직접 읽음. 예외 하나: review-fix/kolbi_core-analyze.txt가 d069bc2 앞(20:15)이라 sync 때 packages/kolbi_core에서 dart analyze를 한 번 돌림 -> No issues found!, exit 0. sync는 문서만 바꿈"
+server_tests_at_sync: "npx vitest run -> Test Files 40 passed (40), Tests 759 passed (759), exit 0 (final/server-test.txt, 기준 660). 5ba931d 뒤 review-fix/server-run1..5.txt 다섯 번과 앱 시험과 함께 돌린 server-load-run1..4.txt 네 번 모두 759 통과. d069bc2는 서버를 바꾸지 않음"
+server_typecheck_at_sync: "tsc --noEmit -> exit 0 (final/server-tsc.txt, review-fix/server-tsc.txt)"
+server_eval_offline_at_sync: "npm run eval -- --offline -> exit 0 (final/server-eval-offline.txt). intake 17/19(SRV-001부터 recorded/synthetic에 일부러 넣은 callAt 오탐 1·놓침 1), intake: contactQueries first: 4/4"
+app_tests_at_sync: "flutter test -> 00:40 +510: All tests passed! (review-fix/hint-app-test.txt, d069bc2 뒤. final +503 -> 5ba931d 뒤 +509 -> +510, 기준 +460)"
+app_analyze_at_sync: "루트 flutter analyze -> 1 issue found, exit 1 (기준선 info app/test/support/fakes.dart:67:5 use_null_aware_elements 그대로, 새 문제 0; review-fix/hint-flutter-analyze.txt)"
+kolbi_core_tests_at_sync: "dart test -> 00:01 +353: All tests passed! (review-fix/hint-kolbi_core-test.txt, d069bc2 뒤. final +351, 기준 +320). dart analyze -> No issues found! (sync 때 다시 돌림, 위 measured_by)"
+kolbi_ui_tests_at_sync: "flutter test -> 00:01 +95: All tests passed! (final/kolbi_ui-test.txt, 기준 +95, status_chip_test 표에 행만 더함). 554444b 뒤 kolbi_ui 변경 없음"
+acceptance_distinct_ac_ids: 25   # AC-001~AC-025, REQ/AC 25/25
+ac_result: "25 / 25 PASS (§E.2 AC 결과표). AC-014 (c)·AC-017 일부 분기는 코드로만, AC-020은 기기 확인 전"
+coverage: "재지 않음. 서버에 coverage 패키지가 없고 Dart 쪽도 없음(SRV-001과 같음). 새 소스마다 전용 시험 파일이 있음(§E.2 AC 표)"
+frontmatter_status_transitions:
+  spec.md: in-progress -> implemented   # version 0.1.3 -> 0.1.4, updated 2026-12-02, HISTORY 0.1.4 행
+spec_body_annotation:   # sync 커밋은 본문 요구사항·인수 기준을 바꾸지 않음
+  spec.md: "HISTORY 0.1.4 행만(sync 기록, AC 결과, 측정, 의존, 커밋, 계획과 다른 점 14개 요약, 웹 검토, 알려진 한계)"
+  acceptance.md: "끝에 sync 주석 6줄(AC 결과, 부분 확인, AC-007 수동 짝, 계획과 다른 점, 웹 검토로 본 AC, 알려진 한계)"
+changelog_entry_position: not-applicable   # 저장소에 CHANGELOG.md 없음. 사용자에게 보이는 변화는 README「대화로 부탁하기」·「예약 전화와 연락처」에 적음
+mx_scan: skipped   # 문서만 바꾼 sync. run이 단 @MX 표지(scheduler.ts·callService.ts fireScheduled의 @MX:WARN, contact_match.dart·scheduled_call_alarms.dart의 @MX:NOTE 등)는 그대로
+divergence:
+  changed_files: "git diff --name-status 44f4e64..d069bc2 (.moai 제외) -> 89개(추가 19, 고침 70), 5189 더함·99 뺌. 영역별: server/src 26, server/eval 2, packages/kolbi_core 20, packages/kolbi_ui 2, app/lib 25, app/test 9, app/ios 1, app/android 1, app/pubspec.yaml 1, pubspec.lock 1, docs 1(12 §2.11 plan 상태 줄). .moai 포함 96개, 6514 더함·100 뺌"
+  protected_paths: "final/deps-diff.txt(git diff 44f4e64 -- app/pubspec.yaml server/package.json server/package-lock.json packages/*/pubspec.yaml pubspec.lock) -> app/pubspec.yaml에 flutter_contacts: 2.6.0 한 줄, 루트 pubspec.lock에 flutter_contacts 2.6.0 항목 하나(hosted, pub.dev). server/package.json·package-lock.json·packages/*/pubspec.yaml 변경 0"
+  new_dependency_note: "flutter_contacts 2.6.0은 로컬 pub 캐시에 없어 M5 첫 확인(plan §A.3 1번)에서 pub.dev API로 판을 확인하고 flutter pub get으로 내려받음(§E.2 'M5 첫 확인'). 다른 패키지는 받지 않음. 연락처 권한은 기존 permission_handler"
+  plan_deviations: 14   # 전문은 §E.2 "계획과 다른 점" 1~14
+  test_notes:
+    - "M1~M5 RED는 §E.2 'RED 증거'. M6 위젯 시험은 코드 뒤에 쓰고, M5 트리에서 돌린 실패(+7 -24)로 RED를 대신함"
+    - "검토 수정 5ba931d의 RED는 red/review-app-wording.txt(+31 -5)·red/review-app-sending-line.txt(1 실패). d069bc2는 시험 둘(app schedule_test.dart, kolbi_core schedule_models_test.dart)을 코드와 같은 커밋에 더함"
+    - "서버 시험 실패 1건(오케스트레이터 집계 13번 중 1번, 부하 중)은 다시 일으키지 못함. 후보는 SCHED-001 전부터 있던 실제 시계 단언: places/placeSearch.test.ts:134, places/kakaoLocalPlaceSearch.test.ts:175, services/callService.test.ts:425, providers/kat/katProvider.test.ts:170, http/srvIntake.test.ts:372. 이 SPEC 범위 밖이라 고치지 않음"
+owner_decisions:
+  - "OD-1~OD-10: 2026-12-02 소유자 결정, 모두 권장값 (A)(spec HISTORY 0.1.3)"
+  - "plan-audit: 1회차 FAIL 0.81 -> 0.1.1, 2회차 PASS 0.87(조건 둘) -> 0.1.2"
+  - "웹 검토(2026-12-02): 소유자 \"이어서 진행\", 바꿀 것 없음"
+  - "서버 다루기: run·sync는 server/.env를 읽지 않음. sync는 서버를 띄우거나 멈추지 않음. 검토용 연습 서버(8797)와 웹 앱(8790)은 오케스트레이터가 다룸. 소유자 개발 서버 8787은 건드리지 않음"
+owner_screen_review:   # 2026-12-02, AI 키 없는 연습 서버, Chrome. 화면 내용은 오케스트레이터가 확인해 전함
+  - note: "검토 방법: 키 없는 규칙 해석기는 callAt을 내지 않아, 오케스트레이터가 검토용으로만 탭 안에서 /v1/intake 응답에 callAt·targetKind·contactQueries를 넣는 가로채기를 씀"
+    decision: "제품 코드는 바꾸지 않음. 서버 예약 실행·취소·시간 바꾸기·발신은 실제 연습 서버 경로"
+  - note: "예약 모드 확인 카드 머리 '이렇게 예약할게요', 웹은 연락처가 없어 번호를 물음"
+    decision: "확인(REQ-014·021, AC-014·AC-021). 머리말과 명령 안내는 d069bc2에서 예약 모드용으로 고친 뒤 다시 봄"
+  - note: "[예약하기] 뒤 카드 '예약됨 · 내일 오전 10:00에 걸 예정', '앱을 닫아도 정한 시각에 걸려요', 줄 '내일 오전 10:00에 단무지에게 걸도록 예약했어요'"
+    decision: "확인(REQ-015·016, AC-015·AC-016). 예약 줄은 5ba931d에서 '전화를 시작했어요'를 바꾼 것"
+  - note: "[시간 바꾸기] +1시간 -> 11:00, [취소] -> '취소됨'과 '예약을 취소했어요. 전화는 걸지 않아요'"
+    decision: "확인(REQ-008·009·016, AC-008·AC-009·AC-016)"
+  - note: "20:09로 예약한 업체 통화가 저절로 걸림, 로그 \"event\":\"fire\",\"lateMs\":7641, in_progress"
+    decision: "확인(REQ-005, AC-005)"
+  - note: "업무 탭 '예정' 묶음에 예약이 보임"
+    decision: "확인(REQ-017, AC-017)"
+known_limits:
+  - "iOS·Android 실기기의 연락처 권한과 찾기(AC-020 수동). Xcode.app 빌드에서 permission_handler가 Info.plist를 못 찾으면 연락처 권한이 늘 거부로 읽힐 수 있음(패키지 주석, CLI 빌드는 자동)"
+  - "예약 알림의 실제 OS 표시와 누름(가짜 스케줄러로만 확인)"
+  - "AI 키 없는 연습 서버는 callAt을 내지 못함. 실제 해석의 callAt 오탐·놓침은 --live 평가 전(SRV-001과 같음)"
+  - "병합 뒤 소유자 서버(8787)에 새 서버와 새 앱을 붙이면 예약이 정한 시각에 실제로 걸림. 멈추려면 SCHEDULER_ENABLED=false(예약은 받고 걸지 않음)"
+  - "DATA_FILE 하나에 서버 하나: 같은 파일을 쓰는 서버 둘은 같은 예약을 둘 다 검(scheduler.ts @MX:WARN)"
+  - "부하 중 한 번 난 서버 시험 실패(다시 일으키지 못함, 위 test_notes)"
+  - "예약 모드에서 말 '예약해'는 명령이 아님(AI 우선 원칙으로 낱말 규칙을 더하지 않음). [예약하기] 버튼만, '걸어'는 [지금 걸기]"
+  - "사람 상대 통화에서 녹음 안내를 하지 않는 것(OD-8 (A))의 법률 질문은 확인 전"
+  - "옛 앱은 scheduled 업무를 실패처럼 읽음(OD-9, 받아들인 일)"
+  - "커버리지 수치 없음"
+debt_carried:
+  - "웹 앱으로 처음부터 끝까지 예약(진짜 AI 해석 포함)은 키가 있는 서버에서 아직 보지 않음"
+handoff:
+  - "SPEC-INTG-001: 연결 서비스. 연락처 어댑터(contacts_port.dart·platform_contacts.dart)와 허락 시트를 연결 관리 화면과 맞춤"
+  - "SPEC-SRV-002: 대화 맥락 해석(intent)이 생기면 예약 모드의 '예약해' 같은 말을 AI 의도로 받을지 정함"
+  - "소유자: 실기기 연락처·알림 확인, --live 평가(callAt), 병합 때 SCHEDULER_ENABLED 값 결정"
+owner_checks_pending: ["실기기 연락처 권한·찾기(iOS·Android)", "실제 OS 예약 알림", "병합 뒤 실제 예약 발신(SCHEDULER_ENABLED)", "--live 평가의 callAt", "녹음 안내 법률 질문"]
+docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,dependencies,data-flow,entry-points}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", "docs/product/10_PRODUCT_PLAN.md", "docs/product/11_ARCHITECTURE.md", "docs/product/12_IMPLEMENTATION_PLAN.md", "README.md", "server/.env.example"]
+```

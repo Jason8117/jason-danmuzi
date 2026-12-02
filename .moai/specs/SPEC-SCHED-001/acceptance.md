@@ -263,3 +263,12 @@
 | (d) `planForAutoStart`의 `flush()`가 실패 | `failed`·`schedule_blocked`·"정한 시각에 걸지 못했어요" |
 | (f) 전이 사용처 확인: `callAt` 없는 자동 시작 업무로 (a)~(d)를 돌림, 그리고 `planning → scheduled`·`awaiting_approval → scheduled`·`awaiting_approval → failed`를 부르는 코드를 grep | `callAt` 없는 업무는 모두 지금처럼 `awaiting_approval`+`autoStartBlocked`. 세 전이를 부르는 곳은 예약 분기(`callAt` 확인 뒤)뿐 |
 | (e) 하루 한도 확인이 실제 시계가 아닌 주입 시계를 씀: 고정 자료의 `startedAt`을 가짜 시계 기준 23시간 전으로 두고 실제 시각과 크게 다르게 함 | (b)와 같은 판정(실제 시각과 무관) |
+
+sync 주석(2026-12-02, 본문 기준은 바꾸지 않음):
+
+- AC-001~AC-025 25/25 PASS. 시험 이름 대응 표와 명령 출력은 `progress.md` §E.2(출력 전문 `.moai/state/verify/SPEC-SCHED-001/final/`, 검토 수정 뒤 `review-fix/`, RED 원문 `red/`, 기준선 `baseline/`).
+- 부분 확인: AC-014 (c)는 장소 후보 카드가 자동 고르기 없이 열리는 데까지 시험하고, 장소를 고른 뒤 예약 모드 카드가 열리는 것은 코드(`place_candidates_card.dart`)로만 확인했다. AC-017의 "대화에 있으면 그 업무 카드로" 분기와 "진행 중 칸 수"도 코드와 약한 시험으로만 확인했다. AC-020은 위젯 시험으로만 통과했고 iOS·Android 기기 확인은 하지 못했다.
+- AC-007 수동 짝: 시뮬레이터 서버(8896, 스크래치 `DATA_FILE`)에서 예약을 만들고 서버를 다시 켠 뒤 시각에 걸림(`"event":"fire","lateMs":3847`), `SCHEDULER_ENABLED=false`면 `"scheduler":"off"`·`scheduled_calls` 없음·시각이 지나도 `scheduled` 그대로(`final/sim-server{1,2,3}.log`).
+- 계획과 다르게 한 점 14개는 `progress.md` §E.2 "계획과 다른 점"에 있다. 판정 기준을 바꾼 것은 없다.
+- 오케스트레이터 확인과 소유자 웹 검토(2026-12-02, AI 키 없는 연습 서버, Chrome): 키 없는 규칙 해석기는 `callAt`을 내지 않으므로, 오케스트레이터가 검토용으로만 탭 안에서 `/v1/intake` 응답에 `callAt`·`targetKind`·`contactQueries`를 넣었다(제품 코드는 그대로). 화면으로 본 AC: AC-014(예약 모드 확인 카드 "이렇게 예약할게요", 웹은 연락처가 없어 번호를 물음, AC-021의 대체 길), AC-015·AC-016([예약하기] 뒤 "예약됨 · 내일 오전 10:00에 걸 예정"·"앱을 닫아도 정한 시각에 걸려요"·"내일 오전 10:00에 단무지에게 걸도록 예약했어요", [시간 바꾸기] +1시간으로 11:00, [취소] 뒤 "취소됨"·"예약을 취소했어요. 전화는 걸지 않아요"), AC-005(20:09 예약 업체 통화가 저절로 걸림, `lateMs` 7641, `in_progress`), AC-017(업무 탭 "예정" 묶음). 검토에서 나온 문구 문제는 `5ba931d`·`d069bc2`에서 고쳤고, 소유자는 "이어서 진행"으로 답했다.
+- 알려진 한계(병합 뒤 소유자 확인): 실기기 연락처 권한·찾기(AC-020), 실제 OS 예약 알림(AC-019), 소유자 서버에 새 앱을 붙이면 예약이 실제로 걸림(`SCHEDULER_ENABLED=false`로 멈춤), `DATA_FILE` 하나에 서버 하나, 부하 중 한 번 난 서버 시험 실패(다시 일으키지 못함, 기존 실제 시계 단언으로 추정), 예약 모드의 말 "예약해"는 명령이 아님, 사람 상대 통화의 녹음 안내 법률 질문.

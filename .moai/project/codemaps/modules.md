@@ -124,6 +124,21 @@
 | `http/app.ts`·`schemas.ts` 더한 것 | `/v1/config`의 `intakeRoute`·`mode`·`features`, `POST /v1/tasks`의 `Idempotency-Key`와 `idempotent-replayed`, `PlaceSearchBody.judgeFirst` → `firstRelevance`, `CreateTaskBody.conditions`, `AppDeps.placeJudge`·`entitiesEnabled`·`intakeRoute` | `index.ts` |
 | `providers/` 더한 것 | `request_user_approval` 도구 인자 `kind`·`amountWon`·`options`(`realtimeEvents.ts` `ApprovalToolArgs`), KAT 상태 순서로 `failureCode`, 시뮬레이터 끝 번호 `0486`·`0487`·`0488` 실패와 예약 시나리오 승인 세부(`domain/scenario.ts`) | `callService.ts` |
 
+### SPEC-SCHED-001 추가분(서버, 2026-12-02)
+
+예약 전화와 사람 상대. 새 패키지는 없다.
+
+| 파일 | 공개 인터페이스 | 사용처 |
+|---|---|---|
+| `domain/schedule.ts` | `SCHEDULE_MIN_LEAD_MS`(1분), `SCHEDULE_HORIZON_MS`(30일), `SCHEDULE_LATE_WINDOW_MS`(10분), `MAX_PENDING_SCHEDULED`(20), `SCHEDULER_TICK_MS`(15초), `validCallAt(raw, now)`(오프셋 있는 ISO, 달력 왕복, 범위), `DueDecision`, `dueDecision(callAt, now)` | `services/callService.ts`, `services/scheduler.ts` |
+| `services/scheduler.ts` | `ScheduleRunner(calls, log, {tickMs?, setInterval?, clearInterval?})`: `start`(곧바로 한 번 + 주기), `stop`(종료 단계 0), `tick`(겹치면 건너뜀); `schedulerStartInfo(enabled, calls)` | `index.ts`, `shutdown.ts` |
+| `services/callService.ts` 더한 것 | `create(input, {autoStart, callAt})`(`invalid_call_at` 400, `too_many_scheduled` 429), `countScheduled`, `flushStore`, `reschedule(id, callAt)`, `scheduledIds`, `fireScheduled(id) → ScheduleOutcome{event, lateMs, code?}`, 내부 `starting` 집합·`failSchedule`·`returnToSchedule`, 재시작 복구의 예약 보존 | `http/app.ts`, `services/scheduler.ts` |
+| `domain/types.ts`·`stateMachine.ts` 더한 것 | `TaskStatus` `scheduled`, `CallTask.callAt`·`targetKind`, `FailureCode` `missed`·`schedule_blocked`, `IntakeDraftResult.contactQueries`; 전이 `scheduled → planning·failed·canceled`와 예약 분기 전용 셋 | 전체 |
+| `domain/intake.ts` 더한 것 | `contactQueriesFor(kind, raw, targetName)`(한 규칙) | `services/callService.ts`, `brain/models/eval.ts` |
+| `brain/prompts.ts` 더한 것 | `openingLine`의 사람 상대 첫 말, 지시문의 `# Who this is` 절(`targetKind === "person"`만), 해석 프롬프트의 `contactQueries` 줄 | `aiBrain.ts`, `providers/` |
+| `http/app.ts`·`schemas.ts` 더한 것 | `CreateTaskBody.callAt`·`targetKind`, `RescheduleBody`, `POST /v1/tasks/:id/reschedule`, `AppDeps.schedulerEnabled` → `features`의 `scheduled_calls` | `index.ts` |
+| `config.ts` 더한 것 | `SCHEDULER_ENABLED`(`true`·`false`, 기본 `true`) | `index.ts` |
+
 ## Flutter 앱 (`app/lib/`)
 
 SPEC-MODULE-001 이후 아래 표에서 "다시 내보내기"로 표시한 파일은 본문이 공용 패키지로 옮겨졌고, 옛 경로에는 `export` 줄만 남아 있다(테스트 import를 고치지 않기 위함). 앱 소스는 배럴 `package:kolbi_core/kolbi_core.dart`·`package:kolbi_ui/kolbi_ui.dart`를 가져오며, 공개 인터페이스는 각 배럴의 `show` 목록과 같다. 패키지 쪽 위치는 아래 「공용 패키지」 절에 있다.
@@ -302,7 +317,7 @@ SPEC-ROUTINE-001 추가분(`kolbi_core`, Flutter·`timezone` 의존 없음):
 | `RoutineFreq`, `RoutineSchedule`, `Routine`, `RoutineDraft`, `RoutinePatch` | `models/routine_models.dart` | `/v1/routines` 해석. `tryFromJson`·`listFromJson`은 예외 없이 모양 틀린 항목을 건너뜀, 요일은 정렬·중복 제거, `RoutinePatch(clearOpenUrl: true)`는 `openUrl: null` |
 | `RoutinesRepository`, `RoutinesEvent`(`RoutineUpdated`, `RoutineDeleted`) | `data/routines_repository.dart` | 경로 여섯(`list`, `create`, `update`, `pause`, `resume`, `delete`), `parseEvent`는 반복 이벤트 둘만 읽고 나머지는 `null`. 옛 `CallsRepository.parseEvent`는 반복 이벤트를 `null`로 버림(시험으로 고정) |
 | `nextOccurrence(schedule, after:)`, `nextOccurrences(schedule, after:, count:)` | `routines/next_occurrence.dart` | 서울(+09:00 고정) 벽시계로 `after`보다 엄격히 뒤의 회차(UTC). 매월 29~31일은 짧은 달에 말일(OD-6). 예시 16줄 |
-| `AlarmRepeatKind`, `AlarmRepeat`, `AlarmRequest`, `maxAlarmRequests`(60), `alarmPlanFor(routines, now:)`, `routineGroupOrder(routines, now:)` | `routines/alarm_plan.dart` | 멈춘 반복 제외, 매일 1개·매주 요일마다 1개(7요일이면 매일)·매월 1~28일 1개·29~31일은 한 번짜리 2개. 반복 하나에 많아야 6개, 전체 60개를 넘으면 첫 울림 시각 → `createdAt` → `id` → 반복 안 순서로 잘라 결과가 하나로 정해짐. `payload`는 `{routineId, openUrl}`. 묶음 순서는 다음 알림 시각 순, 멈춘 것 뒤 |
+| `AlarmRepeatKind`, `AlarmRepeat`, `AlarmRequest`, `maxAlarmRequests`(60, SPEC-SCHED-001부터 56), `alarmPlanFor(routines, now:)`, `routineGroupOrder(routines, now:)` | `routines/alarm_plan.dart` | 멈춘 반복 제외, 매일 1개·매주 요일마다 1개(7요일이면 매일)·매월 1~28일 1개·29~31일은 한 번짜리 2개. 반복 하나에 많아야 6개, 전체 60개를 넘으면 첫 울림 시각 → `createdAt` → `id` → 반복 안 순서로 잘라 결과가 하나로 정해짐. `payload`는 `{routineId, openUrl}`. 묶음 순서는 다음 알림 시각 순, 멈춘 것 뒤 |
 | `ReminderText`, `reminderTextFor(title)`, `reminderBody`, `scheduleLabel(schedule)`, `clockLabel(h, m)` | `routines/reminder_text.dart` | 잠금 화면 문구 "{가린 제목} 시간이에요" + 고정 본문, 금액 꼴과 숫자 4개 이상 사슬을 지움(예시 9줄 + 고정 입력 20줄). 일정 글자 "매주 월·수·금 오전 7:30"(예시 9줄) |
 | `OpenUrlVerdict`, `OpenUrlCheck`, `deniedOpenUrlSchemes`, `openUrlCheck(value)` | `routines/open_url.dart` | 서버 `checkOpenUrl`과 같은 규칙과 같은 29줄 표 |
 | `reminderDraftFor(text)` | `routines/reminder_intent.dart` | 비서 문장에서 알림 부탁을 알아보고 `RoutineDraft`(제목 40자, 일정)를 만듦. "알려 줘"류 부탁 말과 반복 말(매일·매주·요일·평일·주말·매달 등)이 있고 전화 말(전화·통화·예약·문의 등)이 없을 때만, 요일 묶음·조사·12시·독립 낱말 `반` 처리(예시 16줄) |
@@ -405,6 +420,21 @@ SPEC-SRV-001 추가분(서버 새 필드를 읽는 쪽):
 
 테스트(SPEC-CHAT-004): `kolbi_core` `test/chat_store_test.dart`(가리기 예시, 레코드 읽기 규칙, 보존 기간, 서울 날짜, 보관본), `test/support/conversation_store_contract.dart`(포트 공통 시험, 메모리·기기 어댑터가 같이 돌림), 앱 `test/chat_storage_test.dart`(AC-001~AC-016). CHAT-001 시험 `chat_test.dart`·`chat_countdown_test.dart`와 `places_test.dart`는 키 목록 단언을 "대화 키 밖"으로 바꿈.
 
+SPEC-SCHED-001 추가분(예약 전화와 사람 상대):
+
+| 이름 | 위치 | 내용 |
+|---|---|---|
+| `scheduledLabel`, `scheduledLongLabel`, `QuietHour`·`quietHourOf`, `seoulToUtc`, `seoulIsoOf`, `ScheduleRange`·`scheduleRangeOf`, `scheduleMinLead`·`scheduleHorizon` | `kolbi_core` `format/seoul_time.dart` | 서울 고정 표시("내일 오전 10:00" 등), 22~07시 안내 줄, 1분~30일 범위, 서버로 보낼 `+09:00` ISO |
+| `DeviceContact`, `ContactCandidate`, `matchContacts(queries, contacts)`, `maxContactCandidates`(5), `maskPhoneMiddle` | `kolbi_core` `contacts/contact_match.dart` | 얕은 비교(공백 빼고 소문자, 같음 먼저 그다음 포함, 번호마다 하나, 010 먼저) |
+| `TaskStatus.scheduled`, `CallTask.callAt`·`targetKind`, `NewCallRequest.callAt`·`targetKind`, `IntakeResult.contactQueries`, `CallsRepository.reschedule` | `kolbi_core` `models/`, `data/calls_repository.dart` | 서버 새 필드 읽기와 `POST /v1/tasks/:id/reschedule` |
+| `TaskGroups.scheduled`(예정), `ChatTaskPhase.scheduled`, 단계 줄의 예약 | `kolbi_core` `tasks/`, `chat/chat_layout.dart` | 예정 묶음(이른 시각 순, 진행 중으로 세지 않음), `missed`·`schedule_blocked` 이유 줄 |
+| `ConfirmPrompt.scheduleMode`·`callAt`·`targetKind`, `ContactPickPrompt`, `ChatPromptKind.contactPick`, 예약 모드 명령 안내 | `kolbi_core` `chat/chat_entries.dart`, `chat/chat_commands.dart` | 예약 모드 카드와 연락처 고르기 카드. "예약해" 낱말 규칙은 두지 않음 |
+| `PlaceSearchStart.scheduleMode`·`callAt`·`forSchedule`, `AutoDialStart.targetKind`, `withObjectParticleKo` | `kolbi_core` `models/place_models.dart`, `autopilot/`, `format/korean_particle.dart` | 장소를 고른 뒤 예약 모드로 이어 감 |
+| `ScheduledCallNotice`, `callNoticePlanFor(calls, now:)`, `callNoticeBody`, `maxAlarmRequests`(56) | `kolbi_core` `routines/alarm_plan.dart` | 예약 알림 이른 8개, id 10000부터, 반복 상한 60 → 56 |
+| `ContactsPort`, `ContactsPermission`, `contactsPortProvider`, `contactsConsentDeclinedProvider` / `PlatformContacts` / `showContactsConsentSheet`·`contactsPurpose` / 고르기 카드 | 앱 `features/assistant/contacts/` | 연락처 포트·어댑터(유일한 `flutter_contacts` import)·허락 시트·고르기 카드 |
+| 예약 모드 확인 카드, `schedule_time_sheet.dart`, 업무 카드의 예약 상태·[시간 바꾸기]·[취소] | 앱 `features/calls/presentation/chat/` | `chat_call_start.dart` 단일 출입구 그대로 |
+| `ScheduledCallAlarms`, `scheduledCallNoticesProvider`, `NotificationScheduler.replaceCallNotices` | 앱 `shell/scheduled_call_alarms.dart`, `shell/task_feed.dart`, `features/routines/alarms/` | 업무 목록이 바뀌면 예약 알림만 바꿈(반복 맞추기와 따로, id 범위로 나눔) |
+
 `kolbi_ui` 추가분(SPEC-CHAT-001): `KolbiChatBubble`(사용자 말은 오른쪽·받아쓴 말은 마이크 아이콘, 비서 말은 왼쪽, 처리 중 줄은 도는 표시), `KolbiChatNote`(가운데 한 줄 요약), `KolbiChatCard`(대화 카드 틀: 머리·상태·본문은 함께 스크롤, 버튼 줄은 늘 보임).
 
 테스트(SPEC-CHAT-001): `kolbi_core` `test/chat_commands_test.dart`(명령 예시 표 68줄, 저장 항목 직렬화, 메모리 저장소), `kolbi_ui` `test/chat_widgets_test.dart`, 앱 `test/chat_test.dart`(대화 배치·갈래·확인 카드·진행 상태 카드·이름 양식·접근성·SCR-A02 삭제·연습 서버 시연 대본), `test/chat_countdown_test.dart`(카운트다운 카드, 출입구, 비서 경로·장소 경로 이식). 앱 `test/autopilot_test.dart`는 SCR-A02 묶음을 지우고 남은 시험만 둠.
@@ -413,4 +443,4 @@ SPEC-SRV-001 추가분(서버 새 필드를 읽는 쪽):
 
 ---
 
-Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-UX-001 (state at c2e732d). Updated by /moai sync on 2026-11-27 for SPEC-MODULE-001 (state at 6cdf8af). Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (state at 5ee6eef). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (chat entries, command table, conversation store port, chat cards, SCR-A02 removed; state at 6edb151). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-004 (chat retention rules, widened ConversationStore, device adapter, change signal, ChatHistory, settings section, delete UI; state at 1d0e01f). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-002 (chat approval rules, shell chat approvals, approval card and call text cards; state at 8026b9e). Updated by /moai sync on 2026-12-01 for SPEC-CHAT-005 (chat layout, entity spans, attachments, chat chrome widgets, shell task actions; state at c56319d). Updated by /moai sync on 2026-12-02 for SPEC-SRV-001 (model layer, idempotency, approval details, entity spans, failure codes, eval; app-side server fields; state at 3d60b6c).
+Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-UX-001 (state at c2e732d). Updated by /moai sync on 2026-11-27 for SPEC-MODULE-001 (state at 6cdf8af). Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (state at 5ee6eef). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (chat entries, command table, conversation store port, chat cards, SCR-A02 removed; state at 6edb151). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-004 (chat retention rules, widened ConversationStore, device adapter, change signal, ChatHistory, settings section, delete UI; state at 1d0e01f). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-002 (chat approval rules, shell chat approvals, approval card and call text cards; state at 8026b9e). Updated by /moai sync on 2026-12-01 for SPEC-CHAT-005 (chat layout, entity spans, attachments, chat chrome widgets, shell task actions; state at c56319d). Updated by /moai sync on 2026-12-02 for SPEC-SRV-001 (model layer, idempotency, approval details, entity spans, failure codes, eval; app-side server fields; state at 3d60b6c). Updated by /moai sync on 2026-12-02 for SPEC-SCHED-001 (domain/schedule.ts, scheduler.ts, contactQueries, person prompt; seoul_time, contact_match, call notices, contacts adapter; state at d069bc2).
