@@ -26,6 +26,13 @@ base `d1c2344`. 코드 사실은 이 작업 트리에서 직접 읽거나 grep�
 | 서버 설정은 zod 환경 변수, 비밀 키 값은 로그·오류에 쓰지 않는 관례 | `server/src/config.ts:66-70`(카카오 키 주석) |
 | `features` 목록을 통째로 단언하는 시험 | `server/src/http/app.test.ts:469·480·498`, `places.test.ts:291`, `routines.test.ts:326`, `srvIntake.test.ts:320·325` |
 | 연결 시트 키를 단언하는 시험 | `app/test/chat_design_test.dart`, `app/test/chat_attachment_test.dart`(grep `chat-connection`) |
+| 업무 만들기 출입구와 같은 키 다시 보내기(같은 객체) | `app/lib/features/calls/presentation/chat/chat_call_start.dart:32-45`, 호출처 `:72`, `plan_card_screen.dart:103`; 요청을 만드는 곳 `new_call_screen.dart:67`, `plan_card_screen.dart:105`, `kolbi_core/lib/src/autopilot/autopilot.dart:123` |
+| `NewCallRequest.withIdempotencyKey`는 필드를 하나씩 복사 | `packages/kolbi_core/lib/src/models/call_models.dart:504` |
+| `ApiException`에 서버 오류 `code` | `packages/kolbi_core/lib/src/network/api_client.dart:9` |
+| 재시작 복구 `markInterrupted`는 `transition` 없이 `status = "failed"` 후 `persist` | `server/src/services/callService.ts:220-227`, `persist` `:975-980` |
+| 시계에 기대는 예약 시각 검사는 같은 키 찾기 뒤 `create` 안 | `server/src/services/callService.ts:341-345`(plan-audit 1회차 인용) |
+| 장소 출처는 `PlaceSearchResult.source`, 상세 시트는 출처를 받지 않음 | `packages/kolbi_core/lib/src/models/place_models.dart:112`, `app/lib/features/places/place_detail_sheet.dart:15`, 호출처 `place_search_screen.dart:101`, `place_candidates_card.dart:184` |
+| 앱 바탕 `MaterialApp.router`의 `builder` | `app/lib/app.dart:14`, `:24` |
 | 로컬 pub 캐시에 `google_sign_in`·`device_calendar*`·`flutter_appauth`·`flutter_secure_storage` 없음(`geolocator`·`url_launcher`만) | `ls ~/.pub-cache/hosted/pub.dev` 목록 |
 
 ## R2. 기기 캘린더 패키지
@@ -33,12 +40,12 @@ base `d1c2344`. 코드 사실은 이 작업 트리에서 직접 읽거나 grep�
 - `device_calendar` (https://pub.dev/packages/device_calendar, 읽음): 4.3.3, 게시자 builttoroam.com, Android·iOS, 마지막 판이 "약 2년 전". 중단 표시는 없음.
 - `device_calendar_plus` (https://pub.dev/packages/device_calendar_plus, 읽음): 0.12.0, "43일 전", 게시자 bullet.to(확인된 게시자), Android·iOS, MIT. iOS 17 이상의 전체 접근·쓰기 전용 권한을 나눠 지원. 스스로 "A replacement for the unmaintained device calendar plugin"이라고 밝힘.
 - 검색(WebSearch "device_calendar_plus") 결과 요약에 0.8.0 API 문서와 2026-06-15 변경 기록 언급이 있었음(검색 요약이며 원문은 읽지 않음).
-- 확인하지 못함: `device_calendar_plus`의 Android `minSdk`·iOS 최소 판, 정확한 권한 키 이름, 구간 읽기·넣기 메서드 이름. run M3 §A.3에서 확인한다.
+- 확인하지 못함: `device_calendar_plus`의 Android `minSdk`·iOS 최소 판, 정확한 권한 키 이름, 구간 읽기·넣기 메서드 이름, 반복 일정 회차를 펼쳐 주는지(검색 요약의 "recurring instances" 언급만 있음). run M3 §A.3에서 확인한다.
 
 ## R3. Google OAuth 범위와 검증
 
 - Gmail 범위 민감도 (https://developers.google.com/workspace/gmail/api/auth/scopes, 읽음): `gmail.readonly` Restricted, `gmail.metadata` Restricted, `gmail.send` Sensitive, `gmail.compose` Restricted.
-- Calendar 범위 설명 (https://developers.google.com/workspace/calendar/api/auth, 읽음): `calendar.events.owned` = "See, create, change, and delete events on Google calendars you own", `calendar.events` = "View and edit events on all your calendars", `calendar.events.readonly`, `calendar.readonly`, `calendar.freebusy`, `calendar.app.created`. 이 페이지 내용에서 민감도 분류는 찾지 못함 → **캘린더 범위의 민감도는 확인하지 못함**.
+- Calendar 범위 설명 (https://developers.google.com/workspace/calendar/api/auth, 읽음): `calendar.events.owned` = "See, create, change, and delete events on Google calendars you own", `calendar.events` = "View and edit events on all your calendars", `calendar.events.readonly`, `calendar.readonly`, `calendar.freebusy`, `calendar.app.created`. 이 페이지 내용에서 민감도 분류는 찾지 못함 → **캘린더 범위의 민감도는 확인하지 못함**. `calendar.events.owned` 범위로 `calendarList`(캘린더 목록)를 부를 수 있는지도 **확인하지 못함**(plan §A.3-5, 안 되면 `primary`만).
 - 제한 범위 요구 (https://support.google.com/cloud/answer/13464321, 읽음): 제한 범위 앱은 "an annual security assessment from a Google empanelled group of security assessors", 적절한 용도, 시연 영상, 가장 좁은 범위, 데이터 사용 제한.
 - 검증이 필요 없는 경우 (https://support.google.com/cloud/answer/13464323, 읽음): 개인 모드(만든 사람 계정만, 다른 유형으로 못 바꿈), 사용자 100명 미만, 개발·테스트·스테이징 앱("the 100-user cap will be in effect when an app is in development/testing/staging"), 내부용 등.
 - 민감하지 않은 범위만 쓰면 검증이 필수가 아님 (https://support.google.com/cloud/answer/13463073, 읽음).

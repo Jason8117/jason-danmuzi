@@ -54,17 +54,18 @@ SPEC-MODULE-001 ──► SPEC-DESIGN-001 ──► SPEC-SHELL-001 ──► SPE
 | 6.9 | SPEC-CHAT-005 대화 화면 디자인(참고 화면 기준의 대화와 업무 카드, [+] 첨부·연결 시트) | completed(0.1.8, 2026-12-01, sync 감사 1차 PASS-with-debt) | High | SPEC-CHAT-002(순서: CHAT-002 다음, SRV-001·SCHED-001·INTG-001·CHAT-003보다 앞) | spec·plan·acceptance·design·research·progress | L(서버 변경 없음, 새 의존 셋 `image_picker`·`file_picker`·`path_provider`, 40개 파일 = 새 16 + 고침 24(계획 41에서 칩 찾기 대신 구조화 개체 구간, `chat_approval.dart` 고치지 않음), 바뀌는 기존 시험 네 파일 여섯 곳 + 경계 시험 더하기) |
 | 6.10 | SPEC-SRV-001 서버 고도화 1단계(모델 계층·중복 없는 생성·해석·승인·개체·실패 이유) | completed(0.1.5, 2026-12-02, sync 감사 1차 PASS-with-debt) | High | SPEC-CHAT-005(순서: CHAT-005 다음, SCHED-001보다 앞) | spec·plan·acceptance·design·research·progress | L(REQ 25·AC 25, 마일스톤 6, 서버 먼저 앱 다음, 새 의존 없음(`server/package.json`은 `eval` 스크립트 줄만), 열린 결정 9개 모두 소유자 결정(2026-12-01), 107개 파일 = 새 43 + 고침 64(시험·평가 자료 포함)) |
 | 6.11 | SPEC-SCHED-001 예약 전화와 사람 상대(연락처) | completed(0.1.5, 2026-12-02, AC 25/25, sync 감사 2차 PASS 0.887) | High | SPEC-SRV-001 | spec·plan·acceptance·design·research·progress | L(REQ 25·AC 25, 마일스톤 6, 서버 먼저 앱 다음, 서버 예약 실행기(OD-1 (A)), 새 의존 `flutter_contacts` 2.6.0(OD-7), 열린 결정 10개 모두 소유자 결정(2026-12-02), 89개 파일 = 새 19 + 고침 70(시험 포함, `.moai` 제외)) |
-| 예정 | SPEC-INTG-001 연결 서비스 1단계(연결 관리 화면, 기기 연결, Google 캘린더, 지도 열기, 통화에 바쁜 시간 전달) | 계획 중(draft, 0.1.0, 2026-12-02) | High | SPEC-SRV-001, SPEC-SCHED-001 | spec·plan·acceptance·design·research·progress | L(REQ 25·AC 25, 마일스톤 6, 열린 결정 11개 대기. 범위 나누기 제안(OD-1 (A)): Gmail 읽기·Outlook 메일·캘린더는 SPEC-INTG-002로. 토큰은 기기(OD-2 (A)), 서버는 `busyTimes` 더하기만, 새 의존 둘(기기 캘린더 패키지·`google_sign_in`)) |
+| 예정 | SPEC-INTG-001 연결 서비스 1단계(연결 관리 화면, 기기 연결, Google 캘린더, 지도 열기, 통화에 바쁜 시간 전달) | 계획 중(draft, 0.1.1, 2026-12-02, plan-audit 1회차 FAIL 0.84 반영) | High | SPEC-SRV-001, SPEC-SCHED-001 | spec·plan·acceptance·design·research·progress | L(REQ 25·AC 25, 마일스톤 6, 열린 결정 11개 대기. 범위 나누기 제안(OD-1 (A)): Gmail 읽기·Outlook 메일·캘린더는 SPEC-INTG-002로. 토큰은 기기(OD-2 (A)), 서버는 `busyTimes` 더하기만, 새 의존 둘(기기 캘린더 패키지·`google_sign_in`)) |
+| 예정 | SPEC-INTG-002 연결 서비스 2단계(Gmail 읽기, Outlook 메일·캘린더) | 계획 전(INTG-001 OD-1 (A)일 때, 소유자 결정 대기) | — | SPEC-INTG-001 | 12 §1 표 | — |
 | — | SPEC-CHAT-003 대화 중심 비서 3단계(결과·후속·알림, 대화를 첫 화면으로) | 요약(0.0.2, §4.6) | High | SPEC-CHAT-002(실행은 INTG-001 다음) | spec(요약) | L |
 | 예정 | SPEC-SRV-002 대화형 해석·통화 중 지시·첨부 읽기 | 계획 전(12 §2.14) | — | SPEC-SRV-001, SPEC-CHAT-003 | 12 §2.14 | — |
 | 예정 | SPEC-AGENT-001 작업 실행 기반(작업 모델, 승인 등급 R0~R3, 행동 기록) | 계획 전(12 §2.15) | — | SPEC-SRV-002 | 12 §2.15 | — |
 | 예정 | SPEC-WEB-001 웹 알아보기(서버 원격 브라우저, 공개 페이지 R0) | 계획 전(12 §2.16) | — | SPEC-AGENT-001 | 12 §2.16 | — |
-| 예정 | SPEC-MSG-001 문자와 메일(R1~R2) | 계획 전(12 §2.17) | — | SPEC-AGENT-001, SPEC-INTG-001 | 12 §2.17 | — |
+| 예정 | SPEC-MSG-001 문자와 메일(R1~R2) | 계획 전(12 §2.17) | — | SPEC-AGENT-001, SPEC-INTG-001, SPEC-INTG-002(INTG-001 OD-1 (A)일 때) | 12 §2.17 | — |
 | 예정 | SPEC-WEB-002 로그인한 웹 작업(기기 안 브라우저, R1~R3) | 계획 전(12 §2.18) | — | SPEC-AGENT-001, SPEC-WEB-001 | 12 §2.18 | — |
 | 예정 | SPEC-ROUTINE-002 자동 출석 파일럿(G마켓, 법률 검토·동의 조건) | 계획 전(12 §2.19) | — | SPEC-WEB-001, SPEC-ROUTINE-001(실행은 WEB-002 다음) | 12 §2.19 | — |
 | 예정 | SPEC-DOC-001 문서 | 계획 전(12 §2.20) | — | SPEC-AGENT-001 | 12 §2.20 | — |
 
-**실행 순서(2026-11-30 소유자 결정).** CHAT-002 → CHAT-005 → SRV-001 → SCHED-001 → INTG-001 → CHAT-003 → SRV-002 → AGENT-001 → WEB-001 → MSG-001 → WEB-002 → ROUTINE-002 → DOC-001 → HUB-001 → SDK-001. 위 표는 6.5차부터 끼운 행이 아래에 붙어 있어 행 순서가 실행 순서와 다르다. 실행 순서는 이 줄과 12 §1 표의 행 순서를 따른다.
+**실행 순서(2026-11-30 소유자 결정).** CHAT-002 → CHAT-005 → SRV-001 → SCHED-001 → INTG-001 → CHAT-003 → SRV-002 → AGENT-001 → WEB-001 → MSG-001 → WEB-002 → ROUTINE-002 → DOC-001 → HUB-001 → SDK-001. INTG-001 OD-1 (A)로 INTG-002가 생기면 MSG-001 바로 앞에 둔다(제안, 소유자 결정 대기). 위 표는 6.5차부터 끼운 행이 아래에 붙어 있어 행 순서가 실행 순서와 다르다. 실행 순서는 이 줄과 12 §1 표의 행 순서를 따른다.
 
 HUB-001·SDK-001은 소유자가 정한 순서에 들어 있지 않다. 12 §1 표에서 두 SPEC은 CHAT-003 뒤에 있었으므로 그 자리를 지키되, CHAT-003과 SRV-002 사이에 끼우면 정한 순서가 끊기므로 DOC-001 뒤에 둔다. 차수 번호 7·8은 그대로 쓴다. 두 SPEC은 SHELL·PLACE·MODULE에만 기대므로 소유자가 앞당기기로 하면 순서만 바꾸면 된다.
 

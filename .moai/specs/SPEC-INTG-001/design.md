@@ -1,6 +1,6 @@
 # SPEC-INTG-001 설계
 
-spec 0.1.0 기준. OD는 모두 권장값 (A)를 전제로 그렸다. OD-2를 (B)로 정하면 §4.3의 서버 보관 안을 본 설계로 올린다.
+spec 0.1.1 기준(plan-audit 1회차 반영). OD는 모두 권장값 (A)를 전제로 그렸다. OD-2를 (B)로 정하면 §4.3의 서버 보관 안을 본 설계로 올린다.
 
 ## 1. 전체 모양
 
@@ -25,7 +25,8 @@ spec 0.1.0 기준. OD는 모두 권장값 (A)를 전제로 그렸다. OD-2를 (B
 
 - 새 기능 `app/lib/features/connections/`: 연결 화면, 상세, 동의 시트, 일정 미리 보기 시트. 셸만 가져온다.
 - 셸 `app/lib/shell/connections.dart`: 연결 목록 provider, `ConnectionGate`, 쓰임 provider(일정 넣기·바쁜 구간·지도 열기). 셸이 `features/assistant/contacts`·`features/places/location`·캘린더 어댑터를 모은다.
-- 캘린더 어댑터 자리: `app/lib/features/connections/calendar/`(포트·기기 어댑터·Google 어댑터·가짜). 일정 넣기 단추가 있는 `features/calls`는 셸의 provider로만 닿는다.
+- 캘린더 어댑터 자리: `app/lib/features/connections/calendar/`(포트·기기 어댑터·Google 어댑터·가짜). 일정 넣기 단추가 있는 `features/calls`는 셸로만 닿는다: 셸 `connections.dart`의 `openCalendarAddSheet(BuildContext, CallTask)`가 `features/connections/calendar_add_sheet.dart`의 시트를 연다(셸은 기능을 가져올 수 있음). `follow_up_actions.dart`는 이 셸 함수와 "연결된 캘린더가 있나" provider만 가져온다.
+- 셸 ↔ `features/connections` 사이의 서로 가져오기(셸이 어댑터·시트를, 기능이 셸 provider를)는 의도다. `architecture_test.dart`는 기능↔기능만 막으며, 지금도 셸과 기능은 서로 가져온다(위 두 예). 다트는 라이브러리 순환 import를 허용한다.
 - CHAT-005의 `showChatConnectionsSheet`(`chat_menus.dart:226`)는 셸의 공용 목록 위젯을 시트로 감싸게 바꾼다. 목록 위젯은 `features/connections`가 아니라 셸에 두어 `features/assistant`가 가져올 수 있게 한다(`app/lib/shell/connections_list.dart`).
 
 ## 3. 데이터
@@ -57,16 +58,26 @@ class ConnectionInfo {
 
 상태 표(AC-001):
 
-| permission | enabled | needsReauth | 결과 |
-|---|---|---|---|
-| granted | true | false | connected |
-| granted | true | true | needsReauth |
-| granted | false | — | off |
-| notAsked / denied | true·false | — | notConnected |
-| permanentlyDenied | — | — | denied |
-| unsupported | — | — | unsupported |
+기기 연결(연락처·캘린더·위치):
 
-`gmail`·`outlook*`은 늘 `soon`, `deviceMail`은 늘 `infoOnly`. Google 캘린더의 `permission`은 "기기 안 연결 기록이 있고 조용한 권한 확인이 됨" = granted, 기록 없음 = notAsked, 웹 = unsupported.
+| permission | enabled | 결과 |
+|---|---|---|
+| granted | true | connected |
+| granted | false | off(끊기의 결과) |
+| notAsked / denied | true·false | notConnected |
+| permanentlyDenied | — | denied |
+| unsupported | — | unsupported |
+
+Google 캘린더(입력: `linked`, `lastCheck` = ok·failed·none, 플랫폼·설정):
+
+| 웹 또는 클라이언트 ID 없음 | linked | lastCheck | 결과 |
+|---|---|---|---|
+| 예 | — | — | unsupported |
+| 아니오 | false | — | notConnected(끊기의 결과, 거절의 결과) |
+| 아니오 | true | ok·none | connected |
+| 아니오 | true | failed | needsReauth |
+
+`lastCheck`는 조용한 권한 확인(`authorizationForScopes`)이나 API 호출이 끝날 때마다 기기 안에 남긴다(성공 → ok, null·401 → failed). 목록은 이 값만 읽고 네트워크를 쓰지 않는다. 구글 캘린더 상세를 열 때 한 번 확인한다. `gmail`·`outlook*`은 늘 `soon`, `deviceMail`은 늘 `infoOnly`.
 
 ### 3.2 kolbi_core `connections/busy_times.dart` (새)
 
@@ -74,11 +85,15 @@ class ConnectionInfo {
 class TimeRange { final DateTime start; final DateTime end; }   // UTC
 class CalendarEventView { final DateTime start; final DateTime end; final bool allDay; final String title; }
 
-/// REQ-018: 지금부터 [window] 안, 종일 일정은 서울 날짜의 00:00~24:00, 겹치거나 닿는 구간 합침, 앞에서 [max]개.
+/// REQ-018: [callTime](예약은 callAt, 아니면 지금)부터 [window] 안. 종일 일정은 서울 날짜의 00:00~24:00(+09:00 고정,
+/// 기기 시간대와 상관없음). 겹치거나 닿는 구간 합침, callTime보다 먼저 시작한 구간은 callTime으로 자름, 앞에서 [max]개.
 List<TimeRange> busyRangesFor(List<CalendarEventView> events,
-    {required DateTime now, Duration window = const Duration(days: 14), int max = 30});
+    {required DateTime callTime, Duration window = const Duration(days: 14), int max = 30});
 
-/// REQ-017: 일정 시각과 겹치는 일정, 시작 순, 최대 3개.
+/// REQ-017: 기기·Google에서 온 같은 일정(시작·끝 분 단위 + 앞뒤 공백 뺀 제목이 같음)을 하나로.
+List<CalendarEventView> dedupeEvents(List<CalendarEventView> events);
+
+/// REQ-017: 일정 시각과 겹치는 일정(dedupe 뒤), 시작 순, 최대 3개.
 List<CalendarEventView> overlapping(List<CalendarEventView> events, TimeRange appointment, {int max = 3});
 ```
 
@@ -98,7 +113,9 @@ Uri mapLinkFor(MapApp app, {required String name, String? address, String? kakao
 | device | iOS | `https://maps.apple.com/?q={인코딩(이름 주소)}` (확인하지 못한 꼴, research R5) |
 | device | Android | `geo:0,0?q={인코딩(이름 주소)}` (확인하지 못한 꼴, research R5) |
 
-카카오 장소 ID 판단: 장소 검색 결과의 출처가 카카오일 때(`PlaceSearchSource`)의 `Place.id`(`packages/kolbi_core/lib/src/models/place_models.dart:51`, "Provider id"). 시뮬레이션 출처면 검색 링크.
+카카오 장소 ID 판단: 출처는 `Place`가 아니라 `PlaceSearchResult.source`(`packages/kolbi_core/lib/src/models/place_models.dart:112`)에 있다. 그래서 `PlaceDetailSheet.show(context, place)`(`app/lib/features/places/place_detail_sheet.dart:15`)를 `show(context, place, {required PlaceSearchSource source})`로 바꾸고 호출처 두 곳(`place_search_screen.dart:101`, `place_candidates_card.dart:184`)이 지금 결과의 출처를 넘긴다. 후보 카드 안 줄의 [지도에서 보기]도 같은 출처를 쓴다. 출처가 `kakao`일 때만 `Place.id`(`:51`, "Provider id")를 카카오 장소 ID로 쓰고, `simulated`·`unknown`이면 검색 링크.
+
+기기 지도 링크 두 꼴은 run M5에서 iOS 시뮬레이터·Android 에뮬레이터로 열어 보고 결과를 progress에 적는다(열리지 않으면 Google 지도 웹 링크로 바꿈).
 
 ### 3.4 kolbi_core `connections/calendar_draft.dart` (새)
 
@@ -114,20 +131,21 @@ CalendarEventDraft calendarEventDraftFor(CallTask task);
 | 키 | 값 |
 |---|---|
 | `connections.<id>.enabled` | bool |
-| `connections.<id>.consented` | bool(동의 시트를 지남) |
+| `connections.<id>.consentVersion` | int(동의한 문장 판, 없으면 동의 안 함. 지금 판과 다르면 다시 물음, REQ-003) |
 | `connections.<id>.lastUsedAt` | ISO 문자열 |
 | `connections.calendar.target` | `device:<캘린더 id>` 또는 `google:primary` |
 | `connections.calendar.busyTimes` | bool(기본 true) |
 | `connections.maps.app` | `kakao`·`google`·`device` |
 | `connections.calendar.addedTaskIds` | 넣은 업무 id 목록(최근 50개, REQ-016) |
 | `connections.google.linked` | bool(연결 기록, 토큰 아님) |
+| `connections.google.lastCheck` | `ok`·`failed`(마지막 조용한 확인, 없으면 none) |
 
 ## 4. 연결 흐름
 
 ### 4.1 기기 연결(연락처·캘린더·위치)
 
 ```
-[연결] → consented? ─아니오→ 동의 시트(REQ-003) ─[연결하기]→ consented=true
+[연결] → consentVersion == 지금 판? ─아니오→ 동의 시트(REQ-003) ─[연결하기]→ consentVersion=지금 판
         └예────────────────────────────────────────┐
         OS 권한 상태 → notAsked면 request() → granted면 enabled=true → 상태 다시 계산
         permanentlyDenied → "휴대폰 설정에서 허용해 주세요" + [설정 열기]
@@ -141,14 +159,22 @@ CalendarEventDraft calendarEventDraftFor(CallTask task);
 ```
 [연결] → 동의 시트 → GoogleSignIn.instance.authenticate()          (사용자 화면)
       → user.authorizationClient.authorizeScopes([calendar.events.owned])
-      → 성공: google.linked=true, enabled=true → 캘린더 목록 읽어 확인
-      → 거절/취소: 상태 notConnected, 문장 "권한을 주지 않아 연결하지 않았어요"
+      → 성공: google.linked=true, lastCheck=ok → 캘린더 목록(또는 primary) 읽어 확인
+      → 거절/취소: linked=false → notConnected, 문장 "권한을 주지 않아 연결하지 않았어요"
 쓸 때마다 → authorizationForScopes(scopes) (조용히) → accessToken → HTTP(Authorization: Bearer)
-      → null 또는 401 → needsReauth (REQ-014), 자동 권한 화면 없음
-[연결 끊기] → GoogleSignIn.instance.disconnect() → google.linked=false, enabled=false
+      → 성공 → lastCheck=ok / null 또는 401 → lastCheck=failed → needsReauth (REQ-014), 자동 권한 화면 없음
+상세 열기 → 조용한 확인 한 번 → lastCheck 갱신 (목록 열기는 네트워크 없음)
+[연결 끊기] → GoogleSignIn.instance.disconnect() 시도 → (결과와 상관없이) google.linked=false → notConnected
+             동의 기록(consentVersion)은 남김
 ```
 
-`disconnect()`가 Google 쪽 권한을 거두는지는 패키지 문서에서 확인하지 못했다(research R4). run M3 첫 확인에서 확인하고, 거두지 못하면 "Google 계정 설정에서 콜비 권한을 지울 수 있어요" 안내 줄과 링크(`https://myaccount.google.com/permissions`, 확인하지 못함)를 더한다.
+`disconnect()`가 Google 쪽 권한을 거두는지는 패키지 문서에서 확인하지 못했다(research R4). REQ-004는 "해제를 시도한다"로만 약속한다. run M3 첫 확인에서 확인하고, 거두지 않으면 끊기 뒤 "Google 계정 설정에서도 콜비 권한을 지울 수 있어요" 안내 줄과 링크(`https://myaccount.google.com/permissions`, 확인하지 못함)를 보인다.
+
+캘린더 목록: `calendar.events.owned` 범위로 `calendarList`를 부를 수 있는지 확인하지 못했다(research R3은 범위 설명만 읽음). run M3 첫 확인에서 가짜가 아닌 문서로 확인하고, 안 되면 목록을 부르지 않고 `calendars/primary/events`만 읽고 넣는다(넣을 곳 고르기는 "구글 캘린더 · 기본" 하나). 범위를 넓혀야만 한다면 OD-4를 다시 결정한다.
+
+반복 일정: Google 읽기는 `singleEvents=true`로 회차를 펼친다. 기기 어댑터도 구간 안의 회차를 돌려줘야 한다(`CalendarPort` 계약, REQ-009). `device_calendar_plus`가 회차를 펼쳐 주는지는 run M3 첫 확인이다(웹 검색 요약에 "recurring instances" 언급이 있었으나 원문은 읽지 않음, research R2). 펼쳐 주지 않으면 blocker 보고.
+
+기기·Google 중복: 기기 캘린더에 같은 Google 계정이 동기화되어 있으면 같은 일정이 두 어댑터에서 온다. 겹침 표시는 `dedupeEvents`(design §3.2)로 하나로 합치고, 바쁜 구간은 합치기로 이미 하나가 된다.
 
 Google Calendar API(쓰는 것만):
 
@@ -171,7 +197,7 @@ Google Calendar API(쓰는 것만):
 
 ```
 ┌ 연결 앱 · 스킬 ─────────────────────────┐
-│ [검토용 가짜 연결]  ← 가짜 모드일 때만       │
+│ (가짜 모드면 앱 맨 위에 늘 "검토용 가짜 연결" 띠, §9) │
 │ 기기                                       │
 │  👤 연락처        연결됨 · 오늘 오후 3:10에 씀 > │
 │  📅 캘린더        연결 안 됨                  > │
@@ -190,7 +216,10 @@ Google Calendar API(쓰는 것만):
 │ 상태: 연결됨                                │
 │ 읽는 것: 고른 캘린더 일정의 시작·끝·제목(기기 안에서만) │
 │ 쓰는 것: [추가]를 누른 일정 하나               │
-│ 서버로 보내는 것: 업체 통화 때 바쁜 시간(시작·끝만) │
+│ 밖으로 보내는 것: 업체에 전화할 때 바쁜 시간대(시작·끝만, │
+│   제목 없음)를 콜비 서버와 통화를 거는 AI(외부 AI 통화   │
+│   모델 제공자)에게 알려요. 상대 업체에는 그 시간이 어렵다고 │
+│   만 말해요                                  │
 │ 보내지 않는 것: 일정 제목·장소·참석자            │
 │ 넣을 캘린더: [개인 ▾]                         │
 │ 통화할 때 바쁜 시간 알려 주기  [● 켜짐]          │
@@ -223,10 +252,20 @@ Google Calendar API(쓰는 것만):
 
 ### 7.1 앱
 
-- 업무 만들기 출입구(대화 `startCallFromChat` 경로와 업무 화면 경로가 모두 쓰는 저장소 함수)에서 셸 provider `busyTimesForNewTask(targetKind)`를 부른다. 조건(REQ-018)이 맞지 않으면 `null`.
-- 읽기: 연결된 캘린더(기기·Google 둘 다면 둘 다) → `busyRangesFor` → 2초 제한(`Future.timeout`), 실패·초과면 `null`.
+- 붙이는 자리: 업무를 만드는 출입구는 `createWithOneResend`(`app/lib/features/calls/presentation/chat/chat_call_start.dart:32`) 하나다. 대화(`startCallFromChat`, `:72`)와 계획 카드(`plan_card_screen.dart:103`)가 이것을 부르고, 업무 화면 직접 만들기(`new_call_screen.dart:67`)는 계획 카드로 넘어간다(run M5에서 grep으로 다른 `calls.create` 호출이 없음을 확인). `kolbi_core` 저장소(`calls_repository.dart:44`)는 앱 셸 provider를 부를 수 없으므로 저장소에서 붙이지 않는다.
+- 차례(한 번만 계산, S1):
+  ```
+  createWithOneResend(calls, request, server, busy):
+    withBusy = request.withBusyTimes(await busy(request))   // 키 붙이기 전, 한 번
+    keyed    = withBusy.withIdempotencyKey(newKey())        // busyTimes를 그대로 복사
+    try create(keyed) / 네트워크 오류 → create(keyed)        // 같은 객체, 다시 계산하지 않음
+    on ApiException(code: invalid_busy_times) → create(request.withBusyTimes(null).withIdempotencyKey(newKey()))  // 한 번만
+  ```
+  `busy`는 셸 `busyTimesForNewTask`(features/calls가 셸을 가져오는 것은 허용). 조건(REQ-018)이 맞지 않으면 `null`. `idempotency` 기능이 없는 옛 서버는 키·다시 보내기가 없지만 `busy_times`도 없으므로 구간을 싣지 않는다.
+- `NewCallRequest`(`call_models.dart:463`)에 `busyTimes`(`List<TimeRange>?`), `withBusyTimes`, `withIdempotencyKey`(`:504` 부근, 필드를 하나씩 복사하므로 `busyTimes` 줄을 더함), `toJson`(`null`이면 키 없음).
+- 읽기: 실제 캘린더(기기·Google 둘 다면 둘 다, 가짜 모드면 읽지 않음) → `busyRangesFor(callTime: request.callAt ?? now)` → 2초 제한(`Future.timeout`), 실패·초과면 `null`.
 - 요청 본문: `"busyTimes": [{"start":"2026-12-05T05:00:00Z","end":"2026-12-05T06:00:00Z"}]`.
-- 예약 업무(SCHED-001 `callAt`)도 만들 때 한 번 보낸다. 거는 시각에 다시 읽지 않는다(서버는 기기 캘린더에 닿지 않음).
+- 예약 업무(SCHED-001 `callAt`)도 만들 때 한 번, `callAt` 기준 창으로 보낸다. 거는 시각에 다시 읽지 않는다(서버는 기기 캘린더에 닿지 않음). 그 사이 바뀐 일정은 반영되지 않는다(OD-11 대가).
 
 ### 7.2 서버
 
@@ -236,16 +275,19 @@ Google Calendar API(쓰는 것만):
 busyTimes: z.array(z.object({ start: z.string().max(40), end: z.string().max(40) })).max(30).optional(),
 ```
 
-- `server/src/domain/busyTimes.ts`(새): `validBusyTimes(list, now)` — 오프셋 있는 ISO(SCHED-001 `validCallAt`의 꼴·달력 왕복 검사 재사용, `server/src/domain/schedule.ts`), `start < end`, 길이 ≤ 24시간, `end > now`이고 `start < now + 15일`. 하나라도 어긋나면 400 `invalid_busy_times`(메시지 "바쁜 시간 형식이 맞지 않아요").
-- `CallTask.busyTimes?: { start: string; end: string }[]`(`server/src/domain/types.ts`), `publicTask`에서 뺌, 끝난 상태로 바뀔 때 지움(`callService` 전이 한 곳).
-- 같은 키 지문(`server/src/domain/idempotency.ts`)에 `busyTimes` 포함.
-- `buildAgentInstructions`(`prompts.ts:30`)의 `# Conditions` 다음(`:46` 근처)에:
+- `server/src/domain/busyTimes.ts`(새), 두 함수로 나눔(M1):
+  - `busyTimesShapeOk(list)`: 시계와 상관없음. 오프셋 있는 ISO + 달력 왕복(SCHED-001 `validCallAt`의 꼴 검사 부분을 시계 없이 쓰도록 뽑아 같이 씀, `server/src/domain/schedule.ts:39`), `start < end`, 길이 ≤ 24시간. 요청 검사 단계(`app.ts`의 `POST /v1/tasks`, `createOnce` 앞)에서 어긋나면 400 `invalid_busy_times`("바쁜 시간 형식이 맞지 않아요"), 업무 없음.
+  - `keepBusyTimes(list, callTime)`: 시계에 기댐. `end > callTime`이고 `start < callTime + 15일`인 구간만 남김(나머지는 조용히 버림, 거절 없음). `callTime` = `callAt ?? now`. `create` 안, 같은 키 찾기 뒤에서 부른다(`callService.ts:341-345`의 `invalid_call_at` 검사와 같은 자리). 남는 것이 없으면 저장하지 않음.
+- 같은 키 재전송은 `createOnce`의 찾기가 먼저라 이미 만든 업무를 200으로 다시 준다(그 사이 구간이 끝나도). 지문(`server/src/domain/idempotency.ts:29`, 파싱된 본문 전체)에 `busyTimes`가 들어가며 업무에 저장된 지문과 비교하므로 뒤에 구간을 지워도 재생은 그대로다.
+- `CallTask.busyTimes?: { start: string; end: string }[]`(`server/src/domain/types.ts`), `publicTask`(`app.ts:62`)에서 뺌.
+- 지우기(S2): `persist`(`callService.ts:975`) 한 곳에서. 저장 직전에 업무가 `TERMINAL_STATUSES`면 `busyTimes`를 지우고, 아니면 `end ≤ now`인 구간을 빼며 비면 지운다. 재시작 복구 `markInterrupted`(`:220-227`)는 `transition`을 거치지 않고 `status = "failed"`를 넣은 뒤 `persist`를 부르므로(`:226`) 같이 지워진다. 오래 `awaiting_approval`에 있는 업무도 구간이 지나는 대로 줄어든다.
+- `buildAgentInstructions(task, now)`(`prompts.ts:30`, 이미 `now`를 받음)의 `# Conditions` 다음(`:46` 근처)에, `now`(예약 업무는 거는 시각) 이전에 끝난 구간을 뺀 뒤 남은 것만(없으면 칸 없음):
 
 ```
 # User is unavailable (Asia/Seoul)
 - 12월 5일(토) 14:00~15:00
 ...
-Do not confirm a time that overlaps these ranges. Ask for another time. If no non-overlapping time is offered, ask the user with request_user_approval.
+Do not confirm a time that overlaps these ranges. Ask for another time. If no non-overlapping time is offered, ask the user with request_user_approval. Only say that the time is difficult; do not invent a reason.
 ```
 
 - `features`: `"busy_times"`(늘, 서버가 이 칸을 알면). 로그: `{taskId, busyCount}`.
@@ -265,7 +307,8 @@ Do not confirm a time that overlaps these ranges. Ask for another time. If no no
 ## 9. 가짜와 검토 모드
 
 - 시험: `CalendarPort`·`GoogleAuth`(작은 포트: `authenticate`, `authorize`, `silentToken`, `disconnect`)·`MapLauncher`·`ConnectionPrefs`의 가짜를 Riverpod override로. Google HTTP는 `http` `MockClient`(패키지 `http/testing.dart`, 이미 쓰는 의존)로 요청 꼴과 401 처리를 본다.
-- 검토 모드: `const bool.fromEnvironment('KOLBI_FAKE_CONNECTIONS') && !kReleaseMode`일 때 셸 provider가 메모리 가짜 캘린더(오늘부터 사흘 동안 일정 셋, 제목 "팀 회의"·"치과"·"점심")와 가짜 Google 인증(늘 성공)을 쓴다.
+- 검토 모드: 판단은 셸 `fakeConnectionsEnabledProvider` 하나이며 기본 구현은 `useFakeConnections(flag: const bool.fromEnvironment('KOLBI_FAKE_CONNECTIONS'), release: kReleaseMode)`다. 참이면 셸 provider가 메모리 가짜 캘린더(오늘부터 사흘 동안 일정 셋, 제목 "팀 회의"·"치과"·"점심")와 가짜 Google 인증(늘 성공)을 쓴다.
+- 가짜 모드의 안전장치(M2): (1) `busyTimesForNewTask`는 가짜 모드면 캘린더를 읽지 않고 늘 `null`을 준다. 앱이 어느 서버(연습·실제 `mode: live`)에 붙어 있어도 지어낸 일정이 통화 지시문에 들어가지 않는다. (2) 가짜 [추가]는 가짜 캘린더의 메모리 목록에만 들어간다. (3) 앱 바탕(`app/lib/app.dart:24`의 `MaterialApp.router` `builder`, 지금 `ScheduledCallAlarms`로 감싸는 자리)에서 모든 화면 위에 "검토용 가짜 연결" 띠를 늘 보인다(연결 화면만이 아님).
 - 서버 가짜: 바쁜 구간은 서버가 외부에 닿지 않으므로 시뮬레이터 통화 + 지시문 문자열 단언으로 충분하다.
 
 ## 10. 개인 정보 정리
