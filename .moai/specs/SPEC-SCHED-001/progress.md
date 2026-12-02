@@ -24,7 +24,7 @@ planned_files:
   app_changed: 18      # iOS 권한 빌드 설정 파일은 plan §A.3 결과에 따라
 server_change: additive (/v1 더하기, 새 상태 값 scheduled는 OD-9)
 new_dependency: flutter_contacts (앱, 버전은 run M5에서 확인·고정, OD-7)
-open_decisions: 10   # OD-1~OD-10 모두 권장값을 적고 소유자 결정 대기
+open_decisions: 0   # OD-1~OD-10 모두 2026-12-02 소유자가 권장값 (A)로 결정
 dev_server_coordination: required (D-11) — run은 따로 띄운 시뮬레이터 서버만, 병합하면 예약이 실제로 걸림
 committed: true
 ```
@@ -36,20 +36,22 @@ committed: true
 - 확인하지 못한 것: 시험 실행(기준선은 run M1에서 잼), `flutter_contacts` 최신 판·플랫폼 요구(네트워크 조회 안 함), Node 긴 타이머 동작(문서 지식, 실행 안 함), 기능 간 import 규칙 아래 알림 계획 합치기 자리(S-4), 사람 상대 AI 전화의 기록 고지 법 해석(S-3).
 - 읽지 않은 것: `server/.env`. 개발 서버는 건드리지 않음. 서버를 띄우지 않음.
 
-## 소유자 결정 대기 (OD-1~OD-9)
+## 소유자 결정 (2026-12-02, 모두 권장값 (A))
 
-| OD | 권장 |
+| OD | 결정 |
 |---|---|
 | OD-1 실행 위치 | (A) 서버 예약 실행기 |
-| OD-2 늦은 창 | (A) 10분 |
-| OD-3 걸기 전 확인·알림 | (A) 예약 때 확인 한 번 + 거는 시각 기기 알림(정보) |
-| OD-4 한도 | (A) 1분~30일, 예약 20개 |
-| OD-5 늦은 밤·이른 아침 | (A) 22~07시 안내 줄만 |
-| OD-6 연락처 맞추기 | (A) 서버 AI `contactQueries` + 기기 얕은 비교 |
-| OD-7 패키지 | (A) `flutter_contacts` + `permission_handler` |
-| OD-8 사람 상대 통화 내용 | (A) 사람 상대 지시문, 기록 고지 없음 |
-| OD-9 옛 앱 호환 | (A) 받아들임 |
-| OD-10 거는 시각의 시작 실패 | (A) 자리 확인에 발신 전 자동 시작 업무를 세고 자리가 없으면 미룸, 그 뒤 실패는 `failed`·`schedule_blocked`(이유 문장), `awaiting_approval`에 남기지 않음 |
+| OD-2 늦은 창 | (A) 10분, 넘으면 `missed` |
+| OD-3 걸기 전 확인·알림 | (A) 예약할 때 확인 한 번 + 거는 시각 기기 알림(정보만) |
+| OD-4 한도 | (A) 1분~30일, 걸지 않은 예약 20개 |
+| OD-5 늦은 밤·이른 아침 | (A) 22~07시 안내 줄만, 막지 않음 |
+| OD-6 연락처 맞추기 | (A) 서버 AI `contactQueries` + 기기 얕은 비교, 주소록은 기기 밖으로 나가지 않음 |
+| OD-7 패키지 | (A) `flutter_contacts` + 기존 `permission_handler` |
+| OD-8 사람 상대 통화 내용 | (A) 말 전하기만, AI임을 밝힘, 녹음 안내 없음 |
+| OD-9 옛 앱 호환 | (A) 옛 앱이 `scheduled`를 실패로 읽는 것을 받아들임 |
+| OD-10 거는 시각의 시작 실패 | (A) 자리 없음은 늦은 창 안에서 다시 봄, 그 밖의 실패는 `failed`·`schedule_blocked`와 이유 문장 |
+
+spec 0.1.3에 기록(§5 상태 "결정됨", HISTORY 행), 상태 draft → in-progress.
 
 ## plan-audit 1회차 반영 (2026-12-02, spec 0.1.1)
 
