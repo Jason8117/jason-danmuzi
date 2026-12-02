@@ -11,6 +11,7 @@ import {
   findKnownName,
   findPhoneNumberInText,
   maskPhoneNumbers,
+  contactQueriesFor,
   normalizeName,
   stripPhoneNumbers,
 } from "../domain/intake.js";
@@ -504,6 +505,7 @@ export class CallService {
       ? cleanPlaceQuery(content.placeQuery) || null
       : cleanPlaceQuery(content.placeQuery) || placeQueryFor(masked, targetName || null);
     const placeQuerySource: IntakeResult["placeQuerySource"] = placeQuery ? (fromModel ? "llm" : "rule") : null;
+    const targetKind = content.targetKind ?? "unknown";
     // REQ-009: any non-empty call time blocks auto start, even when it cannot be read or is in the past.
     const callAtRequested = typeof content.callAt === "string" && content.callAt.trim() !== "";
 
@@ -521,13 +523,14 @@ export class CallService {
       numberIssue: fromText.numberIssue,
       source: content.source,
       placeQuery,
-      targetKind: content.targetKind ?? "unknown",
+      targetKind,
       placeQuerySource,
       nearby: content.nearby ?? false,
       callAt: callAtRequested ? this.usableCallAt(content.callAt as string) : null,
       callAtRequested,
       // REQ-018: phone spans by rule on the original text, plus the model's time and amount mentions.
       entities: entitySpans(text, content.mentions),
+      contactQueries: contactQueriesFor(targetKind, content.contactQueries, targetName || null),
     };
   }
 

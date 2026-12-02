@@ -108,3 +108,21 @@ export function findHistoryNumber(history: readonly CallTask[], targetName: stri
   const check = checkTargetNumber(latest.phoneNumber);
   return check.kind === "ok" ? check.e164 : null;
 }
+
+const MAX_CONTACT_QUERIES = 4;
+
+/**
+ * SPEC-SCHED-001 REQ-011, one rule: persons only; the model's names that are 1-20 characters, carry fewer than three
+ * digits and no number mark, first four; when none is left, [targetName] or []. The server never sees contacts.
+ */
+export function contactQueriesFor(kind: string, raw: unknown[] | undefined, targetName: string | null): string[] {
+  if (kind !== "person") return [];
+  const kept = (raw ?? [])
+    .filter((value): value is string => typeof value === "string")
+    .map((value) => value.trim())
+    .filter((value) => value.length >= 1 && value.length <= 20)
+    .filter((value) => (value.match(/\d/g) ?? []).length < 3 && !value.includes(PHONE_PLACEHOLDER))
+    .slice(0, MAX_CONTACT_QUERIES);
+  if (kept.length > 0) return kept;
+  return targetName ? [targetName] : [];
+}

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { checkApprovalDetails } from "../../domain/approvalDetails.js";
 import { locateMentions, phoneSpans } from "../../domain/entities.js";
-import { maskPhoneNumbers } from "../../domain/intake.js";
+import { contactQueriesFor, maskPhoneNumbers } from "../../domain/intake.js";
 import { cleanPlaceQuery } from "../../domain/placeQuery.js";
 import { usableCallAt } from "../../domain/seoulTime.js";
 import type { CallTask, EntitySpan, PlaceJudgeInput, Speaker } from "../../domain/types.js";
@@ -31,6 +31,8 @@ export interface TaskScore {
   fieldErrors: Record<string, number>;
   /** intake only: callAt set where none was expected / missing where one was expected (design.md §9). */
   callAt?: { falsePositive: number; miss: number };
+  /** intake only (SPEC-SCHED-001 AC-011): rows that expect contactQueries, and those whose first value matches. */
+  contactQueries?: { rows: number; hits: number };
   latencyMs?: { p50: number; p95: number };
   tokens?: number;
 }
@@ -134,7 +136,7 @@ async function gradeIntake(fixture: Fixture, model: MeasuredModel, score: TaskSc
     (expected.mentions as { kind: string; value: unknown }[]) ?? [],
     kindValue(locateMentions(text, content.mentions, phoneSpans(text))),
   );
-  return {
+  const graded: Graded = {
     source: fromModel,
     targetKind: (content.targetKind ?? "unknown") === expected.targetKind,
     placeQuery: normalizeQuery(fromModel ? cleanPlaceQuery(content.placeQuery) : null) === normalizeQuery(expected.placeQuery),
@@ -142,6 +144,16 @@ async function gradeIntake(fixture: Fixture, model: MeasuredModel, score: TaskSc
     callAt: sameTime(callAt, expected.callAt),
     mentions: mentions.precision === 1 && mentions.recall === 1,
   };
+  // SPEC-SCHED-001 design.md §3.4: only the first value (the name as written) is scored; the rest is for reference.
+  if (Array.isArray(expected.contactQueries)) {
+    const want = expected.contactQueries as string[];
+    const got = contactQueriesFor(content.targetKind ?? "unknown", content.contactQueries, content.targetName);
+    const hit = want.length === 0 ? got.length === 0 : got[0] === want[0];
+    score.contactQueries!.rows++;
+    if (hit) score.contactQueries!.hits++;
+    graded.contactQueries = hit;
+  }
+  return graded;
 }
 
 function taskWithLines(lines: { speaker?: Speaker; text: string }[], extra: Partial<CallTask> = {}): CallTask {
@@ -228,7 +240,10 @@ const GRADERS: Record<EvalTask, (fixture: Fixture, model: MeasuredModel, score: 
 export async function scoreTask(task: EvalTask, fixtures: Fixture[], model: TextModel, label: string) {
   const measured = new MeasuredModel(model);
   const score: TaskScore = { task, label, rows: fixtures.length, correct: 0, fieldErrors: {} };
-  if (task === "intake") score.callAt = { falsePositive: 0, miss: 0 };
+  if (task === "intake") {
+    score.callAt = { falsePositive: 0, miss: 0 };
+    score.contactQueries = { rows: 0, hits: 0 };
+  }
   for (const fixture of fixtures) {
     measured.current = fixture.id;
     const graded = await GRADERS[task](fixture, measured, score);
@@ -318,6 +333,9 @@ export function formatScores(scores: TaskScore[]): string {
     lines.push(
       `${s.task.padEnd(10)} | ${s.label.padEnd(20)} | ${`${s.correct}/${s.rows}`.padEnd(7)} | ${errors.padEnd(12)} | ${callAt.padEnd(14)} | ${latency.padEnd(10)} | ${s.tokens ?? "-"}`,
     );
+  }
+  for (const s of scores) {
+    if (s.contactQueries) lines.push(`${s.task}: contactQueries first: ${s.contactQueries.hits}/${s.contactQueries.rows}`);
   }
   return lines.join("\n");
 }

@@ -708,6 +708,7 @@ describe("POST /v1/intake (SPEC-INTAKE-001)", () => {
       expect(Object.keys(body).sort()).toEqual([
         "callAt",
         "callAtRequested",
+        "contactQueries",
         "draft",
         "entities",
         "missing",

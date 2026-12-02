@@ -200,6 +200,8 @@ export interface IntakeContent {
   /** The model's raw call time; the service checks it and derives callAtRequested. */
   callAt?: string | null;
   mentions?: Mention[];
+  /** SPEC-SCHED-001 REQ-011: the model's raw value, present only when it was an array; CallService checks each item. */
+  contactQueries?: unknown[];
 }
 
 export type TargetKind = "business" | "person" | "unknown";
@@ -232,6 +234,8 @@ export interface IntakeResult {
   callAt: string | null;
   callAtRequested: boolean;
   entities: EntitySpan[];
+  /** SPEC-SCHED-001 REQ-011: names to search in the phone's contacts; [] unless targetKind is "person". */
+  contactQueries: string[];
 }
 
 /** SPEC-SRV-001 REQ-013: is the first callable place what the user asked for, found in a clear area? */

@@ -381,3 +381,46 @@ describe("/v1/config mode and features, place relevance (SPEC-SRV-001 AC-013, AC
     expect(requests).toHaveLength(0);
   });
 });
+
+describe("contactQueries (SPEC-SCHED-001 AC-011, OD-6 (A))", () => {
+  const TEXT = "엄마한테 내일 7시에 모닝콜 해 줘";
+  const person = { targetName: "엄마", goal: "모닝콜", conditions: [], context: null, targetKind: "person" };
+  it.each([
+    ["(a) the model's names", { ...person, contactQueries: ["엄마", "어머니"] }, ["엄마", "어머니"]],
+    [
+      "(b) drops values with three digits or the number mark",
+      { ...person, contactQueries: ["엄마", "010-1234-5678", "[전화번호]", "엄마123"] },
+      ["엄마"],
+    ],
+    ["(c) a string is no model value: [targetName]", { ...person, contactQueries: "엄마" }, ["엄마"]],
+    ["(d) none and no targetName: []", { ...person, targetName: null }, []],
+    ["(e) business: always []", { ...person, targetKind: "business", contactQueries: ["치과"] }, []],
+    ["(f) at most four", { ...person, contactQueries: ["엄마", "어머니", "모친", "어머님", "엄니"] }, ["엄마", "어머니", "모친", "어머님"]],
+    ["too long values are dropped", { ...person, contactQueries: ["가".repeat(21), " "] }, ["엄마"]],
+  ])("%s", async (_name, answer, expected) => {
+    const { requests } = fakeModel({ intake: answer });
+    const { calls } = service(aiBrain());
+    const result = await calls.draftIntake(TEXT, "ko");
+    expect(result.contactQueries).toEqual(expected);
+    // The server never receives or sends contacts: the request carries only these keys.
+    expect(Object.keys(requests[0]!.user as object).sort()).toEqual(["language", "now", "request", "timezone"]);
+  });
+
+  it("(g) every provider failing: the rules path says unknown and []", async () => {
+    fakeModel({});
+    const { calls } = service(aiBrain());
+    const result = await calls.draftIntake("단무지에게 전화해서 모닝콜 해 줘", "ko");
+    expect(result).toMatchObject({ source: "heuristic", targetKind: "unknown", contactQueries: [] });
+    expect(result.draft.targetName).toBe("단무지");
+  });
+
+  it("the intake prompt asks for contactQueries for persons only, never numbers", () => {
+    expect(INTAKE_SYSTEM_PROMPT).toContain("contactQueries (0-4 strings)");
+    expect(INTAKE_SYSTEM_PROMPT).toContain("never phone numbers");
+  });
+
+  it("the rules brain alone (no model) also returns []", async () => {
+    const { calls } = service(new HeuristicBrain());
+    expect((await calls.draftIntake("엄마한테 전화해 줘", "ko")).contactQueries).toEqual([]);
+  });
+});
