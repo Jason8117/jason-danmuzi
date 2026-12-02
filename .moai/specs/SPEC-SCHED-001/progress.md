@@ -231,7 +231,7 @@ pushed: false
 sync_complete_at: 2026-12-02
 sync_commit_sha: 17e7c16
 sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
-sync_audit: pending
+sync_audit: "audit-1 FAIL 0.836, M1·S1·S2·N1-N3·N5 fixed, re-audit pending"   # 아래 'sync 감사 1차 후속'
 spec_version: 0.1.4
 run_start_sha: 44f4e64   # 코드 기준선(main, SRV-001 completed 병합). 계획 커밋은 df29c17까지
 run_commit_sha: d069bc2   # 예약 모드 머리말·명령 안내 수정. 이 sync 커밋 직전 HEAD
@@ -303,3 +303,28 @@ handoff:
 owner_checks_pending: ["실기기 연락처 권한·찾기(iOS·Android)", "실제 OS 예약 알림", "병합 뒤 실제 예약 발신(SCHEDULER_ENABLED)", "--live 평가의 callAt", "녹음 안내 법률 질문"]
 docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,dependencies,data-flow,entry-points}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", "docs/product/10_PRODUCT_PLAN.md", "docs/product/11_ARCHITECTURE.md", "docs/product/12_IMPLEMENTATION_PLAN.md", "README.md", "server/.env.example"]
 ```
+
+### sync 감사 1차 후속 (2026-12-02, 커밋 `4c7ffc0`)
+
+감사 보고서는 기본 체크아웃의 `.moai/reports/sync-audit/SPEC-SCHED-001-audit-1.md`다(FAIL 0.836, Functionality 0.78). 고칠 때마다 시험을 먼저 썼다. RED 기록은 `red/audit1-m1-ranges.txt`(새 모듈이 없어 로드 실패), `red/audit1-app-s1-n1-n2.txt`(+35 -3), `red/audit1-server-n3-n5.txt`(2 실패)에 있다.
+
+- **M1(떠 있는 반복 알림이 지워짐)**: 맞추기 규칙을 `app/lib/features/routines/alarms/alarm_ranges.dart`(`AlarmRanges`)로 옮겼다.
+  - 반복 쪽은 예약만 지우는 `cancelAllPendingNotifications()` 뒤 반복 계획과 이 프로세스가 마지막으로 받은 예약 전화 알림 계획을 함께 다시 건다.
+  - 예약 전화 알림 쪽은 id 10000 이상의 예약된 항목만 id별 `cancel`로 지운다. 이 알림은 한 번 울리는 알림이라, 예약 목록에 남아 있다는 것은 아직 뜬 적이 없다는 뜻이다. 그래서 반복 알림을 건드리지 않고, 반복 목록을 못 읽어도 따로 맞춰진다(plan-audit 2의 성질 유지).
+  - 반복 계획은 기억하지 않는다. 예약 전화 쪽이 반복 알림을 지우지 않으므로 다시 걸 필요가 없다.
+  - 회귀 시험 `app/test/notification_ranges_test.dart`는 가짜 백엔드로 "떠 있음"과 "예약됨"을 나눠 흉내 낸다: `cancel(id)`는 둘 다 지우고, `cancelAllPending`은 예약만 지운다.
+  - `@MX:WARN`은 `alarm_ranges.dart`와 플러그인 `cancel` 어댑터에 실제 규칙대로 적었다.
+- **S1(취소가 늦었을 때의 거짓 안내)**: [취소] 뒤 서버가 돌려준 업무를 읽는다. `startedAt`이 있으면 "이미 전화를 걸기 시작해서 통화를 끊었어요", 없으면 "예약을 취소했어요. 전화는 걸지 않아요"라고 말한다.
+  - 서버 동작은 코드에서 확인했다. `cancel`은 `dialing`·`ringing`이면 제공자에게 끊기를 요청하고 `canceled`로 끝내며, `in_progress`면 끊고 요약까지 간다. `startedAt`은 발신할 때 정해진다.
+  - kolbi_core `CallTask.startedAt`을 더했다. 시험은 두 결과 모두 있다(기존 취소 시험과 새 S1 시험).
+- **S2(문서가 코드와 다름)**: `docs/product/11_ARCHITECTURE.md` §4.5(상한 56개 정리 포함), `.moai/project/tech.md`, `.moai/project/codemaps/data-flow.md`, `@MX:WARN`을 최종 동작에 맞췄다.
+- **N1**: 예약 알림 맞추기는 교체가 성공했을 때만 "적용됨"으로 기록한다. 권한이 없거나 실패하면 다음 목록 변화 때 다시 한다(시험 있음).
+- **N2**: [예약하기]가 네트워크 오류로 두 번 끝나면 "예약이 만들어졌을 수도 있어요. 업무 탭에서 먼저 확인해 주세요"라고 말한다.
+- **N3**: `startedAt`도 주입 시계(`this.clock()`)를 쓴다. 하루 한도와 같은 시계다.
+- **N5**: 실행기가 건 업무는 계획 단계가 끝나면(성공이든 실패든) `finally`에서 자리(`starting`)를 비운다. 규칙 계획이 예외를 던지면 `schedule_blocked`로 끝낸다(시험 있음).
+- **N4**: 감사 기록대로 고치지 않고 남겼다. 고른 연락처 한 사람의 표시 이름이 비서 줄로 대화 기록에 남는다.
+- **남은 위험**: 앱 시작 때 반복 맞추기가 예약 전화 알림 맞추기보다 먼저 돌면, 이전 실행의 예약 전화 알림이 지워졌다가 업무 목록을 읽은 뒤 다시 걸린다. 오프라인이면 다시 걸릴 때까지 빈다. 예약 전화 알림 id는 계획 차례대로 매기므로, 이미 뜬 예약 알림과 같은 id를 다시 쓰면 그 알림이 지워질 수 있다(정보 알림만 해당).
+- **확인**(`audit1-fix/`):
+  - 서버 시험 3번 모두 `Tests 761 passed (761)`, exit 0. `tsc --noEmit` exit 0.
+  - 앱 +517, kolbi_core +353·`dart analyze` 문제 없음, kolbi_ui +95.
+  - 루트 `flutter analyze`는 기준선 info 1건 그대로.
