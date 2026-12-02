@@ -293,7 +293,7 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
         _conditions.any((c) => maskCardNumbersForDisplay(c) != c);
     return KolbiChatCard(
       key: const Key('chat-confirm'),
-      title: '이렇게 전화할게요',
+      title: _scheduleMode ? '이렇게 예약할게요' : '이렇게 전화할게요',
       status: Text(
         busy
             // Review 2026-12-02: [예약하기] does not place a call.

@@ -409,9 +409,13 @@ class ChatPrompt {
     this.candidates,
     this.generation = 0,
     this.seenGeneration,
+    this.scheduleMode = false,
   });
 
   final ChatPromptKind kind;
+
+  /// SPEC-SCHED-001: the confirm card is in schedule mode ([예약하기] / [지금 걸기]); only the hints change.
+  final bool scheduleMode;
 
   /// The create request went out and has not answered.
   final bool sending;

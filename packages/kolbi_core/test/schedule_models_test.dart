@@ -242,4 +242,25 @@ void main() {
       expect(callNoticeFirstId, 10000);
     });
   });
+
+  group('schedule-mode command hint (review 2026-12-02)', () {
+    const hint =
+        "예약하려면 [예약하기]를 눌러 주세요. 지금 걸려면 [지금 걸기]를 누르거나 '걸어'라고 말해 주세요";
+
+    test('a filler names the schedule buttons; "예약해" is not a command', () {
+      const prompt = ChatPrompt(kind: ChatPromptKind.confirm, scheduleMode: true);
+      expect(chatCommandFor('네', prompt), isA<ChatAsk>().having((a) => a.text, 'text', hint));
+      expect(chatCommandFor('예약해', prompt), isA<NotACommand>());
+      // "걸어" is today's start command, the same as [지금 걸기].
+      expect(chatCommandFor('걸어', prompt), isA<ChatStart>());
+    });
+
+    test('the call-now card keeps its hint', () {
+      const prompt = ChatPrompt(kind: ChatPromptKind.confirm);
+      expect(
+        chatCommandFor('네', prompt),
+        isA<ChatAsk>().having((a) => a.text, 'text', "시작하려면 [이대로 시작]을 누르거나 '걸어'라고 말해 주세요"),
+      );
+    });
+  });
 }

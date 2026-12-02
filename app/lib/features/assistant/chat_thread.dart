@@ -15,6 +15,8 @@ import 'conversation.dart';
 /// own first status instead.
 String? pendingHeader(PendingEntry entry) => switch (entry) {
   ProfilePrompt() => '전화할 때 상대에게 알려 드릴 이름을 먼저 알려 주세요',
+  // SPEC-SCHED-001 review 2026-12-02: a schedule-mode card schedules rather than calls.
+  ConfirmPrompt(scheduleMode: true) => '이렇게 예약할게요. 고칠 곳이 있으면 눌러서 바꿔 주세요',
   ConfirmPrompt() => '이렇게 전화할게요. 고칠 곳이 있으면 눌러서 바꿔 주세요',
   PlacesPrompt() => '이 중에서 골라 주세요. 번호로 말해도 돼요',
   CountdownPrompt() => null,

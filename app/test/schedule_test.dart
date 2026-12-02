@@ -4,6 +4,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:callmate/features/assistant/chat_thread.dart'
+    show pendingHeader;
 import 'package:callmate/features/routines/alarms/notification_scheduler.dart';
 import 'package:callmate/shell/routine_feed.dart'
     show notificationSchedulerProvider;
@@ -432,6 +434,51 @@ void main() {
       hold.complete();
       await settle(tester);
     });
+
+    testWidgets(
+      'the schedule card is "이렇게 예약할게요"; the call-now card keeps its header',
+      (tester) async {
+        await pumpSchedule(tester, intake(callAt: iso(tomorrow10)));
+        await ct.sendText(tester, '내일 오전 10시에 단무지한테 모닝콜 해 줘');
+        // The header the screen announces when the card opens.
+        expect(
+          pendingHeader(
+            ConfirmPrompt(
+              id: 'p',
+              createdAt: shellNow,
+              draft: intake().draft,
+              scheduleMode: true,
+            ),
+          ),
+          '이렇게 예약할게요. 고칠 곳이 있으면 눌러서 바꿔 주세요',
+        );
+        expect(
+          pendingHeader(
+            ConfirmPrompt(id: 'p', createdAt: shellNow, draft: intake().draft),
+          ),
+          '이렇게 전화할게요. 고칠 곳이 있으면 눌러서 바꿔 주세요',
+        );
+        expect(find.text('이렇게 예약할게요'), findsOneWidget);
+        expect(find.text('이렇게 전화할게요'), findsNothing);
+        await ct.sendText(tester, '좋아');
+        expect(
+          said(
+            tester,
+            "예약하려면 [예약하기]를 눌러 주세요. 지금 걸려면 [지금 걸기]를 누르거나 '걸어'라고 말해 주세요",
+          ),
+          1,
+        );
+
+        await pumpSchedule(
+          tester,
+          intake(requested: false),
+          prefs: ct.confirmMode,
+        );
+        await ct.sendText(tester, '단무지한테 전화해 줘');
+        expect(find.text('이렇게 전화할게요'), findsOneWidget);
+        expect(find.text('이렇게 예약할게요'), findsNothing);
+      },
+    );
 
     testWidgets('a call now still says "…에 전화를 시작했어요"', (tester) async {
       await pumpSchedule(

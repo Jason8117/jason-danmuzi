@@ -601,6 +601,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
               candidates: handle?.candidates,
               generation: handle?.generation ?? 0,
               seenGeneration: seen,
+              scheduleMode: pending is ConfirmPrompt && pending.scheduleMode,
             ),
       // SPEC-CHAT-002 REQ-009: "끊어" is answered by whether a chat task is on a call.
       liveCall: ref.read(chatLiveCallProvider),
