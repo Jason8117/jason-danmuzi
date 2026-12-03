@@ -101,7 +101,7 @@ SPEC-SRV-001(2026-12-02)은 서버 패키지를 더하지 않았다. OpenAI·Ant
 | `AI_ROUTE_LOOKUP` | 없음(`openai:gpt-5-nano`) | (SPEC-INTENT-001) 알아보기 작업 `lookup`의 제공자 차례. 다른 작업과 달리 비면 `OPENAI_MODEL`이 아니라 `gpt-5-nano`(`routes.ts` `LOOKUP_DEFAULT_MODEL`, Responses `web_search` 지원이 확인된 가장 싼 모델). `gemini` 항목은 기동 때 경고하고 뺀다(OD-10). 예산은 `AI_TIMEOUT_LOOKUP_MS` |
 | `LOOKUP_DAILY_LIMIT` | 200 | (SPEC-INTENT-001) 서울 날짜마다 서버 전체에서 시작할 수 있는 알아보기 수(끊긴 것도 셈). 메모리에서만 세어 재시작하면 0 |
 | `LOOKUP_PRACTICE_FAKE` | `false` | (SPEC-INTENT-001) `true`면 AI 키 없이 고정 가짜 알아보기 답을 냄(웹 검토용). 연습 서버(`simulated`)에서만, `kat`이면 기동 거절 |
-| `AI_TIMEOUT_INTAKE_MS`, `AI_TIMEOUT_PLAN_MS`, `AI_TIMEOUT_SUMMARIZE_MS`, `AI_TIMEOUT_ENTITIES_MS`, `AI_TIMEOUT_RELEVANCE_MS`, `AI_TIMEOUT_LOOKUP_MS` | `routes.ts` `TASK_TIMEOUTS`(예: 해석 15초, 관련성 3초) | (SPEC-SRV-001) 작업 전체 예산(밀리초) |
+| `AI_TIMEOUT_INTAKE_MS`, `AI_TIMEOUT_PLAN_MS`, `AI_TIMEOUT_SUMMARIZE_MS`, `AI_TIMEOUT_ENTITIES_MS`, `AI_TIMEOUT_RELEVANCE_MS`, `AI_TIMEOUT_LOOKUP_MS` | `routes.ts` `TASK_TIMEOUTS`(예: 해석 15초, 관련성 3초), 알아보기 40초 | (SPEC-SRV-001) 작업 전체 예산(밀리초). `AI_TIMEOUT_LOOKUP_MS`(SPEC-INTENT-001)는 `LookupService` 예산을 정하고 최대 40000으로 묶인다(앱 대기 50초 = 예산 + 10초) |
 | `OPENAI_REALTIME_MODEL` | `gpt-realtime` | 실시간 음성 모델 |
 | `OPENAI_REALTIME_VOICE` | `marin` | 음성 |
 | `KAT_API_KEY`, `KAT_GROUP_ID`, `KAT_FROM_NUMBER`, `KAT_WEBHOOK_SECRET` | 없음 | KAT Cloud 자격 정보 |

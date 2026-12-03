@@ -62,7 +62,7 @@
 
 - **AC-017** (REQ-017) 소유자 이름·되걸 번호·연락처가 설정되어 있고, 해석 요청 `history`에 "김민수님께 전화해 줘"·결과 요약 글이, `tasks`에 `person` 상대 "김민수"가 있는 상태에서 알아보기를 하면:
   - a. 가짜 검색 모델이 받은 요청 본문 전체(지시문·사용자 글·도구 설정)에 "김민수"·번호·결과 요약·소유자 이름·연락처가 없고, 위치는 `country: "KR"`, `timezone: "Asia/Seoul"`뿐이다. 사용자 글은 가린 `query` 한 문장이다.
-  - b. `/v1/intake` 시험: 가짜 모델의 `lookupQuery`에 `tasks`의 `person` 상대 이름 "김민수"가 들어 있으면 응답의 `lookupQuery`는 `null`이다(`business` 상대 이름이면 그대로). 앱 시험: `lookupQuery`가 없으면 `/v1/lookup`의 `query`는 지금 문장이고, 서버가 그 번호를 가린 뒤 검색 모델로 보낸다. `/v1/lookup`은 이름 검사를 하지 않는다.
+  - b. (0.1.5, sync 감사 1차 S1) `/v1/intake` 시험: 가짜 모델의 `lookupQuery`에 `tasks`의 `person` 상대 이름 "김민수"(띄어 쓴 "김 민수" 포함)가 들어 있으면 응답의 `lookupQuery`에서 그 이름이 "그분"으로 바뀌고, 남는 내용이 없으면 `lookupQuery: null`·`lookupQueryDropped: "person_name"`이다(`business` 상대 이름이면 그대로). 앱 시험: 표지가 오면 `/v1/lookup`을 부르지 않고 되묻는다. 알아보기 요청은 열린 업무의 사람 상대 이름을 `personNames`로 싣고, `/v1/lookup`은 그 이름과 번호를 가린 뒤에만 검색 모델로 보낸다.
   - c. 서버 로그 줄 전체에 문장·검색어·답·URL이 없다(로그 수집 시험).
 - **AC-018** (REQ-018) 기록된 응답의 본문 글에 `https://evil.example`이 적혀 있고 인용 메타데이터에는 `https://clinic.example`만 있으면 `sources`에는 `clinic.example`만 있다. `http:` 인용은 버려진다. 인용이 없는 답은 표지 "출처를 찾지 못한 답이에요"가 붙고 모든 후보의 `phone`이 없다. 앱은 출처 셋까지를 접지 않은 누를 수 있는 링크로 답 바로 아래에 그리고, 넷째부터는 [출처 N곳 더] 뒤에 둔다.
 - **AC-019** (REQ-019) 정리 단계가 `notice: medical`을 주면 답 블록 아래 의료 안내 문구가 그대로 보인다. 평가 세트의 의료 질문 행("라미네이트 부작용 알려줘")에 `notice: medical`이 붙는다.

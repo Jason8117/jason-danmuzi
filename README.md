@@ -219,7 +219,7 @@ flutter run            # iOS 시뮬레이터 또는 Android 에뮬레이터 선�
 | `OPENAI_MODEL` | `AI_ROUTE_*`를 비워 둔 작업이 쓰는 모델(기본 `gpt-4.1-mini`) |
 | `AI_ROUTE_INTAKE`, `AI_ROUTE_PLAN`, `AI_ROUTE_SUMMARIZE`, `AI_ROUTE_ENTITIES`, `AI_ROUTE_RELEVANCE` | (선택) 작업별 제공자 차례 `provider:model,provider:model`(provider는 `openai`·`anthropic`·`gemini`). 앞 제공자가 실패하면 다음을 부르고, 모두 실패하면 규칙 해석기로 내려갑니다. 비우면 `openai:${OPENAI_MODEL}`. 꼴이 틀리면 서버가 시작하지 않습니다 |
 | `AI_ROUTE_LOOKUP` | (선택) 대화 안 알아보기의 검색 모델 차례. 비우면 `openai:gpt-5-nano`(`OPENAI_MODEL`이 아님). 웹 검색을 지원하는 OpenAI·Anthropic 모델만 쓰고 `gemini` 항목은 경고하고 뺍니다. 경로가 없으면 알아보기가 꺼집니다 |
-| `AI_TIMEOUT_INTAKE_MS`, `AI_TIMEOUT_PLAN_MS`, `AI_TIMEOUT_SUMMARIZE_MS`, `AI_TIMEOUT_ENTITIES_MS`, `AI_TIMEOUT_RELEVANCE_MS`, `AI_TIMEOUT_LOOKUP_MS` | (선택) 작업 전체 제한 시간(밀리초) |
+| `AI_TIMEOUT_INTAKE_MS`, `AI_TIMEOUT_PLAN_MS`, `AI_TIMEOUT_SUMMARIZE_MS`, `AI_TIMEOUT_ENTITIES_MS`, `AI_TIMEOUT_RELEVANCE_MS`, `AI_TIMEOUT_LOOKUP_MS` | (선택) 작업 전체 제한 시간(밀리초). `AI_TIMEOUT_LOOKUP_MS`는 알아보기(검색 + 정리) 예산이며 기본·최대 40000이다. 앱이 `/v1/lookup`을 50초(예산 + 10초) 기다리므로 더 큰 값은 40000으로 묶인다 |
 | `LOOKUP_DAILY_LIMIT` | (선택, 기본 200) 하루(서울 날짜) 알아보기 수. 서버 메모리에서만 세므로 다시 켜면 0부터 |
 | `LOOKUP_PRACTICE_FAKE` | (선택, 기본 `false`) 연습 서버에서만 `true`로 고정 가짜 알아보기 답을 냄(화면 확인용) |
 

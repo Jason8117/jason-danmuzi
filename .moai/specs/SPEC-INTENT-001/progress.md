@@ -225,10 +225,10 @@ AI 키 없는 연습 서버(`CALL_PROVIDER=simulated`) + `LOOKUP_PRACTICE_FAKE=t
 ```yaml
 sync_complete_at: 2026-12-04
 sync_commit_sha: d5a6330
-sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
-sync_audit: pending
+sync_status: completed
+sync_audit: "audit-1 PASS 0.867 → completed"
 merge_gate: owner --live intent pending   # plan §D.1, 소유자만 키를 다룸
-spec_version: 0.1.4
+spec_version: 0.1.5   # 0.1.4(sync) → 0.1.5(sync 감사 1차 후속, completed)
 run_start_sha: ad4d219   # 코드 기준선(main, CHAT-003 PR #15 병합). 계획 문서는 98ea493 위에서 썼고 ad4d219로 옮김
 run_commit_sha: 2b59266   # 웹 검토 고침 기록 뒤. 이 sync 커밋 직전 HEAD
 milestone_commits: [0fd65b1 (소유자 결정), d1e054d (첫 확인), 1c44191 (M1), 75539f5 (M2), a39bbe9 (M3), b996ce3 (M4), ebd1988 (M5), bfaba4f (M6), dc5349a (M6 검색 칩), 131e224 (run 증거), 52cb073 (웹 검토 고침 1), 8503882 (고침 기록), 700ad30 (웹 검토 고침 2), 2b59266 (고침 기록)]
@@ -273,7 +273,7 @@ known_limits:
   - "실제 모델의 목적 판단·알아보기 품질은 확인 전(오프라인 평가는 합성 녹음). 병합 전 소유자 --live"
   - "gpt-5-nano·gpt-4.1-mini 모두 공식 문서에 Deprecated 표시. 종료되면 AI_ROUTE_LOOKUP(와 intake 경로)을 바꿈"
   - "하루 알아보기 한도는 서버를 다시 켜면 0. 끊긴 알아보기의 검색 수는 알 수 없어 3회로 추정해 기록"
-  - "지난 말에만 나온 사람 이름은 지시문에 기댐(위험 I-4). /v1/intake의 이름 검사는 tasks의 person 이름만"
+  - "열린 업무의 사람 상대가 아닌 사람의 이름(지난 말에만 나온 이름, 업무가 없는 사람)은 지시문에 기댐(위험 I-4, 0.1.5에서 넓힘). 결정적 가림은 tasks·personNames의 사람 이름만"
   - "키 없는 서버에서 \"전화 좀 하지 마\"가 call(0.7)로 읽힘(확인 카드까지만, 자동 진행 없음)"
   - "승인 중 문장 뜻 가르기는 SRV-002(OD-1 (A)). 승인 카드가 없을 때의 \"승인해\" 안내는 기기 규칙 그대로"
   - "Gemini는 알아보기 경로에서 뺌(OD-10, 기동 때 경고)"
@@ -288,3 +288,21 @@ handoff:
 owner_checks_pending: ["--live --task intent (병합 조건)", "0.7·0.6 기준값 재조정", "--live --task lookup", "서버 병합 때 tsx watch 재시작", "실제 키 서버에서 알아보기 답 블록"]
 docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,dependencies,data-flow,entry-points}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", "docs/product/10_PRODUCT_PLAN.md", "docs/product/11_ARCHITECTURE.md", "docs/product/12_IMPLEMENTATION_PLAN.md", "server/.env.example", "README.md"]
 ```
+
+### sync 감사 1차 후속(2026-12-04)
+
+보고서 `/Users/jason/Documents/Jason-Danmuzi/Jason-Danmuzi/.moai/reports/sync-audit/SPEC-INTENT-001-audit-1.md`: PASS(조화 평균 0.867, M 없음, S1~S3·N1~N4). 병합 전에 모두 고쳤다(`dc0b64b`). 시험을 먼저 썼고, 고치기 전 실패 출력은 `red/audit1-server.txt`(새 시험 5건 실패)·`red/audit1-core.txt`(새 API 없음)·`red/audit1-app.txt`(새 API·문구 없음)에 있다.
+
+| 지적 | 고친 것 | 시험 |
+|---|---|---|
+| S1 사람 이름 | `/v1/intake`: `lookupQuery`의 `person` 상대 이름(글자 사이 띄어쓰기 허용)을 "그분"으로 바꾸고, 남는 내용이 없으면 `lookupQuery: null`·`lookupQueryDropped: "person_name"`. `/v1/lookup`: 선택 필드 `personNames`(최대 10개, 2~80자, 꼴이 틀리면 버림)를 받아 검색 전에 가림(번호 가림보다 먼저). 앱: 표지가 오면 지금 문장으로 대체하지 않고 "누구 이름이 들어간 내용은 검색하지 않아요. 무엇을 찾을지 다시 말해 주세요"(되묻기 칩 경로 포함), 알아보기 요청에 열린 업무의 사람 상대 이름(`personNamesFor`)을 실음. 이름은 우리 서버까지만 가고 검색 제공자로는 가지 않는다. 평가에 이름이 든 알아보기 행(intent n01, lookup lk07)을 더함 | `server/src/http/audit1.test.ts` S1 3건, `intent.test.ts` AC-017b, `intent_core_test.dart` "sync audit 1 S1" 3건, `app/test/intent_review_test.dart` "sync audit 1" S1 2건 |
+| S2 AC-011 범위 | 표 시험의 카드를 다섯 종류(없음·확인·카운트다운·장소 후보·이름 양식)로. 장소 후보는 자동 모드에서 AI `pick`이 카운트다운까지만 가고 `create`가 0인지 따로 봄 | `intent_card_actions_test.dart` AC-011 75건, "sync audit 1 S2" |
+| S3 예산 | `AI_TIMEOUT_LOOKUP_MS`가 `LookupService` 예산을 정함(기본·최대 40초, 큰 값은 40초로 묶음). 앱 대기 50초 = 예산 + 10초. `server/.env.example`·README·tech 설명을 맞춤 | `audit1.test.ts` S3 |
+| N1 | `index.ts` 시작 로그 주석이 실제 값(`"off"` 또는 `["openai:practice-fake"]` 같은 `provider:model` 목록)을 적음 | — |
+| N2 | 검색 지시문이 마지막 줄에 `FIELD: medical|legal|financial|none`을 쓰게 하고, 서버가 그 줄을 떼어 정리 단계가 실패했을 때만 안내로 씀(정리가 성공하면 정리 단계 값) | `audit1.test.ts` N2 |
+| N3 | `/v1/config`의 `brain`이 `openai`(AI 서버)인데 `lookup`만 없으면 "이 서버에서는 검색으로 알아보기를 쓸 수 없어요. 전화로 알아볼 수 있어요." | `intent_review_test.dart` N3, `lookup_flow_test.dart` 기능 없음 행(문구 바꿈) |
+| N4 | 12 §2.13a "열린 결정 요지"의 OD-6을 `openai:gpt-5-nano`로 | — |
+
+바뀐 기존 시험(지운 시험 없음): `intent.test.ts`의 AC-017b 행(이름을 버림 → "그분"으로 바꿈), `app.test.ts` 응답 키 목록에 `lookupQueryDropped`, `lookup_flow_test.dart`의 기능 없음 행 문구.
+
+확인(`.moai/state/verify/SPEC-INTENT-001/audit1-fix/`): 서버 `npm --prefix server test` 두 번 48 files 874 통과, `npx tsc --noEmit` 출력 없음, `npm --prefix server run eval -- --offline` intent 47/47·lookup 7/7, 앱 `flutter test` +824 통과, `kolbi_core` `dart test` +462 통과, 루트 `flutter analyze` info 1(기준선 `fakes.dart:68:5`). 병합 조건(소유자 `--live --task intent`)은 그대로 남는다.

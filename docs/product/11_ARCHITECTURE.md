@@ -644,7 +644,7 @@ export interface ChannelRun {
 | 받는 곳 | 나가는 글 | 나가지 않는 글 |
 |---|---|---|
 | 해석 제공자(목적 판단, 검색 도구 없음) | 가린 문장, 가린 `history`(말풍선 글만), `pending`, `tasks`(id·상대 이름·종류·상태·시각), 언어·현재 시각 | 결과 블록·통화 글·요약·첨부, 요청자 이름·되걸 번호·연락처, 좌표 |
-| 검색 제공자(검색 단계) | 지시문, 가린 `query` 한 문장(`lookupQuery` 또는 지금 문장), `country: KR`·`timezone: Asia/Seoul`(`LOOKUP_LOCATION`) | `history`·`pending`·`tasks`, 번호, 좌표, `tasks`의 사람 이름(`/v1/intake`가 그런 `lookupQuery`를 버림) |
+| 검색 제공자(검색 단계) | 지시문, 가린 `query` 한 문장(`lookupQuery` 또는 지금 문장), `country: KR`·`timezone: Asia/Seoul`(`LOOKUP_LOCATION`) | `history`·`pending`·`tasks`, 번호, 좌표, 열린 업무의 사람 이름(`/v1/intake`가 `lookupQuery`에서 "그분"으로 바꾸거나 남는 것이 없으면 `lookupQueryDropped`와 함께 버리고 앱은 되물음, `/v1/lookup`은 앱이 보낸 `personNames`를 검색 전에 가림. sync 감사 1차 S1) |
 | 검색 제공자(정리 단계, 검색 도구 없음) | 가린 `query`, `kind`, 검색 단계의 답 글과 번호 붙인 출처 목록 | 위와 같음 |
 
 지난 말에만 나온 사람 이름은 지시문에 기대는 남은 위험이다(spec I-4). 서버 로그에는 문장·검색어·답·URL을 남기지 않고 제공자·모델 이름, 요청·검색·후보·출처 수, 실패 종류 같은 숫자와 종류만 남긴다.
