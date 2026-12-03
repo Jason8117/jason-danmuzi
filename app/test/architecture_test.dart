@@ -600,4 +600,28 @@ void main() {
       }
     }
   });
+
+  // SPEC-INTENT-001 plan §B.7: the intent branch, its chips, the answer block and the intake context read no words;
+  // the meaning is the server AI's (AI-first rule, 12 §1.2).
+  test('the intent branch, chips, answer block and context hold no text rules (SPEC-INTENT-001)', () {
+    for (final path in [
+      'lib/features/assistant/intent_router.dart',
+      'lib/features/assistant/clarify_chips.dart',
+      '../packages/kolbi_core/lib/src/chat/chat_context.dart',
+    ]) {
+      final code = File(path)
+          .readAsLinesSync()
+          .where((line) => !line.trimLeft().startsWith('//'))
+          .join('\n');
+      expect(code, isNot(contains('RegExp(')), reason: path);
+      expect(
+        RegExp(r'(\w+)\.contains\(').hasMatch(code),
+        isFalse,
+        reason: path,
+      );
+      for (final word in ['startsWith(', 'endsWith(', 'indexOf(', 'split(']) {
+        expect(code, isNot(contains(word)), reason: '$path $word');
+      }
+    }
+  });
 }

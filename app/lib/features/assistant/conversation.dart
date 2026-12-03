@@ -239,6 +239,12 @@ class ConversationController extends Notifier<ConversationState> {
     history.sweepFiles();
   }
 
+  /// SPEC-INTENT-001 REQ-024: a lookup answer block, stored like any assistant line.
+  void lookupAnswered(LookupResult result) {
+    _add(LookupAnswer(id: _newId(), createdAt: _now, result: result));
+    _emit();
+  }
+
   /// A new request closes the waiting card (OD-4): the countdown stops, nothing is created.
   void moveOn() {
     if (state.pending == null || state.sending) return;

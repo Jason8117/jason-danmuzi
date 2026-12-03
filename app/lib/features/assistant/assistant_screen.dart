@@ -19,6 +19,7 @@ import '../../shell/connections.dart'
     show contactsEnabled, recordContactsConsent;
 import '../../shell/app_router.dart';
 import '../../shell/chat_pinned_bar.dart';
+import '../../shell/task_feed.dart' show taskListProvider;
 import '../../shell/chat_tab.dart';
 import '../../shell/navigation.dart';
 import '../../shell/request_intake.dart';
@@ -33,6 +34,8 @@ import 'contacts/contacts_consent_sheet.dart';
 import 'contacts/contacts_port.dart';
 import 'chat_thread.dart';
 import 'chat_welcome.dart';
+import 'clarify_chips.dart';
+import 'intent_router.dart';
 import 'conversation.dart';
 import 'mic_consent_sheet.dart';
 import 'profile_card.dart';
@@ -44,6 +47,33 @@ import 'speech/speech_recognizer.dart';
 /// a route of the chat branch. SPEC-CHAT-001: once the conversation has a line, the screen is the conversation —
 /// the history, the pending card above the input, and the input row; requests stay in it. Callers reach it
 /// through `openAssistant`, whose text/fill request arrives by [chatRequestsOf].
+/// SPEC-INTENT-001 REQ-009, REQ-010: the device reminder rule, kept only for older servers, offline and the
+/// rules path. A provider so tests can count its calls (AC-005, AC-010b).
+final reminderRuleProvider = Provider<RoutineDraft? Function(String)>(
+  (ref) => reminderDraftFor,
+);
+
+/// SPEC-INTENT-001: one screen-memory line in the slot (REQ-024: never stored).
+class _IntentSlot {
+  const _IntentSlot(
+    this.text, {
+    this.chips = const [],
+    this.result,
+    this.sentence,
+    this.working = false,
+    this.stop = false,
+  });
+
+  final String text;
+  final List<AskChip> chips;
+
+  /// The interpretation the chips act on ([전화로 알아보기] opens its draft).
+  final IntakeResult? result;
+  final String? sentence;
+  final bool working;
+  final bool stop;
+}
+
 class AssistantScreen extends ConsumerStatefulWidget {
   const AssistantScreen({super.key});
 
@@ -196,6 +226,24 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
 
   /// SPEC-CHAT-003 REQ-021: the reminder form card waiting in the slot (screen memory only, never stored).
   ChatRoutineFormRequest? _routineForm;
+
+  /// SPEC-INTENT-001: the ask-back, working or failure line with its chips (screen memory only, REQ-024).
+  _IntentSlot? _intentSlot;
+
+  /// The ask-back question still open; the next intake gets it as the last assistant line (AC-004b).
+  String? _askedBack;
+
+  /// [그만 찾기] for the lookup in flight; completing it aborts the request (REQ-012).
+  Completer<void>? _lookupStop;
+  Timer? _lookupSlow;
+
+  void _showIntentSlot(_IntentSlot slot) => setState(() => _intentSlot = slot);
+
+  void _dropIntentSlot() {
+    _askedBack = null;
+    if (_intentSlot == null) return;
+    setState(() => _intentSlot = null);
+  }
 
   void _openRoutineForm(ChatRoutineFormRequest request) {
     _chat.moveOn();
@@ -569,6 +617,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   void dispose() {
     if (_tabSelected) _releasePicks();
     _settleTimer?.cancel();
+    _lookupSlow?.cancel();
+    _stopLookup();
     _requests.removeListener(_onChatRequest);
     WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
@@ -734,38 +784,108 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         _finish(spoken: spoken);
         return;
     }
-    // SPEC-CHAT-003 REQ-021: a new request closes an unsaved reminder form; nothing is made.
-    _dropRoutineForm();
-    // A new request: the waiting card closes; a countdown stops without calling (OD-4).
-    chat.moveOn();
-    // SPEC-ROUTINE-001 REQ-017 (OD-3) with SPEC-CHAT-003 REQ-021 (OD-6 (A)): a reminder request opens the form
-    // card in the slot (the rule is unchanged); nothing goes to the server until [저장].
-    if (reminderDraftFor(text) case final draft?) {
-      _finish(spoken: spoken);
-      _openRoutineForm(
-        ChatRoutineFormRequest(
-          title: draft.title,
-          schedule: draft.schedule,
-          openUrl: draft.openUrl,
-        ),
-      );
-      return;
+    final askedBack = _askedBack;
+    _dropIntentSlot();
+    // SPEC-INTENT-001 REQ-006: a server that reads intent may answer for the card in the slot, so the card
+    // stays until its answer; a countdown stops now, without waiting (AC-006b).
+    final intentServer = currentServerInfo(ref)?.has('intent') ?? false;
+    if (intentServer) {
+      if (pending is CountdownPrompt) handle?.pause();
+    } else {
+      _closeForNewRequest();
+      // SPEC-ROUTINE-001 REQ-017 with SPEC-CHAT-003 REQ-021: on an older server (REQ-009) a reminder request
+      // opens the form card by the device rule; nothing goes to the server until [저장].
+      if (_openReminderByRule(text)) {
+        _finish(spoken: spoken);
+        return;
+      }
     }
     if (!ref.read(settingsProvider).hasProfile) {
+      _closeForNewRequest();
       // REQ-005: the name form instead of settings; intake waits for [저장하고 계속].
       chat.show((id, at) => ProfilePrompt(id: id, createdAt: at, text: text));
       _finish(spoken: spoken);
       return;
     }
-    await _intake(text, spoken: spoken);
+    await _intake(text, spoken: spoken, before: state, askedBack: askedBack);
+  }
+
+  /// SPEC-CHAT-003 REQ-021 / OD-4: a new request closes an unsaved reminder form and the waiting card; a
+  /// countdown stops without calling. Nothing is made.
+  void _closeForNewRequest() {
+    _dropRoutineForm();
+    _chat.moveOn();
+  }
+
+  /// The device reminder rule; on a server that reads intent it runs only as the fallback (REQ-009, REQ-022).
+  bool _openReminderByRule(String text) {
+    final draft = ref.read(reminderRuleProvider)(text);
+    if (draft == null) return false;
+    _openRoutineForm(
+      ChatRoutineFormRequest(
+        title: draft.title,
+        schedule: draft.schedule,
+        openUrl: draft.openUrl,
+      ),
+    );
+    return true;
+  }
+
+  /// SPEC-INTENT-001 REQ-001: the conversation before this sentence, the card in the slot and the open tasks.
+  Map<String, Object?> _intakeContext(
+    ConversationState before,
+    String? askedBack,
+  ) {
+    final pending = before.pending;
+    final kind = _routineForm != null
+        ? PendingCardKind.reminderForm
+        : switch (pending?.promptKind) {
+            ChatPromptKind.confirm => PendingCardKind.confirm,
+            ChatPromptKind.countdown => PendingCardKind.countdown,
+            ChatPromptKind.places => PendingCardKind.placeChoice,
+            ChatPromptKind.profile => PendingCardKind.nameForm,
+            ChatPromptKind.contactPick || null => PendingCardKind.none,
+          };
+    final entries = [
+      ...before.entries,
+      // The ask-back line is screen memory only, but it is what the next sentence answers.
+      if (askedBack != null)
+        AssistantSaid(
+          id: 'asked-back',
+          createdAt: ref.read(clockProvider)(),
+          text: askedBack,
+        ),
+    ];
+    return intakeContextFor(
+      entries: entries,
+      pendingCard: kind,
+      placeNames: [
+        if (pending is PlacesPrompt)
+          for (final c in _handle?.candidates ?? const <ChatCandidate>[])
+            c.name,
+      ],
+      tasks: ref.read(taskListProvider).value ?? const [],
+    );
   }
 
   /// Intake and the branch (REQ-006).
-  Future<void> _intake(String text, {required bool spoken}) async {
+  Future<void> _intake(
+    String text, {
+    required bool spoken,
+    ConversationState? before,
+    String? askedBack,
+  }) async {
     final chat = _chat;
     setState(() => _sending = true);
     chat.working();
-    final outcome = await requestIntakeResult(ref, text);
+    final outcome = await requestIntakeResult(
+      ref,
+      text,
+      context: _intakeContext(
+        before ?? ref.read(conversationProvider),
+        askedBack,
+      ),
+    );
     final result = outcome.result;
     // SPEC-AUTOPILOT-001 REQ-004: only a heuristic draft depends on the server kind, so only then wait
     // (at most 2 s) for `/v1/config`; unknown reads as "not a practice server".
@@ -785,6 +905,14 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     if (!mounted) return;
     setState(() => _sending = false);
     if (result == null) {
+      // SPEC-INTENT-001 REQ-009: offline, the card goes, and a reminder sentence still opens the form.
+      if (currentServerInfo(ref)?.has('intent') ?? false) {
+        _closeForNewRequest();
+        if (_openReminderByRule(text)) {
+          _finish(spoken: spoken);
+          return;
+        }
+      }
       chat.say(outcome.error ?? describeError(Exception()));
       _finish(spoken: spoken, restore: text);
       return;
@@ -794,6 +922,267 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     ref
         .read(chatIntakeEntitiesProvider.notifier)
         .remember(text, result.entities);
+    if (result.hasIntent) {
+      await _route(
+        text,
+        result,
+        auto: auto,
+        server: server,
+        targetAware: targetAware,
+      );
+      return;
+    }
+    await _callFlow(
+      text,
+      result,
+      auto: auto,
+      server: server,
+      targetAware: targetAware,
+    );
+  }
+
+  // @MX:ANCHOR: [AUTO] The screen side of the intent table: only CallRoute reaches the call flow.
+  // @MX:REASON: REQ-003, REQ-011 — every other branch shows a line, chips, a form, a task or an answer; an AI card
+  // action goes through the card's own command, so `start` at most (re)opens a countdown.
+  // @MX:SPEC: SPEC-INTENT-001 REQ-003
+  Future<void> _route(
+    String text,
+    IntakeResult result, {
+    required bool auto,
+    required ServerInfo? server,
+    required bool targetAware,
+  }) async {
+    final chat = _chat;
+    final info = server ?? currentServerInfo(ref);
+    final route = routeFor(result, lookupEnabled: info?.has('lookup') ?? false);
+    final pendingKind = ref.read(conversationProvider).pending?.promptKind;
+    if (route is! CardActionRoute) _closeForNewRequest();
+    switch (route) {
+      case CallRoute(:final allowAuto, :final candidateIndex):
+        if (candidateIndex != null) {
+          if (_answerCandidate(candidateIndex) case final candidate?) {
+            _callCandidate(candidate, goal: result.draft.goal);
+            return;
+          }
+        }
+        await _callFlow(
+          text,
+          result,
+          auto: auto && allowAuto,
+          server: server,
+          targetAware: targetAware,
+        );
+      case AskRoute(:final question, :final chips):
+        _askedBack = question;
+        _showIntentSlot(
+          _IntentSlot(question, chips: chips, result: result, sentence: text),
+        );
+      case LookupRoute(:final query, :final kind):
+        await _lookup(query ?? text, kind, result: result, sentence: text);
+      case ReminderRoute(:final draft):
+        _openRoutineForm(
+          ChatRoutineFormRequest(
+            title: draft?.title ?? '',
+            schedule: draft?.schedule,
+          ),
+        );
+      case CardActionRoute(:final action):
+        // AC-006d: an action for another kind of card changes nothing.
+        final command = commandForCard(action, pendingKind);
+        if (command == null) return;
+        if (_handle?.apply(command) case final answer?) chat.say(answer);
+      case TaskRoute(:final taskId, :final button):
+        if (taskId != null) {
+          await showTaskInChatFrom(ref, taskId);
+          chat.say('이 업무는 카드의 [$button]로 바꿀 수 있어요');
+        } else {
+          chat.say('어느 업무인지 찾지 못했어요');
+          if (mounted) await openTaskListInChat(context, ref);
+        }
+      case ChitchatRoute(:final reply):
+        chat.say(reply);
+      case NoAiRoute():
+        // REQ-022: a reminder can still be made on the device.
+        if (_openReminderByRule(text)) return;
+        _showIntentSlot(
+          _IntentSlot(
+            route.text,
+            chips: route.chips,
+            result: result,
+            sentence: text,
+          ),
+        );
+    }
+  }
+
+  /// A chip under the ask-back, failure or no-AI line.
+  Future<void> _onIntentChip(AskChip chip) async {
+    final slot = _intentSlot;
+    if (slot == null) return;
+    _dropIntentSlot();
+    switch (chip.kind) {
+      case AskChipKind.text:
+        await _submit(chip.text);
+      case AskChipKind.call || AskChipKind.entrust:
+        // REQ-004: the same interpretation's draft, on the confirm card only (no countdown).
+        final result = slot.result;
+        if (result == null) return;
+        await _callFlow(
+          slot.sentence ?? '',
+          result,
+          auto: false,
+          server: null,
+          targetAware: currentServerInfo(ref)?.has('intake_target') ?? false,
+        );
+      case AskChipKind.search:
+        await _lookup(
+          slot.result?.lookupQuery ?? slot.sentence ?? '',
+          LookupKind.lookup,
+          result: slot.result,
+          sentence: slot.sentence,
+        );
+      case AskChipKind.retry:
+        if (slot.sentence case final sentence?) {
+          await _intake(sentence, spoken: false);
+        }
+    }
+  }
+
+  static const _lookupFailedText = '지금은 알아보기를 할 수 없어요. 잠시 뒤 다시 시도해 주세요';
+
+  // @MX:WARN: [AUTO] A 50 s request with a 10 s slow-line timer and a stop trigger.
+  // @MX:REASON: REQ-012, REQ-016 — [그만 찾기] and a closed screen both drop a late answer; no failure ever opens
+  // the call flow by itself.
+  /// REQ-012: "찾는 중이에요" with [그만 찾기], then the answer block, or a failure line with [전화로 알아보기].
+  Future<void> _lookup(
+    String query,
+    LookupKind kind, {
+    IntakeResult? result,
+    String? sentence,
+  }) async {
+    final chips = [if (result != null) const AskChip.call()];
+    if (!(currentServerInfo(ref)?.has('lookup') ?? false)) {
+      // REQ-016: a server without the feature.
+      _showIntentSlot(
+        _IntentSlot(noAiText, chips: chips, result: result, sentence: sentence),
+      );
+      return;
+    }
+    final stop = Completer<void>();
+    _lookupStop = stop;
+    _showIntentSlot(const _IntentSlot('찾는 중이에요', working: true, stop: true));
+    _lookupSlow?.cancel();
+    _lookupSlow = Timer(const Duration(seconds: 10), () {
+      if (mounted && identical(_lookupStop, stop)) {
+        _showIntentSlot(
+          const _IntentSlot('조금 더 걸리고 있어요', working: true, stop: true),
+        );
+      }
+    });
+    final outcome = await requestLookup(
+      ref,
+      query,
+      kind,
+      abortTrigger: stop.future,
+    );
+    _lookupSlow?.cancel();
+    final stopped = stop.isCompleted;
+    if (!mounted) return;
+    if (identical(_lookupStop, stop)) _lookupStop = null;
+    // A late answer after [그만 찾기] or after another sentence took the slot is dropped.
+    if (stopped) {
+      _showIntentSlot(
+        _IntentSlot(
+          '찾기를 멈췄어요',
+          chips: chips,
+          result: result,
+          sentence: sentence,
+        ),
+      );
+      return;
+    }
+    if (_intentSlot?.working != true) return;
+    switch (outcome) {
+      case LookupAnswered(result: final answer) when answer.limitReached:
+        _showIntentSlot(
+          _IntentSlot(
+            '오늘 알아보기 횟수를 다 썼어요',
+            chips: chips,
+            result: result,
+            sentence: sentence,
+          ),
+        );
+      case LookupAnswered(result: final answer):
+        _dropIntentSlot();
+        _chat.lookupAnswered(answer);
+      case LookupNotAnswered():
+        _showIntentSlot(
+          _IntentSlot(
+            _lookupFailedText,
+            chips: chips,
+            result: result,
+            sentence: sentence,
+          ),
+        );
+    }
+  }
+
+  void _stopLookup() {
+    final stop = _lookupStop;
+    if (stop == null || stop.isCompleted) return;
+    stop.complete();
+  }
+
+  /// The candidate [index] of the newest answer block (REQ-001: the one the server saw).
+  LookupCandidate? _answerCandidate(int index) {
+    for (final entry in ref.read(conversationProvider).entries.reversed) {
+      if (entry is LookupAnswer) {
+        final candidates = entry.result.candidates;
+        return index < candidates.length ? candidates[index] : null;
+      }
+    }
+    return null;
+  }
+
+  /// REQ-015: a candidate's call goes through the confirm card (with its number) or the place list (by its
+  /// name); never a countdown, never an automatic pick.
+  void _callCandidate(LookupCandidate candidate, {required String goal}) {
+    final draft = PlanDraft(
+      targetName: candidate.name,
+      phoneNumber: candidate.phone,
+      goal: goal,
+      phoneSource: candidate.phone == null ? null : PhoneSource.search,
+      targetKind: TargetKind.business,
+    );
+    if (candidate.phone != null) {
+      _chat.openConfirm(draft);
+      return;
+    }
+    _chat.show(
+      (id, at) => PlacesPrompt(
+        id: id,
+        createdAt: at,
+        start: PlaceSearchStart(
+          draft: draft,
+          requestText: candidate.name,
+          keyword: candidate.name,
+          nearby: false,
+          targetKind: TargetKind.business,
+        ),
+        autoPick: false,
+      ),
+    );
+  }
+
+  /// Today's call flow: the person and call-time branches, the countdown, place selection or the confirm card.
+  Future<void> _callFlow(
+    String text,
+    IntakeResult result, {
+    required bool auto,
+    required ServerInfo? server,
+    required bool targetAware,
+  }) async {
+    final chat = _chat;
     if (await _targetBranch(text, result, targetAware: targetAware)) return;
     if (!mounted) return;
     if (auto && autoDialReady(result, server)) {
@@ -1477,6 +1866,15 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         request,
         onSaved: _routineSaved,
         onCancel: _dropRoutineForm,
+      );
+    } else if (_intentSlot case final slot?) {
+      card = ChatIntentLine(
+        key: const Key('chat-intent-slot'),
+        text: slot.text,
+        chips: slot.chips,
+        onChip: _onIntentChip,
+        working: slot.working,
+        onStop: slot.stop ? _stopLookup : null,
       );
     } else if (view != null) {
       final callbacks = _chat.callbacksFor(
