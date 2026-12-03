@@ -5,7 +5,7 @@
 ```yaml
 plan_status: audit-ready
 plan_audit: review-1 FAIL 0.80 → 0.1.1 전부 반영; review-2 조건부 PASS 0.87 (C1·C2, N-A~N-E) → 0.1.2 반영
-spec_version: "0.1.2"
+spec_version: "0.1.3"   # run 시작: 소유자 결정 기록
 plan_complete_at: 2026-12-03
 base_sha: 98ea493   # origin/feat/SPEC-CHAT-003 끝(CHAT-003 PR #15 병합 대기)
 branch: feat/SPEC-INTENT-001
@@ -26,9 +26,7 @@ scope_split: 한 SPEC 권장(OD-1 (A)). OD-1이 (B)면 INTENT-001 / INTENT-002�
 server_change: additive (/v1/intake 선택 필드·응답 필드, POST /v1/lookup, 모델 작업 lookup, features intent·lookup)
 new_dependency: none
 open_decisions: 10   # OD-1~OD-10, 모두 권장 (A), 소유자 결정 대기
-run_blockers:
-  - OD-1 소유자 결정(run 시작 전 필수, (B)면 SPEC을 INTENT-001/INTENT-002로 나눔)
-  - OD-6 결정 때 기본 모델 gpt-4.1-mini의 Responses web_search 지원 미확인을 함께 알림
+run_blockers: []   # OD-1 (A) 결정(2026-12-03)으로 풀림. OD-6 기본 모델은 run 첫 확인에서 정함
 merge_gate: 소유자 --live --task intent 통과(plan §D.1). 오케스트레이터·run 에이전트는 키를 다루지 않음
 dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버만, 병합 때 소유자 tsx watch 재시작
 ```
@@ -81,3 +79,8 @@ REQ 25·AC 25 그대로(상한 안). 새 OD 없음. OD-6·7·8 문구를 고침.
 | N-E | 끊지 못하면 결과만 버림(plan §A.3-5, research R7-8) |
 
 REQ 25·AC 25 그대로. 새 OD 없음.
+
+## 소유자 결정 반영(0.1.3, run 시작, 2026-12-03)
+
+- OD-1~OD-10 모두 (A), N-A는 `fromCommand: true`. spec §5.1 표에 기록하고 spec status를 in-progress로.
+- OD-1 (A)에 맞춘 문구 조정: REQ-009(옛 서버에서 지운 명령 목록의 "승인 안내" → "확인 안내"), REQ-010(지울 목록에서 `_approval` 집합을 빼고, 승인 카드가 없을 때의 "승인해" 안내는 기기에 그대로, `chatApprovalCommandFor`와 함께 SRV-002가 맡음), AC-010a(남는 기기 명령 = 취소 9·걸기 2·끊기 3 + 승인 안내 4, grep 0 목록에서 `_approval` 뺌), AC-010b("승인해"는 서버로 가지 않음), design §7.1 표의 "승인해" 행.

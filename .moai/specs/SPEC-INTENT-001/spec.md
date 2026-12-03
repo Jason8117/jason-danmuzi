@@ -1,8 +1,8 @@
 ---
 id: SPEC-INTENT-001
 title: "부탁의 목적을 AI가 먼저 판단하고, 알아보기·질문은 대화에서 답하기"
-version: "0.1.2"
-status: draft
+version: "0.1.3"
+status: in-progress
 created: 2026-12-03
 updated: 2026-12-03
 author: jason
@@ -22,6 +22,7 @@ related_specs: [SPEC-INTAKE-001, SPEC-CHAT-001, SPEC-CHAT-002, SPEC-ROUTINE-001,
 
 | 버전 | 날짜 | 작성 | 변경 |
 |------|------|------|------|
+| 0.1.3 | 2026-12-03 | jason (manager-develop, run 시작) | 소유자 결정(2026-12-03) 기록: OD-1 (A), OD-6 (A, 기본 모델은 run 첫 확인에서 OpenAI 공식 문서로 Responses `web_search` 지원이 확인된 가장 저렴한 모델), OD-2~5·7~10 (A), N-A(`fromCommand: true`). OD-1 (A)에 맞춰 REQ-009·REQ-010·AC-010의 지울 목록에서 승인 관련 항목(`_approval` 집합과 승인 카드가 없을 때의 "승인해" 안내)을 뺌: 이 안내는 기기에 그대로 남고 승인 문장 전체는 SRV-002가 맡음. §5.1 결정 표 추가. status in-progress |
 | 0.1.2 | 2026-12-03 | jason (manager-spec) | 계획 감사 2회차 조건부 PASS(0.87)의 조건 C1·C2와 N-A~N-E 반영. C1: 하루 한도는 시작한 알아보기 수로 셈(끊겨도 뺌 없음), 끊긴 호출은 제공자 청구가 이미 났을 수 있고 사용량을 받지 못함(검색 수 "알 수 없음, 최대 3으로 추정"), 끊김 감지는 `reply.raw` `close` + `!writableFinished`(REQ-016·021, design §3.2·§4, I-6·I-12). C2: 사람 이름 검사를 `/v1/intake`로 옮김, `/v1/lookup`은 가림만(REQ-002·017, I-4). N-A: AI가 다시 연 카운트다운은 지금 "응 걸어"와 같은 길(`fromCommand: true`)(REQ-006). N-B·N-C: 평가에 카운트다운 중 문장 행·`start` 오판 수, `call` 기대 10행 이상(REQ-025, plan §D.1). N-D: 앱은 지금 문장을 보내고 서버가 가림(REQ-012). N-E: 끊지 못하면 결과만 버림(plan §A.3-5) |
 | 0.1.1 | 2026-12-03 | jason (manager-spec) | 계획 감사 1회차(FAIL 0.80) 반영. M1: AI `card_action: start`는 카운트다운을 여는 데까지만, 통화 시작은 사람 단추·정확한 명령·카운트다운 만료뿐(REQ-006·011). M2: `/v1/lookup` 전용 앱 제한 시간 50초, [그만 찾기], 끊긴 요청은 서버가 멈추고 한도에서 뺌(REQ-012·016·021). M3: 맥락은 목적 판단 호출에만, 검색 호출은 `lookupQuery` 한 문장(REQ-001·002·017, design §2.5). M4: 병합 전 소유자 `--live --task intent` 확인과 통과 기준(REQ-025, plan §D.1). S1 `intentSource: fallback`, S2 규칙 해석기 자리표시·확신도 0.7·자동 진행 없음, S3 옛 서버 동작 표, S4 출처 접지 않음, S5 OD-1 run 전 결정·REQ-010 목록, S6 `lookupCandidates`·`candidateIndex`, S7 근처 되묻기, S8 OD-6 비용·기본 모델 미확인, S9 두 단계와 `ModelRouter`, N1~N6. REQ 25·AC 25 그대로(AC는 하위 행 a·b로 판정 단위를 나눔). OD-6·7·8 문구 고침 |
 | 0.1.0 | 2026-12-03 | jason (manager-spec) | 처음 작성. 근거: 소유자 지적·결정(2026-12-03, §1 원문), `docs/product/12_IMPLEMENTATION_PLAN.md` §1.2(AI 우선 원칙과 옮길 규칙 표), §2.14(SRV-002), §2.16(WEB-001), §4(R-20·R-21), `docs/product/11_ARCHITECTURE.md` §4.6(모델 계층)·§4.9(CHAT-003), 이 작업 트리의 서버·앱 코드(`research.md` R1), 세 제공자의 웹 검색 공식 문서(`research.md` R2). base `98ea493`(`origin/feat/SPEC-CHAT-003` 끝, CHAT-003 PR #15 병합 대기). 요구사항 25개(Tier L 상한), 인수 기준 25개, 열린 결정 10개(모두 권장값을 적고 소유자 결정 대기). 서버는 더하기만(`/v1/intake` 선택 필드, 새 경로 `POST /v1/lookup`, 모델 작업 `lookup`, `features` `intent`·`lookup`) |
@@ -92,8 +93,8 @@ related_specs: [SPEC-INTAKE-001, SPEC-CHAT-001, SPEC-CHAT-002, SPEC-ROUTINE-001,
 - **REQ-006** [Event-driven] **When** "지금 할 일" 자리에 카드가 있을 때 사용자가 문장을 보내면, 앱은 먼저 기기 안에서 정확히 일치하는 짧은 명령만 가려야 하며(**shall**)(취소: `chatCancelWords`의 9개, 걸기: "걸어"·"지금 걸어", 끊기: "끊어"·"통화 끊어"·"전화 끊어", 끝의 마침표·공손한 꼬리 하나를 떼고 비교), 그 밖의 문장은 서버 해석(`pending`을 실어)의 `card_action`으로 처리한다. 카운트다운 카드가 있는 동안 정확한 명령이 아닌 문장이 오면 서버 답을 기다리지 않고 카운트다운을 걸지 않은 채 멈춘다. AI가 고른 `card_action: start`는 어느 카드에서든 카운트다운 카드를 처음부터(5초) 열거나 다시 여는 데까지만 하고 통화를 시작하지 않는다. 멈춘 카운트다운을 AI `start`로 다시 열 때는 지금 낱말 명령 "응 걸어"와 같은 길(`countdown_card.dart:240` `_tryCount(fromCommand: true)`, 화면 읽기가 켜져 있어도 센다)을 탄다. 사용자가 문장으로 걸라고 한 것을 명령과 같게 보는 것이며, 카운트다운은 보이고 취소할 수 있다. 실제 통화 시작은 사람이 누른 단추([지금 걸기]·확인 카드의 걸기 단추), 기기의 정확한 걸기 명령, 사용자가 취소하지 않은 카운트다운의 만료뿐이다. `pick`은 장소 후보 카드에서만, `save`는 이름 양식에서만 받고, 그 밖의 카드에서 온 `pick`·`save`는 무시한다.
 - **REQ-007** [Event-driven] **When** 해석이 `schedule_change`·`task_cancel`·`task_edit`이고 `taskId`가 있으면, 앱은 그 업무로 가서(CHAT-003 `showTaskInChat`) 카드의 기존 단추([시간 바꾸기]·[취소]·[다시 걸기])를 보이고 "이 업무는 카드의 [{단추}]로 바꿀 수 있어요" 한 줄을 말해야 하며(**shall**), 글만으로 업무를 바꾸거나 취소하지 않는다. `taskId`가 없으면 "어느 업무인지 찾지 못했어요" 한 줄과 업무 목록 시트(CHAT-003 고정 띠의 목록)를 연다.
 - **REQ-008** [Event-driven] **When** 해석이 `chitchat`이면, 앱은 서버 `reply`를 도우미 말풍선 한 줄로 보이고 아무 카드도 열지 않아야 하며(**shall**), `reply`가 없으면 "무엇을 도와드릴까요? 전화 걸기, 알아보기, 반복 알림을 맡길 수 있어요"를 말한다.
-- **REQ-009** [Unwanted] **If** 서버가 `intent`를 모르는 옛 서버이거나 해석 요청이 네트워크 오류로 실패하면, **then** 앱은 대체 경로만 써야 하며(**shall**): 옛 서버면 REQ-006의 정확한 명령, 대체 규칙 `reminderDraftFor`, 그 밖은 지금의 해석 → 전화 흐름(확인 카드를 거침)이다. REQ-010으로 지운 낱말 명령(고치기·저장·순서 말·이름 고르기·맞장구·승인 안내)은 옛 서버에서도 기기 명령이 아니며, 그 동작은 카드의 단추로만 할 수 있다(design §7.1 표). 네트워크 오류면 정확한 명령과 `reminderDraftFor`만 기기에서 처리하고 나머지는 지금처럼 오류 문장과 함께 입력칸에 되돌린다. 대체 경로는 늘 안전한 쪽(자동으로 하지 않고 보이거나 묻는 쪽)이다.
-- **REQ-010** [Ubiquitous] 새 서버 경로가 들어간 뒤 앱은 다음 직접 규칙을 지워야 하며(**shall**): `chatCommandFor`의 `_edit`·`_save`·`_filler`·`_trust`·`_approval` 집합, `_start`의 "걸어"·"지금걸어" 밖 일곱 낱말, 순서 말·이름 꼬리(`_ordinalWords`·`_ordinalTails`·`_nameTails`)와 그 갈래(`packages/kolbi_core/lib/src/chat/chat_commands.dart:85-110`, `:178-240` 가운데 REQ-006의 정확한 명령을 뺀 부분), 대화 화면의 새 서버 경로에서 `reminderDraftFor` 호출. 지운 문장들은 서버 해석으로 간다(승인 카드가 없을 때의 "승인해"는 `chitchat`·`unclear`). `reminderDraftFor`는 REQ-009·022의 대체 경로에서만 부르고, `chat_rules_frozen_test.dart`는 "남긴 정확한 명령 집합이 취소 9·걸기 2·끊기 3뿐"을 지키는 시험으로 바꾼다. 12 §1.2 표의 해당 행에 결과를 적는다. 승인 중 문장(`chatApprovalCommandFor`)은 OD-1에 따른다.
+- **REQ-009** [Unwanted] **If** 서버가 `intent`를 모르는 옛 서버이거나 해석 요청이 네트워크 오류로 실패하면, **then** 앱은 대체 경로만 써야 하며(**shall**): 옛 서버면 REQ-006의 정확한 명령, 대체 규칙 `reminderDraftFor`, 그 밖은 지금의 해석 → 전화 흐름(확인 카드를 거침)이다. REQ-010으로 지운 낱말 명령(고치기·저장·순서 말·이름 고르기·맞장구·확인 안내)은 옛 서버에서도 기기 명령이 아니며, 그 동작은 카드의 단추로만 할 수 있다(design §7.1 표). 네트워크 오류면 정확한 명령과 `reminderDraftFor`만 기기에서 처리하고 나머지는 지금처럼 오류 문장과 함께 입력칸에 되돌린다. 대체 경로는 늘 안전한 쪽(자동으로 하지 않고 보이거나 묻는 쪽)이다.
+- **REQ-010** [Ubiquitous] 새 서버 경로가 들어간 뒤 앱은 다음 직접 규칙을 지워야 하며(**shall**): `chatCommandFor`의 `_edit`·`_save`·`_filler`·`_trust` 집합, `_start`의 "걸어"·"지금걸어" 밖 일곱 낱말, 순서 말·이름 꼬리(`_ordinalWords`·`_ordinalTails`·`_nameTails`)와 그 갈래(`packages/kolbi_core/lib/src/chat/chat_commands.dart:85-110`, `:178-240` 가운데 REQ-006의 정확한 명령을 뺀 부분), 대화 화면의 새 서버 경로에서 `reminderDraftFor` 호출. 지운 문장들은 서버 해석으로 간다. 승인 문장에 대한 기기 규칙(`_approval` 집합: 승인 카드가 없을 때 "승인해"에 "지금 기다리는 승인 요청이 없어요"로 답함)과 `chatApprovalCommandFor`는 OD-1 (A)에 따라 이 SPEC에서 그대로 두고 SRV-002가 맡는다. `reminderDraftFor`는 REQ-009·022의 대체 경로에서만 부르고, `chat_rules_frozen_test.dart`는 "남긴 정확한 명령 집합이 취소 9·걸기 2·끊기 3뿐이고, 그 밖에는 승인 안내 4(OD-1 (A)로 그대로)만 남음"을 지키는 시험으로 바꾼다. 12 §1.2 표의 해당 행에 결과를 적는다.
 - **REQ-011** [Ubiquitous] 돈 승인과 통화 관문은 이 SPEC의 `intent`와 무관하게 지금 그대로여야 하며(**shall**): 승인 카드가 자리에 있는 동안의 문장은 지금처럼 `chatApprovalCommandFor`와 `spokenApproveGate`가 처리하고(OD-1 (A), 이 SPEC은 그 파일을 고치지 않음), `intent` 결과만으로 승인·거절을 보내거나 통화를 만드는 요청(`CallsRepository.create`)을 부르는 경로는 없다. AI 결과가 할 수 있는 가장 먼 일은 확인 카드나 카운트다운 카드를 보이는 것이다(REQ-006).
 
 ### 3.2 알아보기와 답하기
@@ -148,6 +149,22 @@ related_specs: [SPEC-INTAKE-001, SPEC-CHAT-001, SPEC-CHAT-002, SPEC-ROUTINE-001,
 | OD-8 | AI 키 없는 서버의 전화 판단 | 결정 대기 | (A) 가린 문장에 번호 자리표시가 있거나 '전화'·'연락'이 요청 동사꼴일 때만 `call`(확신도 0.7, 자동 진행 없음, 확인 카드만), 나머지는 솔직한 안내와 [전화로 맡기기] 칩. 키 있는 서버의 AI 실패도 같은 규칙이되 안내 문장이 다름(`fallback`) (B) 지금처럼 모든 문장을 전화 초안으로 (C) 키가 없으면 늘 고르기 칩 | **(A)**. 소유자 지적(모든 것이 전화로)을 키 없는 서버에서도 막고, 규칙은 동사꼴 하나로 최소다. 대가: 결정적 낱말 규칙이 서버에 하나 생김(AI가 없을 때만), 동사꼴이 아닌 전화 부탁("치과 예약 좀")은 칩을 한 번 눌러야 하고, "전화 좀 하지 마"처럼 부정이 뒤에 오는 문장은 `call`로 읽혀 확인 카드가 열림(걸리지는 않음) | REQ-022 |
 | OD-9 | 답 블록 저장 | 결정 대기 | (A) 답 글·후보(이름·주소·번호)·출처(URL·제목)를 대화 기록 `lookupAnswer`로 저장(CHAT-004 규칙) (B) 답 글만 저장하고 후보·출처는 화면 메모리 (C) 저장하지 않음 | **(A)**. 다시 켰을 때 출처 없이 답만 남으면 답을 믿을 근거가 사라진다. 후보 번호는 업체의 공개 번호다. 대가: 기기 저장 크기가 답마다 조금 늘고, 웹은 암호화 없는 `localStorage`(CHAT-004 그대로) | REQ-024 |
 | OD-10 | Gemini 검색 모델과 검색 추천 표시 | 결정 대기 | (A) 이번 SPEC은 OpenAI·Anthropic 검색 모델만 만든다. `AI_ROUTE_LOOKUP`에 `gemini:`가 있으면 서버가 시작 로그에 경고(값은 적지 않음)하고 그 항목을 뺀다. Gemini 검색은 검색 추천 표시를 갖추는 후속 SPEC에서 (B) Gemini 검색 모델도 만들고, 앱이 검색 추천 HTML 조각을 답 블록 아래 웹 보기로 그린다(새 의존 하나) (C) Gemini도 만들되 검색 추천은 보이지 않음 | **(A)**. Gemini 문서는 응답의 `search_suggestions`(HTML 조각)를 화면에 그리라고 하고 세부는 이용 약관에 둔다(R2). 대화 칸에 HTML 웹 보기를 넣는 일은 이 SPEC 범위에 비해 크다. 또 Gemini 문서의 예시가 Interactions API로 옮겨 가 지금 서버(`geminiText.ts`, `generateContent`)에서 같은 도구·근거 메타데이터를 쓰는지 이번 조사에서 확인하지 못했다. 대가: 소유자 결정 "세 제공자 가운데"에서 Gemini가 이번에는 빠짐(검색 단가도 $14/1,000으로 셋 중 가장 높음). (C)는 약관 위반 위험 | REQ-014·018 |
+
+### 5.1 소유자 결정(2026-12-03, run 시작 전)
+
+| ID | 결정 | 이 SPEC에 미치는 것 |
+|---|---|---|
+| OD-1 | (A) | 승인 중 문장 뜻 가르기는 SRV-002. `chatApprovalCommandFor`·`chat_approval.dart`와 `chatCommandFor`의 `_approval` 집합(승인 카드가 없을 때의 "승인해" 안내)은 그대로 둔다(REQ-009·010·011, AC-010) |
+| OD-2 | (A) | `/v1/intake`에 intent·맥락, 알아보기는 `POST /v1/lookup` |
+| OD-3 | (A) | 카카오 없이 모델 웹 검색만 |
+| OD-4 | (A) | 검색 → 정리 두 단계 |
+| OD-5 | (A) | 나라·시간대만, "근처"는 동네 되묻기 |
+| OD-6 | (A) | 알아보기 기본 모델은 run 첫 확인에서 OpenAI 공식 문서로 Responses `web_search` 지원이 확인된 모델 가운데 가장 저렴한 것(`gpt-4.1-mini`가 그것이면 그것). 하루 200회, 한 번 검색 3회. `AI_ROUTE_LOOKUP`으로 바꿀 수 있음. 확인한 문서 URL과 모델 이름은 research에 적음 |
+| OD-7 | (A) | 확신도 전화 0.7·알아보기 0.6, 병합 전 소유자 `--live`로 다시 정함 |
+| OD-8 | (A) | AI 키 없는 서버는 번호 자리표시나 전화 동사꼴이 있을 때만 `call` |
+| OD-9 | (A) | 답 블록은 `lookupAnswer`로 대화 기록에 저장 |
+| OD-10 | (A) | Gemini 검색은 이번에 빼고 OpenAI·Anthropic만 |
+| N-A | 코디네이터 권장 | AI가 다시 연 카운트다운은 "응 걸어"와 같은 길(`fromCommand: true`) |
 
 ## 6. 기획 원칙에서 달라지는 점
 

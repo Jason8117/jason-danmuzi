@@ -37,8 +37,8 @@
   - b. 옛 서버 + 장소 후보 카드에서 "두 번째 거" → 후보 카드는 고르지 않고(선택 상태 변화 없음) 문장은 해석으로 가며, 결과는 확인 카드를 거친다. 옛 서버 + 카운트다운에서 "응 걸어" → 카운트다운이 멈추고 걸리지 않는다(design §7.1 표).
   - c. 해석 요청이 네트워크 오류: "취소"는 기기에서 처리되고, 알림 문장은 `reminderDraftFor`로 열리며, 나머지는 오류 문장과 함께 입력칸에 되돌아온다(카드 없음).
 - **AC-010** (REQ-010)
-  - a. `chat_rules_frozen_test.dart`: 남은 기기 명령 집합이 취소 9개·걸기 2개("걸어"·"지금걸어")·끊기 3개뿐이다. `chat_commands.dart`에 `_edit`·`_save`·`_filler`·`_trust`·`_approval`·`_ordinalWords`·`_ordinalTails`·`_nameTails`가 없다(grep 0).
-  - b. 새 서버 경로에서 `reminderDraftFor` 호출 기록이 0이다. 승인 카드가 없을 때 "승인해"는 서버 해석으로 간다. 12 §1.2 표의 두 행에 결과가 적혀 있다.
+  - a. `chat_rules_frozen_test.dart`: 남은 기기 명령 집합이 취소 9개·걸기 2개("걸어"·"지금걸어")·끊기 3개이고, 그 밖에는 승인 안내 4개(`_approval`, OD-1 (A)로 그대로)뿐이다. `chat_commands.dart`에 `_edit`·`_save`·`_filler`·`_trust`·`_ordinalWords`·`_ordinalTails`·`_nameTails`가 없다(grep 0).
+  - b. 새 서버 경로에서 `reminderDraftFor` 호출 기록이 0이다. 승인 카드가 없을 때 "승인해"는 지금처럼 기기에서 "지금 기다리는 승인 요청이 없어요"로 답하고 서버로 가지 않는다(OD-1 (A), SRV-002가 맡음). 12 §1.2 표의 두 행에 결과가 적혀 있다.
 - **AC-011** (REQ-011) 승인 카드가 자리에 있을 때 "응 그렇게 해"는 지금처럼 `chatApprovalCommandFor`로 가고 `/v1/intake`는 불리지 않는다. 표 시험: 모든 `intent` 값 × 모든 `cardAction` 값 × 카드 종류(없음·확인·카운트다운·장소 후보·이름 양식) 응답을 가짜 저장소로 돌렸을 때, 사람이 단추를 누르지 않고 시계를 움직이지 않으면 `create`·승인·거절 요청 호출 수가 모두 0이다. `chat_approval.dart`는 변경 없음(`git diff`).
 
 ## 알아보기와 답하기
