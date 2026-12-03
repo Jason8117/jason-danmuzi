@@ -1,0 +1,115 @@
+# SPEC-INTENT-001 조사 기록
+
+판 0.1.0(2026-12-03). base `98ea493`(`origin/feat/SPEC-CHAT-003` 끝). 코드 주장은 이 작업 트리에서 grep으로 확인했다. 웹 문서는 2026-12-03에 공식 페이지를 직접 읽었다.
+
+## R1. 코드에서 확인한 지금 상태
+
+### R1.1 서버 해석은 전화 초안만 만든다
+
+- `server/src/brain/prompts.ts:113` `INTAKE_SYSTEM_PROMPT`의 첫 줄: "You turn a user's one-line request into a draft for a phone call an AI assistant will make for them."
+- `server/src/brain/aiBrain.ts:101` `IntakeSchema`에 목적 필드가 없다. `:176`에서 `this.router.run("intake", …, IntakeSchema)`로 한 번 부른다.
+- `server/src/brain/models/types.ts:2` `MODEL_TASKS = ["intake", "plan", "summarize", "entities", "relevance"]`. 작업별 경로는 `server/src/config.ts:41-45`의 `AI_ROUTE_*`와 `server/src/brain/models/routes.ts`(비면 `openai:${defaultModel}`).
+- 제공자 호출: `openaiText.ts`는 `chat/completions` + `response_format: json_object`(`:61`, `:72`), `anthropicText.ts`는 `POST /v1/messages`(`:24`), `geminiText.ts`는 `generateContent`(`:22`). 웹 검색 도구를 쓰는 호출은 아직 없다. OpenAI 웹 검색은 Responses API에만 있으므로 새 호출 꼴이 필요하다.
+
+### R1.2 규칙 해석기
+
+- `server/src/brain/heuristicBrain.ts:56`이 문장을 목표로 삼아 `source: "heuristic"`인 전화 초안을 늘 돌려준다. AI 키가 없으면 이 경로다(`server/src/container.ts:62`, AI 작업 경로가 하나도 없으면 `AiBrain` 없음).
+- 앱 확인 카드의 "AI 없이 간단히 정리했어요. 내용을 확인해 주세요."(`app/lib/features/calls/presentation/chat/confirm_card.dart:433`)가 이 결과다. 소유자가 본 화면이 이것이다.
+
+### R1.3 대화 화면의 갈래
+
+`app/lib/features/assistant/assistant_screen.dart`: `:707` `chatCommandFor` → `:743` `reminderDraftFor` → `:760` `_intake`(`:764`) 순서. `_intake` 결과는 자동 진행·장소 후보·확인 카드 가운데 하나로만 끝난다. 알아보기·답하기 경로는 앱·서버 어디에도 없다(`grep -rn "lookup" server/src`는 멱등 키 찾기 주석 둘뿐).
+
+### R1.4 지울·남길 낱말 규칙
+
+- `packages/kolbi_core/lib/src/chat/chat_commands.dart`(297줄): `:74` `chatCancelWords`, `:85` `_edit`, `:86` `_start`, `:87` `_save`, `:88` `_filler`, `:89` `_approval`, `:90` `_hangUp`, `:91` `_trust`, `:94` `chatPoliteTails`, `:96-107` 순서·이름 꼬리, `:178-240` 판정.
+- `packages/kolbi_core/lib/src/routines/reminder_intent.dart:91` `reminderDraftFor`.
+- `packages/kolbi_core/lib/src/chat/chat_approval.dart:132` `chatApprovalCommandFor`, `:182` `spokenApproveGate`(12 §1.2 표의 `:179`는 3줄 어긋남, 이번 개정에서 고치지 않음).
+- 시험: `packages/kolbi_core/test/chat_commands_test.dart`, `chat_rules_frozen_test.dart`, `reminder_intent_test.dart`, `chat_approval_rules_test.dart`.
+
+### R1.5 쓸 수 있는 것(다시 만들지 않음)
+
+- 가리기 `maskPhoneNumbers`(`server/src/domain/intake.ts:31`), 사용자가 쓴 번호 `findPhoneNumberInText`(`:44`), 번호 꼴 검사 `checkTargetNumber`(`server/src/domain/phone.ts:57`).
+- 반복 일정 검사 `RoutineScheduleBody`(`server/src/routines/schedule.ts`, `server/src/http/schemas.ts`).
+- 앱: `showTaskInChat`(`app/lib/shell/chat_tab.dart`), `openPlaceInMap`(`app/lib/shell/connections.dart`), `startCallFromChat`(`chat_call_start.dart:21`), `sanitizeForStorage`(`packages/kolbi_core/lib/src/chat/conversation_store.dart`), 대화 기록 종류(`chat_entries.dart`, `kind` 문자열, 모르는 종류는 null로 건너뜀 `:43`).
+- 기능 목록: `server/src/http/app.ts:208` `features`, 앱 `call_models.dart:665` `features`와 `has()`.
+- 평가: `server/src/brain/models/eval.ts:16` `EVAL_TASKS = ["intake", "entities", "relevance", "approval", "summarize"]`, 기대값 `server/eval/fixtures/*.jsonl`(`intake.jsonl` 19행), 기록 `server/eval/recorded/synthetic/`.
+
+## R2. 제공자 웹 검색 공식 문서(2026-12-03 확인)
+
+### R2.1 OpenAI — Responses API `web_search`
+
+출처: https://developers.openai.com/api/docs/guides/tools-web-search (platform.openai.com 주소에서 넘어감), 가격 https://developers.openai.com/api/docs/pricing
+
+- 도구 이름 `"type": "web_search"`. `web_search_preview`는 옛 통합용으로 남음. Chat Completions는 도구가 아니라 검색 전용 모델을 씀.
+- `tool_choice: "auto"`면 검색은 선택, `"required"`면 반드시 검색.
+- `user_location`: `"type": "approximate"`와 선택 `country`(ISO 두 글자)·`timezone`(IANA)·`city`·`region`.
+- `filters.allowed_domains`/`blocked_domains`(각 100개까지, Responses + `web_search`만).
+- 인용: 응답의 `message.content[0].annotations`에 `url_citation`(`start_index`·`end_index`·`url`·`title`). 본 출처 전체는 `include: ["web_search_call.action.sources"]`.
+- 표시 요구: 웹 결과나 그 정보를 보일 때 인라인 인용을 "눈에 띄는 누를 수 있는 링크"로 보여야 함.
+- 가격(가격 페이지): "Web search (incl. images)" $10.00 / 1k calls + 검색 글 토큰은 모델 단가. 미리 보기 도구(추론 모델 아닌 것)는 $25.00 / 1k calls. 어느 행이 Responses API에 해당하는지는 페이지가 밝히지 않음.
+
+### R2.2 Anthropic — Messages API `web_search` 서버 도구
+
+출처: https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool (docs.claude.com에서 넘어감), 인용과 구조화 출력 https://platform.claude.com/docs/en/build-with-claude/citations
+
+- 도구 판 셋: `web_search_20250305`(기본), `web_search_20260209`(동적 거르기), `web_search_20260318`(응답 포함 조절). 요청 꼴 `{ "type": "web_search_20250305", "name": "web_search", "max_uses": 5 }`.
+- `20260209` 이후 판은 동적 거르기 때문에 기본 설정으로는 Legacy ZDR·HIPAA 대상이 아님(`allowed_callers: ["direct"]`로 끔). 이 SPEC은 기본판 `web_search_20250305`를 쓴다.
+- `max_uses`: 한 턴의 검색 수 제한, 실패한 검색도 셈, 넘으면 `max_uses_exceeded` 오류 결과.
+- `allowed_domains`·`blocked_domains`(둘 중 하나만), `user_location`(`type: approximate`, `city`·`region`·`country`·`timezone` 중 하나 이상).
+- 인용은 늘 켜짐. 글 블록의 `citations[]`가 `web_search_result_location`(`url`·`title`·`encrypted_index`·`cited_text` 150자까지).
+- 표시 요구: 최종 사용자에게 API 출력을 바로 보일 때 원 출처 인용을 포함해야 함. 가공·결합해 보일 때는 법무 검토에 따라 적절히 표시.
+- 오류는 200 응답 안의 `web_search_tool_result_error`(`too_many_requests`·`invalid_tool_input`·`max_uses_exceeded`·`query_too_long`·`request_too_large`·`unavailable`). 긴 검색은 `stop_reason: "pause_turn"`.
+- 가격: 검색 1,000회에 $10 + 토큰. 오류 난 검색은 청구 안 함. 사용량 `usage.server_tool_use.web_search_requests`.
+- 인용 문서: "Citations and structured outputs are incompatible … the API returns a 400 error"(문서·`search_result` 블록 인용 기준으로 적힘). 웹 검색 인용은 늘 켜지므로 같은 제약으로 보고 설계(OD-4 (A))했다. 웹 검색 + `output_config.format` 조합을 문서가 직접 말하지는 않음.
+
+### R2.3 Google — Gemini `google_search`(검색 근거)
+
+출처: https://aistudio.google.com/docs/google-search (ai.google.dev에서 넘어감), 구조화 출력 https://aistudio.google.com/docs/structured-output
+
+- 도구 이름 `google_search`(`tools=[{"type": "google_search"}]`), 옛 모델은 `google_search_retrieval`.
+- 문서 예시는 Interactions API(`POST /v1beta/interactions`). 응답에 `google_search_call`(검색어), `google_search_result`의 `search_suggestions`(HTML 조각), 글 `annotations`의 `url_citation`(`url`·`title`·`start_index`·`end_index`). Generate Content API의 `groundingMetadata`는 `webSearchQueries`만 언급되고 `groundingChunks`·`groundingSupports`는 이 페이지에 없음.
+- 표시 요구: `search_suggestions`를 화면에 그려야 하며 세부는 이용 약관.
+- 가격: Gemini 3 이상은 모델이 실행한 검색어마다 청구, 한 달 5,000회 무료 후 1,000회에 $14. 인용되지 않은 검색어도 셈. 유료 등급 기본 한도 하루 1,500회(프로젝트).
+- 구조화 출력 + 내장 도구(`google_search` 포함) 결합은 Gemini 4·3 계열의 미리 보기 기능.
+
+### R2.4 정리
+
+| 항목 | OpenAI | Anthropic | Gemini |
+|---|---|---|---|
+| 도구 | `web_search`(Responses) | `web_search_20250305` 등 | `google_search` |
+| 지금 서버 호출과 같은가 | 아님(지금은 `chat/completions`) | 같은 `/v1/messages` | 문서는 Interactions, 서버는 `generateContent`(미확인) |
+| 인용 | `url_citation` 주석 | `web_search_result_location` | `url_citation` 주석 |
+| 검색 수 제한 | 지시문과 결과 검사(문서에 `max_uses` 같은 값 없음) | `max_uses` | 문서에 없음 |
+| 위치 | `user_location` | `user_location` | 문서에 없음 |
+| 표시 요구 | 누를 수 있는 인라인 링크 | 원 출처 인용 | 검색 추천 HTML |
+| 단가(1,000회) | $10 + 검색 글 토큰 | $10 + 토큰 | $14(월 5,000 무료) |
+
+## R3. 소유자 지적과 결정
+
+spec §1.1·§1.3의 원문 그대로. 12 §1.2(2026-12-01) AI 우선 원칙이 이미 `chatCommandFor`·`chatApprovalCommandFor`·`reminderDraftFor`를 SRV-002 대상으로 정했고, 2026-12-03 결정으로 앞 둘 가운데 대화 명령과 알림이 이 SPEC으로 왔다. 승인 중 문장은 OD-1.
+
+## R4. 안전 근거
+
+- F-WEB-06(12 §2.15 AGENT-001): 페이지·메일 글은 데이터로만. 이 SPEC은 짧은 알아보기에 같은 원칙을 미리 적용한다(REQ-020).
+- 12 §4 R-4: 카카오 결과 저장 금지. OD-3 (A)가 카카오를 답에 섞지 않는 이유 가운데 하나.
+- 개인 정보: 해석과 같은 가리기를 지나므로 새 경로가 원칙을 넓히지 않는다. 검색 제공자는 해석 제공자와 같은 회사이므로 나가는 곳도 늘지 않는다(경로에 따라 다름).
+
+## R5. 바뀌는 시험의 크기
+
+`chat_commands_test.dart`·`chat_rules_frozen_test.dart`가 지우는 낱말 집합을 직접 본다. 대화 화면 시험 가운데 "명령 → 카드 동작" 갈래를 기대하는 것은 M3에서 grep으로 세어 progress에 적는다(plan §A.3-4).
+
+## R6. 범위를 정하며 본 다른 길
+
+- 서버 원격 브라우저로 페이지를 열어 읽기: WEB-001(소유자 결정, 그대로).
+- 카카오 장소 검색과 합치기: OD-3.
+- 해석과 알아보기를 한 경로로: OD-2 (B)·(C).
+
+## R7. 확인하지 못한 것
+
+1. `OPENAI_MODEL` 기본값 `gpt-4.1-mini`가 Responses `web_search`를 받는지(문서 예시 모델은 다른 이름). run 첫 확인(plan §A.3-3).
+2. OpenAI 가격 페이지의 어느 행이 Responses `web_search`에 해당하는지.
+3. Gemini `generateContent`에서 `google_search`와 근거 메타데이터를 지금도 쓰는지(문서는 Interactions API 기준). OD-10 (A)면 이번에 필요 없음.
+4. 한국 지역(동네 치과·병원) 결과 품질과 번호 정확도. `--live` 평가로 소유자가 봄(OD-6).
+5. 세 제공자 표시 약관의 세부(Gemini 이용 약관, Anthropic의 "가공해 보일 때" 기준). 출시 전 소유자 확인(I-11).
+6. Anthropic 웹 검색 인용과 `output_config.format`을 함께 쓸 때의 동작(문서는 문서 인용 기준으로만 금지를 적음).
