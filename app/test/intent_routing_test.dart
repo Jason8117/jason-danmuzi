@@ -170,6 +170,12 @@ void main() {
     ) as NoAiRoute;
     expect(failed.text, '지금 AI가 답하지 않아요. 잠시 뒤 다시 시도하거나 전화로 맡겨 주세요');
     expect(failed.retry, isTrue);
+    expect(failed.chips, [
+      const AskChip.retry(),
+      const AskChip.entrust(),
+      const AskChip.search(),
+    ]);
+    expect(none.chips, [const AskChip.entrust()]);
   });
 
   test('a card action reaches only the card it belongs to (AC-006d)', () {

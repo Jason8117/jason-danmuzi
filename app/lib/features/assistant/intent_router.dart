@@ -103,13 +103,18 @@ final class ChitchatRoute extends IntentRoute {
 }
 
 /// REQ-022: no model answered; [retry] for an AI server whose model failed.
+///
+/// [lookup]: the server still lists `lookup` (only a practice server with LOOKUP_PRACTICE_FAKE, or a route set
+/// apart from intake), so [검색으로 알아보기] is offered too (REQ-004, REQ-023: the chip follows `features`).
 final class NoAiRoute extends IntentRoute {
-  const NoAiRoute({required this.retry});
+  const NoAiRoute({required this.retry, this.lookup = false});
   final bool retry;
+  final bool lookup;
   String get text => retry ? aiDownText : noAiText;
   List<AskChip> get chips => [
     if (retry) const AskChip.retry(),
     const AskChip.entrust(),
+    if (lookup) const AskChip.search(),
   ];
 }
 
@@ -136,7 +141,10 @@ IntentRoute routeFor(IntakeResult r, {required bool lookupEnabled}) {
   if (r.intentSource != IntentSource.llm) {
     return r.intent == ChatIntent.call
         ? CallRoute(allowAuto: false, candidateIndex: r.candidateIndex)
-        : NoAiRoute(retry: r.intentSource == IntentSource.fallback);
+        : NoAiRoute(
+            retry: r.intentSource == IntentSource.fallback,
+            lookup: lookupEnabled,
+          );
   }
   final ask = _ask(r.clarify, lookupEnabled: lookupEnabled);
   return switch (r.intent) {

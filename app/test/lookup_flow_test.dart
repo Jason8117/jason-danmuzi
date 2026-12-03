@@ -270,4 +270,28 @@ void main() {
       expect(find.byKey(const Key('chat-intent-slot')), findsNothing);
     },
   );
+
+  testWidgets(
+    'practice review: a rules-path unclear on a lookup server offers search, which draws the block',
+    (tester) async {
+      final calls = await start(tester, result: answer);
+      calls.intakeResult = IntakeResult.fromJson({
+        'draft': {'goal': '마곡역 치과 확인해줘'},
+        'missing': <String>[],
+        'source': 'heuristic',
+        'intent': 'unclear',
+        'intentConfidence': 0,
+        'intentSource': 'heuristic',
+      });
+      await sendText(tester, '마곡역 치과 확인해줘');
+      expect(find.textContaining('이 서버에는 AI가 연결되지 않아'), findsOneWidget);
+      await tapAndSettle(
+        tester,
+        find.byKey(const Key('chat-intent-chip-검색으로 알아보기')),
+      );
+      expect(calls.lookupCalls, [('마곡역 치과 확인해줘', LookupKind.lookup)]);
+      expect(find.byKey(const Key('lookup-answer-block')), findsOneWidget);
+      expect(chatOf(tester).pending, isNull);
+    },
+  );
 }
