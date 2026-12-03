@@ -2,6 +2,7 @@ import '../network/api_client.dart';
 import '../network/live_channel.dart';
 import '../models/call_models.dart';
 import '../models/intake_models.dart';
+import '../models/lookup_models.dart';
 import '../format/seoul_time.dart' show seoulIsoOf;
 
 sealed class CallsEvent {
@@ -50,11 +51,36 @@ class CallsRepository {
 
   /// SPEC-INTAKE-001: a plan-card draft for a one-line request. Creates no task. An older server answers 404;
   /// callers tell that apart by `ApiException.statusCode`, because its body carries no error code of ours.
-  Future<IntakeResult> intake(String text, CallLanguage language) async =>
-      IntakeResult.fromJson(
-        await _api.post('/v1/intake', {'text': text, 'language': language.name})
-            as Map<String, dynamic>,
-      );
+  /// [context] (SPEC-INTENT-001 REQ-001): the `history`, `pending` and `tasks` from [intakeContextFor].
+  Future<IntakeResult> intake(
+    String text,
+    CallLanguage language, {
+    Map<String, Object?> context = const {},
+  }) async => IntakeResult.fromJson(
+    await _api.post('/v1/intake', {
+      'text': text,
+      'language': language.name,
+      ...context,
+    }) as Map<String, dynamic>,
+  );
+
+  /// SPEC-INTENT-001 REQ-012: the server's 40 s lookup budget plus 10 s; every other request keeps 20 s.
+  static const lookupTimeout = Duration(seconds: 50);
+
+  /// `POST /v1/lookup`. [abortTrigger] is [그만 찾기]: the request is cut and its answer dropped.
+  Future<LookupResult> lookup(
+    String query,
+    LookupKind kind, {
+    Future<void>? abortTrigger,
+  }) async => LookupResult.fromJson(
+    (await _api.postWith(
+      '/v1/lookup',
+      {'query': query, 'kind': kind.name},
+      const {},
+      timeout: lookupTimeout,
+      abortTrigger: abortTrigger,
+    ) as Map).cast<String, Object?>(),
+  );
 
   Future<CallTask> approvePlan(String id, {String? openingLine}) async => _task(
     await _api.post('/v1/tasks/$id/approve-plan', {

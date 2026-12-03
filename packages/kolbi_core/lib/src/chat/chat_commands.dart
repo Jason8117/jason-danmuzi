@@ -140,15 +140,16 @@ int? _ordinal(Set<String> forms) {
 
 // SPEC-SCHED-001 review 2026-12-02: no "예약해" phrase rule (AI-first); [예약하기] is a button, and "걸어" stays
 // today's start command, which is [지금 걸기].
-String _guidance(ChatPromptKind kind, {bool scheduleMode = false}) => switch (kind) {
-  ChatPromptKind.confirm when scheduleMode =>
-    "예약하려면 [예약하기]를 눌러 주세요. 지금 걸려면 [지금 걸기]를 누르거나 '걸어'라고 말해 주세요",
-  ChatPromptKind.countdown => "걸려면 [지금 걸기]를 누르거나 '걸어'라고 말해 주세요",
-  ChatPromptKind.confirm => "시작하려면 [이대로 시작]을 누르거나 '걸어'라고 말해 주세요",
-  ChatPromptKind.places => "후보를 누르거나 '두 번째 거'처럼 번호로 말해 주세요",
-  ChatPromptKind.profile => '이름을 적고 [저장하고 계속]을 눌러 주세요',
-  ChatPromptKind.contactPick => '걸 분을 누르거나 [번호 직접 입력]을 눌러 주세요',
-};
+String _guidance(ChatPromptKind kind, {bool scheduleMode = false}) =>
+    switch (kind) {
+      ChatPromptKind.confirm when scheduleMode =>
+        "예약하려면 [예약하기]를 눌러 주세요. 지금 걸려면 [지금 걸기]를 누르거나 '걸어'라고 말해 주세요",
+      ChatPromptKind.countdown => "걸려면 [지금 걸기]를 누르거나 '걸어'라고 말해 주세요",
+      ChatPromptKind.confirm => "시작하려면 [이대로 시작]을 누르거나 '걸어'라고 말해 주세요",
+      ChatPromptKind.places => "후보를 누르거나 '두 번째 거'처럼 번호로 말해 주세요",
+      ChatPromptKind.profile => '이름을 적고 [저장하고 계속]을 눌러 주세요',
+      ChatPromptKind.contactPick => '걸 분을 누르거나 [번호 직접 입력]을 눌러 주세요',
+    };
 
 const _sendingText = '전화를 거는 중이에요. 끝나면 다시 말씀해 주세요';
 
@@ -226,13 +227,36 @@ ChatCommand chatCommandFor(
           : _wrongCard(kind, scheduleMode: prompt.scheduleMode);
     }
     if (_ordinal(forms) case final ordinal?) {
-      if (kind != ChatPromptKind.places) return _wrongCard(kind, scheduleMode: prompt.scheduleMode);
+      if (kind != ChatPromptKind.places)
+        return _wrongCard(kind, scheduleMode: prompt.scheduleMode);
       return _pick(prompt, ordinal, byName: false);
     }
-    if (any(_filler)) return ChatAsk(ChatAskReason.filler, _guidance(kind, scheduleMode: prompt.scheduleMode));
+    if (any(_filler))
+      return ChatAsk(
+        ChatAskReason.filler,
+        _guidance(kind, scheduleMode: prompt.scheduleMode),
+      );
   }
   if (kind == ChatPromptKind.places) return _byName(prompt, forms);
   return const NotACommand();
+}
+
+/// SPEC-INTENT-001 REQ-006: the only commands the device still decides on its own.
+enum ExactCommand { cancel, call, hangUp }
+
+const _exactCall = {'걸어', '지금걸어'};
+
+// @MX:ANCHOR: [AUTO] The kept device commands: cancel 9, call 2, hang up 3 (AC-010a, chat_rules_frozen_test.dart).
+// @MX:REASON: Everything else is the server's intent call; these stay so a card can be stopped offline and fast.
+// @MX:SPEC: SPEC-INTENT-001 REQ-006
+/// [sentence] as an exact short command after one end mark and one polite tail are removed; null otherwise.
+ExactCommand? exactChatCommandFor(String sentence) {
+  final forms = _forms(sentence);
+  bool any(Set<String> words) => forms.any(words.contains);
+  if (any(chatCancelWords)) return ExactCommand.cancel;
+  if (any(_exactCall)) return ExactCommand.call;
+  if (any(_hangUp)) return ExactCommand.hangUp;
+  return null;
 }
 
 ChatCommand _pick(ChatPrompt prompt, int ordinal, {required bool byName}) {

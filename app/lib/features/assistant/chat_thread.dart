@@ -32,13 +32,18 @@ bool _isUserSide(StoredChatEntry entry) =>
 
 /// The entry kinds counted as new messages while scrolled up.
 bool _isAssistantSide(StoredChatEntry entry) =>
-    entry is AssistantSaid || entry is Summary || entry is ChatTaskStatus;
+    entry is AssistantSaid ||
+    entry is Summary ||
+    entry is ChatTaskStatus ||
+    entry is LookupAnswer;
 
 /// The words a history entry's [복사] copies; null for entries without words to copy.
 String? _copyText(StoredChatEntry entry) => switch (entry) {
   UserSaid(:final text) => text,
   AssistantSaid(:final text) => text,
   Summary(:final text) => text,
+  // SPEC-INTENT-001 REQ-024: the answer text of an answer block.
+  LookupAnswer(:final result) => result.answer,
   ChatTaskStatus() || UserAttachment() || ChatRoutine() => null,
 };
 
@@ -398,6 +403,12 @@ class _ChatThreadState extends State<ChatThread> {
       Summary(template: SummaryKind.started, :final text) =>
         KolbiChatBubble.assistant(text, group: item.group, time: item.time),
       Summary(:final text) => KolbiChatNote(text),
+      // SPEC-INTENT-001 M3: the answer text until the answer block (M5) is drawn through the shell.
+      LookupAnswer(:final result) => KolbiChatBubble.assistant(
+        result.answer,
+        group: item.group,
+        time: item.time,
+      ),
       UserAttachment() => ChatAttachmentEntry(
         key: Key('chat-attachment-${entry.id}'),
         entry: entry,

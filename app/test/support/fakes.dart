@@ -127,10 +127,18 @@ class FakeCallsRepository extends CallsRepository {
   /// When set, `intake` throws this after recording the text.
   Object? intakeError;
 
+  /// SPEC-INTENT-001: the context each `intake` received (history, pending, tasks).
+  final intakeContexts = <Map<String, Object?>>[];
+
   @override
-  Future<IntakeResult> intake(String text, CallLanguage language) async {
+  Future<IntakeResult> intake(
+    String text,
+    CallLanguage language, {
+    Map<String, Object?> context = const {},
+  }) async {
     callLog.add('intake');
     intakeCalls.add(text);
+    intakeContexts.add(context);
     if (intakeError case final error?) throw error;
     await intakeHold?.future;
     return intakeResult ?? IntakeResult(draft: PlanDraft.blank(text));

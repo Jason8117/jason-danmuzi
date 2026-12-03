@@ -50,7 +50,21 @@ export 'src/chat/chat_commands.dart'
         ChatAskReason,
         ChatAsk,
         NotACommand,
-        chatCommandFor;
+        chatCommandFor,
+        ExactCommand,
+        exactChatCommandFor;
+export 'src/chat/chat_context.dart'
+    show PendingCardKind, intakeContextFor, lookupCandidatesFrom;
+export 'src/models/lookup_models.dart'
+    show
+        LookupKind,
+        LookupNotice,
+        LookupActionKind,
+        LookupSource,
+        LookupCandidate,
+        LookupNextAction,
+        LookupResult,
+        withoutTrackingValues;
 export 'src/chat/follow_up_chips.dart'
     show
         FollowUpChip,
@@ -69,6 +83,7 @@ export 'src/chat/chat_entries.dart'
         SummaryKind,
         Summary,
         ChatTaskStatus,
+        LookupAnswer,
         ChatRoutine,
         UserAttachment,
         Working,
@@ -253,6 +268,11 @@ export 'src/models/intake_models.dart'
         TargetKind,
         PlanDraft,
         IntakeResult,
+        ChatIntent,
+        IntentSource,
+        CardActionKind,
+        CardAction,
+        Clarify,
         goalWithConditions;
 export 'src/models/place_models.dart'
     show

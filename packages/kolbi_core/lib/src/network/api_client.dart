@@ -30,15 +30,21 @@ class ApiException implements Exception {
 }
 
 class ApiClient {
-  ApiClient({required String baseUrl, required this.token, http.Client? client})
-    : baseUri = Uri.parse(baseUrl),
-      _client = client ?? http.Client();
+  ApiClient({
+    required String baseUrl,
+    required this.token,
+    http.Client? client,
+    this.timeout = defaultTimeout,
+  }) : baseUri = Uri.parse(baseUrl),
+       _client = client ?? http.Client();
 
   final Uri baseUri;
   final String token;
   final http.Client _client;
 
-  static const _timeout = Duration(seconds: 20);
+  /// Every request's limit unless a call names its own (SPEC-INTENT-001 REQ-012: only /v1/lookup does).
+  static const defaultTimeout = Duration(seconds: 20);
+  final Duration timeout;
 
   Map<String, String> get _headers => {
     'Content-Type': 'application/json',
@@ -51,17 +57,49 @@ class ApiClient {
       _send(() => _client.get(_uri(path), headers: _headers));
 
   /// [headers] are added to the usual ones (SPEC-SRV-001: `Idempotency-Key`).
+  ///
+  /// SPEC-INTENT-001 REQ-012: [timeout] replaces the default for this request; [abortTrigger] ends it as
+  /// `aborted` when it completes ([그만 찾기]). The request is aborted on the wire where the client supports it,
+  /// and its answer is dropped either way.
   Future<dynamic> post(
     String path, [
     Object? body,
     Map<String, String> headers = const {},
-  ]) => _send(
-    () => _client.post(
-      _uri(path),
-      headers: headers.isEmpty ? _headers : {..._headers, ...headers},
-      body: jsonEncode(body ?? const {}),
-    ),
-  );
+  ]) => postWith(path, body, headers);
+
+  Future<dynamic> postWith(
+    String path,
+    Object? body,
+    Map<String, String> headers, {
+    Duration? timeout,
+    Future<void>? abortTrigger,
+  }) {
+    final allHeaders = headers.isEmpty ? _headers : {..._headers, ...headers};
+    if (abortTrigger == null) {
+      return _send(
+        () => _client.post(
+          _uri(path),
+          headers: allHeaders,
+          body: jsonEncode(body ?? const {}),
+        ),
+        timeout: timeout,
+      );
+    }
+    final request =
+        http.AbortableRequest('POST', _uri(path), abortTrigger: abortTrigger)
+          ..headers.addAll(allHeaders)
+          ..body = jsonEncode(body ?? const {});
+    final aborted = abortTrigger.then<http.Response>(
+      (_) => throw http.RequestAbortedException(request.url),
+    );
+    return _send(
+      () => Future.any([
+        _client.send(request).then(http.Response.fromStream),
+        aborted,
+      ]),
+      timeout: timeout,
+    );
+  }
 
   Future<dynamic> delete(String path) =>
       _send(() => _client.delete(_uri(path), headers: _headers));
@@ -76,12 +114,17 @@ class ApiClient {
     );
   }
 
-  Future<dynamic> _send(Future<http.Response> Function() request) async {
+  Future<dynamic> _send(
+    Future<http.Response> Function() request, {
+    Duration? timeout,
+  }) async {
     final http.Response response;
     try {
-      response = await request().timeout(_timeout);
+      response = await request().timeout(timeout ?? this.timeout);
     } on TimeoutException {
       throw const ApiException('network', 'Request timed out');
+    } on http.RequestAbortedException {
+      throw const ApiException('aborted', 'Request aborted');
     } on http.ClientException catch (e) {
       throw ApiException('network', e.message);
     }

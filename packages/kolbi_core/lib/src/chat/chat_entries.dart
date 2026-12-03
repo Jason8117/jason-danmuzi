@@ -4,6 +4,7 @@ import '../contacts/contact_match.dart';
 
 import '../autopilot/autopilot.dart';
 import '../models/intake_models.dart';
+import '../models/lookup_models.dart';
 import '../models/place_models.dart';
 import 'chat_attachments.dart';
 
@@ -27,7 +28,7 @@ sealed class ChatEntry {
 sealed class StoredChatEntry extends ChatEntry {
   StoredChatEntry({required super.id, required super.createdAt});
 
-  /// `userSaid`, `assistantSaid`, `summary`, `taskStatus`, `userAttachment` or `routine`.
+  /// `userSaid`, `assistantSaid`, `summary`, `taskStatus`, `userAttachment`, `routine` or `lookupAnswer`.
   String get kind;
 
   Map<String, Object?> get payload;
@@ -95,6 +96,15 @@ sealed class StoredChatEntry extends ChatEntry {
           createdAt: at,
           routineId: routineId,
           title: title,
+        );
+      case 'lookupAnswer':
+        // SPEC-INTENT-001 REQ-024: the answer block; a broken field drops the whole row (CHAT-004 rule).
+        if (p['answer'] is! String) return null;
+        if (p['candidates'] is! List || p['sources'] is! List) return null;
+        return LookupAnswer(
+          id: id,
+          createdAt: at,
+          result: LookupResult.fromJson(p),
         );
       case 'userAttachment':
         // SPEC-CHAT-005 design.md §11.3: one bad item drops the whole entry (audit S11).
@@ -306,6 +316,24 @@ final class ChatRoutine extends StoredChatEntry {
 
   @override
   Map<String, Object?> get payload => {'routineId': routineId, 'title': title};
+}
+
+/// SPEC-INTENT-001 REQ-024 (OD-9 (A)): a lookup answer block, kept with its candidates and sources so the answer
+/// still shows what it rests on after a restart.
+final class LookupAnswer extends StoredChatEntry {
+  LookupAnswer({
+    required super.id,
+    required super.createdAt,
+    required this.result,
+  });
+
+  final LookupResult result;
+
+  @override
+  String get kind => 'lookupAnswer';
+
+  @override
+  Map<String, Object?> get payload => result.toJson();
 }
 
 /// "부탁을 살펴보고 있어요" while intake answers; screen only.
