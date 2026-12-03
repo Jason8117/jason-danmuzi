@@ -253,3 +253,30 @@ new_dependency: none
 word_rule_diff: empty
 review_data: /private/tmp/claude-501/-Users-jason-Documents-Jason-Danmuzi/f47de845-0cb4-4022-8df9-ac0384089423/scratchpad/chat3-run/chat003-review-tasks.json
 ```
+
+## §E.2 보충 — 오케스트레이터 웹 검토 뒤 고침(2026-12-03, 커밋 2f6d577)
+
+웹 검토 지적 둘을 시험부터 고쳤습니다. RED: `.moai/state/verify/SPEC-CHAT-003/red/review-server.txt`(서버 3개 실패), `red/review-app.txt`(앱 2개 실패). 확인 원문: `.moai/state/verify/SPEC-CHAT-003/review-fix/`.
+
+1. `set_reminder`는 반복 알림만
+   - 요약 지시문(`prompts.ts`)에 다음을 넣었습니다: "set_reminder is only for a REPEATING reminder the transcript asks for …; a one-time reminder before an appointment is not set_reminder — the appointment goes to add_calendar", label에 반복을 드러낼 것("매주 월요일 알림"), schedule은 반드시 넣을 것.
+   - `sanitizeNextActions`는 이제 schedule이 없거나 반복 일정 검사(`RoutineScheduleBody`)를 통과하지 못한 `set_reminder`를 통째로 버립니다. 기존 시험 행 "schedule이 틀리면 schedule만 빠지고 제목은 남음"을 이 행으로 바꿨습니다.
+   - 평가 세트에 s13("약속 전날 한 번 안내" 사례)을 더했습니다. 녹음 답에는 schedule 없는 `set_reminder`가 섞여 있고, 서버 검사가 이를 버려 기대 `[add_calendar]`와 맞습니다. summarize 13/13.
+   - 대화 양식 카드에 "정한 날마다 되풀이해 알려 드려요. 한 번만 알릴 일정은 캘린더에 넣어 주세요." 줄(`chat-routine-repeat-note`)을 더했습니다. 제목 "반복 알림 만들기"는 그대로입니다.
+   - 웹 검토용 예시 데이터(스크래치 원본 `chat003-review-tasks.json`)의 강남치과 `set_reminder`를 label "매달 검진 알림", monthly·5일·09:00으로 고쳤습니다.
+   - **spec과 다른 점**: acceptance AC-019의 "`reminder.schedule`이 검사를 통과하지 못함 → `schedule`만 빠지고 제목은 남음" 행, REQ-018·AC-018의 "일정이 없으면 양식 기본값"과 어긋납니다.
+     - 앱의 `followUpChipsFor`는 그대로 두어, 옛 데이터의 일정 없는 제안도 기본값 양식으로 엽니다.
+     - spec·acceptance 문구는 manager-spec이 고쳐야 합니다(manager-develop은 본문을 고치지 않음).
+2. 고정 띠 폭
+   - design에는 띠 폭을 따로 정한 곳이 없습니다(design §4.3은 글과 누르기만 정함).
+   - 그래서 대화 목록과 같은 `ResponsiveBody`(가운데, 최대 720)로 감쌌습니다. 시험은 1456×839에서 폭이 720 이하이고 가운데인지 봅니다.
+
+확인 결과는 아래와 같습니다.
+
+| 명령 | 결과 |
+|---|---|
+| `npx vitest run` | 43 파일·823 통과 |
+| `tsc --noEmit` | exit 0 |
+| `npm run eval -- --offline` | summarize 13/13, intake 17/19(기존과 같음) |
+| 앱 `flutter test` | +679 통과 |
+| 루트 `flutter analyze` | 기준선 info 1건 |
