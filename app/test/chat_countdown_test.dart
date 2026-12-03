@@ -1574,7 +1574,9 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
         await tester.pump();
-        expect(find.text('안내 창의 [확인했어요]를 눌러 주세요'), findsNWidgets(2));
+        // SPEC-INTENT-001 REQ-010: "확인했어요" is no longer a device word; typed and spoken it is a request, and it
+        // still never acknowledges the notice.
+        expect(app.calls.intakeCalls.where((t) => t == '확인했어요'), isNotEmpty);
         expect(settingsValue(tester).trustNoticeAcknowledged, isFalse);
         await tapNow(tester, dialNow);
         await settle(tester);
@@ -1849,7 +1851,8 @@ void main() {
           expect(countdown, findsNothing, reason: name);
           expect(app.calls.createRequests, isEmpty, reason: name);
         }
-        // "2번" during the wait: the user's choice, never the auto-pick of the first.
+        // The second place picked during the wait: the user's choice, never the auto-pick of the first.
+        // SPEC-INTENT-001 REQ-010: "2번" is no longer a device word, so the pick is a tap.
         final hold = Completer<void>();
         final app = await pumpFlow(
           tester,
@@ -1858,7 +1861,8 @@ void main() {
         );
         await sendText(tester, placeRequest);
         await tester.pump(const Duration(milliseconds: 200));
-        await sendText(tester, '2번');
+        await tester.tap(find.byKey(const Key('place-call-k2')));
+        await tester.pump();
         hold.complete();
         await settle(tester);
         expect(countdownText(tester), '파스타 하우스에 5초 뒤 전화할게요');
@@ -2030,12 +2034,11 @@ void main() {
               .onPressed,
           isNull,
         );
-        await sendText(tester, '세 번째');
-        expect(find.text('그곳은 번호가 없거나 걸 수 없어요. 다른 곳을 골라 주세요'), findsOneWidget);
-        await sendText(tester, '다섯 번째');
-        expect(find.text('후보는 4곳이에요. 몇 번째인지 다시 말해 주세요'), findsOneWidget);
+        // SPEC-INTENT-001 REQ-010: ordinal words are no longer device commands (the server's card action picks on a
+        // new server); here the second place is picked by its button.
         expect(find.byKey(placesCard), findsOneWidget);
-        await sendText(tester, '두 번째 거');
+        await tester.tap(find.byKey(const Key('place-call-k2')));
+        await settle(tester);
         expect(
           find.byKey(confirmCard),
           findsOneWidget,

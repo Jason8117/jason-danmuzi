@@ -611,6 +611,15 @@ export interface ChannelRun {
 
 ---
 
+### 4.10 부탁의 목적 판단과 대화 안 알아보기 — SPEC-INTENT-001
+
+**구현(SPEC-INTENT-001, 2026-12-03, run 완료·sync 대기).** 서버 해석이 전화 초안만 만들던 것을, 같은 모델 호출 한 번에 목적(`intent`)부터 판단하도록 바꿨다. 확인 카드는 `call`일 때만 열고, 알아보기·질문은 모델 내장 웹 검색으로 답 블록을 대화에 보인다. 서버 변경은 더하기뿐이고 새 의존은 없다.
+
+- **서버 목적 판단**(`server/src/domain/intent.ts`, `brain/aiBrain.ts`, `brain/prompts.ts`): `/v1/intake`가 선택 필드 `history`(말풍선 6개, 300자)·`pending`·`tasks`를 받아 가린 뒤 목적 판단 호출에만 넣는다. 응답에 `intent`·`intentConfidence`·`intentSource`(`llm`·`heuristic`·`fallback`)·`clarify`·`lookupQuery`·`candidateIndex`·`reminder`·`cardAction`·`taskId`·`reply`가 늘 있다. 필드마다 따로 검사해 틀린 것만 버리고, `person` 상대 이름이 든 `lookupQuery`는 `null`로 바꾼다. 규칙 해석기는 번호 자리표시나 '전화'·'연락' 요청 동사꼴일 때만 `call`(0.7), 그 밖에는 `unclear`다.
+- **서버 알아보기**(`brain/models/search.ts`, `brain/models/lookupService.ts`, `domain/lookup.ts`, `POST /v1/lookup`): 검색 모델(OpenAI Responses `web_search`, Anthropic `web_search_20250305`) → 검색 없는 정리 모델 두 단계. 검색에는 가린 `query` 한 문장과 `KR`·`Asia/Seoul`만 나간다. 출처는 제공자 인용 메타데이터의 `https` URL만, 후보 번호는 출처가 있고 번호 검사를 지난 것만 남는다. 하루 한도는 시작한 알아보기 수(기본 200), 한 번에 검색 3회. 클라이언트가 끊으면(`reply.raw` `close`이고 `writableFinished`가 거짓) 검색을 멈추고, 끊긴 호출의 검색 수는 3으로 추정해 기록한다. 기본 경로는 `openai:gpt-5-nano`(Responses `web_search` 지원이 확인된 가장 싼 모델), `AI_ROUTE_LOOKUP`으로 바꾼다. Gemini 항목은 경고하고 뺀다. `LOOKUP_PRACTICE_FAKE=true`는 연습 서버(모의 통화)에서만 고정 가짜 답을 낸다.
+- **앱**(`app/lib/features/assistant/intent_router.dart`, `clarify_chips.dart`, `lookup_answer_block.dart`, `assistant_screen.dart`): 새 서버면 보내기 흐름이 `intent` 표로 갈린다. 전화만 지금 흐름(AI 키 없음·AI 실패의 `call`은 확인 카드만), 애매하면 되묻는 줄과 [전화로 알아보기]·[검색으로 알아보기], 알아보기는 "찾는 중이에요"·[그만 찾기]·답 블록, 반복 알림은 서버 값으로 양식, 카드 동작은 그 카드의 명령으로만(`start`는 카운트다운을 여는 데까지), 업무 문장은 그 업무 카드로, 잡담은 말풍선. 기기 명령은 취소·걸어·끊어의 정확한 형태만 남았다. 답 블록은 대화 기록 `lookupAnswer`로 저장하고(출처 URL의 `utm_` 값만 지움), 되묻기·처리 줄은 화면 메모리에만 둔다.
+- **바꾸지 않은 것**: 돈 승인 관문(`chat_approval.dart`, OD-1 (A)로 SRV-002가 맡음), 단일 통화 출입구, 확인 카드·카운트다운. `intent` 결과만으로 업무를 만들거나 승인·거절하는 경로는 없다(앱 표 시험).
+
 ## 5. 허브·A2A 연동
 
 ### 5.1 역할과 범위

@@ -1,5 +1,8 @@
-// SPEC-CHAT-003 AC-023 (REQ-023): the three on-device word rules stay exactly as they are; their meaning moves
-// to the server intent (SRV-002), so this SPEC adds no word and no sentence to them.
+// SPEC-CHAT-003 AC-023 (REQ-023): the on-device word rules never grow. SPEC-INTENT-001 REQ-010 (AC-010a): the
+// command table shrank to the exact commands (cancel 9, call 2, hang up 3) plus the approval notice the approval
+// rules keep (OD-1 (A), SRV-002); everything else is the server's intent.
+import 'dart:io';
+
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_core/src/chat/chat_commands.dart'
     show chatCancelWords, chatPoliteTails;
@@ -32,6 +35,82 @@ void main() {
     expect(kSpokenApprovePrefixes, ['네', '응', '좋아', '그래', '오케이']);
     expect(kSpokenApproveStems, ['승인', '승인해', '승인할게', '승인합니다', '승인이요']);
     expect(kSpokenApproveTails, ['요', '줘', '주세요']);
+  });
+
+  test('only the exact commands and the approval notice are left (SPEC-INTENT-001 AC-010a)', () {
+    final code = File('lib/src/chat/chat_commands.dart').readAsStringSync();
+    for (final gone in [
+      '_edit',
+      '_save',
+      '_filler',
+      '_trust',
+      '_ordinalWords',
+      '_ordinalTails',
+      '_nameTails',
+    ]) {
+      expect(code, isNot(contains('const $gone ')), reason: gone);
+      expect(RegExp('\\b$gone\\b').hasMatch(code), isFalse, reason: gone);
+    }
+    const confirm = ChatPrompt(
+      kind: ChatPromptKind.confirm,
+      sending: false,
+      generation: 0,
+    );
+    const places = ChatPrompt(
+      kind: ChatPromptKind.places,
+      sending: false,
+      generation: 0,
+      candidates: [
+        ChatCandidate(name: 'A식당', callable: true),
+        ChatCandidate(name: 'B식당', callable: true),
+      ],
+    );
+    // The commands left on the device.
+    for (final word in chatCancelWords) {
+      expect(chatCommandFor(word, confirm), isA<ChatCancel>(), reason: word);
+    }
+    for (final word in ['걸어', '지금 걸어']) {
+      expect(chatCommandFor(word, confirm), isA<ChatStart>(), reason: word);
+    }
+    for (final word in ['끊어', '통화 끊어', '전화 끊어']) {
+      expect(
+        chatCommandFor(word, confirm),
+        isA<ChatAsk>().having((a) => a.reason, 'r', ChatAskReason.hangUp),
+        reason: word,
+      );
+    }
+    for (final word in ['승인', '승인해', '거절', '거절해']) {
+      expect(
+        chatCommandFor(word, null),
+        isA<ChatAsk>().having((a) => a.reason, 'r', ChatAskReason.approval),
+        reason: word,
+      );
+    }
+    // The words that went to the server.
+    for (final word in [
+      '수정',
+      '고쳐',
+      '응 걸어',
+      '전화해',
+      '이대로 해',
+      '시작',
+      '저장',
+      '계속',
+      '좋아',
+      '네',
+      '확인했어요',
+      '확인',
+    ]) {
+      expect(chatCommandFor(word, confirm), isA<NotACommand>(), reason: word);
+    }
+    for (final word in ['두 번째 거', '첫번째', '마지막', 'A식당', 'B식당으로', '2번']) {
+      expect(chatCommandFor(word, places), isA<NotACommand>(), reason: word);
+    }
+    expect(chatCommandFor('좋아', null), isA<NotACommand>());
+    expect(
+      chatCommandFor('취소', null),
+      isA<ChatAsk>().having((a) => a.reason, 'r', ChatAskReason.nothingPending),
+    );
   });
 
   test('new follow-up sentences are not new commands', () {

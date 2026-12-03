@@ -355,9 +355,15 @@ void main() {
       expect(find.byType(SettingsScreen), findsNothing);
       expect(app.calls.intakeCalls, isEmpty);
       expect(input(tester).text, isEmpty);
-      // "저장" with an empty name asks back and stores nothing.
-      await sendText(tester, '저장');
-      expect(find.text('이름을 먼저 적어 주세요'), findsOneWidget);
+      // SPEC-INTENT-001 REQ-010: "저장" is no longer a device word; with an empty name the button stays off.
+      expect(
+        tester
+            .widget<ButtonStyleButton>(
+              find.byKey(const Key('chat-profile-save')),
+            )
+            .onPressed,
+        isNull,
+      );
       expect(app.preferences.getString('requesterName'), isNull);
       await tester.enterText(find.byKey(const Key('chat-profile-name')), '김민수');
       await tester.pump();
@@ -618,15 +624,16 @@ void main() {
           intake: readyResult(),
         );
         await sendText(tester, '라 파스타 예약해 줘');
-        await sendText(tester, '좋아');
-        expect(find.text("시작하려면 [이대로 시작]을 누르거나 '걸어'라고 말해 주세요"), findsOneWidget);
+        // OD-1 (A): the approval notice stays on the device.
         await sendText(tester, '승인');
         expect(find.text('지금 기다리는 승인 요청이 없어요'), findsOneWidget);
-        await sendText(tester, '확인했어요');
-        expect(find.text('안내 창의 [확인했어요]를 눌러 주세요'), findsOneWidget);
         expect(app.calls.intakeCalls, ['라 파스타 예약해 줘']);
-        expect(app.calls.decisions, isEmpty);
         expect(confirmCard, findsOneWidget);
+        // SPEC-INTENT-001 REQ-010: fillers and "확인했어요" are no longer device words; they are requests.
+        await sendText(tester, '좋아');
+        await sendText(tester, '확인했어요');
+        expect(app.calls.intakeCalls, ['라 파스타 예약해 줘', '좋아', '확인했어요']);
+        expect(app.calls.decisions, isEmpty);
       },
     );
 
@@ -1281,10 +1288,23 @@ void main() {
           findsNothing,
           reason: 'never auto-picked on a practice server',
         );
-        await sendText(tester, '두 번째 거');
+        // SPEC-INTENT-001 REQ-010: the second place by its button, the edit by [수정] (no device words).
+        await tester.tap(
+          find
+              .byWidgetPredicate(
+                (w) =>
+                    w.key is ValueKey<String> &&
+                    (w.key! as ValueKey<String>).value.startsWith(
+                      'place-call-',
+                    ),
+              )
+              .at(1),
+        );
+        await settle(tester);
         expect(find.text('장소를 골랐어요'), findsOneWidget);
         expect(find.text('연습용 강남역 파스타집 나에 5초 뒤 전화할게요'), findsOneWidget);
-        await sendText(tester, '수정');
+        await tester.tap(find.byKey(const Key('chat-dial-edit')));
+        await settle(tester);
         expect(find.byKey(const Key('chat-places')), findsOneWidget);
         await settle(tester);
         await sendText(tester, '그만');

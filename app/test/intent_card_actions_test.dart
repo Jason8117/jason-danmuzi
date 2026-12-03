@@ -139,7 +139,6 @@ void main() {
 
   testWidgets(
     'older server: "응 걸어" on a countdown stops it and nothing dials (AC-009b)',
-    skip: true, // M6: the word table goes
     (tester) async {
       final calls = await withCard(
         tester,
