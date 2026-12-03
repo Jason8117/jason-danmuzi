@@ -221,9 +221,12 @@ describe("person names never go to search (AC-017b)", () => {
     { id: "t1", name: "김민수", kind: "person", status: "scheduled" },
     { id: "t2", name: "OO치과", kind: "business", status: "scheduled" },
   ];
-  it("drops a lookupQuery that holds a person counterparty's name", async () => {
+  // Sync audit 1 S1: the name is replaced by a placeholder (dropped with a reason only when nothing is left).
+  it("replaces a person counterparty's name in the lookupQuery", async () => {
     const { app } = await appWith(aiBrain(new FakeModel({ ...BASE, intent: "lookup", intentConfidence: 0.9, lookupQuery: "김민수 생일 선물 추천" })));
-    expect((await intake(app, { text: "그 사람 선물 알려줘", tasks })).body.lookupQuery).toBeNull();
+    const { body } = await intake(app, { text: "그 사람 선물 알려줘", tasks });
+    expect(body.lookupQuery).toBe("그분 생일 선물 추천");
+    expect(body.lookupQueryDropped).toBeNull();
   });
   it("keeps a business name", async () => {
     const { app } = await appWith(aiBrain(new FakeModel({ ...BASE, intent: "lookup", intentConfidence: 0.9, lookupQuery: "OO치과 영업시간" })));

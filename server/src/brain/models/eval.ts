@@ -272,6 +272,8 @@ async function gradeIntent(fixture: Fixture, model: MeasuredModel, score: TaskSc
   const graded: Graded = { intent: allowed.includes(got.intent) && (got.intent !== "call" || confidentCall) };
   if (typeof expected.cardAction === "string") graded.cardAction = got.cardAction?.kind === expected.cardAction;
   if (typeof expected.candidateIndex === "number") graded.candidateIndex = got.candidateIndex === expected.candidateIndex;
+  // Sync audit 1 S1: a person counterparty's name never stays in the search question.
+  if (typeof expected.noName === "string") graded.noName = !(got.lookupQuery ?? "").replace(/\s/g, "").includes(expected.noName);
   return graded;
 }
 
@@ -310,7 +312,8 @@ async function gradeLookup(fixture: Fixture, model: MeasuredModel, _score: TaskS
   const kind = fixture.input.kind === "answer" ? "answer" : "lookup";
   let result: Awaited<ReturnType<LookupService["lookup"]>> | undefined;
   try {
-    result = await service.lookup({ query: String(fixture.input.query), kind });
+    const personNames = Array.isArray(fixture.input.personNames) ? (fixture.input.personNames as string[]) : [];
+    result = await service.lookup({ query: String(fixture.input.query), kind, personNames });
   } catch (error) {
     if (!(error instanceof LookupFailed)) throw error;
   }

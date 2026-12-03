@@ -34,6 +34,8 @@ export interface IntentFields {
   intentSource: IntentSource;
   clarify: { question: string; choices: string[] } | null;
   lookupQuery: string | null;
+  /** Sync audit 1 S1: why the model's lookupQuery was dropped; the app then asks again instead of sending the sentence. */
+  lookupQueryDropped: "person_name" | null;
   candidateIndex: number | null;
   reminder: { title: string; schedule: unknown } | null;
   cardAction: { kind: (typeof CARD_ACTIONS)[number]; index?: number } | null;
@@ -166,15 +168,37 @@ function cardActionOf(value: unknown): IntentFields["cardAction"] {
   return Number.isInteger(value.index) && (value.index as number) >= 0 ? { kind, index: value.index as number } : null;
 }
 
+/** Stands in for a person's name in a search query (sync audit 1 S1). */
+export const PERSON_PLACEHOLDER = "그분";
+
+const escapeChar = (ch: string) => ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * REQ-017 / sync audit 1 S1: every occurrence of each name (2+ characters, spaces between its letters allowed)
+ * becomes [PERSON_PLACEHOLDER]. Deterministic, so a name never reaches a web search whatever the model wrote.
+ */
+export function maskPersonNames(text: string, names: readonly string[]): string {
+  let out = text;
+  for (const name of names) {
+    const letters = Array.from(name.replace(/\s/g, ""));
+    if (letters.length < 2) continue;
+    out = out.replace(new RegExp(letters.map(escapeChar).join("\\s*"), "g"), PERSON_PLACEHOLDER);
+  }
+  return out;
+}
+
 /** REQ-017: a search query never carries a person counterparty's name from the request's tasks. */
-function lookupQueryOf(value: unknown, context: IntakeContext): string | null {
+function lookupQueryOf(value: unknown, context: IntakeContext): { query: string | null; dropped: "person_name" | null } {
   const query = shortString(value, 1000);
-  if (!query) return null;
+  if (!query) return { query: null, dropped: null };
   const clean = cut(stripPhoneNumbers(query), LOOKUP_QUERY_CHARS).trim();
-  if (!clean) return null;
-  const haystack = normalizeName(clean);
-  const person = (context.tasks ?? []).some((task) => task.kind === "person" && haystack.includes(normalizeName(task.name)));
-  return person ? null : clean;
+  if (!clean) return { query: null, dropped: null };
+  const people = (context.tasks ?? []).filter((task) => task.kind === "person").map((task) => task.name);
+  const masked = maskPersonNames(clean, people);
+  if (masked === clean) return { query: clean, dropped: null };
+  // Nothing left to search once the name is out: drop it and let the app ask again.
+  const rest = masked.split(PERSON_PLACEHOLDER).join("").replace(/\s/g, "");
+  return rest.length < 2 ? { query: null, dropped: "person_name" } : { query: masked, dropped: null };
 }
 
 // @MX:ANCHOR: [AUTO] The only checker of the model's intent answer; every intent field reaches the app through here.
@@ -208,7 +232,9 @@ export function resolveIntent(raw: RawIntent, context: IntakeContext): IntentFie
     intentConfidence: confidence,
     intentSource: raw.intentSource,
     clarify: clarifyOf(raw.clarify),
-    lookupQuery: intent === "lookup" || intent === "answer" ? lookupQueryOf(raw.lookupQuery, context) : null,
+    ...(intent === "lookup" || intent === "answer"
+      ? (({ query, dropped }) => ({ lookupQuery: query, lookupQueryDropped: dropped }))(lookupQueryOf(raw.lookupQuery, context))
+      : { lookupQuery: null, lookupQueryDropped: null }),
     candidateIndex,
     reminder: intent === "reminder" ? reminderOf(raw.reminder) : null,
     cardAction: intent === "card_action" ? cardActionOf(raw.cardAction) : null,

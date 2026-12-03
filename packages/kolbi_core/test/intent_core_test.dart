@@ -403,4 +403,61 @@ void main() {
       },
     );
   });
+
+  group('sync audit 1 S1: person names', () {
+    test('reads lookupQueryDropped; anything else is null', () {
+      expect(
+        IntakeResult.fromJson({
+          'draft': {'goal': 'g'},
+          'intent': 'lookup',
+          'lookupQueryDropped': 'person_name',
+        }).lookupQueryDropped,
+        'person_name',
+      );
+      expect(
+        IntakeResult.fromJson({
+          'draft': {'goal': 'g'},
+          'intent': 'lookup',
+          'lookupQueryDropped': 3,
+        }).lookupQueryDropped,
+        isNull,
+      );
+    });
+
+    test('personNamesFor lists the open person counterparties only', () {
+      expect(
+        personNamesFor([
+          task('t1', '김민수', 'scheduled', kind: TargetKind.person),
+          task('t2', 'OO치과', 'scheduled', kind: TargetKind.business),
+          task('t3', '엄마', 'completed', kind: TargetKind.person),
+        ]),
+        ['김민수'],
+      );
+    });
+
+    test('the repository sends personNames with the lookup only when there are some', () async {
+      final requests = <http.Request>[];
+      final repo = CallsRepository(
+        ApiClient(
+          baseUrl: 'http://server.test',
+          token: '',
+          client: MockClient((request) async {
+            requests.add(request);
+            return http.Response.bytes(
+              utf8.encode(jsonEncode({'answer': '답'})),
+              200,
+            );
+          }),
+        ),
+      );
+      await repo.lookup('병원', LookupKind.lookup, personNames: const ['김민수']);
+      expect(jsonDecode(requests.last.body), {
+        'query': '병원',
+        'kind': 'lookup',
+        'personNames': ['김민수'],
+      });
+      await repo.lookup('병원', LookupKind.lookup);
+      expect(jsonDecode(requests.last.body), {'query': '병원', 'kind': 'lookup'});
+    });
+  });
 }

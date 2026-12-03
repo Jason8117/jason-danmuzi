@@ -18,7 +18,7 @@ import type { CallProvider, ProviderRoutes } from "./providers/types.js";
 import { InMemoryRoutineStore, type RoutineStore } from "./routines/routineStore.js";
 import { RoutineService } from "./routines/routineService.js";
 import { CallService } from "./services/callService.js";
-import { LookupService, type LookupStep } from "./brain/models/lookupService.js";
+import { LOOKUP_MAX_BUDGET_MS, LookupService, type LookupStep } from "./brain/models/lookupService.js";
 import { practiceLookupSteps } from "./services/practiceLookup.js";
 import type { TaskStore } from "./store/taskStore.js";
 
@@ -126,7 +126,16 @@ export function createContainer(
           ? []
           : [{ search: createSearchModel(spec.provider, keys[spec.provider]!, spec.model), organize: createTextModel(spec, keys) }],
       );
-  const lookup = lookupSteps.length > 0 ? new LookupService(lookupSteps, { dailyLimit: config.LOOKUP_DAILY_LIMIT, log }) : undefined;
+  // Sync audit 1 S3: AI_TIMEOUT_LOOKUP_MS sets the lookup budget, capped at 40 s so the app's 50 s wait (budget + 10 s)
+  // always outlasts it.
+  const lookup =
+    lookupSteps.length > 0
+      ? new LookupService(lookupSteps, {
+          dailyLimit: config.LOOKUP_DAILY_LIMIT,
+          log,
+          budgetMs: Math.min(config.aiTimeouts.lookup ?? LOOKUP_MAX_BUDGET_MS, LOOKUP_MAX_BUDGET_MS),
+        })
+      : undefined;
 
   return {
     calls,

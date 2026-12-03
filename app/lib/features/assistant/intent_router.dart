@@ -20,6 +20,12 @@ const noAiWithLookupText =
 /// The AI-failure line when the server still lists `lookup`: it names all three chips.
 const aiDownWithLookupText =
     '지금 AI가 답하지 않아 부탁의 뜻을 판단하지 못했어요. 다시 시도하거나, 전화로 맡기거나 검색으로 알아볼 수 있어요.';
+
+/// Sync audit 1 S1: the server took a person's name out and nothing was left to search.
+const personNameAskText = '누구 이름이 들어간 내용은 검색하지 않아요. 무엇을 찾을지 다시 말해 주세요';
+
+/// Sync audit 1 N3: an AI server that lists no `lookup` (no search route).
+const lookupOffText = '이 서버에서는 검색으로 알아보기를 쓸 수 없어요. 전화로 알아볼 수 있어요.';
 const aiDownText = '지금 AI가 답하지 않아요. 잠시 뒤 다시 시도하거나 전화로 맡겨 주세요';
 
 /// One chip under an ask-back line: a server choice (sent as the next sentence), the call or the search.
@@ -165,6 +171,9 @@ IntentRoute routeFor(IntakeResult r, {required bool lookupEnabled}) {
       allowAuto: true,
       candidateIndex: r.candidateIndex,
     ),
+    // Sync audit 1 S1: never fall back to the sentence when the server dropped the query for a name.
+    ChatIntent.lookup || ChatIntent.answer when r.lookupQueryDropped != null =>
+      const AskRoute(personNameAskText, []),
     ChatIntent.lookup || ChatIntent.answer
         when r.clarify == null && r.intentConfidence >= lookupThreshold =>
       LookupRoute(

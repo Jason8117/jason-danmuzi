@@ -157,14 +157,19 @@ class FakeCallsRepository extends CallsRepository {
   /// When set, `lookup` waits for it; the abort trigger ends the wait as `aborted`.
   Completer<void>? lookupHold;
 
+  /// Sync audit 1 S1: the person names each lookup carried.
+  final lookupPersonNames = <List<String>>[];
+
   @override
   Future<LookupResult> lookup(
     String query,
     LookupKind kind, {
     Future<void>? abortTrigger,
+    List<String> personNames = const [],
   }) async {
     callLog.add('lookup');
     lookupCalls.add((query, kind));
+    lookupPersonNames.add(personNames);
     if (lookupHold case final hold?) {
       var aborted = false;
       await Future.any([

@@ -49,18 +49,29 @@ Future<HoldingCallsRepository> withCard(
 }) async {
   final app = await pumpChat(
     tester,
-    intake: answer('call'),
+    intake: card == 'places' ? placeAnswer : answer('call'),
     setup: (repo) => repo.serverInfoValue = server,
-    prefs: const {
-      'requesterName': '김민수',
+    prefs: {
+      if (card != 'nameForm') 'requesterName': '김민수',
       'trustNoticeAcknowledged': true,
       'androidSpeechServiceNoticeAcknowledged': true,
-      // The confirm card first; a countdown only when the AI asks for it (start).
-      'callStartMode': 'confirm',
+      // The confirm card first; a countdown only when the AI asks for it (start). The place card runs in auto
+      // mode so a pick goes on to a countdown, the longest way a card action can go (sync audit 1 S2).
+      'callStartMode': card == 'places' ? 'auto' : 'confirm',
     },
   );
   final calls = app.calls;
   if (card == 'none') return calls;
+  if (card == 'places') {
+    await sendText(tester, '강남역 파스타집 금요일 7시 2명 예약해 줘');
+    expect(chatOf(tester).pending, isA<PlacesPrompt>());
+    return calls;
+  }
+  if (card == 'nameForm') {
+    await sendText(tester, 'OO치과에 전화해서 예약해 줘');
+    expect(chatOf(tester).pending, isA<ProfilePrompt>());
+    return calls;
+  }
   await sendText(tester, 'OO치과에 전화해서 예약해 줘');
   expect(chatOf(tester).pending, isA<ConfirmPrompt>());
   if (card == 'countdown') {
@@ -75,6 +86,22 @@ Future<HoldingCallsRepository> withCard(
   }
   return calls;
 }
+
+/// Sync audit 1 S2: a call request without a number opens the place card.
+final placeAnswer = IntakeResult.fromJson({
+  'draft': {
+    'goal': '강남역 파스타집 금요일 7시 2명 예약해 줘',
+    'targetName': null,
+    'phoneNumber': null,
+  },
+  'missing': ['targetName', 'phoneNumber'],
+  'source': 'llm',
+  'placeQuery': '강남역 파스타집',
+  'placeQuerySource': 'llm',
+  'intent': 'call',
+  'intentConfidence': 0.9,
+  'intentSource': 'llm',
+});
 
 int sideEffects(HoldingCallsRepository calls) => calls.callLog
     .where((c) => c == 'create' || c == 'approvePlan' || c == 'decide')
@@ -178,7 +205,13 @@ void main() {
         'unclear',
       ];
       const actions = ['cancel', 'edit', 'start', 'save', 'pick'];
-      for (final card in ['none', 'confirm', 'countdown']) {
+      for (final card in [
+        'none',
+        'confirm',
+        'countdown',
+        'places',
+        'nameForm',
+      ]) {
         for (final (i, intent) in intents.indexed) {
           final action = actions[i % actions.length];
           testWidgets('$card × $intent × $action', (tester) async {
@@ -209,6 +242,27 @@ void main() {
           });
         }
       }
+    },
+  );
+
+  testWidgets(
+    'sync audit 1 S2: an AI pick on the place card goes no further than a countdown; nothing is created',
+    (tester) async {
+      final calls = await withCard(tester, 'places');
+      calls.intakeResult = answer(
+        'card_action',
+        extra: {
+          'cardAction': {'kind': 'pick', 'index': 1},
+        },
+      );
+      await sendText(tester, '두 번째 거');
+      final pending = chatOf(tester).pending;
+      expect(
+        pending is CountdownPrompt || pending is ConfirmPrompt,
+        isTrue,
+        reason: '$pending',
+      );
+      expect(sideEffects(calls), 0);
     },
   );
 }

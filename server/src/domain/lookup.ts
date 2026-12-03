@@ -113,14 +113,25 @@ function nextActionsFrom(raw: unknown, candidateCount: number): LookupAnswer["ne
 // sources, sourced and dialable numbers and the three fixed action kinds.
 // @MX:SPEC: SPEC-INTENT-001 REQ-013
 /** The answer the app sees, from the organize model's raw JSON (or none) and the search's citations. */
-export function shapeLookupAnswer(raw: unknown, citations: readonly Citation[], fallbackText: string, searched: boolean): LookupAnswer {
+export function shapeLookupAnswer(
+  raw: unknown,
+  citations: readonly Citation[],
+  fallbackText: string,
+  searched: boolean,
+  /** Sync audit 1 N2: the search step's field, used only when the organize step gave nothing. */
+  fallbackNotice: LookupAnswer["notice"] = null,
+): LookupAnswer {
   const sources = sourcesFrom(citations);
   const organized = isObject(raw) ? raw : {};
   const answer = cleanText(organized.answer, ANSWER_CHARS) || cleanText(fallbackText, ANSWER_CHARS);
   let candidates = candidatesFrom(organized.candidates, sources);
   const noSource = sources.length === 0;
   if (noSource) candidates = candidates.map(({ phone: _phone, ...rest }) => rest);
-  const notice = (LOOKUP_NOTICES as readonly unknown[]).includes(organized.notice) ? (organized.notice as LookupAnswer["notice"]) : null;
+  const notice = (LOOKUP_NOTICES as readonly unknown[]).includes(organized.notice)
+    ? (organized.notice as LookupAnswer["notice"])
+    : isObject(raw)
+      ? null
+      : fallbackNotice;
   return {
     answer,
     candidates,

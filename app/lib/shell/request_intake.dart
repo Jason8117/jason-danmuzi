@@ -73,12 +73,18 @@ Future<LookupOutcome> requestLookup(
   String query,
   LookupKind kind, {
   Future<void>? abortTrigger,
+  List<String> personNames = const [],
 }) async {
   try {
     return LookupAnswered(
       await ref
           .read(callsRepositoryProvider)
-          .lookup(query, kind, abortTrigger: abortTrigger),
+          .lookup(
+            query,
+            kind,
+            abortTrigger: abortTrigger,
+            personNames: personNames,
+          ),
     );
   } on ApiException catch (error) {
     return LookupNotAnswered(stopped: error.code == 'aborted');

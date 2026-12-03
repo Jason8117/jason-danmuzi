@@ -2,6 +2,7 @@ import { LOOKUP_ORGANIZE_PROMPT, LOOKUP_SYSTEM_PROMPT } from "../prompts.js";
 import type { SearchFailure, SearchModel } from "./search.js";
 import type { FailureReason, ModelLogger, TextModel } from "./types.js";
 import { maskPhoneNumbers } from "../../domain/intake.js";
+import { maskPersonNames } from "../../domain/intent.js";
 import { LIMIT_REACHED, shapeLookupAnswer, type LookupAnswer } from "../../domain/lookup.js";
 import { seoulIso } from "../../domain/seoulTime.js";
 
@@ -27,9 +28,24 @@ export interface LookupOptions {
 }
 
 export const MAX_SEARCHES = 3;
+/** The app waits 50 s for /v1/lookup, so the server's lookup budget never exceeds 40 s (REQ-012). */
+export const LOOKUP_MAX_BUDGET_MS = 40_000;
 const QUERY_CHARS = 300;
 /** OD-5 (A): the only location that leaves the server. */
 export const LOOKUP_LOCATION = { country: "KR", timezone: "Asia/Seoul" } as const;
+
+const FIELD_LINE = /\n?[ \t]*FIELD:[ \t]*(medical|legal|financial|none)[ \t]*$/i;
+
+/** The search text without its "FIELD: …" line, and the field it named (sync audit 1 N2). */
+export function takeFieldLine(text: string): { text: string; field: "medical" | "legal" | "financial" | null } {
+  const match = FIELD_LINE.exec(text.trimEnd());
+  if (!match) return { text, field: null };
+  const field = match[1]!.toLowerCase();
+  return {
+    text: text.trimEnd().slice(0, match.index).trimEnd(),
+    field: field === "none" ? null : (field as "medical" | "legal" | "financial"),
+  };
+}
 
 export class LookupFailed extends Error {
   constructor(readonly reason: SearchFailure | "aborted") {
@@ -52,7 +68,7 @@ export class LookupService {
     private readonly options: LookupOptions,
   ) {
     this.clock = options.clock ?? (() => new Date());
-    this.budgetMs = options.budgetMs ?? 40_000;
+    this.budgetMs = Math.min(options.budgetMs ?? LOOKUP_MAX_BUDGET_MS, LOOKUP_MAX_BUDGET_MS);
     this.searchAttemptMs = options.searchAttemptMs ?? 25_000;
     this.minOrganizeMs = options.minOrganizeMs ?? 5_000;
   }
@@ -60,6 +76,11 @@ export class LookupService {
   /** `provider:model` per step, names only. */
   describe(): string[] {
     return this.steps.map((step) => `${step.search.provider}:${step.search.model}`);
+  }
+
+  /** The whole lookup budget in ms (AI_TIMEOUT_LOOKUP_MS, at most 40 s). */
+  budget(): number {
+    return this.budgetMs;
   }
 
   /** Lookups started on today's Seoul date. */
@@ -72,7 +93,10 @@ export class LookupService {
   }
 
   /** Answers a lookup, or throws LookupFailed. `signal` is the client going away (app timeout or [그만 찾기]). */
-  async lookup(input: { query: string; kind: "lookup" | "answer" }, signal?: AbortSignal): Promise<LookupAnswer> {
+  async lookup(
+    input: { query: string; kind: "lookup" | "answer"; personNames?: readonly string[] },
+    signal?: AbortSignal,
+  ): Promise<LookupAnswer> {
     const log = this.options.log;
     const today = this.today();
     if (today !== this.day) {
@@ -83,7 +107,8 @@ export class LookupService {
       log.info?.({ op: "lookup", result: "limit", started: this.started }, "Lookup daily limit reached");
       return LIMIT_REACHED;
     }
-    const query = Array.from(maskPhoneNumbers(input.query)).slice(0, QUERY_CHARS).join("");
+    // REQ-017 / sync audit 1 S1: person names first, then numbers; only the masked sentence leaves the server.
+    const query = Array.from(maskPhoneNumbers(maskPersonNames(input.query, input.personNames ?? []))).slice(0, QUERY_CHARS).join("");
     this.started++;
 
     const begin = Date.now();
@@ -108,6 +133,8 @@ export class LookupService {
         continue;
       }
       searches += found.searchCount;
+      // Sync audit 1 N2: the search step names the field on its last line, kept for when organize fails.
+      const { text: foundText, field } = takeFieldLine(found.text);
       if (found.searchCount > MAX_SEARCHES) {
         log.warn({ op: "lookup", stage: "search", provider: step.search.provider, searches: found.searchCount, over: true }, "Lookup searched more than allowed");
       }
@@ -125,7 +152,7 @@ export class LookupService {
         const sources = shapeLookupAnswer(undefined, found.citations, "", true).sources;
         const answer = await model.completeJson({
           system: LOOKUP_ORGANIZE_PROMPT,
-          user: JSON.stringify({ query, kind: input.kind, text: found.text, sources }),
+          user: JSON.stringify({ query, kind: input.kind, text: foundText, sources }),
           signal: AbortSignal.any([AbortSignal.timeout(left), outer]),
         });
         if (answer.ok) organized = answer.value;
@@ -135,7 +162,7 @@ export class LookupService {
         }
       }
       if (signal?.aborted) break;
-      const result = shapeLookupAnswer(organized, found.citations, found.text, found.searchCount > 0);
+      const result = shapeLookupAnswer(organized, found.citations, foundText, found.searchCount > 0, field);
       log.info?.(
         {
           op: "lookup",

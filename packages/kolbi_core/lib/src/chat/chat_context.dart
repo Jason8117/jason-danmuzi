@@ -85,3 +85,10 @@ Map<String, Object?> intakeContextFor({
       ],
   };
 }
+
+/// Sync audit 1 S1: the open person counterparties' names, sent with a lookup so the server masks them out of
+/// the search query (the names go to our server only, never to the search provider).
+List<String> personNamesFor(List<CallTask> tasks) => [
+  for (final t in tasks)
+    if (!t.status.isTerminal && t.targetKind == TargetKind.person) t.targetName,
+];

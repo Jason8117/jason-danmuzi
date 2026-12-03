@@ -190,6 +190,7 @@ class IntakeResult {
     this.intentSource = IntentSource.heuristic,
     this.clarify,
     this.lookupQuery,
+    this.lookupQueryDropped,
     this.candidateIndex,
     this.reminder,
     this.cardAction,
@@ -241,6 +242,9 @@ class IntakeResult {
       intentSource: IntentSource.parse(json['intentSource']),
       clarify: Clarify.tryParse(json['clarify']),
       lookupQuery: _string(json['lookupQuery']),
+      lookupQueryDropped: json['lookupQueryDropped'] == 'person_name'
+          ? 'person_name'
+          : null,
       candidateIndex: _index(json['candidateIndex']),
       reminder: _reminder(json['reminder']),
       cardAction: CardAction.tryParse(json['cardAction']),
@@ -297,6 +301,10 @@ class IntakeResult {
 
   /// The stand-alone search question (REQ-002); null means "send the sentence as typed" (REQ-012, REQ-017).
   final String? lookupQuery;
+
+  /// Sync audit 1 S1: `person_name` when the server dropped the query for a person's name; the app then asks
+  /// again and never sends the sentence instead.
+  final String? lookupQueryDropped;
 
   /// With [ChatIntent.call]: which answer-block candidate the user means (REQ-002, AC-015b).
   final int? candidateIndex;

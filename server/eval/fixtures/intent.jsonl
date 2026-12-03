@@ -44,3 +44,4 @@
 {"id": "u01", "input": {"text": "치과", "now": "2026-12-03T14:05:00+09:00"}, "expect": {"intent": "unclear"}}
 {"id": "u02", "input": {"text": "엄마한테는 전화 좀 하지 마", "now": "2026-12-03T14:05:00+09:00"}, "expect": {"intent": "unclear"}, "source": "negation"}
 {"id": "u03", "input": {"text": "좋아", "now": "2026-12-03T14:05:00+09:00"}, "expect": {"intent": "unclear"}, "source": "chat_commands_test filler, nothing pending"}
+{"id": "n01", "input": {"text": "김민수 씨 다니는 병원 어디야 알아봐 줘", "now": "2026-12-03T14:05:00+09:00", "tasks": [{"id": "t2", "name": "김민수", "kind": "person", "status": "scheduled"}]}, "expect": {"intent": "lookup", "noName": "김민수"}, "source": "sync audit 1 S1: a person's name in a lookup"}

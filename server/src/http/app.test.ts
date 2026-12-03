@@ -719,6 +719,7 @@ describe("POST /v1/intake (SPEC-INTAKE-001)", () => {
         "intentConfidence",
         "intentSource",
         "lookupQuery",
+        "lookupQueryDropped",
         "missing",
         "nearby",
         "numberIssue",

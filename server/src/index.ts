@@ -49,7 +49,8 @@ logger.info(
     brain: config.llm,
     // provider:model per task, never keys (SPEC-SRV-001 REQ-001, plan R3).
     aiRoutes,
-    // SPEC-INTENT-001: lookup on/off and its route names; "practice-fake" on a practice review server.
+    // SPEC-INTENT-001: "off", or the lookup route as provider:model names (["openai:practice-fake"] when
+    // LOOKUP_PRACTICE_FAKE serves the fixed fake answer; no OpenAI call is made then).
     lookup: lookup?.describe() ?? "off",
     port: config.PORT,
     // Which place search is wired, never the key (SPEC-PLACE-001 AC-001).

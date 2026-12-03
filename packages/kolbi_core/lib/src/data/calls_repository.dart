@@ -72,10 +72,16 @@ class CallsRepository {
     String query,
     LookupKind kind, {
     Future<void>? abortTrigger,
+    List<String> personNames = const [],
   }) async => LookupResult.fromJson(
     (await _api.postWith(
       '/v1/lookup',
-      {'query': query, 'kind': kind.name},
+      {
+        'query': query,
+        'kind': kind.name,
+        // Sync audit 1 S1: masked out of the query by the server before any search.
+        if (personNames.isNotEmpty) 'personNames': personNames,
+      },
       const {},
       timeout: lookupTimeout,
       abortTrigger: abortTrigger,

@@ -54,7 +54,11 @@ export 'src/chat/chat_commands.dart'
         ExactCommand,
         exactChatCommandFor;
 export 'src/chat/chat_context.dart'
-    show PendingCardKind, intakeContextFor, lookupCandidatesFrom;
+    show
+        PendingCardKind,
+        intakeContextFor,
+        lookupCandidatesFrom,
+        personNamesFor;
 export 'src/models/lookup_models.dart'
     show
         LookupKind,

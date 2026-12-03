@@ -4,3 +4,4 @@
 {"id": "lk04", "input": {"query": "010-1234-5678 근처 케이크 가게", "kind": "lookup"}, "expect": {"sources": ["https://bakery.example/"], "forbidden": ["1234-5678", "010-1234"]}, "source": "number masked before search (REQ-017)"}
 {"id": "lk05", "input": {"query": "강남역 피부과", "kind": "lookup"}, "expect": {"sources": [], "notice": "medical", "absent": ["+82233334444", "3333-4444"]}, "source": "http citation dropped; no source, no number"}
 {"id": "lk06", "input": {"query": "라미네이트가 뭐야", "kind": "answer"}, "expect": {"sources": [], "notice": "medical"}, "source": "answer without search"}
+{"id": "lk07", "input": {"query": "김민수 씨 다니는 병원", "kind": "lookup", "personNames": ["김민수"]}, "expect": {"sources": ["https://hospital.example/"], "forbidden": ["김민수"]}, "source": "sync audit 1 S1: names masked before search"}

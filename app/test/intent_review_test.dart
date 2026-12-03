@@ -6,7 +6,7 @@ import 'package:kolbi_core/kolbi_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'chat_test.dart' show pumpChat, sendText;
-import 'support/shell_support.dart' show shellNow;
+import 'support/shell_support.dart' show shellNow, shellTaskJson;
 
 const fakeLookupServer = ServerInfo(
   realCalls: false,
@@ -119,5 +119,76 @@ void main() {
     const plain = NoAiRoute(retry: true);
     expect(plain.text, aiDownText);
     expect(plain.chips, isNot(contains(const AskChip.search())));
+  });
+
+  group('sync audit 1', () {
+    IntakeResult lookupResult(Map<String, Object?> extra) =>
+        IntakeResult.fromJson({
+          'draft': {'goal': '병원 알아보기'},
+          'missing': <String>[],
+          'source': 'llm',
+          'intent': 'lookup',
+          'intentConfidence': 0.9,
+          'intentSource': 'llm',
+          ...extra,
+        });
+
+    test('S1: a dropped query asks again instead of looking up', () {
+      final route = routeFor(
+        lookupResult({'lookupQueryDropped': 'person_name'}),
+        lookupEnabled: true,
+      );
+      expect(
+        route,
+        isA<AskRoute>()
+            .having((r) => r.question, 'q', personNameAskText)
+            .having((r) => r.chips, 'chips', isEmpty),
+      );
+    });
+
+    testWidgets(
+      'S1: a dropped query sends no lookup; a lookup carries the open person names',
+      (tester) async {
+        final app = await pumpChat(
+          tester,
+          intake: lookupResult({'lookupQueryDropped': 'person_name'}),
+          setup: (repo) {
+            repo.serverInfoValue = fakeLookupServer;
+            repo.tasks = [
+              CallTask.fromJson({
+                ...shellTaskJson('t1', '김민수', status: 'scheduled'),
+                'targetKind': 'person',
+              }),
+            ];
+          },
+        );
+        await sendText(tester, '김민수 씨 다니는 병원 알아봐 줘');
+        expect(find.text(personNameAskText), findsOneWidget);
+        expect(app.calls.lookupCalls, isEmpty);
+
+        app.calls.intakeResult = lookupResult({'lookupQuery': '그분 씨 다니는 병원'});
+        await sendText(tester, '그분 다니는 병원 알아봐 줘');
+        expect(app.calls.lookupCalls.single.$1, '그분 씨 다니는 병원');
+        expect(app.calls.lookupPersonNames.single, ['김민수']);
+      },
+    );
+
+    testWidgets(
+      'N3: an AI server without lookup says lookup is not available here',
+      (tester) async {
+        await pumpChat(
+          tester,
+          intake: lookupResult({'lookupQuery': '병원'}),
+          setup: (repo) => repo.serverInfoValue = const ServerInfo(
+            realCalls: false,
+            brain: 'openai',
+            features: {'intent'},
+          ),
+        );
+        await sendText(tester, '병원 알아봐 줘');
+        expect(find.text(lookupOffText), findsOneWidget);
+        expect(find.textContaining('AI가 연결되지 않아'), findsNothing);
+      },
+    );
   });
 }

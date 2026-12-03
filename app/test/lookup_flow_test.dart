@@ -3,6 +3,8 @@ import 'dart:async';
 
 import 'package:callmate/app.dart';
 import 'package:callmate/features/assistant/conversation.dart';
+import 'package:callmate/features/assistant/intent_router.dart'
+    show lookupOffText;
 import 'package:callmate/shell/routine_feed.dart' show urlOpenerProvider;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -151,7 +153,8 @@ void main() {
   }
 
   testWidgets(
-    'a server without lookup: the no-AI line and no request (AC-016a, AC-012a)',
+    // Sync audit 1 N3: an AI server says only that lookup is off here.
+    'a server without lookup: the lookup-off line and no request (AC-016a, AC-012a)',
     (tester) async {
       final calls = await start(
         tester,
@@ -163,7 +166,7 @@ void main() {
         ),
       );
       await sendText(tester, '라미네이트 치과 알려줘');
-      expect(find.textContaining('이 서버에는 AI가 연결되지 않아'), findsOneWidget);
+      expect(find.text(lookupOffText), findsOneWidget);
       expect(calls.lookupCalls, isEmpty);
     },
   );

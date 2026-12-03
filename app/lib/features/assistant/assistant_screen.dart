@@ -1063,11 +1063,23 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     String? sentence,
   }) async {
     final chips = [if (result != null) const AskChip.call()];
-    if (!(currentServerInfo(ref)?.has('lookup') ?? false)) {
-      // REQ-016: a server without the feature.
+    final info = currentServerInfo(ref);
+    if (!(info?.has('lookup') ?? false)) {
+      // REQ-016: a server without the feature; sync audit 1 N3: an AI server says only lookup is off.
       _showIntentSlot(
-        _IntentSlot(noAiText, chips: chips, result: result, sentence: sentence),
+        _IntentSlot(
+          info?.brain == 'openai' ? lookupOffText : noAiText,
+          chips: chips,
+          result: result,
+          sentence: sentence,
+        ),
       );
+      return;
+    }
+    // Sync audit 1 S1: a query dropped for a person's name is asked again, never replaced by the sentence.
+    if (result?.lookupQueryDropped != null) {
+      _askedBack = personNameAskText;
+      _showIntentSlot(const _IntentSlot(personNameAskText));
       return;
     }
     final stop = Completer<void>();
@@ -1086,6 +1098,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       query,
       kind,
       abortTrigger: stop.future,
+      // Sync audit 1 S1: the server masks these names out of the query before any search.
+      personNames: personNamesFor(ref.read(taskListProvider).value ?? const []),
     );
     _lookupSlow?.cancel();
     final stopped = stop.isCompleted;
