@@ -14,6 +14,7 @@ import 'package:kolbi_core/kolbi_core.dart'
     show IntakeResult, LiveStatus, PlanDraft, ServerInfo;
 import 'package:material_ui/material_ui.dart';
 
+import 'chat_design_test.dart' show pumpDesign, longHistory;
 import 'support/shell_support.dart';
 
 const pill = Key('tab-pill');
@@ -155,6 +156,29 @@ void main() {
       await tapAndSettle(tester, find.byKey(tabHistory));
       expect(container.read(chatTabReselectProvider), 1);
     });
+
+    // Sync audit 1 S1: the list itself goes to the newest line, not only the signal.
+    testWidgets(
+      '(e) scrolled up, a tap on the chat tab brings the newest line',
+      (tester) async {
+        await pumpDesign(tester, seed: longHistory());
+        final newest = find.text('예전 말 1번째 줄입니다');
+        bool onScreen() =>
+            newest.evaluate().isNotEmpty &&
+            tester.getRect(newest).bottom <= 844 &&
+            tester.getRect(newest).top >= 0;
+        expect(onScreen(), isTrue);
+        await tester.drag(
+          find.byKey(const Key('chat-thread')),
+          const Offset(0, 20000),
+        );
+        await settle(tester);
+        expect(onScreen(), isFalse);
+        await tapAndSettle(tester, find.byKey(tabChat));
+        await settle(tester);
+        expect(onScreen(), isTrue);
+      },
+    );
 
     testWidgets('(b) 360 wide at 1.5x: one-line labels, no overflow', (
       tester,

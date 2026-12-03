@@ -277,6 +277,31 @@ void main() {
       expect(text, contains('[전화번호]로 연락 주세요'));
     });
 
+    // Sync audit 1 N3: numbers split by spaces or dots are found too; the business's own number stays.
+    test('numbers with spaces or dots are masked as well', () {
+      final text = buildShareText(
+        shared(
+          targetKind: 'business',
+          summary: '02.555.1234로 연락 주세요',
+          followUps: ['010 9876 5432 김 실장', '010.1111.2222로 확인'],
+        ),
+      );
+      expect(text, contains('02.555.1234로 연락 주세요'));
+      expect(text.contains('010 9876 5432'), isFalse);
+      expect(text.contains('010.1111.2222'), isFalse);
+      expect(text, contains('• [전화번호] 김 실장'));
+      expect(text, contains('• [전화번호]로 확인'));
+      // Dates and times are not phone numbers.
+      final dated = buildShareText(
+        shared(
+          targetKind: 'person',
+          summary: '2026.12.05 오후 3:00 예약, 010 1234 5678',
+        ),
+      );
+      expect(dated, contains('2026.12.05 오후 3:00 예약'));
+      expect(dated.contains('010 1234 5678'), isFalse);
+    });
+
     test('unknown or missing kind is treated like a person', () {
       for (final kind in [null, 'unknown']) {
         final text = buildShareText(

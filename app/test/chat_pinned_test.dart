@@ -2,10 +2,12 @@
 // (AC-009) and the new-result dot (AC-010).
 import 'dart:async';
 
+import 'package:callmate/core/chat/conversation_store.dart';
+import 'package:callmate/features/calls/application/calls_controller.dart';
 import 'package:callmate/features/calls/presentation/new_call_screen.dart';
 import 'package:callmate/shell/chat_tab.dart';
 import 'package:callmate/shell/routine_feed.dart';
-import 'package:flutter/semantics.dart' show Assertiveness;
+import 'package:flutter/semantics.dart' show Assertiveness, SemanticsNode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kolbi_core/kolbi_core.dart';
@@ -67,6 +69,30 @@ String barText(WidgetTester tester) => tester
 
 void main() {
   group('AC-006 the pinned line', () {
+    // Sync audit 1 S1: top bar, then the line, the conversation, the input bar and the tab bar.
+    testWidgets('screen reader order: top bar, line, list, input, tabs', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpDesign(
+        tester,
+        tasks: [shellTask('x', '라 파스타')],
+        seed: [...longHistory(3), statusOf('x', '라 파스타')],
+      );
+      final nodes = tester.semantics.simulatedAccessibilityTraversal().toList();
+      int at(bool Function(SemanticsNode n) test) => nodes.indexWhere(test);
+      final order = [
+        at((n) => n.tooltip == '대화 메뉴'),
+        at((n) => n.label.startsWith('진행 중 1')),
+        at((n) => n.label.startsWith('예전 말 3번째')),
+        at((n) => n.label == '콜비에게 부탁하기'),
+        at((n) => n.label == '대화'),
+      ];
+      expect(order, everyElement(greaterThanOrEqualTo(0)), reason: '$order');
+      expect(order, orderedEquals([...order]..sort()), reason: '$order');
+      handle.dispose();
+    });
+
     testWidgets('nothing to do: no line', (tester) async {
       await pumpDesign(tester);
       expect(find.byKey(bar), findsNothing);
@@ -381,6 +407,72 @@ void main() {
       expect(find.byKey(const Key('chat-new-results')), findsNothing);
       handle.dispose();
     });
+
+    // Sync audit 1 S1: the rows the sync left to code reading.
+    Future<void> endX(WidgetTester tester, DesignApp app) => emit(
+      tester,
+      app,
+      CallTask.fromJson(
+        shellTaskJson(
+          'x',
+          '라 파스타',
+          status: 'completed',
+          outcome: {
+            'result': 'success',
+            'source': 'llm',
+            'summary': '끝',
+            'keyFacts': <String>[],
+            'followUps': <String>[],
+          },
+        ),
+      ),
+    );
+
+    testWidgets('ended under a plan card: the dot, gone when the card closes', (
+      tester,
+    ) async {
+      final app = await pumpDesign(
+        tester,
+        tasks: [shellTask('x', '라 파스타')],
+        seed: [statusOf('x', '라 파스타')],
+      );
+      await pushLocation(
+        tester,
+        '/plan',
+        extra: PlanDraft.fromTask(shellTask('x', '라 파스타')),
+      );
+      await endX(tester, app);
+      await settle(tester);
+      expect(find.byKey(const Key('tab-chat-dot')), findsOneWidget);
+      appRouter(tester).pop();
+      await settle(tester);
+      expect(appRouter(tester).state.uri.path, '/');
+      expect(find.byKey(const Key('tab-chat-dot')), findsNothing);
+    });
+
+    for (final how in ['delete', 'clear all']) {
+      testWidgets('$how: the dot goes', (tester) async {
+        final app = await pumpDesign(
+          tester,
+          tasks: [shellTask('x', '라 파스타')],
+          seed: [statusOf('x', '라 파스타')],
+        );
+        await tapAndSettle(tester, find.byKey(tabHistory));
+        await endX(tester, app);
+        await settle(tester);
+        expect(find.byKey(const Key('tab-chat-dot')), findsOneWidget);
+        if (how == 'delete') {
+          await app.container
+              .read(callsControllerProvider.notifier)
+              .delete('x');
+        } else {
+          app.container.read(chatHistoryProvider).clearAll();
+        }
+        await settle(tester);
+        expect(find.byKey(const Key('tab-chat-dot')), findsNothing);
+        expect(app.container.read(chatUnseenResultsProvider), isEmpty);
+      });
+    }
 
     testWidgets('no dot for a task outside the history or while on top', (
       tester,

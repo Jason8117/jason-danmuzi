@@ -67,19 +67,41 @@ Key chip(String wire) => Key('chat-chip-$wire');
 class Fakes {
   final service = FakeFollowUpService();
   final opener = FakeUrlOpener();
-  final device = ScriptedCalendar(status: PermissionView.granted);
+  // One busy hour tomorrow, so a business call carries busy ranges (sync audit 1 M1).
+  final device = ScriptedCalendar(
+    status: PermissionView.granted,
+    items: [
+      CalendarEventView(
+        start: shellNow.add(const Duration(days: 1)),
+        end: shellNow.add(const Duration(days: 1, hours: 1)),
+        title: '팀 회의',
+      ),
+    ],
+  );
 }
+
+/// A practice server that takes busy ranges (`busy_times`).
+const busyServer = ServerInfo(
+  realCalls: false,
+  brain: 'heuristic',
+  features: {'idempotency', 'busy_times'},
+);
 
 Future<(DesignApp, Fakes)> pumpResult(
   WidgetTester tester,
   CallTask task, {
   bool calendar = true,
   Map<String, Object> prefs = const {},
+  ServerInfo? server,
+  Size size = const Size(420, 1600),
+  double textScale = 1,
 }) async {
   final fakes = Fakes();
   final app = await pumpDesign(
     tester,
-    size: const Size(420, 1600),
+    textScale: textScale,
+    setup: server == null ? null : (calls) => calls.serverInfoValue = server,
+    size: size,
     tasks: [task],
     seed: [statusOf(task.id)],
     prefs: {
@@ -194,6 +216,27 @@ void main() {
       handle.dispose();
     });
 
+    // Sync audit 1 N1: the chip text goes through the same card-number mask as the block lines.
+    testWidgets('a card number in a server label is masked on the chip', (
+      tester,
+    ) async {
+      await pumpResult(
+        tester,
+        done(
+          resultOutcome(
+            nextActions: const [
+              {'kind': 'share_result', 'label': '카드 1234 5678 9012 3456'},
+            ],
+          ),
+        ),
+      );
+      expect(find.textContaining('1234 5678 9012 3456'), findsNothing);
+      expect(
+        find.text(maskCardNumbersForDisplay('카드 1234 5678 9012 3456')),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('no server list: the structural chips', (tester) async {
       await pumpResult(tester, done(resultOutcome(nextActions: null)));
       expect(find.byKey(chip('add_calendar')), findsOneWidget);
@@ -238,6 +281,60 @@ void main() {
   });
 
   group('AC-015 call again', () {
+    // Sync audit 1 M1: the request that leaves keeps the callee kind on both chat paths; a person call never
+    // carries busy ranges, a business call still does.
+    for (final path in ['redial', 'changed']) {
+      for (final kind in [TargetKind.person, TargetKind.business]) {
+        testWidgets('$path, ${kind.name}: the request keeps the kind', (
+          tester,
+        ) async {
+          final (app, _) = await pumpResult(
+            tester,
+            done(resultOutcome(), targetKind: kind.name),
+            prefs: const {'callStartMode': 'confirm'},
+            server: busyServer,
+          );
+          await tapAndSettle(
+            tester,
+            find.byKey(
+              path == 'redial'
+                  ? const Key('chat-task-redial-x')
+                  : chip('call_again_changed'),
+            ),
+          );
+          await tapAndSettle(
+            tester,
+            find.byKey(const Key('chat-confirm-start')),
+          );
+          final sent = app.calls.createRequests.single;
+          expect(sent.targetKind, kind);
+          if (kind == TargetKind.person) {
+            expect(sent.busyTimes, isNull);
+          } else {
+            expect(sent.busyTimes, isNotEmpty);
+          }
+        });
+      }
+    }
+
+    testWidgets('[자세히 보기] to the plan card keeps a person a person', (
+      tester,
+    ) async {
+      final (app, _) = await pumpResult(
+        tester,
+        done(resultOutcome(), targetKind: 'person'),
+        prefs: const {'callStartMode': 'confirm'},
+        server: busyServer,
+      );
+      await tapAndSettle(tester, find.byKey(const Key('chat-task-redial-x')));
+      await tapAndSettle(tester, find.byKey(const Key('chat-confirm-detail')));
+      expect(appRouter(tester).state.uri.path, '/plan');
+      await tapAndSettle(tester, find.byKey(const Key('plan-start')));
+      final sent = app.calls.createRequests.single;
+      expect(sent.targetKind, TargetKind.person);
+      expect(sent.busyTimes, isNull);
+    });
+
     testWidgets('[다시 걸기]: a confirm card, nothing created', (tester) async {
       final (app, _) = await pumpResult(tester, done(resultOutcome()));
       await tapAndSettle(tester, find.byKey(const Key('chat-task-redial-x')));
@@ -266,7 +363,10 @@ void main() {
       await tapAndSettle(tester, find.byKey(const Key('chat-task-redial-x')));
       final pending = app.chat.state.pending;
       expect(pending, isA<ConfirmPrompt>());
-      expect((pending! as ConfirmPrompt).draft.targetKind, TargetKind.person);
+      // Sync audit 1 S1: the kind sits on the prompt too, and the request that leaves carries it.
+      expect((pending! as ConfirmPrompt).targetKind, TargetKind.person);
+      await tapAndSettle(tester, find.byKey(const Key('chat-confirm-start')));
+      expect(app.calls.createRequests.single.targetKind, TargetKind.person);
     });
   });
 

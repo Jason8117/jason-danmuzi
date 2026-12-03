@@ -145,6 +145,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       // SPEC-CHAT-003 design.md §2: the old assistant addresses land on the chat tab. A redirect loses `extra`
       // (go_router 18), so a typed request start travels through the chat request notifier instead.
+      // Sync audit 1 N4: the request is posted here, not in the router's top-level `onEnter`. Moving it there
+      // (go_router 18.1.4) sends every navigation, the first one included, through the onEnter handler, and the
+      // shell suite then saw listeners fire before any Scaffold existed (11 failures). Posting a request twice is
+      // harmless: the chat screen reads it once and clears it.
       GoRoute(
         path: '/assistant',
         name: RouteNames.assistant,

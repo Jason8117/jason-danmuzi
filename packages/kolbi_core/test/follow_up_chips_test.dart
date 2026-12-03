@@ -218,6 +218,18 @@ void main() {
       expect(kinds(done(llmOutcome(result: 'failed'))), isEmpty);
     });
 
+    // Sync audit 1 N2: a newer server sending only kinds this app does not know falls back to the structure.
+    test('only unknown kinds from the server: the structural fallback', () {
+      final t = done(
+        llmOutcome(
+          nextActions: [
+            {'kind': 'send_sms', 'label': '문자 보내기'},
+          ],
+        ),
+      );
+      expect(kinds(t), [FollowUpKind.addCalendar, FollowUpKind.shareResult]);
+    });
+
     test('call_again never becomes a chip (the row-end [다시 걸기])', () {
       final t = done(
         llmOutcome(

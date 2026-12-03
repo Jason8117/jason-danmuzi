@@ -99,7 +99,7 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
         _currentDraft(),
         requesterName: settings.requesterName,
         callbackNumber: settings.callbackNumber,
-        targetKind: widget.prompt.targetKind,
+        targetKind: _targetKind,
         callAt: callAt,
       ),
       callbacks: widget.callbacks,
@@ -153,6 +153,10 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
   }
 
   /// The card's current values as a draft (for [자세히 보기] and "걸어").
+  /// Sync audit 1 M1: the prompt's kind (intake, the contact pick) or else the draft's own (a [다시 걸기] from a
+  /// task), so a person call stays a person call on every chat path.
+  TargetKind? get _targetKind => widget.prompt.targetKind ?? _draft.targetKind;
+
   PlanDraft _currentDraft() {
     final phone = _phoneValue;
     final untouched = !_askNumber && !_phoneEdited;
@@ -166,7 +170,7 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
       phoneSource: untouched ? _draft.phoneSource : null,
       source: _draft.source,
       // SPEC-INTG-001 sync audit 1 S1: [자세히 보기] keeps who the callee is.
-      targetKind: widget.prompt.targetKind,
+      targetKind: _targetKind,
     );
   }
 
@@ -182,7 +186,7 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
         requesterName: settings.requesterName,
         callbackNumber: settings.callbackNumber,
         // SPEC-SCHED-001 REQ-015 (1): business/person instructions also for calls placed now.
-        targetKind: widget.prompt.targetKind,
+        targetKind: _targetKind,
       ),
       callbacks: widget.callbacks,
     );
@@ -228,7 +232,7 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
             start: AutoDialStart(
               draft: draft,
               origin: AutoDialOrigin.intake,
-              targetKind: widget.prompt.targetKind,
+              targetKind: _targetKind,
             ),
           ),
         );

@@ -248,8 +248,11 @@ class _TaskResultBlockState extends ConsumerState<TaskResultBlock> {
   }
 
   /// REQ-014: an added appointment's chip says so; tapping it again asks through INTG-001's sheet.
+  /// Sync audit 1 N1: the server's label goes through the same card-number mask as the block lines.
   String _label(FollowUpChip chip, bool added) =>
-      chip.kind == FollowUpKind.addCalendar && added ? '캘린더에 넣음' : chip.label;
+      chip.kind == FollowUpKind.addCalendar && added
+      ? '캘린더에 넣음'
+      : maskCardNumbersForDisplay(chip.label);
 
   IconData _icon(FollowUpKind kind) => switch (kind) {
     FollowUpKind.addCalendar => Icons.event_available_rounded,

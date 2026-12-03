@@ -67,7 +67,9 @@ List<FollowUpChip> followUpChipsFor(CallTask task) {
     FollowUpKind.openMap => task.targetKind != TargetKind.person,
   };
   final actions = outcome.nextActions;
-  if (actions == null) {
+  // Sync audit 1 N2: a newer server's list of kinds this app cannot read (all dropped while reading) counts as
+  // no list, so the structural fallback still offers its chips.
+  if (actions == null || actions.isEmpty) {
     return [
       for (final kind in const [
         FollowUpKind.addCalendar,

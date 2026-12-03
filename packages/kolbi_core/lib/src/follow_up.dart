@@ -61,8 +61,12 @@ String buildShareText(CallTask task, {Duration displayOffset = seoulOffset}) {
 const _maskedPhone = '[전화번호]';
 
 // The same digit shape as `isPhoneToken`, found inside the text so particles and brackets do not hide a number
-// ("010-9876-5432로", "(02-555-1234)"). Share text only; the piece rule stays as it is (design.md §6.4).
-final _phoneInText = RegExp(r'(?<![0-9])0\d{1,2}-\d{3,4}-\d{4}(?![0-9])');
+// ("010-9876-5432로", "(02-555-1234)"). Sync audit 1 N3: the parts may also be split by one space or one dot, the
+// same separator throughout ("010 9876 5432", "02.555.1234"). Numbers without any separator are not caught.
+// Share text only; the piece rule stays as it is (design.md §6.4).
+final _phoneInText = RegExp(
+  r'(?<![0-9])0\d{1,2}([-. ])\d{3,4}\1\d{4}(?![0-9])',
+);
 
 /// The national digits of a number written as `+82…` or `0…`, for comparing two spellings.
 String _nationalDigits(String phone) {

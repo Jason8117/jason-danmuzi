@@ -194,6 +194,8 @@ class ConversationController extends Notifier<ConversationState> {
         createdAt: at,
         draft: draft,
         editGoal: editGoal,
+        // Sync audit 1 M1: [다시 걸기] and [조건 바꿔 다시] keep the task's callee kind.
+        targetKind: draft.targetKind,
       ),
     );
     if (id == null) say('지금은 다른 전화를 거는 중이에요');
