@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config/app_settings.dart';
 import '../../../shell/connections.dart' show busyTimesSourceProvider;
+import '../../../shell/chat_tab.dart' show recordTaskInChat;
 import '../../../shell/navigation.dart';
 import '../../../shell/server_info.dart';
 import '../application/calls_controller.dart';
@@ -85,7 +86,11 @@ class _NewCallScreenState extends ConsumerState<NewCallScreen> {
 
     if (!mounted) return;
     setState(() => _submitting = false);
-    if (ok) openTask(GoRouter.of(context), created.id);
+    if (ok) {
+      // SPEC-CHAT-003 REQ-008: the conversation keeps every task the app made.
+      recordTaskInChat(ref, created);
+      openTask(GoRouter.of(context), created.id);
+    }
   }
 
   String? _required(String? value, String message) =>
@@ -101,11 +106,11 @@ class _NewCallScreenState extends ConsumerState<NewCallScreen> {
         child: Form(
           key: _formKey,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(
+            padding: EdgeInsets.fromLTRB(
               AppSpace.xl,
               AppSpace.sm,
               AppSpace.xl,
-              AppSpace.xxxl,
+              AppSpace.xxxl + MediaQuery.paddingOf(context).bottom,
             ),
             children: [
               Text('자주 하는 부탁', style: theme.textTheme.labelLarge),

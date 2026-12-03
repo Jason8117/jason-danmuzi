@@ -2,7 +2,10 @@ import 'dart:convert';
 
 import 'package:intl/intl.dart';
 
+import 'chat/chat_retention.dart' show maskCardNumbersForDisplay;
+import 'format/formatters.dart' show formatPhone;
 import 'models/call_models.dart';
+import 'models/intake_models.dart' show TargetKind;
 
 /// Asia/Seoul: a fixed +09:00 with no daylight saving time (SPEC-FOLLOWUP-001 REQ-009).
 const seoulOffset = Duration(hours: 9);
@@ -14,15 +17,19 @@ const _unverifiedLine = '※ 자동 요약이라 목표를 이뤘는지 확인�
 const _draftNote = 'AI 비서가 통화에서 확인한 내용으로 만든 초안이에요. 저장하기 전에 확인해 주세요.';
 
 // @MX:NOTE: [AUTO] OD-4: the share text leaves the device, so it holds only the result label, the callee's name,
-// the time, the summary and the two lists — never the number, transcript, approval comments or the requester's name.
+// the time, the summary and the two lists — never the transcript, approval comments or the requester's name.
+// SPEC-CHAT-003 OD-11 (B): a business callee's own number is the one phone number that may leave; every other
+// phone number and every card number in the text is masked (a privacy gate, not a meaning rule, REQ-023).
 /// REQ-009. The time is shown at [displayOffset] whatever the device's time zone is, so the result is deterministic.
 /// Requires `task.outcome`; callers offer sharing only when there is one.
 String buildShareText(CallTask task, {Duration displayOffset = seoulOffset}) {
   final outcome = task.outcome!;
   // Shifting a UTC instant and formatting its fields shows the wall-clock time at that offset.
   final shown = (task.endedAt ?? task.updatedAt).toUtc().add(displayOffset);
+  final business = task.targetKind == TargetKind.business;
   final lines = [
     '[${outcome.result.label}] ${task.targetName} 통화 결과',
+    if (business) '전화 ${formatPhone(task.phoneNumber)}',
     DateFormat('y년 M월 d일 a h:mm', 'ko').format(shown),
     '',
     outcome.summary,
@@ -38,7 +45,35 @@ String buildShareText(CallTask task, {Duration displayOffset = seoulOffset}) {
       for (final item in outcome.followUps) '• $item',
     ],
   ];
-  return lines.join('\n');
+  final own = business ? _nationalDigits(task.phoneNumber) : null;
+  return maskCardNumbersForDisplay(
+    lines
+        .join('\n')
+        .replaceAllMapped(
+          _phoneInText,
+          (m) => own != null && _nationalDigits(m[0]!) == own
+              ? m[0]!
+              : _maskedPhone,
+        ),
+  );
+}
+
+const _maskedPhone = '[전화번호]';
+
+// The same digit shape as `isPhoneToken`, found inside the text so particles and brackets do not hide a number
+// ("010-9876-5432로", "(02-555-1234)"). Sync audit 1 N3: the parts may also be split by one space or one dot, the
+// same separator throughout ("010 9876 5432", "02.555.1234"). Numbers without any separator are not caught.
+// Share text only; the piece rule stays as it is (design.md §6.4).
+final _phoneInText = RegExp(
+  r'(?<![0-9])0\d{1,2}([-. ])\d{3,4}\1\d{4}(?![0-9])',
+);
+
+/// The national digits of a number written as `+82…` or `0…`, for comparing two spellings.
+String _nationalDigits(String phone) {
+  final digits = phone.replaceAll(RegExp(r'[^0-9]'), '');
+  return phone.trimLeft().startsWith('+82')
+      ? '0${digits.substring(2)}'
+      : digits;
 }
 
 /// REQ-010 (OD-2): only an LLM-checked success or partial result with a confirmed appointment.

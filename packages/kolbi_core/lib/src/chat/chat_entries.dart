@@ -27,7 +27,7 @@ sealed class ChatEntry {
 sealed class StoredChatEntry extends ChatEntry {
   StoredChatEntry({required super.id, required super.createdAt});
 
-  /// `userSaid`, `assistantSaid`, `summary`, `taskStatus` or `userAttachment`.
+  /// `userSaid`, `assistantSaid`, `summary`, `taskStatus`, `userAttachment` or `routine`.
   String get kind;
 
   Map<String, Object?> get payload;
@@ -84,6 +84,17 @@ sealed class StoredChatEntry extends ChatEntry {
           createdAt: at,
           taskId: taskId,
           targetName: name,
+        );
+      case 'routine':
+        // SPEC-CHAT-003 REQ-022: the routine card keeps only its id and title; the rest is read live.
+        final routineId = p['routineId'];
+        final title = p['title'];
+        if (routineId is! String || title is! String) return null;
+        return ChatRoutine(
+          id: id,
+          createdAt: at,
+          routineId: routineId,
+          title: title,
         );
       case 'userAttachment':
         // SPEC-CHAT-005 design.md §11.3: one bad item drops the whole entry (audit S11).
@@ -200,6 +211,9 @@ enum SummaryKind {
   approvalRejected,
   approvalExpired,
   hungUp,
+
+  /// SPEC-CHAT-003 REQ-014: a calendar event was added from a chip; no calendar name and no title.
+  calendarAdded,
 }
 
 /// A fixed-template line. Only [SummaryKind.started] carries a name, so a place that was merely shown or
@@ -237,6 +251,7 @@ final class Summary extends StoredChatEntry {
     SummaryKind.approvalRejected => '승인 요청에 답했어요(거절)',
     SummaryKind.approvalExpired => '승인 요청에 답하지 않아 거절됐어요',
     SummaryKind.hungUp => '통화를 끊었어요',
+    SummaryKind.calendarAdded => '캘린더에 일정을 넣었어요',
   };
 
   @override
@@ -271,6 +286,26 @@ final class ChatTaskStatus extends StoredChatEntry {
     'taskId': taskId,
     'targetName': targetName,
   };
+}
+
+/// SPEC-CHAT-003 REQ-022: a reminder routine saved from the conversation. Only its id and title are stored; the
+/// schedule, the next alarm and the on/off state are read from the routine list.
+final class ChatRoutine extends StoredChatEntry {
+  ChatRoutine({
+    required super.id,
+    required super.createdAt,
+    required this.routineId,
+    required this.title,
+  });
+
+  final String routineId;
+  final String title;
+
+  @override
+  String get kind => 'routine';
+
+  @override
+  Map<String, Object?> get payload => {'routineId': routineId, 'title': title};
 }
 
 /// "부탁을 살펴보고 있어요" while intake answers; screen only.
@@ -313,9 +348,13 @@ final class ConfirmPrompt extends PendingEntry {
     this.scheduleMode = false,
     this.callAt,
     this.targetKind,
+    this.editGoal = false,
   });
 
   final PlanDraft draft;
+
+  /// SPEC-CHAT-003 REQ-015: [조건 바꿔 다시] opens the card with "부탁할 일" already being edited.
+  final bool editGoal;
 
   /// SPEC-SRV-001 REQ-011: a person without a number; the empty number field takes the focus.
   final bool focusNumber;

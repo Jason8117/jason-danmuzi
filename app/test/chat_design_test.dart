@@ -3,6 +3,10 @@
 // and the layout checks at three screen sizes (AC-021, AC-022). Only fakes.
 import 'dart:async';
 
+import 'package:callmate/features/connections/calendar/calendar_port.dart'
+    show DeviceCalendarPort;
+import 'package:callmate/shell/tab_scaffold.dart'
+    show tabPillGap, tabPillHeight;
 import 'package:callmate/app.dart';
 import 'package:callmate/core/chat/attachment_files.dart';
 import 'package:callmate/core/chat/conversation_store.dart';
@@ -35,7 +39,8 @@ const field = Key('home-intake-field');
 const send = Key('home-intake-send');
 const callButton = Key('chat-call');
 const plus = Key('chat-plus');
-const close = Key('assistant-close');
+// SPEC-CHAT-003: the bar's leading place holds the practice pill (no close button).
+const close = Key('chat-topbar-leading');
 const close_ = close;
 const menu = Key('chat-menu');
 const orbKey = Key('assistant-orb');
@@ -113,6 +118,8 @@ Future<DesignApp> pumpDesign(
   MemoryConversationStore? store,
   List<Override> overrides = const [],
   bool open = true,
+  // SPEC-CHAT-003: the follow-up chip tests bring their own device calendar.
+  DeviceCalendarPort? device,
 }) async {
   await tester.pumpWidget(const SizedBox());
   tester.view.physicalSize = size;
@@ -146,7 +153,7 @@ Future<DesignApp> pumpDesign(
         clockProvider.overrideWithValue(clock ?? () => shellNow),
         speechRecognizerProvider.overrideWithValue(FakeSpeechRecognizer()),
         conversationStoreProvider.overrideWithValue(memory),
-        ...connectionFakes(),
+        ...connectionFakes(device: device),
         ...overrides,
       ],
       child: const CallMateApp(),
@@ -312,7 +319,8 @@ void main() {
 
     testWidgets('the first screen keeps its app bar', (tester) async {
       await pumpDesign(tester);
-      expect(find.text('AI 비서'), findsOneWidget);
+      // SPEC-CHAT-003: the chat tab's title is "콜비" (no close button).
+      expect(find.text('콜비'), findsOneWidget);
       expect(find.byType(KolbiChatTopBar), findsNothing);
     });
 
@@ -359,7 +367,7 @@ void main() {
         await tester.longPressAt(middle);
         await settle(tester);
         expect(find.byKey(const Key('chat-entry-delete')), findsNothing);
-        await tester.tap(find.byKey(close));
+        await tester.tap(find.byKey(tabTasks).hitTestable());
         await settle(tester);
         expect(find.byType(KolbiChatTopBar), findsNothing);
       },
@@ -1096,16 +1104,22 @@ void main() {
             expect(tester.takeException(), isNull);
             await guidelines(tester, '$size x$scale contrast=$contrast');
           }
+          // SPEC-CHAT-003 REQ-001 (c): the input ends where the floating tab pill's space begins, and the 85%
+          // share is measured against the height above it.
+          final room = size.height - tabPillHeight - tabPillGap;
           final input = tester.getRect(find.byKey(const Key('chat-input')));
-          expect(input.bottom, closeTo(size.height, 1));
+          expect(input.bottom, closeTo(room, 1));
+          expect(
+            input.bottom,
+            lessThanOrEqualTo(
+              tester.getRect(find.byKey(const Key('tab-pill'))).top,
+            ),
+          );
           final slot = tester.getRect(
             find.byKey(const Key('chat-pending-slot')),
           );
           expect((input.top - slot.bottom).abs(), lessThan(1));
-          expect(
-            input.bottom - slot.top,
-            lessThanOrEqualTo(size.height * 0.85 + 0.5),
-          );
+          expect(input.bottom - slot.top, lessThanOrEqualTo(room * 0.85 + 0.5));
           expect(tester.getRect(find.byType(KolbiChatTopBar)).top, 0);
           handle.dispose();
         },
@@ -1126,6 +1140,9 @@ void main() {
         expect(tester.takeException(), isNull);
         await guidelines(tester, 'plus $size');
         await tester.tap(find.byKey(const Key('chat-attach-connections')));
+        await settle(tester);
+        // The sheet scrolls; on the root navigator it may open with the row below the fold (SPEC-CHAT-003 (g)).
+        await tester.ensureVisible(find.byKey(const Key('connections-soon')));
         await settle(tester);
         await tester.tap(find.byKey(const Key('connections-soon')));
         await settle(tester);

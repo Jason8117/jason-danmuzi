@@ -91,11 +91,11 @@ class _TaskGroupsView extends ConsumerWidget {
       onRefresh: () => refreshTasks(ref),
       child: ListView(
         controller: TabScrollScope.rootControllerOf(context, AppTab.tasks),
-        padding: const EdgeInsets.fromLTRB(
+        padding: EdgeInsets.fromLTRB(
           AppSpace.lg,
           AppSpace.xs,
           AppSpace.lg,
-          AppSpace.xxl,
+          AppSpace.xxl + MediaQuery.paddingOf(context).bottom,
         ),
         children: [
           Row(

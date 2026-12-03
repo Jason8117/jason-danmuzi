@@ -1,4 +1,5 @@
 import 'package:callmate/app.dart';
+import 'package:callmate/shell/navigation.dart';
 import 'package:callmate/core/config/app_settings.dart';
 import 'package:callmate/core/network/api_client.dart';
 import 'package:callmate/core/router/app_router.dart';
@@ -39,7 +40,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     // SPEC-ASSIST-001 REQ-010: requests start in the AI assistant's text mode, not on today.
-    ProviderScope.containerOf(tester.element(find.byType(CallMateApp))).read(routerProvider).push('/assistant?mode=text');
+    openAssistant(ProviderScope.containerOf(tester.element(find.byType(CallMateApp))).read(routerProvider), text: true);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));

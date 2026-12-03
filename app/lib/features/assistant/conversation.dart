@@ -187,9 +187,16 @@ class ConversationController extends Notifier<ConversationState> {
   /// SPEC-CHAT-005 REQ-003, REQ-015, REQ-019: the call button, [다시 걸기] and a number chip open a confirm card
   /// for [draft]. Nothing is said for the user (a button was pressed, not a sentence); while another card is
   /// sending, only a line says so.
-  void openConfirm(PlanDraft draft) {
+  void openConfirm(PlanDraft draft, {bool editGoal = false}) {
     final id = show(
-      (id, at) => ConfirmPrompt(id: id, createdAt: at, draft: draft),
+      (id, at) => ConfirmPrompt(
+        id: id,
+        createdAt: at,
+        draft: draft,
+        editGoal: editGoal,
+        // Sync audit 1 M1: [다시 걸기] and [조건 바꿔 다시] keep the task's callee kind.
+        targetKind: draft.targetKind,
+      ),
     );
     if (id == null) say('지금은 다른 전화를 거는 중이에요');
   }
@@ -259,6 +266,42 @@ class ConversationController extends Notifier<ConversationState> {
     if (state.pending?.id != promptId || state.sending) return false;
     _emit(sending: true);
     return true;
+  }
+
+  /// SPEC-CHAT-003 REQ-022: a routine saved from the conversation leaves its card (id and title only).
+  void addRoutine({required String routineId, required String title}) {
+    _add(
+      ChatRoutine(
+        id: _newId(),
+        createdAt: _now,
+        routineId: routineId,
+        title: title,
+      ),
+    );
+    _emit();
+  }
+
+  /// SPEC-CHAT-003 REQ-008 (OD-8 (A)): a task made outside the conversation (the manual form, the plan card, the
+  /// detail's [다시 걸기]) gets the same status line and summary as one made here — once; a task that already has a
+  /// line adds nothing.
+  void recordTask({
+    required String taskId,
+    required String targetName,
+    DateTime? scheduledAt,
+    bool person = false,
+  }) {
+    if (state.entries.any((e) => e is ChatTaskStatus && e.taskId == taskId)) {
+      return;
+    }
+    finishStart(
+      '',
+      ChatStarted(
+        taskId: taskId,
+        targetName: targetName,
+        scheduledAt: scheduledAt,
+        person: person,
+      ),
+    );
   }
 
   // @MX:WARN: [AUTO] Applies a create result without the card widget; the pending entry may be gone.

@@ -66,12 +66,14 @@ ChatSide _sideOf(StoredChatEntry entry) => switch (entry) {
   AssistantSaid() => ChatSide.left,
   Summary(template: SummaryKind.started) => ChatSide.left,
   Summary() => ChatSide.center,
-  ChatTaskStatus() => ChatSide.left,
+  ChatTaskStatus() || ChatRoutine() => ChatSide.left,
 };
 
-/// Bubbles group; task cards and centre summaries never do.
+/// Bubbles group; task cards, routine cards and centre summaries never do.
 bool _isBubble(StoredChatEntry entry) =>
-    entry is! ChatTaskStatus && _sideOf(entry) != ChatSide.center;
+    entry is! ChatTaskStatus &&
+    entry is! ChatRoutine &&
+    _sideOf(entry) != ChatSide.center;
 
 const _groupGap = Duration(seconds: 60);
 const _dividerGap = Duration(minutes: 60);

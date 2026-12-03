@@ -1,12 +1,23 @@
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:go_router/go_router.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 
+import 'route_cover.dart';
 import 'routes.dart';
 
 // SPEC-SHELL-001 design.md D1.2: the only place moves between tabs are written. Features call these
 // functions and named routes; they never call `go`, `goNamed` or `goBranch` themselves (AC-018).
 
 final _shells = Expando<StatefulNavigationShell>('tab shell');
+final _covers = Expando<RootCoverObserver>('root cover');
+
+/// The root navigator's cover observer of [router] (attached by the router provider).
+RootCoverObserver rootCoverOf(GoRouter router) =>
+    _covers[router] ??= RootCoverObserver();
+
+/// Called once by the router provider with the observer it gave the root navigator.
+void attachRootCover(GoRouter router, RootCoverObserver observer) =>
+    _covers[router] = observer;
 
 /// Called by the tab scaffold on every build, so [openTab] switches branches the way a tab tap does.
 void registerTabShell(GoRouter router, StatefulNavigationShell shell) =>
@@ -45,72 +56,86 @@ void openTab(GoRouter router, AppTab tab) {
   }
 }
 
-/// Opens the assistant over the current tab; closing it returns to the same tab and screen. [text] opens it
-/// in text mode, [fill] puts a request start in its input (SPEC-ASSIST-001 REQ-008, REQ-010).
-void openAssistant(GoRouter router, {bool text = false, String? fill}) =>
-    router.pushNamed(
-      RouteNames.assistant,
-      queryParameters: text || fill != null ? const {'mode': 'text'} : const {},
-      extra: fill,
-    );
+/// SPEC-CHAT-003 REQ-002: what a caller asked the chat tab for (input mode and a request start for the input).
+class ChatRequest {
+  const ChatRequest({this.text = false, this.fill});
 
-/// SPEC-CHAT-002 REQ-010: the assistant for an approval — as it is when it is on top, back to it from its own
-/// child routes, otherwise every pushed screen closes and it opens in text mode.
+  /// Text mode; false asks the empty conversation to listen (the old "open the assistant" button).
+  final bool text;
+
+  /// A request start for the input ("{이름}에 "); never sent.
+  final String? fill;
+}
+
+final _chatRequests = Expando<ValueNotifier<ChatRequest?>>('chat requests');
+
+/// The chat tab reads and clears the latest [ChatRequest] (design.md §2: a request survives a redirect that
+/// loses `extra`, so the old `/assistant` address works the same way).
+ValueNotifier<ChatRequest?> chatRequestsOf(GoRouter router) =>
+    _chatRequests[router] ??= ValueNotifier<ChatRequest?>(null);
+
+/// The shell's selected branch is the chat tab (index 0); before the shell registers, the location decides.
+bool _chatBranchSelected(GoRouter router) {
+  final shell = _shells[router];
+  return shell == null
+      ? router.state.uri.path == AppTab.chat.path
+      : shell.currentIndex == AppTab.chat.index;
+}
+
+// @MX:ANCHOR: [AUTO] "The chat tab is what the user sees": the approval alert, the new-result dot and the chat
+// screen's own settle timer all ask this one question.
+// @MX:REASON: A path prefix or router.canPop() misjudges sheets and stacked screens (audit 1 M1, audit 2 S1);
+// sheets and dialogs never count, so a menu sheet over the chat keeps it "on top".
+// @MX:SPEC: SPEC-CHAT-003 REQ-002
+/// The chat branch is selected and its first screen `/` is the current location.
+bool isChatOnTop(GoRouter router) =>
+    _chatBranchSelected(router) && router.state.uri.path == AppTab.chat.path;
+
+/// SPEC-CHAT-003 REQ-002 (OD-12 (A)): selects the chat tab with its own branch back on its first screen; other
+/// tabs keep their screens. [text] and [fill] reach the chat input through [chatRequestsOf]. No `pop` loop:
+/// `goBranch` moves on the next frame, so a pop here would close the wrong branch (design.md §2).
+void openAssistant(GoRouter router, {bool text = false, String? fill}) {
+  final shell = _shells[router];
+  if (shell != null) {
+    shell.goBranch(AppTab.chat.index, initialLocation: true);
+  } else {
+    router.go(AppTab.chat.path);
+  }
+  chatRequestsOf(router).value = ChatRequest(
+    text: text || fill != null,
+    fill: fill,
+  );
+}
+
+/// SPEC-CHAT-002 REQ-010 with SPEC-CHAT-003 REQ-002: as it is when the chat tab is on top, otherwise the chat
+/// branch returns to its first screen (a plan card over it closes) in text mode.
 void openAssistantForApproval(GoRouter router) {
-  final assistant = assistantLocation(router);
-  if (router.state.uri.path == assistant) return;
-  if (router.state.uri.path.startsWith('$assistant/')) {
-    for (
-      var i = 0;
-      i < 32 && router.canPop() && router.state.uri.path != assistant;
-      i++
-    ) {
-      router.pop();
-    }
-    return;
-  }
-  // Bounded like openTask: a pop that does not take effect must never spin forever.
-  for (var i = 0; i < 32 && router.canPop(); i++) {
-    router.pop();
-  }
+  if (isChatOnTop(router)) return;
   openAssistant(router, text: true);
 }
 
-/// Closes the assistant. Opened as the first route (a web deep link) there is nothing underneath, so it goes
-/// to today instead of popping (SHELL-001 sync-audit F1).
-void closeAssistant(GoRouter router) {
-  if (router.canPop()) {
-    router.pop();
-  } else {
-    router.goNamed(RouteNames.today);
-  }
-}
+// Everything the conversation opens is a route of the chat branch, so back returns to the conversation.
 
-// The assistant sits outside the tab shell, and a tab screen pushed over it asserts in go_router 18
-// (research R1-G). Everything the assistant opens is therefore one of its child routes (R1-G3).
-
-/// The plan card over the assistant; back returns to the assistant with its input.
+/// The plan card over the conversation; back returns to the conversation with its input.
 void openAssistantPlan(GoRouter router, PlanDraft draft) =>
-    router.pushNamed(RouteNames.assistantPlan, extra: draft);
+    router.pushNamed(RouteNames.plan, extra: draft);
 
-/// Place selection over the assistant (SPEC-PLACE-001 REQ-009); back returns to the assistant with its input.
+/// Place selection over the conversation (SPEC-PLACE-001 REQ-009); back returns to the conversation.
 void openAssistantPlaces(GoRouter router, PlaceSearchStart start) =>
-    router.pushNamed(RouteNames.assistantPlaces, extra: start);
+    router.pushNamed(RouteNames.places, extra: start);
 
-/// Settings over the assistant (the request needs the requester's name).
+/// Settings over the conversation (the request needs the requester's name).
 void openAssistantSettings(GoRouter router) =>
-    router.pushNamed(RouteNames.assistantSettings);
+    router.pushNamed(RouteNames.chatSettings);
 
-/// The manual form over the assistant.
+/// The manual form over the conversation.
 void openAssistantManual(GoRouter router) =>
-    router.pushNamed(RouteNames.assistantNew);
+    router.pushNamed(RouteNames.newCall);
 
-/// Settings from a screen that may sit over the assistant (the plan card): the assistant's child route there,
-/// the tab route elsewhere.
+/// Settings from a screen that may sit over the conversation (the plan card): the chat branch's settings while
+/// the chat tab is selected, the "내 정보" route elsewhere.
 void openSettings(GoRouter router) => router.pushNamed(
-  router.state.uri.path.startsWith(router.namedLocation(RouteNames.assistant))
-      ? RouteNames.assistantSettings
-      : RouteNames.settings,
+  _chatBranchSelected(router) ? RouteNames.chatSettings : RouteNames.settings,
 );
 
 /// The live call screen over the task screen (SPEC-ASSIST-001 REQ-012).
@@ -126,10 +151,6 @@ void closeLiveCall(GoRouter router, String taskId) {
     openTask(router, taskId);
   }
 }
-
-/// The assistant's own location (SPEC-CHAT-002: "the assistant is on top" when the path equals it).
-String assistantLocation(GoRouter router) =>
-    router.namedLocation(RouteNames.assistant);
 
 /// The live call location of [taskId] (the approval alert stays quiet there too).
 String liveCallLocation(GoRouter router, String taskId) =>

@@ -130,6 +130,9 @@ class AssistantController extends ValueNotifier<AssistantState> {
   /// Opening the screen: text mode when asked for, else the permission flow and (OD-3) listening at once.
   Future<void> start({required bool textMode}) async {
     if (textMode) return _set(const AssistantState(AssistantPhase.text));
+    // SPEC-CHAT-003: the chat tab may already be waiting in text mode when a voice request comes; a stop during
+    // the permission check then waits for a tap, as on a fresh screen.
+    if (value.isText) _set(const AssistantState(AssistantPhase.idle));
     await _begin(auto: true);
   }
 

@@ -1,6 +1,7 @@
 /// Route names; features navigate by these names, never by path literals (SPEC-SHELL-001 REQ-004).
 abstract final class RouteNames {
-  static const today = 'today';
+  /// SPEC-CHAT-003 REQ-001: the chat tab's first screen (the former today screen's place).
+  static const chat = 'chat';
   static const newCall = 'new-call';
   static const plan = 'plan';
   static const inbox = 'inbox';
@@ -14,26 +15,23 @@ abstract final class RouteNames {
 
   /// SPEC-INTG-001 REQ-002: the connections screen under "내 정보".
   static const connections = 'connections';
+
+  /// SPEC-CHAT-003 design.md §2: the old `/assistant` address, now only a redirect to the chat tab.
   static const assistant = 'assistant';
 
-  // SPEC-ASSIST-001 REQ-009: screens opened from the assistant are its child routes (research R1-G3).
-  static const assistantPlan = 'assistant-plan';
-  static const assistantSettings = 'assistant-settings';
-  static const assistantNew = 'assistant-new';
+  /// SPEC-PLACE-001 REQ-009: place selection (SCR-H02) over the conversation, on the chat branch.
+  static const places = 'places';
 
-  /// SPEC-PLACE-001 REQ-009: place selection (SCR-H02) over the assistant.
-  static const assistantPlaces = 'assistant-places';
-
-  /// The old SCR-A02 address; SPEC-CHAT-001 REQ-023 only sends it back to `/assistant`.
-  static const assistantDial = 'assistant-dial';
+  /// SPEC-CHAT-003 design.md §2: settings over the conversation (`/settings` belongs to "내 정보").
+  static const chatSettings = 'chat-settings';
 
   /// SPEC-ASSIST-001 REQ-011: the live call screen, outside the tab shell.
   static const liveCall = 'live-call';
 }
 
-/// The four tabs, in branch order; the centre assistant button is not a tab (design.md D1.1).
+/// The four tabs, in branch order (SPEC-CHAT-003 REQ-001: the conversation is the first tab).
 enum AppTab {
-  today('/'),
+  chat('/'),
   tasks('/inbox'),
   history('/history'),
   me('/me');

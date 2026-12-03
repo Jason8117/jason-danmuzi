@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { entitySpans, locateMentions, phoneSpans } from "../domain/entities.js";
+import { sanitizeNextActions } from "../domain/nextActions.js";
 import { SEOUL_TIMEZONE, seoulIso } from "../domain/seoulTime.js";
 import type {
   Appointment,
@@ -51,6 +52,8 @@ const OutcomeSchema = z.object({
   appointment: z.unknown().optional(),
   // Unknown on purpose: bad mentions only cost the spans, never the summary (SPEC-SRV-001 REQ-018).
   summaryMentions: z.unknown().optional(),
+  // Unknown on purpose: a bad next action costs only that item (SPEC-CHAT-003 REQ-019).
+  nextActions: z.unknown().optional(),
 });
 
 /** Time zone the summary prompt resolves relative dates in (SPEC-FOLLOWUP-001 REQ-003). */
@@ -217,11 +220,22 @@ export class AiBrain implements CallBrain {
     });
     const answer = await this.router.run("summarize", { system: SUMMARY_SYSTEM_PROMPT, user }, OutcomeSchema, { taskId: task.id });
     if (!answer.ok) return this.fallback.summarize(task);
-    const { appointment: raw, summaryMentions, ...rest } = answer.value;
+    const { appointment: raw, summaryMentions, nextActions: rawActions, ...rest } = answer.value;
     const appointment = rest.result === "failed" ? undefined : confirmedAppointment(raw, referenceTime, task.targetName);
     // Same call, no extra request: the model repeats the words, the server places them (design.md §6.2).
     const entities = entitySpans(rest.summary, summaryMentions);
-    return { ...rest, source: "llm", ...(appointment && { appointment }), ...(entities.length > 0 && { entities }) };
+    const nextActions = sanitizeNextActions(rawActions, {
+      result: rest.result,
+      hasAppointment: appointment !== undefined,
+      followUpCount: rest.followUps.length,
+    });
+    return {
+      ...rest,
+      source: "llm",
+      ...(appointment && { appointment }),
+      ...(entities.length > 0 && { entities }),
+      ...(nextActions && { nextActions }),
+    };
   }
 
   /** SPEC-SRV-001 REQ-019 (OD-3 (B)): one call per finished call; phone numbers by rule. Undefined on failure. */

@@ -1,4 +1,6 @@
 import 'package:callmate/app.dart';
+import 'package:callmate/core/router/app_router.dart';
+import 'package:callmate/shell/navigation.dart';
 import 'package:callmate/core/config/app_settings.dart';
 import 'package:callmate/features/calls/data/calls_repository.dart';
 import 'package:callmate/features/calls/domain/call_models.dart';
@@ -36,21 +38,24 @@ void main() {
 
   testWidgets('shows the empty state with quick-start templates', (tester) async {
     await pumpApp(tester, []);
-    // SPEC-ASSIST-001 REQ-010: the briefing's empty wording replaces the first-use empty state.
-    expect(find.text('오늘은 맡긴 일이 없어요.'), findsOneWidget);
-    expect(find.text('가운데 버튼으로 부탁해 보세요.'), findsOneWidget);
-    expect(find.textContaining('시뮬레이션 모드'), findsOneWidget);
+    // SPEC-CHAT-003 REQ-003, REQ-004 (OD-2 (A)): the app opens on the empty conversation's first look, and the
+    // practice server is a pill in its top bar (the today screen's briefing and banner are gone).
+    expect(find.byKey(const Key('chat-welcome')), findsOneWidget);
+    expect(find.byKey(const Key('chat-practice-pill')), findsOneWidget);
+    expect(find.text('오늘은 맡긴 일이 없어요.'), findsNothing);
   });
 
   testWidgets('user approves a mid-call request from the live call screen', (tester) async {
     final repo = await pumpApp(tester, [CallTask.fromJson(taskJson(approvals: [approvalJson()]))]);
-
-    expect(find.text('라 파스타'), findsOneWidget);
-    expect(find.text('승인 대기'), findsOneWidget);
-
-    await tester.tap(find.text('라 파스타'));
+    // SPEC-CHAT-003: the today screen's row is gone and a tasks-tab approval row opens the conversation
+    // (SPEC-CHAT-002 REQ-010), so the task screen is opened the way a task row elsewhere opens it.
+    openTask(
+      ProviderScope.containerOf(tester.element(find.byType(CallMateApp))).read(routerProvider),
+      'task-1',
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('승인 대기'), findsWidgets);
 
     expect(find.text('상대방이 기다리고 있어요'), findsOneWidget);
     expect(find.text('예약금 1만 원 결제가 필요합니다. 진행할까요?'), findsOneWidget);

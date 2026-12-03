@@ -883,7 +883,7 @@ void main() {
           prefs: deviceWith([said('d0', shellNow, '오늘 말')]),
         );
         expect(find.text('오늘 말'), findsOneWidget);
-        await tester.tap(find.byKey(const Key('assistant-close')));
+        await tester.tap(find.byKey(tabTasks).hitTestable());
         await settle(tester);
         app.clock.now = shellNow.add(const Duration(days: 31));
         await reopen(tester);

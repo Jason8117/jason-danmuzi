@@ -536,4 +536,68 @@ void main() {
     expect(manifest, contains('android.permission.READ_CALENDAR'));
     expect(manifest, contains('android.permission.WRITE_CALENDAR'));
   });
+
+  // SPEC-CHAT-003 AC-001 (g): the floating tab pill sits over the branch navigators, so every bottom sheet opens on
+  // the root navigator (its scrim covers the pill); dialogs keep their root default; no non-modal sheets.
+  test(
+    'every bottom sheet opens on the root navigator (SPEC-CHAT-003 AC-001 (g))',
+    () {
+      final call = RegExp(
+        r'\b(showModalBottomSheet|showDialog|showDatePicker|showTimePicker|showBottomSheet)\s*(?:<[^>]*>)?\(',
+      );
+      var sheets = 0;
+      for (final file in dartFiles('lib')) {
+        final text = File(file).readAsStringSync();
+        for (final match in call.allMatches(text)) {
+          // The argument list up to its closing parenthesis.
+          var depth = 1;
+          var i = match.end;
+          while (depth > 0 && i < text.length) {
+            final c = text[i++];
+            if (c == '(') depth++;
+            if (c == ')') depth--;
+          }
+          final args = text.substring(match.end, i);
+          final name = match.group(1)!;
+          final where = '$file: $name';
+          expect(name, isNot('showBottomSheet'), reason: where);
+          if (name == 'showModalBottomSheet') {
+            sheets++;
+            expect(args, contains('useRootNavigator: true'), reason: where);
+          } else {
+            expect(
+              args,
+              isNot(contains('useRootNavigator: false')),
+              reason: where,
+            );
+          }
+        }
+      }
+      expect(sheets, greaterThanOrEqualTo(17));
+    },
+  );
+
+  // SPEC-CHAT-003 AC-023 (REQ-023): the chips and the result block read no words. Meaning comes from the server's
+  // nextActions and appointment; follow_up.dart's outgoing-text masks are a privacy gate and not checked here.
+  test('the chip chooser and the result block hold no text rules (SPEC-CHAT-003 AC-023)', () {
+    for (final path in [
+      '../packages/kolbi_core/lib/src/chat/follow_up_chips.dart',
+      'lib/features/calls/presentation/chat/task_result_block.dart',
+    ]) {
+      final code = File(path)
+          .readAsLinesSync()
+          .where((line) => !line.trimLeft().startsWith('//'))
+          .join('\n');
+      expect(code, isNot(contains('RegExp(')), reason: path);
+      // The one `.contains(` allowed is the index set of the chips the server paired with to-dos.
+      final receivers = RegExp(r'(\w+)\.contains\(')
+          .allMatches(code)
+          .map((m) => m[1])
+          .toSet();
+      expect(receivers.difference({'paired'}), isEmpty, reason: path);
+      for (final word in ['startsWith(', 'endsWith(', 'indexOf(', 'split(']) {
+        expect(code, isNot(contains(word)), reason: '$path $word');
+      }
+    }
+  });
 }

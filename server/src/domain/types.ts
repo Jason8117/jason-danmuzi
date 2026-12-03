@@ -102,6 +102,22 @@ export interface CallOutcome {
   appointment?: Appointment;
   /** Spans in `summary` (SPEC-SRV-001 REQ-018); only when there is at least one. */
   entities?: EntitySpan[];
+  /** SPEC-CHAT-003 REQ-019: 1-3 next steps the summary model picked; LLM outcomes only, absent when none. */
+  nextActions?: NextAction[];
+}
+
+export type NextActionKind = "add_calendar" | "call_again" | "call_again_changed" | "set_reminder" | "share_result" | "open_map";
+
+/** A follow-up the app can offer as a chip. `label`/`reminder.title` are phone-masked; `followUp` indexes `followUps`. */
+export interface NextAction {
+  kind: NextActionKind;
+  label: string;
+  followUp?: number;
+  reminder?: {
+    title: string;
+    /** Always set: a reminder routine repeats (owner web review 2026-12-03). */
+    schedule?: { freq: "daily" | "weekly" | "monthly"; time: string; tz: string; weekdays?: number[]; dayOfMonth?: number };
+  };
 }
 
 /** `startsAt`/`endsAt` are ISO 8601 date-times with an explicit offset (`Z` or `±hh:mm`). */

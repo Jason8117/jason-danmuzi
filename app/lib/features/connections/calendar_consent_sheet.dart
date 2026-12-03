@@ -9,6 +9,7 @@ Future<bool> showCalendarConsentSheet(
   ConnectionInfo info,
 ) async {
   final allowed = await showModalBottomSheet<bool>(
+    useRootNavigator: true,
     context: context,
     showDragHandle: true,
     isScrollControlled: true,

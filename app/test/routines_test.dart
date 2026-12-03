@@ -408,59 +408,71 @@ void main() {
   });
 
   // AC-017 / REQ-017
-  testWidgets('the assistant opens the routine sheet for reminder requests', (
-    tester,
-  ) async {
-    const field = Key('home-intake-field');
-    const send = Key('home-intake-send');
-    for (final profile in [false, true]) {
-      final harness = await pumpRoutines(
-        tester,
-        prefs: {
-          'trustNoticeAcknowledged': true,
-          if (profile) 'requesterName': '김민수',
-        },
+  testWidgets(
+    'the assistant opens the reminder form card for reminder requests',
+    (tester) async {
+      const field = Key('home-intake-field');
+      const send = Key('home-intake-send');
+      for (final profile in [false, true]) {
+        final harness = await pumpRoutines(
+          tester,
+          prefs: {
+            'trustNoticeAcknowledged': true,
+            if (profile) 'requesterName': '김민수',
+          },
+        );
+        await openChat(tester, text: true);
+        await tester.enterText(find.byKey(field), '○○앱 출석체크 매일 밤 9시에 알려 줘');
+        await tester.pump();
+        await tapAndSettle(tester, find.byKey(send));
+        // SPEC-CHAT-003 REQ-021 (OD-6 (A)): the same fields as a card in the conversation's slot.
+        expect(find.byKey(sheet), findsNothing, reason: 'profile $profile');
+        expect(
+          find.byKey(const Key('chat-routine-form')),
+          findsOneWidget,
+          reason: 'profile $profile',
+        );
+        expect(currentPath(tester), '/');
+        expect(
+          tester.widget<TextField>(find.byKey(titleField)).controller!.text,
+          '○○앱 출석체크',
+        );
+        expect(chipSelected(tester, 'daily'), isTrue);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('routine-time')),
+            matching: find.text('오후 9:00'),
+          ),
+          findsOneWidget,
+        );
+        expect(harness.calls.intakeCalls, isEmpty);
+
+        // [취소] closes the card with the cancel line; nothing is made.
+        await tester.ensureVisible(
+          find.byKey(const Key('chat-routine-cancel')),
+        );
+        await tapAndSettle(
+          tester,
+          find.byKey(const Key('chat-routine-cancel')),
+        );
+        expect(find.byKey(const Key('chat-routine-form')), findsNothing);
+        expect(harness.routines.count('create'), 0);
+      }
+
+      // A call request keeps today's flow: with a profile it goes to intake.
+      final harness = await pumpRoutines(tester);
+      await openChat(tester, text: true);
+      await tester.enterText(
+        find.byKey(field),
+        '매달 25일에 관리사무소에 전화해서 관리비 물어봐 줘',
       );
-      await pushLocation(tester, '/assistant?mode=text');
-      await tester.enterText(find.byKey(field), '○○앱 출석체크 매일 밤 9시에 알려 줘');
       await tester.pump();
       await tapAndSettle(tester, find.byKey(send));
-      expect(find.byKey(sheet), findsOneWidget, reason: 'profile $profile');
-      expect(currentPath(tester), '/assistant');
-      expect(
-        tester.widget<TextField>(find.byKey(titleField)).controller!.text,
-        '○○앱 출석체크',
-      );
-      expect(chipSelected(tester, 'daily'), isTrue);
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('routine-time')),
-          matching: find.text('오후 9:00'),
-        ),
-        findsOneWidget,
-      );
-      expect(harness.calls.intakeCalls, isEmpty);
-
-      // Closing the sheet leaves the sentence in the assistant.
-      await tester.tapAt(const Offset(10, 10));
-      await settle(tester);
       expect(find.byKey(sheet), findsNothing);
-      expect(
-        tester.widget<TextField>(find.byKey(field)).controller!.text,
-        '○○앱 출석체크 매일 밤 9시에 알려 줘',
-      );
-    }
-
-    // A call request keeps today's flow: with a profile it goes to intake.
-    final harness = await pumpRoutines(tester);
-    await pushLocation(tester, '/assistant?mode=text');
-    await tester.enterText(find.byKey(field), '매달 25일에 관리사무소에 전화해서 관리비 물어봐 줘');
-    await tester.pump();
-    await tapAndSettle(tester, find.byKey(send));
-    expect(find.byKey(sheet), findsNothing);
-    expect(harness.calls.intakeCalls, hasLength(1));
-    expect(tester.takeException(), isNull);
-  });
+      expect(harness.calls.intakeCalls, hasLength(1));
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   // AC-018 / REQ-018
   testWidgets('routine detail pauses, edits and deletes', (tester) async {
@@ -800,7 +812,7 @@ void main() {
         setup: setup,
       );
       await openTasksTab(tester);
-      await tapAndSettle(tester, find.byKey(tabToday));
+      await tapAndSettle(tester, find.byKey(tabChat));
       unawaited(startReminderTaps(containerOf(tester)));
       await settle(tester);
       return harness;

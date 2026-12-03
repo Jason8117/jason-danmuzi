@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { checkOpenUrl } from "../routines/openUrl.js";
+import { RoutineScheduleBody } from "../routines/schedule.js";
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 
@@ -97,31 +98,6 @@ const RoutineTitle = z
   .string()
   .transform((title) => title.trim())
   .refine((title) => title.length > 0 && [...title].length <= 40, { message: "title must be 1 to 40 characters" });
-
-const RoutineScheduleBody = z
-  .object({
-    freq: z.enum(["daily", "weekly", "monthly"]),
-    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, { message: "time must be HH:mm" }),
-    weekdays: z.array(z.number().int().min(1).max(7)).optional(),
-    dayOfMonth: z.number().int().min(1).max(31).optional(),
-    tz: z.literal("Asia/Seoul").default("Asia/Seoul"),
-  })
-  .superRefine((schedule, ctx) => {
-    if (schedule.freq === "weekly" && (schedule.weekdays ?? []).length === 0) {
-      ctx.addIssue({ code: "custom", path: ["weekdays"], message: "weekly needs at least one weekday" });
-    }
-    if (schedule.freq === "monthly" && schedule.dayOfMonth === undefined) {
-      ctx.addIssue({ code: "custom", path: ["dayOfMonth"], message: "monthly needs dayOfMonth" });
-    }
-  })
-  .transform(({ freq, time, weekdays, dayOfMonth, tz }) => ({
-    freq,
-    time,
-    tz,
-    // Fields of another frequency are dropped; weekdays are stored sorted and unique.
-    ...(freq === "weekly" ? { weekdays: [...new Set(weekdays)].sort((a, b) => a - b) } : {}),
-    ...(freq === "monthly" ? { dayOfMonth } : {}),
-  }));
 
 /** Blank means no address; anything else must pass design.md D7 (checked without echoing the value). */
 const RoutineOpenUrl = z.union([z.string(), z.null()]).transform((value, ctx) => {

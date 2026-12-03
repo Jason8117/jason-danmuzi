@@ -317,7 +317,7 @@ void main() {
           findsWidgets,
         );
         expect(app.calls.createRequests, isEmpty);
-        expect(appRouter(tester).state.uri.path, '/assistant');
+        expect(appRouter(tester).state.uri.path, '/');
         expect(app.store.entries.whereType<UserSaid>(), isEmpty);
         await tester.tap(find.byKey(const Key('chat-confirm-start')));
         await settle(tester);
@@ -555,7 +555,8 @@ void main() {
     }) async {
       final app = await pumpDesign(
         tester,
-        size: const Size(390, 844),
+        // SPEC-CHAT-003: taller by the floating tab pill, so both cards stay in the list's built area.
+        size: const Size(390, 920),
         seed: [
           ...before,
           statusEntry('task-1', minutesAgo: 2),

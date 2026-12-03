@@ -7,6 +7,7 @@ import '../connections/busy_times.dart' show TimeRange;
 import '../format/seoul_time.dart' show seoulIsoOf;
 import 'entity_json.dart';
 import 'intake_models.dart';
+import 'routine_models.dart';
 
 enum CallLanguage {
   ko('한국어'),
@@ -244,6 +245,7 @@ class CallOutcome {
     this.source = OutcomeSource.unknown,
     this.appointment,
     this.entities = const [],
+    this.nextActions,
   });
 
   // @MX:NOTE: [AUTO] Unknown result values stay `failed` (pessimistic) so a future server value never reads as success.
@@ -264,6 +266,7 @@ class CallOutcome {
     followUps: _strings(json['followUps']),
     appointment: Appointment.tryParse(json['appointment']),
     entities: entitiesFromJson(json['entities']),
+    nextActions: NextAction.listFromJson(json['nextActions']),
   );
 
   final OutcomeResult result;
@@ -277,6 +280,77 @@ class CallOutcome {
 
   /// The server's spans in [summary] (SPEC-SRV-001 REQ-018); empty when it sent none.
   final List<ChatEntity> entities;
+
+  /// SPEC-CHAT-003 REQ-019: the next steps the server AI picked (at most three); null when it sent none
+  /// (older servers, the rule interpreter, an AI failure), so the chips fall back to the structure.
+  final List<NextAction>? nextActions;
+}
+
+/// SPEC-CHAT-003 REQ-013, REQ-019: the follow-up kinds, by their wire names.
+enum FollowUpKind {
+  addCalendar('add_calendar'),
+  callAgain('call_again'),
+  callAgainChanged('call_again_changed'),
+  setReminder('set_reminder'),
+  shareResult('share_result'),
+  openMap('open_map');
+
+  const FollowUpKind(this.wire);
+  final String wire;
+
+  /// Null for a kind this app does not know (it is dropped, never guessed).
+  static FollowUpKind? parse(Object? value) =>
+      values.where((k) => k.wire == value).firstOrNull;
+}
+
+/// One server-suggested next step (design.md §6.1). Only its form is checked here; meaning is the server's.
+@immutable
+class NextAction {
+  const NextAction({
+    required this.kind,
+    this.label = '',
+    this.followUp,
+    this.reminderTitle,
+    this.reminderSchedule,
+  });
+
+  /// Null for an item this app cannot use (unknown kind, not an object).
+  static NextAction? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final kind = FollowUpKind.parse(json['kind']);
+    if (kind == null) return null;
+    final label = json['label'];
+    final followUp = json['followUp'];
+    final reminder = json['reminder'];
+    final title = reminder is Map ? reminder['title'] : null;
+    return NextAction(
+      kind: kind,
+      label: label is String ? label.trim() : '',
+      followUp: followUp is int && followUp >= 0 ? followUp : null,
+      reminderTitle: title is String && title.trim().isNotEmpty
+          ? title.trim()
+          : null,
+      reminderSchedule: reminder is Map
+          ? RoutineSchedule.tryFromJson(reminder['schedule'])
+          : null,
+    );
+  }
+
+  /// Null when the field is missing or not a list; unusable items are dropped one by one.
+  static List<NextAction>? listFromJson(Object? json) {
+    if (json is! List) return null;
+    return List.unmodifiable([for (final item in json) ?tryParse(item)]);
+  }
+
+  final FollowUpKind kind;
+
+  /// The server's short button text (already masked); empty when it sent none.
+  final String label;
+
+  /// The `followUps` index this action stands in for (the AI paired them; the app never compares text).
+  final int? followUp;
+  final String? reminderTitle;
+  final RoutineSchedule? reminderSchedule;
 }
 
 /// A confirmed date and time from the call. Instants are kept in UTC; display code picks the time zone.

@@ -27,6 +27,7 @@ class PlaceDetailSheet extends ConsumerStatefulWidget {
     required PlaceSearchSource source,
   }) async =>
       await showModalBottomSheet<bool>(
+        useRootNavigator: true,
         context: context,
         isScrollControlled: true,
         showDragHandle: true,

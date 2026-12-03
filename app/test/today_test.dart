@@ -1,6 +1,5 @@
-// SPEC-SHELL-001 AC-015, AC-016 (today, design.md D5) and the tonal [내 정보 입력] button.
-import 'dart:ui' show Tristate;
-
+// SPEC-SHELL-001 AC-015, AC-016 (today, design.md D5) and the tonal [내 정보 입력] button, rewritten for
+// SPEC-CHAT-003 AC-003 (OD-2 (A)): the today screen's first part is now the empty conversation's first look.
 import 'package:callmate/features/calls/domain/call_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -9,7 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'support/shell_support.dart';
 
 Finder inToday(Finder finder) =>
-    find.descendant(of: find.byKey(todayScreen), matching: finder);
+    find.descendant(of: find.byKey(chatScreen), matching: finder);
 
 /// The mixed set plus a finished, connected call, so "최근 장소" has an entry.
 List<CallTask> withRecentPlace() => [
@@ -28,19 +27,14 @@ const profile = {'requesterName': '지은', 'trustNoticeAcknowledged': true};
 void main() {
   setUpAll(() => initializeDateFormatting('ko'));
 
-  testWidgets('today follows the dashboard order', (tester) async {
-    // (1)
+  testWidgets('the empty conversation keeps date, greeting and recent places', (
+    tester,
+  ) async {
+    // (1) SPEC-CHAT-003 AC-003: date, greeting, then the request box with "최근 장소"; no briefing, no shortcuts.
     await pumpShell(tester, tasks: withRecentPlace(), prefs: profile);
     final order = [
-      find.text('kolbi.'),
       find.text('11월 26일 목요일'),
       find.text('좋은 오후예요, 지은 님.'),
-      find.text('오늘도 제가 함께할게요.'),
-      find.text('오늘 중요한 일이 3개 있어요.'),
-      find.text('라 파스타가 답을 기다려요.'),
-      find.text('전화 대신하기'),
-      find.text('확인이 필요해요'),
-      find.text('진행 중'),
       find.text('최근 장소'),
     ];
     final tops = [
@@ -49,24 +43,24 @@ void main() {
     for (var i = 1; i < tops.length; i++) {
       expect(tops[i], greaterThan(tops[i - 1]), reason: 'item $i');
     }
-    expect(
-      tester.widget<Text>(find.byKey(const Key('today-approvals-count'))).data,
-      '2',
-    );
-    expect(find.text('지난 통화'), findsNothing);
-    expect(find.text('CallMate'), findsNothing);
-    // First two of each list only: a and b need a decision, c is on a call; d, e and f are finished.
-    expect(inToday(find.text('관리사무소')), findsNothing);
-    expect(find.byTooltip('설정'), findsOneWidget);
-
-    // (2) no tasks: the briefing's empty wording (SPEC-ASSIST-001 REQ-010)
-    await pumpShell(tester, prefs: profile);
-    expect(find.text('오늘은 맡긴 일이 없어요.'), findsOneWidget);
-    expect(find.text('가운데 버튼으로 부탁해 보세요.'), findsOneWidget);
-    for (final text in ['확인이 필요해요', '진행 중']) {
-      expect(inToday(find.text(text)), findsNothing, reason: text);
+    for (final key in [
+      'today-briefing',
+      'shortcut-call',
+      'shortcut-search',
+      'shortcut-calendar',
+      'shortcut-mail',
+      'today-approvals-count',
+    ]) {
+      expect(find.byKey(Key(key)), findsNothing, reason: key);
     }
-    expect(find.byTooltip('설정'), findsOneWidget);
+    expect(find.byKey(const Key('chat-profile-prompt')), findsNothing);
+    // The finished tasks are not listed in the conversation's first look.
+    expect(inToday(find.text('관리사무소')), findsNothing);
+
+    // (2) no tasks: the same first look, nothing about "오늘 맡긴 일"
+    await pumpShell(tester, prefs: profile);
+    expect(find.byKey(const Key('chat-welcome')), findsOneWidget);
+    expect(find.text('오늘은 맡긴 일이 없어요.'), findsNothing);
   });
 
   testWidgets('greeting follows the time of day', (tester) async {
@@ -97,39 +91,19 @@ void main() {
     expect(find.text('좋은 오후예요.'), findsOneWidget);
   });
 
-  testWidgets('today shortcuts', (tester) async {
-    final handle = tester.ensureSemantics();
-    // (1), (2) open the assistant
-    for (final key in ['shortcut-call', 'shortcut-search']) {
-      await pumpShell(tester, tasks: mixedTasks());
-      await tapAndSettle(tester, find.byKey(Key(key)));
-      expect(
-        find.byKey(const Key('assistant-intake-field')),
-        findsOneWidget,
-        reason: key,
-      );
-    }
-
-    // (3) disabled: nothing happens
-    await pumpShell(tester, tasks: mixedTasks());
-    for (final key in ['shortcut-calendar', 'shortcut-mail']) {
-      final node = tester.getSemantics(find.byKey(Key(key)));
-      expect(node.flagsCollection.isEnabled, Tristate.isFalse, reason: key);
-      expect(node.label, contains('곧 쓸 수 있어요'), reason: key);
-    }
-    await tester.tap(
-      find.byKey(const Key('shortcut-calendar')),
-      warnIfMissed: false,
+  // SPEC-CHAT-003 AC-003: a recent place starts a request in the input; nothing is sent.
+  testWidgets('a recent place fills the input without sending', (tester) async {
+    final repo = await pumpShell(
+      tester,
+      tasks: withRecentPlace(),
+      prefs: profile,
     );
-    await settle(tester);
-    expect(find.byKey(todayScreen), findsOneWidget);
-    expect(find.byKey(const Key('assistant-intake-field')), findsNothing);
-
-    // (4) the briefing link selects the tasks tab
-    await pumpShell(tester, tasks: mixedTasks());
-    await tapAndSettle(tester, find.text('업무 보기 →'));
-    expect(isSelected(tester, tabTasks), isTrue);
-    handle.dispose();
+    await tapAndSettle(tester, inToday(find.textContaining('동네 세탁소')).first);
+    final field = tester.widget<TextField>(
+      find.byKey(const Key('home-intake-field')),
+    );
+    expect(field.controller!.text, '동네 세탁소에 ');
+    expect(repo.createRequests, isEmpty);
   });
 
   testWidgets('the profile prompt uses the tonal colors', (tester) async {

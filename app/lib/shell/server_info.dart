@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 
+import '../features/calls/application/calls_controller.dart'
+    show liveStatusProvider;
 import '../features/calls/data/calls_repository.dart';
 
 // SPEC-AUTOPILOT-001 plan.md §A.2: the assistant and place selection read `/v1/config` through the shell,
@@ -18,3 +20,13 @@ Future<ServerInfo?> serverInfoWithin(WidgetRef ref, Duration timeout) async {
     return null;
   }
 }
+
+/// SPEC-CHAT-003 REQ-004: whether `/v1/config` said practice (`realCalls: false`); false while unknown.
+final practiceServerProvider = Provider<bool>(
+  (ref) => ref.watch(serverInfoProvider).value?.realCalls == false,
+);
+
+/// SPEC-CHAT-003 REQ-004: the live channel is reconnecting (the chat tab's one-line notice).
+final liveDisconnectedProvider = Provider<bool>(
+  (ref) => ref.watch(liveStatusProvider) == LiveStatus.disconnected,
+);

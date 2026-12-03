@@ -375,8 +375,9 @@ void main() {
       'a direct /assistant/dial link without a start goes to the assistant',
       (tester) async {
         await pumpAutopilotApp(tester, openAssistantFirst: false);
-        await pushLocation(tester, '/assistant/dial');
-        expect(currentPath(tester), '/assistant');
+        appRouter(tester).go('/assistant/dial');
+        await settle(tester);
+        expect(currentPath(tester), '/');
         expect(countdownCard, findsNothing);
       },
     );

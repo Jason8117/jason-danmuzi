@@ -204,8 +204,28 @@ describe("busy times section (SPEC-INTG-001 AC-020)", () => {
   });
 
   it("the intake, plan and summary prompts carry nothing about calendars (AC-023)", () => {
+    // SPEC-CHAT-003 REQ-019: the summary prompt names the next-action kind "add_calendar" (a button the user
+    // presses), which is not calendar data; the rule still holds for everything else.
     for (const prompt of [PLAN_SYSTEM_PROMPT, INTAKE_SYSTEM_PROMPT, SUMMARY_SYSTEM_PROMPT]) {
-      expect(prompt.toLowerCase()).not.toMatch(/calendar|busy|unavailable/);
+      expect(prompt.toLowerCase().replaceAll("add_calendar", "")).not.toMatch(/calendar|busy|unavailable/);
     }
+  });
+});
+
+describe("summary prompt next actions (SPEC-CHAT-003 AC-020)", () => {
+  it("asks for nextActions with the six kinds and no invention", () => {
+    expect(SUMMARY_SYSTEM_PROMPT).toContain("nextActions");
+    for (const kind of ["add_calendar", "call_again", "call_again_changed", "set_reminder", "share_result", "open_map"]) {
+      expect(SUMMARY_SYSTEM_PROMPT).toContain(kind);
+    }
+    expect(SUMMARY_SYSTEM_PROMPT).toContain("Never invent");
+  });
+
+  // Owner web review 2026-12-03: set_reminder only for a repeating reminder; a one-time reminder before an
+  // appointment is the appointment's calendar entry instead.
+  it("keeps set_reminder for repeating reminders only", () => {
+    expect(SUMMARY_SYSTEM_PROMPT).toContain("set_reminder is only for a REPEATING reminder");
+    expect(SUMMARY_SYSTEM_PROMPT).toContain("a one-time reminder before an appointment is not set_reminder");
+    expect(SUMMARY_SYSTEM_PROMPT).toMatch(/label must say the repeat/);
   });
 });

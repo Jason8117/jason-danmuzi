@@ -1168,3 +1168,55 @@ describe("CallService restart recovery keeps schedules (SPEC-SCHED-001 AC-007)",
     expect(calls.get("plain-planning")).toMatchObject({ status: "failed", failureCode: "interrupted" });
   });
 });
+
+// SPEC-CHAT-003 AC-020 (REQ-020): one info line with counts per kind; no label text in any log.
+describe("CallService next actions log (SPEC-CHAT-003 AC-020)", () => {
+  function brainWith(nextActions?: { kind: string; label: string }[]): CallBrain {
+    return {
+      name: "ai",
+      async createPlan() {
+        return PLAN;
+      },
+      async summarize() {
+        return {
+          result: "success",
+          source: "llm",
+          summary: "요약",
+          keyFacts: [],
+          followUps: [],
+          ...(nextActions && { nextActions: nextActions as never }),
+        };
+      },
+    };
+  }
+
+  async function finishCall(brain: CallBrain) {
+    const { calls, provider, log } = intakeSetup({ brain });
+    provider.startImpl = async () => {};
+    const task = calls.create(INPUT);
+    await vi.waitFor(() => expect(calls.get(task.id).status).toBe("awaiting_approval"));
+    const session = await startCall(calls, provider, task.id);
+    session.appendTranscript("callee", "네, 가능합니다.");
+    session.end();
+    await vi.waitFor(() => expect(calls.get(task.id).status).toBe("completed"));
+    return { log, id: task.id };
+  }
+
+  it("logs the kinds and their counts once", async () => {
+    const { log, id } = await finishCall(
+      brainWith([
+        { kind: "add_calendar", label: "비밀라벨-캘린더" },
+        { kind: "share_result", label: "비밀라벨-공유" },
+      ]),
+    );
+    const lines = log.entries.filter((e) => e.msg === "Next actions suggested");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.obj).toEqual({ taskId: id, nextActions: { add_calendar: 1, share_result: 1 } });
+    expect(JSON.stringify(log.entries)).not.toContain("비밀라벨");
+  });
+
+  it("logs nothing without next actions", async () => {
+    const { log } = await finishCall(brainWith());
+    expect(log.entries.some((e) => e.msg === "Next actions suggested")).toBe(false);
+  });
+});

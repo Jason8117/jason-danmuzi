@@ -12,6 +12,7 @@ import 'package:callmate/features/calls/domain/call_models.dart';
 import 'package:callmate/features/calls/presentation/call_detail_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:callmate/shell/navigation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -224,14 +225,14 @@ Future<void> pushLocation(
   await settle(tester);
 }
 
-const tabToday = Key('tab-today');
+// SPEC-CHAT-003 REQ-001: the conversation is the first tab; there is no centre assistant button.
+const tabChat = Key('tab-chat');
 const tabTasks = Key('tab-tasks');
 const tabHistory = Key('tab-history');
 const tabMe = Key('tab-me');
-const assistantButton = Key('assistant-button');
 const tasksScreen = Key('tasks-screen');
 const historyScreen = Key('history-screen');
-const todayScreen = Key('today-screen');
+const chatScreen = Key('chat-screen');
 const meScreen = Key('me-screen');
 
 bool isSelected(WidgetTester tester, Key key) =>
@@ -244,5 +245,17 @@ Finder detailOf(String taskId) =>
 /// System back: the app bar back button of the screen on top.
 Future<void> goBack(WidgetTester tester) async {
   await tester.tap(find.byType(BackButton).hitTestable().last);
+  await settle(tester);
+}
+
+/// SPEC-CHAT-003 REQ-002: what the old centre button did — the chat tab, listening when the conversation is empty.
+Future<void> openChat(WidgetTester tester, {bool text = false}) async {
+  openAssistant(appRouter(tester), text: text);
+  await settle(tester);
+}
+
+/// SPEC-CHAT-003: the chat tab has no close button; leaving it means picking another tab (the tasks tab).
+Future<void> leaveChat(WidgetTester tester) async {
+  await tester.tap(find.byKey(tabTasks).hitTestable());
   await settle(tester);
 }

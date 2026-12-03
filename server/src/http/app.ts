@@ -214,6 +214,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       "failure_code",
       // SPEC-INTG-001 REQ-021: POST /v1/tasks takes busyTimes.
       "busy_times",
+      // SPEC-CHAT-003 REQ-020: summaries may carry outcome.nextActions.
+      "next_actions",
       ...(deps.placeJudge ? ["place_relevance"] : []),
       ...(deps.schedulerEnabled ? ["scheduled_calls"] : []),
     ],

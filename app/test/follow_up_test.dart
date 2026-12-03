@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:kolbi_core/kolbi_core.dart' show maskCardNumbersForDisplay;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -23,23 +24,26 @@ import 'support/fakes.dart';
 void main() {
   setUpAll(() => initializeDateFormatting('ko'));
 
-  const dinner = {'title': '라 파스타 저녁 예약', 'startsAt': '2026-11-27T19:00:00+09:00'};
+  const dinner = {
+    'title': '라 파스타 저녁 예약',
+    'startsAt': '2026-11-27T19:00:00+09:00',
+  };
 
   /// AC-006 #1: a completed task with a confirmed LLM appointment.
   Map<String, dynamic> confirmedTask() => {
-        ...taskJson(
-          status: 'completed',
-          outcome: {
-            'result': 'success',
-            'source': 'llm',
-            'summary': '금요일 7시 2명 예약을 확정했어요.',
-            'keyFacts': ['7시 2명', '예약금 없음'],
-            'followUps': ['10분 전 도착'],
-            'appointment': dinner,
-          },
-        ),
-        'endedAt': '2026-11-21T10:05:00Z',
-      };
+    ...taskJson(
+      status: 'completed',
+      outcome: {
+        'result': 'success',
+        'source': 'llm',
+        'summary': '금요일 7시 2명 예약을 확정했어요.',
+        'keyFacts': ['7시 2명', '예약금 없음'],
+        'followUps': ['10분 전 도착'],
+        'appointment': dinner,
+      },
+    ),
+    'endedAt': '2026-11-21T10:05:00Z',
+  };
 
   Future<(FakeCallsRepository, ProviderContainer)> pumpDetail(
     WidgetTester tester,
@@ -50,7 +54,10 @@ void main() {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues({'requesterName': '김민수', if (acknowledged) 'trustNoticeAcknowledged': true});
+    SharedPreferences.setMockInitialValues({
+      'requesterName': '김민수',
+      if (acknowledged) 'trustNoticeAcknowledged': true,
+    });
     final prefs = await SharedPreferences.getInstance();
     final repo = FakeCallsRepository([CallTask.fromJson(task)]);
     await tester.pumpWidget(
@@ -65,7 +72,9 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    final container = ProviderScope.containerOf(tester.element(find.byType(CallMateApp)));
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(CallMateApp)),
+    );
     container.read(routerProvider).push('/calls/${task['id']}');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -82,12 +91,17 @@ void main() {
   // AC-007 / REQ-007
   testWidgets('call again opens a filled plan card', (tester) async {
     final (repo, _) = await pumpDetail(tester, confirmedTask());
-    repo.nextCreated = CallTask.fromJson(taskJson(id: 'task-2', status: 'planning'));
+    repo.nextCreated = CallTask.fromJson(
+      taskJson(id: 'task-2', status: 'planning'),
+    );
 
     await tapAndSettle(tester, find.text('다시 걸기'));
 
     // The detail route may still be onstage while the push transition runs, so look inside the plan card only.
-    Finder inPlan(String text) => find.descendant(of: find.byType(PlanCardScreen), matching: find.text(text));
+    Finder inPlan(String text) => find.descendant(
+      of: find.byType(PlanCardScreen),
+      matching: find.text(text),
+    );
     expect(inPlan('이렇게 걸어 볼게요'), findsOneWidget);
     expect(find.text('통화 계획 만들기'), findsNothing);
     expect(inPlan('라 파스타'), findsOneWidget);
@@ -108,7 +122,8 @@ void main() {
     expect(request.autoStart, isTrue);
   });
 
-  const shareText1 = '[목표 달성] 라 파스타 통화 결과\n'
+  const shareText1 =
+      '[목표 달성] 라 파스타 통화 결과\n'
       '2026년 11월 21일 오후 7:05\n'
       '\n'
       '금요일 7시 2명 예약을 확정했어요.\n'
@@ -126,7 +141,10 @@ void main() {
     final task = CallTask.fromJson(confirmedTask());
 
     // (1)
-    expect(buildShareText(task, displayOffset: const Duration(hours: 9)), shareText1);
+    expect(
+      buildShareText(task, displayOffset: const Duration(hours: 9)),
+      shareText1,
+    );
 
     // (2)
     final unverified = CallTask.fromJson({
@@ -158,58 +176,216 @@ void main() {
     });
     expect(withPrivate.requesterName, '김민수');
     expect(withPrivate.transcript.first.text, '네, 라 파스타입니다.');
-    final text = buildShareText(withPrivate, displayOffset: const Duration(hours: 9));
-    for (final secret in ['02-123-4567', '+8221234567', '김민수', '네, 라 파스타입니다.', '1만 원까지만']) {
+    final text = buildShareText(
+      withPrivate,
+      displayOffset: const Duration(hours: 9),
+    );
+    for (final secret in [
+      '02-123-4567',
+      '+8221234567',
+      '김민수',
+      '네, 라 파스타입니다.',
+      '1만 원까지만',
+    ]) {
       expect(text.contains(secret), isFalse, reason: secret);
     }
 
     // (4) the display offset is an argument; the default is +09:00
-    expect(buildShareText(task, displayOffset: Duration.zero).split('\n')[1], '2026년 11월 21일 오전 10:05');
+    expect(
+      buildShareText(task, displayOffset: Duration.zero).split('\n')[1],
+      '2026년 11월 21일 오전 10:05',
+    );
     expect(buildShareText(task), shareText1);
   });
 
+  // SPEC-CHAT-003 AC-016 (REQ-016, OD-11 (B)): the share text leaves the device, so card numbers and phone
+  // numbers other than a business callee's own are masked inside the text.
+  group('share text masking (SPEC-CHAT-003 AC-016)', () {
+    CallTask shared({
+      String? targetKind,
+      String phone = '+8225551234',
+      String summary = '예약을 확정했어요.',
+      List<String> keyFacts = const [],
+      List<String> followUps = const [],
+    }) => CallTask.fromJson({
+      ...taskJson(
+        status: 'completed',
+        outcome: {
+          'result': 'success',
+          'source': 'llm',
+          'summary': summary,
+          'keyFacts': keyFacts,
+          'followUps': followUps,
+        },
+      ),
+      'targetName': '강남치과',
+      'phoneNumber': phone,
+      'targetKind': ?targetKind,
+      'endedAt': '2026-11-21T10:05:00Z',
+    });
+
+    test('card numbers become the chat display mask', () {
+      final text = buildShareText(
+        shared(keyFacts: ['카드 1234 5678 9012 3456로 결제']),
+      );
+      expect(text.contains('1234 5678 9012 3456'), isFalse);
+      expect(
+        text,
+        contains(maskCardNumbersForDisplay('카드 1234 5678 9012 3456로 결제')),
+      );
+    });
+
+    test(
+      'business: a phone line, its own number stays, other numbers are masked',
+      () {
+        final text = buildShareText(
+          shared(
+            targetKind: 'business',
+            summary: '02-555-1234로 다시 연락 주세요',
+            followUps: ['010-9876-5432 김 실장에게 확인'],
+          ),
+        );
+        expect(text.split('\n'), contains('전화 02-555-1234'));
+        expect(text, contains('02-555-1234로 다시 연락 주세요'));
+        expect(text.contains('010-9876-5432'), isFalse);
+        expect(text, contains('[전화번호] 김 실장에게 확인'));
+      },
+    );
+
+    test('numbers with particles and brackets are found inside the text', () {
+      final text = buildShareText(
+        shared(
+          targetKind: 'business',
+          summary: '(02-555-1234) 번호로 예약했어요',
+          followUps: ['010-9876-5432로 확인'],
+        ),
+      );
+      expect(text, contains('(02-555-1234) 번호로 예약했어요'));
+      expect(text, contains('• [전화번호]로 확인'));
+    });
+
+    test('person: no phone line and every number is masked', () {
+      final text = buildShareText(
+        shared(
+          targetKind: 'person',
+          phone: '+821011112222',
+          summary: '010-1111-2222로 연락 주세요',
+        ),
+      );
+      expect(text.contains('전화 '), isFalse);
+      expect(text.contains('010-1111-2222'), isFalse);
+      expect(text, contains('[전화번호]로 연락 주세요'));
+    });
+
+    // Sync audit 1 N3: numbers split by spaces or dots are found too; the business's own number stays.
+    test('numbers with spaces or dots are masked as well', () {
+      final text = buildShareText(
+        shared(
+          targetKind: 'business',
+          summary: '02.555.1234로 연락 주세요',
+          followUps: ['010 9876 5432 김 실장', '010.1111.2222로 확인'],
+        ),
+      );
+      expect(text, contains('02.555.1234로 연락 주세요'));
+      expect(text.contains('010 9876 5432'), isFalse);
+      expect(text.contains('010.1111.2222'), isFalse);
+      expect(text, contains('• [전화번호] 김 실장'));
+      expect(text, contains('• [전화번호]로 확인'));
+      // Dates and times are not phone numbers.
+      final dated = buildShareText(
+        shared(
+          targetKind: 'person',
+          summary: '2026.12.05 오후 3:00 예약, 010 1234 5678',
+        ),
+      );
+      expect(dated, contains('2026.12.05 오후 3:00 예약'));
+      expect(dated.contains('010 1234 5678'), isFalse);
+    });
+
+    test('unknown or missing kind is treated like a person', () {
+      for (final kind in [null, 'unknown']) {
+        final text = buildShareText(
+          shared(targetKind: kind, summary: '02-555-1234에 확인'),
+        );
+        expect(text.contains('전화 '), isFalse, reason: '$kind');
+        expect(text.contains('02-555-1234'), isFalse, reason: '$kind');
+      }
+    });
+  });
+
   /// AC-006 table: status, outcome (null = none), expected buttons.
-  final table = <({String status, Map<String, dynamic>? outcome, Set<String> buttons})>[
-    (
-      status: 'completed',
-      outcome: {'result': 'success', 'source': 'llm', 'appointment': dinner},
-      buttons: {'다시 걸기', '요약 복사', '공유', '캘린더 파일 보내기'},
-    ),
-    (
-      status: 'completed',
-      outcome: {'result': 'partial', 'source': 'llm', 'appointment': dinner},
-      buttons: {'다시 걸기', '요약 복사', '공유', '캘린더 파일 보내기'},
-    ),
-    (status: 'completed', outcome: {'result': 'success', 'source': 'llm'}, buttons: {'다시 걸기', '요약 복사', '공유'}),
-    (
-      status: 'completed',
-      outcome: {'result': 'unverified', 'source': 'heuristic', 'appointment': dinner},
-      buttons: {'다시 걸기', '요약 복사', '공유'},
-    ),
-    (status: 'completed', outcome: {'result': 'success', 'appointment': dinner}, buttons: {'다시 걸기', '요약 복사', '공유'}),
-    (
-      status: 'failed',
-      outcome: {'result': 'failed', 'source': 'llm', 'appointment': dinner},
-      buttons: {'다시 걸기', '요약 복사', '공유'},
-    ),
-    (status: 'failed', outcome: null, buttons: {'다시 걸기'}),
-    (status: 'canceled', outcome: null, buttons: {'다시 걸기'}),
-  ];
+  final table =
+      <({String status, Map<String, dynamic>? outcome, Set<String> buttons})>[
+        (
+          status: 'completed',
+          outcome: {
+            'result': 'success',
+            'source': 'llm',
+            'appointment': dinner,
+          },
+          buttons: {'다시 걸기', '요약 복사', '공유', '캘린더 파일 보내기'},
+        ),
+        (
+          status: 'completed',
+          outcome: {
+            'result': 'partial',
+            'source': 'llm',
+            'appointment': dinner,
+          },
+          buttons: {'다시 걸기', '요약 복사', '공유', '캘린더 파일 보내기'},
+        ),
+        (
+          status: 'completed',
+          outcome: {'result': 'success', 'source': 'llm'},
+          buttons: {'다시 걸기', '요약 복사', '공유'},
+        ),
+        (
+          status: 'completed',
+          outcome: {
+            'result': 'unverified',
+            'source': 'heuristic',
+            'appointment': dinner,
+          },
+          buttons: {'다시 걸기', '요약 복사', '공유'},
+        ),
+        (
+          status: 'completed',
+          outcome: {'result': 'success', 'appointment': dinner},
+          buttons: {'다시 걸기', '요약 복사', '공유'},
+        ),
+        (
+          status: 'failed',
+          outcome: {'result': 'failed', 'source': 'llm', 'appointment': dinner},
+          buttons: {'다시 걸기', '요약 복사', '공유'},
+        ),
+        (status: 'failed', outcome: null, buttons: {'다시 걸기'}),
+        (status: 'canceled', outcome: null, buttons: {'다시 걸기'}),
+      ];
   const allButtons = ['다시 걸기', '요약 복사', '공유', '캘린더 파일 보내기'];
 
-  Map<String, dynamic> rowTask(({String status, Map<String, dynamic>? outcome, Set<String> buttons}) row) => {
-        ...taskJson(
-          status: row.status,
-          outcome: row.outcome == null
-              ? null
-              : {'summary': '요약', 'keyFacts': <String>[], 'followUps': <String>[], ...row.outcome!},
-        ),
-        'endedAt': '2026-11-21T10:05:00Z',
-      };
+  Map<String, dynamic> rowTask(
+    ({String status, Map<String, dynamic>? outcome, Set<String> buttons}) row,
+  ) => {
+    ...taskJson(
+      status: row.status,
+      outcome: row.outcome == null
+          ? null
+          : {
+              'summary': '요약',
+              'keyFacts': <String>[],
+              'followUps': <String>[],
+              ...row.outcome!,
+            },
+    ),
+    'endedAt': '2026-11-21T10:05:00Z',
+  };
 
   // AC-010 / REQ-010
   test('offers a calendar draft only for confirmed LLM outcomes', () {
-    final offered = [for (final row in table) offersCalendarDraft(CallTask.fromJson(rowTask(row)).outcome)];
+    final offered = [
+      for (final row in table)
+        offersCalendarDraft(CallTask.fromJson(rowTask(row)).outcome),
+    ];
     expect(offered, [true, true, false, false, false, false, false, false]);
   });
 
@@ -243,21 +419,34 @@ void main() {
 
     // (3) folded at 75 octets without splitting a UTF-8 character
     final physical = ics.split('\r\n')..removeLast();
-    expect(physical.length, greaterThan(lines.length - 1), reason: 'DESCRIPTION must be folded');
+    expect(
+      physical.length,
+      greaterThan(lines.length - 1),
+      reason: 'DESCRIPTION must be folded',
+    );
     for (final (i, line) in physical.indexed) {
       final bytes = utf8.encode(line);
       expect(bytes.length, lessThanOrEqualTo(75), reason: line);
       expect(utf8.decode(bytes), line);
-      if (i > 0 && !RegExp(r'^[A-Z]').hasMatch(line)) expect(line.startsWith(' '), isTrue, reason: line);
+      if (i > 0 && !RegExp(r'^[A-Z]').hasMatch(line)) {
+        expect(line.startsWith(' '), isTrue, reason: line);
+      }
     }
 
     // (4) TEXT escaping
-    CallTask withAppointment(Map<String, dynamic> appointment) => CallTask.fromJson({
+    CallTask withAppointment(Map<String, dynamic> appointment) =>
+        CallTask.fromJson({
           ...confirmedTask(),
-          'outcome': {...confirmedTask()['outcome'] as Map<String, dynamic>, 'appointment': appointment},
+          'outcome': {
+            ...confirmedTask()['outcome'] as Map<String, dynamic>,
+            'appointment': appointment,
+          },
         });
     final escaped = buildCalendarDraft(
-      withAppointment({'title': r'A;B,C\D', 'startsAt': '2026-11-27T19:00:00+09:00'}),
+      withAppointment({
+        'title': r'A;B,C\D',
+        'startsAt': '2026-11-27T19:00:00+09:00',
+      }),
       now: generatedAt,
     );
     expect(escaped.split('\r\n'), contains(r'SUMMARY:A\;B\,C\\D'));
@@ -275,11 +464,17 @@ void main() {
     }
 
     // AC-005 (5): an untitled appointment falls back to "<상대 이름> 일정"
-    final untitled = buildCalendarDraft(withAppointment({'startsAt': '2026-11-27T19:00:00+09:00'}), now: generatedAt);
+    final untitled = buildCalendarDraft(
+      withAppointment({'startsAt': '2026-11-27T19:00:00+09:00'}),
+      now: generatedAt,
+    );
     expect(untitled.split('\r\n'), contains('SUMMARY:라 파스타 일정'));
   });
 
-  Future<FakeFollowUpService> pumpWithService(WidgetTester tester, Map<String, dynamic> task) async {
+  Future<FakeFollowUpService> pumpWithService(
+    WidgetTester tester,
+    Map<String, dynamic> task,
+  ) async {
     final service = FakeFollowUpService();
     await pumpDetail(
       tester,
@@ -298,7 +493,11 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await pumpDetail(tester, rowTask(row));
       for (final label in allButtons) {
-        expect(find.text(label), row.buttons.contains(label) ? findsOneWidget : findsNothing, reason: '#${i + 1} $label');
+        expect(
+          find.text(label),
+          row.buttons.contains(label) ? findsOneWidget : findsNothing,
+          reason: '#${i + 1} $label',
+        );
       }
     }
   });
@@ -329,7 +528,10 @@ void main() {
     final file = service.sharedFiles.single;
     expect(file.name, 'appointment.ics');
     expect(file.mimeType, 'text/calendar');
-    expect(file.content, buildCalendarDraft(CallTask.fromJson(confirmedTask()), now: generatedAt));
+    expect(
+      file.content,
+      buildCalendarDraft(CallTask.fromJson(confirmedTask()), now: generatedAt),
+    );
 
     service.failFileShare = true;
     await tapAndSettle(tester, find.text('캘린더 파일 보내기'));
@@ -355,8 +557,16 @@ class FakeFollowUpService implements FollowUpService {
   }
 
   @override
-  Future<void> shareFile({required Uint8List bytes, required String name, required String mimeType}) async {
+  Future<void> shareFile({
+    required Uint8List bytes,
+    required String name,
+    required String mimeType,
+  }) async {
     if (failFileShare) throw StateError('share unavailable');
-    sharedFiles.add((name: name, mimeType: mimeType, content: utf8.decode(bytes)));
+    sharedFiles.add((
+      name: name,
+      mimeType: mimeType,
+      content: utf8.decode(bytes),
+    ));
   }
 }

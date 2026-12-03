@@ -360,7 +360,11 @@ class _ActionBar extends StatelessWidget {
       child: ResponsiveBody(
         shrinkHeight: true,
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * (enlarged ? 1 / 2 : 2 / 3)),
+          // SPEC-CHAT-003 REQ-001 (c): measured against the height above the floating tab pill's space.
+          constraints: BoxConstraints(
+            maxHeight:
+                (MediaQuery.sizeOf(context).height - MediaQuery.paddingOf(context).bottom) * (enlarged ? 1 / 2 : 2 / 3),
+          ),
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.sm, AppSpace.lg, AppSpace.md),
             child: Column(

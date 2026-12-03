@@ -13,6 +13,7 @@ import '../../../../shell/server_info.dart';
 import '../../application/calls_controller.dart';
 import 'chat_call_transcript.dart';
 import 'schedule_time_sheet.dart';
+import 'task_result_block.dart';
 
 /// SPEC-SCHED-001 REQ-016: the answers of the schedule card's buttons.
 const scheduleStartedLine = '이미 전화를 걸기 시작했어요';
@@ -287,7 +288,21 @@ class _ChatTaskStatusCardState extends ConsumerState<ChatTaskStatusCard> {
       ),
     );
     final result = model.resultText;
-    if (result == null) return card;
+    // SPEC-CHAT-003 REQ-011 (OD-3 (A)): the result block and the chips under the summary of a finished task.
+    final block = ended && task.outcome != null
+        ? TaskResultBlock(
+            task: task,
+            actions: actions,
+            openDetail: () => openTask(GoRouter.of(context), task.id),
+          )
+        : null;
+    if (result == null) {
+      if (block == null) return card;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [card, const SizedBox(height: AppSpace.sm), block],
+      );
+    }
     final shown = maskCardNumbersForDisplay(result);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -304,6 +319,7 @@ class _ChatTaskStatusCardState extends ConsumerState<ChatTaskStatusCard> {
             onEntity: actions.onEntity,
           ),
         ),
+        ?block,
       ],
     );
   }

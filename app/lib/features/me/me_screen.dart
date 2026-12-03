@@ -39,11 +39,11 @@ class MeScreen extends ConsumerWidget {
       body: ResponsiveBody(
         child: ListView(
           controller: TabScrollScope.rootControllerOf(context, AppTab.me),
-          padding: const EdgeInsets.fromLTRB(
+          padding: EdgeInsets.fromLTRB(
             AppSpace.lg,
             AppSpace.xs,
             AppSpace.lg,
-            AppSpace.xxl,
+            AppSpace.xxl + MediaQuery.paddingOf(context).bottom,
           ),
           children: [
             _ProfileCard(settings: settings, onTap: openSettings),

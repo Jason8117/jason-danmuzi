@@ -42,7 +42,8 @@ class _ApprovalListenerState extends ConsumerState<ApprovalListener> {
     super.dispose();
   }
 
-  bool get _assistantOnTop => _router.state.uri.path == assistantLocation(_router);
+  // SPEC-CHAT-003 REQ-002: the chat tab is what the user sees (one shell rule; sheets never count).
+  bool get _assistantOnTop => isChatOnTop(_router);
 
   /// The location or the chat approval queue changed: after the frame, close the banner of the slot's head if
   /// the assistant is on top, and bring a banner skipped there once the assistant is gone.
@@ -72,7 +73,7 @@ class _ApprovalListenerState extends ConsumerState<ApprovalListener> {
       final router = ref.read(routerProvider);
       // SPEC-CHAT-002 REQ-011: the open assistant shows a chat approval in its slot; skipped, it is not counted
       // as announced, so leaving the assistant unanswered still brings the banner.
-      if (router.state.uri.path == assistantLocation(router) && isChatApproval(ref, task.id, approval.id)) {
+      if (isChatOnTop(router) && isChatApproval(ref, task.id, approval.id)) {
         continue;
       }
       _announced.add(approval.id);

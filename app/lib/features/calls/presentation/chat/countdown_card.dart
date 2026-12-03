@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/config/app_settings.dart';
 import '../../../../core/widgets/trust_notice.dart';
 import '../../../../shell/chat_cards.dart';
+import '../../../../shell/route_cover.dart';
 import 'chat_call_start.dart';
 
 /// Countdown states (design.md §5); sending is the controller's, shown through [ChatCountdownCard.sending].
@@ -91,7 +92,8 @@ class _ChatCountdownCardState extends ConsumerState<ChatCountdownCard>
     super.dispose();
   }
 
-  bool get _covered => !(ModalRoute.of(context)?.isCurrent ?? true);
+  // SPEC-CHAT-003: a root sheet, a dialog or another tab covers the conversation too.
+  bool get _covered => !isRouteShown(context);
 
   /// The notice first (REQ-013), then counting — unless the input is busy (REQ-011) or, when the user did not
   /// ask, a screen reader is on (REQ-012).
@@ -143,6 +145,14 @@ class _ChatCountdownCardState extends ConsumerState<ChatCountdownCard>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // SPEC-CHAT-003: a cover (root sheet, dialog, another tab) pauses at once, not only at the next tick.
+    if (_phase == _Phase.counting && !widget.sending && _covered) {
+      _timer?.cancel();
+      _phase = _Phase.paused;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _announce();
+      });
+    }
     final reader = MediaQuery.accessibleNavigationOf(context);
     if (_lastReader == false && reader && _phase == _Phase.counting) {
       _timer?.cancel();

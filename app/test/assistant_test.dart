@@ -33,7 +33,8 @@ const field = Key('home-intake-field');
 const send = Key('home-intake-send');
 const orb = Key('assistant-orb');
 const chip = Key('assistant-status-chip');
-const close = Key('assistant-close');
+// SPEC-CHAT-003: no close button; leaving the chat means another tab.
+const close = Key('tab-tasks');
 const heard = '잘 못 들었어요. 다시 말하거나 글로 적어 주세요';
 // flutter_test runs as Android, so the base profile has already seen the Android speech-service notice;
 // the notice itself is tested on its own below.
@@ -86,7 +87,7 @@ Future<CountingCallsRepository> pumpAssistantApp(
 
 /// The centre button, then one frame: the screen is up and has asked for the permission state.
 Future<void> openFromButton(WidgetTester tester) async {
-  await tester.tap(find.byKey(assistantButton));
+  openAssistant(appRouter(tester));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 1));
 }
@@ -167,7 +168,7 @@ void main() {
     await settle(tester);
 
     final order = [
-      find.text('AI 비서'),
+      find.text('콜비'), // SPEC-CHAT-003: the tab's title (no close button)
       find.byKey(chip),
       find.byKey(orb),
       find.text('무엇을 도와드릴까요?'),
@@ -245,7 +246,10 @@ void main() {
       findsOneWidget,
     );
     expect(input(tester).text, isEmpty);
-    expect(find.byKey(tabToday).hitTestable(), findsNothing);
+    expect(
+      find.byKey(tabChat).hitTestable(),
+      findsOneWidget,
+    ); // SPEC-CHAT-003: the pill stays
     // AC-004: after the assistant opened, Kolbi got the final text only.
     expect(repo.callLog.sublist(before), ['intake']);
 
@@ -485,15 +489,19 @@ void main() {
           await tapAndSettle(tester, find.text('그만하기'));
         case 2:
           await tapAndSettle(tester, find.byKey(close));
-        case 3:
-          await systemBack(tester);
       }
     }
 
-    for (final how in [1, 2, 3]) {
+    // SPEC-CHAT-003: (1) [그만하기] stops and stays on the chat tab; (2) picking another tab leaves it. The old
+    // (3) system back had a route to pop; the chat tab is a branch root now, so there is none.
+    for (final how in [1, 2]) {
       final (speech, repo) = await listening();
       await leave(tester, how);
       expect(speech.cancelCalls, greaterThan(0), reason: '($how)');
+      if (how == 1) {
+        expect(isSelected(tester, tabChat), isTrue, reason: '($how)');
+        await tapAndSettle(tester, find.byKey(tabTasks));
+      }
       expect(detailOf('c'), findsOneWidget, reason: '($how)');
       expect(isSelected(tester, tabTasks), isTrue, reason: '($how)');
       speech.emitLate(const SpeechFinal('오늘 저녁 7시 예약'));
@@ -581,7 +589,10 @@ void main() {
 
     await tapAndSettle(tester, find.text('직접 입력하기'));
     expect(find.text('통화 계획 만들기'), findsOneWidget);
-    expect(find.byKey(tabToday).hitTestable(), findsNothing);
+    expect(
+      find.byKey(tabChat).hitTestable(),
+      findsOneWidget,
+    ); // SPEC-CHAT-003: the pill stays
     await goBack(tester);
     expect(find.byKey(field), findsOneWidget);
 
@@ -616,7 +627,10 @@ void main() {
     await tapAndSettle(tester, find.byKey(send));
     expect(find.byKey(const Key('chat-profile')), findsOneWidget);
     expect(find.text('AI 비서와 기록'), findsNothing);
-    expect(find.byKey(tabToday).hitTestable(), findsNothing);
+    expect(
+      find.byKey(tabChat).hitTestable(),
+      findsOneWidget,
+    ); // SPEC-CHAT-003: the pill stays
     expect(tester.takeException(), isNull);
     expect(repo.intakeCalls, isEmpty);
     expect(find.text('내일 치과 예약'), findsOneWidget);
@@ -650,13 +664,13 @@ void main() {
   testWidgets(
     'the assistant opened as the first route never pops into nothing',
     (tester) async {
-      // Close goes to today.
+      // SPEC-CHAT-003: the old address is the chat tab; leaving it shows the tasks tab.
       await pumpAssistantApp(tester, speech: FakeSpeechRecognizer());
       appRouter(tester).go('/assistant');
       await settle(tester);
       expect(find.byKey(const Key('assistant-screen')), findsOneWidget);
       await tapAndSettle(tester, find.byKey(close));
-      expect(find.byKey(todayScreen), findsOneWidget);
+      expect(find.byKey(tasksScreen), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       // No profile: the name form in the conversation (SPEC-CHAT-001 REQ-005).
@@ -687,7 +701,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tapAndSettle(tester, find.byKey(const Key('chat-confirm-start')));
       expect(find.byKey(const Key('chat-task-task-9')), findsOneWidget);
-      expect(appRouter(tester).state.uri.path, '/assistant');
+      expect(appRouter(tester).state.uri.path, '/');
       expect(tester.takeException(), isNull);
     },
   );
@@ -849,62 +863,28 @@ void main() {
     handle.dispose();
   });
 
-  // AC-010
-  testWidgets('today hands requests to the assistant', (tester) async {
-    void expectNoRequestBox(String reason) {
-      final today = find.byKey(todayScreen);
-      Finder inToday(Finder f) => find.descendant(of: today, matching: f);
-      expect(inToday(find.byKey(field)), findsNothing, reason: reason);
-      expect(inToday(find.byTooltip('보내기')), findsNothing, reason: reason);
-      expect(inToday(find.text('직접 입력하기')), findsNothing, reason: reason);
-      expect(
-        inToday(find.text('이런 부탁도 할 수 있어요')),
-        findsNothing,
-        reason: reason,
-      );
-    }
-
+  // AC-010, rewritten for SPEC-CHAT-003 AC-003: the request box with "최근 장소" is the chat tab's own first look.
+  testWidgets('the chat tab holds the request box and recent places', (
+    tester,
+  ) async {
     // (1) the mixed set plus a finished call to recent places
     await pumpAssistantApp(tester, tasks: withRecentPlace());
-    expectNoRequestBox('(1)');
-    final order = [
-      find.byKey(const Key('today-briefing')),
-      find.text('비서에게 부탁하기'),
-      find.text('확인이 필요해요'),
-      find.text('진행 중'),
-      find.text('최근 장소'),
-    ];
-    final tops = [for (final f in order) tester.getTopLeft(f).dy];
-    for (var i = 1; i < tops.length; i++) {
-      expect(tops[i], greaterThan(tops[i - 1]), reason: 'item $i');
+    final chat = find.byKey(chatScreen);
+    Finder inChat(Finder f) => find.descendant(of: chat, matching: f);
+    expect(inChat(find.byKey(field)), findsOneWidget);
+    expect(inChat(find.text('최근 장소')), findsOneWidget);
+    for (final key in ['today-briefing', 'shortcut-call', 'shortcut-search']) {
+      expect(find.byKey(Key(key)), findsNothing, reason: key);
     }
     final place = find.textContaining('동네 세탁소 ·');
     await tapAndSettle(tester, place);
-    expect(find.byKey(const Key('assistant-screen')), findsOneWidget);
     expect(find.byKey(chip), findsNothing);
     expect(input(tester).text, '동네 세탁소에 ');
 
-    for (final key in ['shortcut-call', 'shortcut-search']) {
-      await pumpAssistantApp(
-        tester,
-        speech: FakeSpeechRecognizer(),
-        tasks: withRecentPlace(),
-      );
-      await tapAndSettle(tester, find.byKey(Key(key)));
-      expect(
-        find.byKey(const Key('assistant-screen')),
-        findsOneWidget,
-        reason: key,
-      );
-    }
-
-    // (2) no tasks
+    // (2) no tasks: the same first look, no today briefing
     await pumpAssistantApp(tester);
-    expectNoRequestBox('(2)');
-    expect(find.text('귀찮은 전화, 대신 걸어드릴게요'), findsNothing);
-    expect(find.text('오늘은 맡긴 일이 없어요.'), findsOneWidget);
-    expect(find.text('가운데 버튼으로 부탁해 보세요.'), findsOneWidget);
-    expect(find.byTooltip('설정'), findsOneWidget);
+    expect(find.byKey(const Key('chat-welcome')), findsOneWidget);
+    expect(find.text('오늘은 맡긴 일이 없어요.'), findsNothing);
   });
 
   testWidgets(
