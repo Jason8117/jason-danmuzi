@@ -286,8 +286,8 @@ review_data: /private/tmp/claude-501/-Users-jason-Documents-Jason-Danmuzi/f47de8
 ```yaml
 sync_complete_at: 2026-12-03
 sync_commit_sha: e5d2f20
-sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
-sync_audit: "audit-1 FAIL 0.84, M1·S1·S2·N1-N4 fixed, re-audit pending"   # 고침 커밋 e830ad3, 기록은 아래 "sync 감사 1차 후속"
+sync_status: completed
+sync_audit: "audit-2 PASS 0.89 → completed"   # 고침 커밋 e830ad3, 기록은 아래 "sync 감사 1차 후속"
 spec_version: 0.1.6
 run_start_sha: 664015d   # 코드 기준선(main, INTG-001 completed 병합). 계획 커밋은 a999d56까지, 결정 기록 c018992
 run_commit_sha: 0be63fb   # 웹 검토 고침 뒤 문서 맞춤(0.1.5). 이 sync 커밋 직전 HEAD
@@ -343,7 +343,7 @@ known_limits:
   - "실제 AI nextActions 품질(AC-019는 가짜 모델·녹음 답만)"
   - "키 없는 연습 서버에서는 AI 칩이 보이지 않음(구조 대체 칩만)"
   - "서버 변경이 main에 병합되면 소유자 tsx watch가 다시 시작됨"
-  - "하이픈 없는 번호는 공유 글에서 가리지 못함(OD-11 대가, design §6.4)"
+  - "구분자 없이 붙여 쓴 번호는 공유 글에서 가리지 못함(OD-11 대가, design §6.4)"
   - "OD-11 (B)로 FOLLOWUP-001 OD-4('공유 글에 번호 없음')가 업체 상대에 한해 바뀜, 상세 화면 [공유]·[요약 복사]도 같이 바뀜"
   - "커버리지 수치 없음"
 debt_carried:
@@ -351,7 +351,7 @@ debt_carried:
 handoff:
   - "SPEC-SRV-002: 낱말표 셋(chat_commands·chat_approval·reminder_intent)은 이 SPEC에서 늘리지 않음(12 §1.2 표 그대로). 대화 맥락 해석의 intent로 바꾸는 일은 SRV-002"
   - "소유자: 실기기 확인(시스템 뒤로·키보드·알약·안전 영역), 실제 AI 키로 nextActions 확인, 서버 병합 때 tsx watch 재시작"
-owner_checks_pending: ["안드로이드 첫 화면 시스템 뒤로", "실기기 키보드·알약·안전 영역", "실제 AI nextActions 품질", "서버 병합 때 tsx watch 재시작"]
+owner_checks_pending: ["안드로이드 첫 화면 시스템 뒤로", "실기기 키보드·알약·안전 영역", "실기기 안전 영역에서의 하단 시트 가장자리", "실제 AI nextActions 품질", "서버 병합 때 tsx watch 재시작"]
 docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,dependencies,data-flow,entry-points}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", "docs/product/10_PRODUCT_PLAN.md", "docs/product/11_ARCHITECTURE.md", "docs/product/12_IMPLEMENTATION_PLAN.md", "README.md"]
 ```
 
@@ -374,3 +374,11 @@ docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/pro
 AC-001 (g) 시트 단추 행의 판정 방법: 세 시트 모두 단추가 화면 안이다. 예약 시각 시트 [적용]과 캘린더 미리 보기 [추가]는 알약과 같은 높이(예: 단추 572~624, 알약 572~632)에 있지만, 루트 시트가 셸 위에 그려져 알약은 시트 밑에 깔린다. 그래서 사각형 겹침 대신 "단추 가운데를 누르면 그 단추에 닿고 알약에는 닿지 않음"을 단언하고 한 번 누르면 동작이 한 번 일어남(적용된 시각, `contacts.requests == 1`, `inserted` 1개)을 본다. acceptance의 "알약과 겹치지 않음(`getRect`)"을 글자 그대로 재면 두 시트는 겹친다. 이것은 기준 본문을 바꾸지 않고 여기 적어 두며 재감사 판단에 맡긴다.
 
 확인(`audit1-fix/`, 고침 커밋 e830ad3 기준): 서버 `npm --prefix server test` 두 번 모두 `Test Files 43 passed (43)`·`Tests 823 passed (823)`·exit 0, `npx tsc --noEmit` exit 0, `npm --prefix server run eval -- --offline` exit 0(summarize 13/13, intake 17/19, contactQueries first 4/4), 앱 `flutter test` `+694: All tests passed!`(감사 때 +679), kolbi_core `+446: All tests passed!`(+445)·`dart analyze` `No issues found!`, kolbi_ui `+95: All tests passed!`, 루트 `flutter analyze` `1 issue found`(기준선 info `app/test/support/fakes.dart:67:5`만, exit 1). 서버 코드는 바꾸지 않았다. 새 의존 없음, 낱말표 세 파일·`createWithOneResend`·확인 카드 관문·카운트다운은 그대로다.
+
+## sync 감사 2차 PASS 0.89 → completed (0.1.7, 2026-12-03)
+
+- 입력: `.moai/reports/sync-audit/SPEC-CHAT-003-audit-2.md`(PASS 0.89, 1차 FAIL 0.84). M1·S1·S2·N1-N3 fixed, N4 유지, 문서 N5·N6 정리.
+- 최신 측정(감사 2차 보고 기준): 서버 vitest 823, 앱 `flutter test` +694, kolbi_core +446, kolbi_ui +95. 이 정리 커밋은 문서만 고쳐 다시 재지 않았다.
+- N5: REQ-016·design §6.4에 넓어진 번호 꼴(하이픈·공백·점 가운데 한 가지로 끝까지 나눈 번호, 날짜·시각 제외, 업체 자기 번호는 숫자 비교로 남김). 알려진 한계는 "구분자 없이 붙여 쓴 번호는 가리지 못함"으로.
+- N6: AC-001 (g) 판정 방법을 acceptance 본문에, 실기기 안전 영역의 시트 가장자리를 실기기 확인 목록에.
+- 상태: spec `status: completed`(0.1.7), 에픽 overview·12 §1 표·§2.13 completed.
