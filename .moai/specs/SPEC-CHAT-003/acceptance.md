@@ -53,6 +53,7 @@ AC 번호는 REQ 번호와 같다. 모든 시험은 가짜만 쓴다(에픽 D-6)
 - Given 업무가 없다, Then 띠(키 `chat-pinned-bar`)가 없다.
 - Given 진행 중 1, 승인 대기 0, 예정 1(내일 10:00), Then 띠 글이 "진행 중 1 · 예정 1 · 내일 오전 10:00 예정"이고 "승인 대기"가 없다.
 - Given 진행 중 2, 승인 대기 1, 예정 1(오늘 16:30), Then 띠 글이 "승인 대기 1 · 진행 중 2 · 예정 1 · 오늘 오후 4:30 예정"이고 "승인 대기 1"이 강조색이다.
+- Given 1456×839, Then 띠(`chat-pinned-bar`)의 폭이 대화 목록과 같고(최대 720) 가로 가운데에 있다. 360 폭에서는 대화 목록 폭과 같다.
 - Then 화면 읽기 순서(`tester.semantics` 순회)가 위 막대 → 띠 → 대화 목록 → 입력 막대 → 탭 막대다.
 - Given 대화를 끝까지 스크롤한다, Then 띠의 화면 위치가 바뀌지 않는다.
 - Given 진행 중 1에서 2로 바뀌면, Then 공손한 알림(`SemanticsService` 가짜 기록)이 한 번 있다.
@@ -142,12 +143,13 @@ AC 번호는 REQ 번호와 같다. 모든 시험은 가짜만 쓴다(에픽 D-6)
 
 **AC-018 알림 만들기** (REQ-018)
 - Given `nextActions`의 `set_reminder` {label "매달 갱신 알림", reminder {title "보험 갱신 확인", schedule {freq monthly, dayOfMonth 25, time "09:00"}}}, When 칩을 누르면, Then 자리에 양식 카드가 제목 "보험 갱신 확인"·매달·25일·오전 9:00로 열리고 가짜 반복 저장소 `create`는 0번이다. [저장]을 누르면 1번.
-- Given `schedule` 없음, Then 양식 카드는 제목만 채우고 나머지는 양식 기본값이다.
+- Then 대화의 양식 카드에 "정한 날마다 되풀이해 알려 드려요. 한 번만 알릴 일정은 캘린더에 넣어 주세요." 줄(키 `chat-routine-repeat-note`)이 있다. 업무 탭 시트에는 이 줄이 없다.
+- (옛 서버 데이터 대비) Given 이 규칙 전에 저장된 업무의 `set_reminder`에 `schedule`이 없다, Then 앱은 칩을 그대로 보이고(`followUpChipsFor` 바뀌지 않음) 양식 카드는 제목만 채우고 나머지는 양식 기본값이다. 새 서버는 이런 항목을 보내지 않는다(AC-019).
 
 ## 서버
 
 **AC-019 요약의 nextActions** (REQ-019)
-- 표 시험(`sanitizeNextActions`): 4개 → 앞 3개; 모르는 `kind` → 그 항목만 빠짐; `label` 25자 → 빠짐; `label` "010-1234-5678로 다시" → 번호가 `[전화번호]`로 가려짐; `set_reminder`에 `reminder` 없음 → 빠짐; `reminder.schedule`이 `RoutineScheduleBody`를 통과하지 못함 → `schedule`만 빠지고 제목은 남음; `add_calendar` + 약속 없음 → 빠짐; `result: failed` → `add_calendar`·`share_result` 빠짐; `followUp`이 `followUps` 범위 밖 → `followUp`만 빠짐; 배열이 아님 → 필드 없음.
+- 표 시험(`sanitizeNextActions`): 4개 → 앞 3개; 모르는 `kind` → 그 항목만 빠짐; `label` 25자 → 빠짐; `label` "010-1234-5678로 다시" → 번호가 `[전화번호]`로 가려짐; `set_reminder`에 `reminder` 없음 → 빠짐; `set_reminder`에 `reminder.schedule` 없음 → 항목 통째로 빠짐; `reminder.schedule`이 `RoutineScheduleBody`를 통과하지 못함 → 항목 통째로 빠짐(제목만 남기지 않음); `add_calendar` + 약속 없음 → 빠짐; `result: failed` → `add_calendar`·`share_result` 빠짐; `followUp`이 `followUps` 범위 밖 → `followUp`만 빠짐; 배열이 아님 → 필드 없음.
 - 가짜 `TextModel`이 `nextActions` 꼴이 틀린 값을 준다, When 요약하면, Then 요약은 성공(`source: llm`)이고 `nextActions`만 없다.
 - 규칙 해석기(`HeuristicBrain`) 결과에는 `nextActions`가 없다.
 
@@ -157,6 +159,7 @@ AC 번호는 REQ 번호와 같다. 모든 시험은 가짜만 쓴다(에픽 D-6)
 - `callService`에 가짜 로거를 주고 가짜 모델이 `nextActions` 둘(`add_calendar`, `share_result`)을 준 요약을 저장하면, 로그에 "Next actions suggested" 한 줄과 `{add_calendar: 1, share_result: 1}`이 있고 `label` 글이 로그 어디에도 없다. `nextActions`가 없으면 그 줄이 없다.
 - `SUMMARY_SYSTEM_PROMPT`에 `nextActions`와 여섯 종류 이름이 있다(문자열 단언).
 - `npm run eval -- --offline`이 통과한다.
+- 평가 세트 `server/eval/fixtures/summarize.jsonl`의 `s13`(약속 전날 한 번 알림을 말한 통화)은 `nextActions` `["add_calendar"]`를 기대하고 `set_reminder`를 기대하지 않는다(`eval.test.ts` 단언). `SUMMARY_SYSTEM_PROMPT`에 "set_reminder is only for a REPEATING reminder"와 `schedule` 필수 문장이 있다.
 
 ## 반복 알림을 대화에서
 

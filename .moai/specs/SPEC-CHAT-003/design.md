@@ -108,7 +108,7 @@
  │ • 담당 김 선생님          +2개 더     │
  │ 해야 할 일                            │
  │ • 신분증 챙기기                       │
- │ [📅 12월 5일 캘린더에 넣기] [🔔 하루 전 알림] │
+ │ [📅 12월 5일 캘린더에 넣기] [🔔 매달 정기 검진 알림] │
  │ [↗ 결과 공유]        [다시 걸기] [자세히 보기] │
  └───────────────────────────────────────┘
  ┌ 🔔 약 먹기 ───────────────── (켜짐 ●) ┐
@@ -127,6 +127,7 @@
   승인 대기 1 · 진행 중 2 · 예정 1 · 오늘 오후 4:30 예정   ›
 ```
 
+- 폭: 띠는 대화 목록과 같은 폭으로 가운데에 놓인다(`ResponsiveBody`, 최대 720, `shrinkHeight: true`). 좁은 화면에서는 대화 목록 폭과 같고, 넓은 화면에서 화면 전체로 늘어나지 않는다(소유자 웹 검토 2026-12-03, `chat_pinned_bar.dart`).
 - 글 순서(REQ-006과 같음): 승인 대기(있으면 맨 앞, 강조색) → 진행 중 → 예정, 예정이 있으면 가장 이른 것의 "{시각} 예정"을 끝에 덧붙임. 사용자 차례인 일이 먼저 읽힌다.
 - 숫자 계산은 kolbi_core `chatPinnedStatus`. 같은 업무를 두 번 세지 않는다.
 - 누르면(REQ-007): 하나 → "그 업무로", 둘 이상 → 시트:
@@ -240,21 +241,21 @@ ChatThread(unseenTaskIds: chatUnseenResults)
   "appointment": {"title": "강남치과 진료", "startsAt": "2026-12-05T15:00:00+09:00"},
   "nextActions": [
     {"kind": "add_calendar", "label": "12월 5일 캘린더에 넣기"},
-    {"kind": "set_reminder", "label": "하루 전 알림", "followUp": 1,
-     "reminder": {"title": "강남치과 예약 확인"}},
+    {"kind": "set_reminder", "label": "매달 정기 검진 알림", "followUp": 1,
+     "reminder": {"title": "정기 검진 예약", "schedule": {"freq": "monthly", "dayOfMonth": 1, "time": "09:00"}}},
     {"kind": "share_result", "label": "결과 공유"}
   ]
 }
 ```
 
 - `kind`: `add_calendar` | `call_again` | `call_again_changed` | `set_reminder` | `share_result` | `open_map`.
-- `label`: 1~24자, 전화번호 가림(`maskPhoneNumbers`). `followUp`: `followUps`의 0부터 번호(선택). `reminder`: `set_reminder`에만, `{title: 1~40자, schedule?: RoutineScheduleBody}`.
+- `label`: 1~24자, 전화번호 가림(`maskPhoneNumbers`). `followUp`: `followUps`의 0부터 번호(선택). `reminder`: `set_reminder`에만, `{title: 1~40자, schedule: RoutineScheduleBody}`(필수). `set_reminder`는 반복 알림(daily·weekly·monthly)에만 쓰고 약속 전 한 번 알림은 `add_calendar`로 간다(웹 검토 2026-12-03, 평가 `s13`). 일정이 없거나 검사를 통과하지 못하면 항목을 통째로 버린다.
 - 없으면 필드가 없다(빈 배열을 보내지 않음). `features`에 `next_actions`.
 
 ### 6.2 만드는 곳
 
 - `SUMMARY_SYSTEM_PROMPT`(`server/src/brain/prompts.ts:130`)에 더할 문장(영어, 지금 지시문 말투):
-  `nextActions (0-3 objects {kind, label, followUp?, reminder?}): next steps the user can take right now in the app, only when the transcript supports them. kind is one of add_calendar (only with an appointment), call_again, call_again_changed (call again with different conditions), set_reminder (with reminder {title, schedule?}), share_result, open_map (visit a business). label is a short button text in the requested language (max 24 characters). followUp is the index of the followUps item this action covers. Never invent details.`
+  `nextActions (0-3 objects {kind, label, followUp?, reminder?}): next steps the user can take right now in the app, only when the transcript supports them. kind is one of add_calendar (only with an appointment), call_again, call_again_changed (call again with different conditions), set_reminder (with reminder {title, schedule}; only for a REPEATING reminder, a one-time reminder before an appointment goes to add_calendar), share_result, open_map (visit a business). label is a short button text in the requested language (max 24 characters). followUp is the index of the followUps item this action covers. Never invent details.`
 - 스키마(`aiBrain.ts:45-52`): `nextActions: z.unknown().optional()`. 꼴 검사는 `sanitizeNextActions`가 하며 틀린 항목만 버린다(`appointment`의 `confirmedAppointment`와 같은 방식, `aiBrain.ts:71-72`).
 - 순서: `appointment` 확정(`aiBrain.ts:221`) 뒤 `sanitizeNextActions(raw, {result, hasAppointment: appointment != null, followUpCount: rest.followUps.length})`.
 - 로그: `AiBrain`에는 로거가 없다(`brain/` 아래 로그는 `models/router.ts`뿐). 그래서 요약을 저장하는 `callService.ts:937`(`task.outcome = await this.brain.summarize(task)`) 바로 뒤, 지금 쓰는 `this.log`로 `nextActions`가 하나 이상일 때만 `this.log.info({ taskId, nextActions: {add_calendar: 1, share_result: 1} }, "Next actions suggested")` 한 줄을 남긴다. `label`·`title`은 남기지 않는다.
