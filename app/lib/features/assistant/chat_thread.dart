@@ -192,6 +192,52 @@ class _ChatThreadState extends State<ChatThread> {
   /// design.md §2.3: the measured height of the top bar and the lines under it.
   double _topExtent = KolbiChatTopBar.height;
 
+  /// SPEC-CHAT-003 REQ-010: unseen finished tasks whose cards are off screen ("새 결과 N"), counted apart from
+  /// [_unread].
+  List<String> _resultsOff = const [];
+
+  /// After a frame: unseen cards on screen are seen; the others feed the "새 결과 N" button.
+  void _checkResults() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final unseen = widget.unseenTaskIds;
+      if (unseen.isEmpty) {
+        if (_resultsOff.isNotEmpty) setState(() => _resultsOff = const []);
+        return;
+      }
+      final view = _scroll.hasClients
+          ? _scroll.position.context.storageContext.findRenderObject()
+          : null;
+      final off = <String>[];
+      for (final id in unseen) {
+        final entryId = widget.state.entries
+            .whereType<ChatTaskStatus>()
+            .where((e) => e.taskId == id)
+            .lastOrNull
+            ?.id;
+        if (entryId == null) continue;
+        final box = _taskKeys[entryId]?.currentContext?.findRenderObject();
+        var shown = false;
+        if (box is RenderBox && view is RenderBox && box.attached) {
+          final top = box.localToGlobal(Offset.zero).dy;
+          final viewTop = view.localToGlobal(Offset.zero).dy + _topExtent;
+          final viewBottom =
+              view.localToGlobal(Offset.zero).dy + view.size.height;
+          shown = top + box.size.height > viewTop && top < viewBottom;
+        }
+        if (shown) {
+          widget.onTaskSeen?.call(id);
+        } else {
+          off.add(id);
+        }
+      }
+      if (off.length != _resultsOff.length ||
+          !off.every(_resultsOff.contains)) {
+        setState(() => _resultsOff = off);
+      }
+    });
+  }
+
   // @MX:NOTE: [AUTO] The list builds lazily, so a card far off screen has no context yet: jump near it by its
   // place among the items, then bring it into view on the next frame (audit 1 N4).
   void _showTask(String taskId) {
@@ -303,6 +349,9 @@ class _ChatThreadState extends State<ChatThread> {
   }
 
   bool _onScroll(ScrollNotification n) {
+    if (n is ScrollEndNotification && widget.unseenTaskIds.isNotEmpty) {
+      _checkResults();
+    }
     if (n.depth != 0 || n is! ScrollUpdateNotification || _moving) {
       return false;
     }
@@ -389,6 +438,7 @@ class _ChatThreadState extends State<ChatThread> {
   Widget build(BuildContext context) {
     final state = widget.state;
     final items = _items = chatThreadItems(state.entries);
+    _checkResults();
     final highContrast = MediaQuery.highContrastOf(context);
     final surface = Theme.of(context).colorScheme.surface;
     return LayoutBuilder(
@@ -498,6 +548,25 @@ class _ChatThreadState extends State<ChatThread> {
                                   ],
                                 ),
                               ),
+                            ),
+                          ),
+                        ),
+                      // SPEC-CHAT-003 REQ-010: "새 결과 N", the same look as the jump button, its own count.
+                      if (_resultsOff.isNotEmpty)
+                        Positioned(
+                          left:
+                              (area.maxWidth - math.min(area.maxWidth, 720)) /
+                                  2 +
+                              AppSpace.lg,
+                          bottom: AppSpace.sm,
+                          child: Semantics(
+                            sortKey: const OrdinalSortKey(2),
+                            container: true,
+                            child: ActionChip(
+                              key: const Key('chat-new-results'),
+                              avatar: const Icon(Icons.arrow_upward_rounded),
+                              label: Text('새 결과 ${_resultsOff.length}'),
+                              onPressed: () => _showTask(_resultsOff.first),
                             ),
                           ),
                         ),

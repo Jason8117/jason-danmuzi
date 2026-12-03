@@ -261,6 +261,29 @@ class ConversationController extends Notifier<ConversationState> {
     return true;
   }
 
+  /// SPEC-CHAT-003 REQ-008 (OD-8 (A)): a task made outside the conversation (the manual form, the plan card, the
+  /// detail's [다시 걸기]) gets the same status line and summary as one made here — once; a task that already has a
+  /// line adds nothing.
+  void recordTask({
+    required String taskId,
+    required String targetName,
+    DateTime? scheduledAt,
+    bool person = false,
+  }) {
+    if (state.entries.any((e) => e is ChatTaskStatus && e.taskId == taskId)) {
+      return;
+    }
+    finishStart(
+      '',
+      ChatStarted(
+        taskId: taskId,
+        targetName: targetName,
+        scheduledAt: scheduledAt,
+        person: person,
+      ),
+    );
+  }
+
   // @MX:WARN: [AUTO] Applies a create result without the card widget; the pending entry may be gone.
   // @MX:REASON: REQ-010 / design.md §2.3 step 4 — a late success only adds the status line and summary.
   void finishStart(String promptId, ChatStartResult result) {

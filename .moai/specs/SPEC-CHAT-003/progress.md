@@ -90,8 +90,8 @@ committed: true
 | run 첫 확인(§A.3) + 기준선 | 끝 | M1 커밋에 기록 |
 | M1 kolbi_core | 끝 | 6f5c869 |
 | M2 서버 `nextActions` | 끝 | b2bf9bd |
-| M3 대화를 첫 칸으로 | 끝 | (M3 커밋) |
-| M4 고정 띠·도착 위치 | 진행 전 | |
+| M3 대화를 첫 칸으로 | 끝 | 566964b |
+| M4 고정 띠·도착 위치 | 끝 | (M4 커밋) |
 | M5 결과·후속 | 진행 전 | |
 | M6 알림 카드·회귀·문서 | 진행 전 | |
 
@@ -129,3 +129,10 @@ blocker 없음.
 - 알약 실측: 높이 60 + 아래 간격 8 = 68(+ 기기 아래 안전 영역). 360×640에서 대화 입력 막대 아래 끝 572, 알약 572~632.
 - 시험 고친 곳(지운 시험 없음): 경로 단언 `/assistant…` → `/`·`/plan`·`/places`·`/chat/settings`, `assistantButton` → `openChat`(= `openAssistant`), `assistant-close` → 업무 칸 누르기, `tabToday`·`todayScreen` → `tabChat`·`chatScreen`, 오늘 화면을 보던 시험(`today_test` 둘, `approval_flow_test` 둘, `assistant_test` "today hands…", `accessibility_test` 넷, `font_overflow_test`, `inbox_test`, `shell_test` 셋)은 빈 대화 첫 모습·업무 칸 기준으로 바꿈. 시험 경우를 뺀 곳 둘(이유): `assistant_test` "stopping or leaving"의 (3) 시스템 뒤로 — 대화 칸은 가지의 첫 화면이라 닫을 화면이 없음. `chat_countdown_test`의 시스템 뒤로 두 경우는 "앱이 뒤로 감(paused)"을 함께 보내도록 바꿈(안드로이드에서 첫 화면 뒤로 = 앱이 배경으로).
 - 새 시험: `app/test/chat_first_screen_test.dart`(20개), `architecture_test.dart` 루트 시트 구조 시험 1개.
+
+### M4 기록
+
+- RED: `.moai/state/verify/SPEC-CHAT-003/red/m4_pinned.txt`(`recordTask` 없음으로 컴파일 실패). GREEN: `app/test/chat_pinned_test.dart` 20개.
+- 띠(`shell/chat_pinned_bar.dart`), 목록 시트(루트 Navigator), "그 업무로" `showTaskInChat`(`shell/chat_tab.dart`), 다른 곳 업무 기록 `recordTaskInChat`(`new_call_screen.dart`·`plan_card_screen.dart`, 상세 [다시 걸기]는 계획 카드를 지나므로 같은 길), 예약 통화 알림 탭이 `showTaskInChat`, 새 결과 점(`chatResultDotProvider`)과 "새 결과 N"(`chatUnseenResultsProvider`, `ChatThread`의 `_unread`와 따로).
+- 꺼진 앱 알림: 기록(동기)에 항목이 있으면 목록을 기다리지 않고 스크롤 요청(`chatScrollRequestProvider`), 목록은 `reminderListWait`(2초)까지 기다려 승인 대기면 초점 승인. 없으면 2초 뒤 상세(시험 둘).
+- AC-002 띠 행(메뉴 시트 위 띠 없음, 계획 카드 위 띠와 [답하기], 다른 칸 띠 한 번)은 M3에서 이미 구현돼 시험이 처음부터 초록(회귀 고정).

@@ -18,6 +18,7 @@ import '../../shell/chat_cards.dart';
 import '../../shell/connections.dart'
     show contactsEnabled, recordContactsConsent;
 import '../../shell/app_router.dart';
+import '../../shell/chat_pinned_bar.dart';
 import '../../shell/chat_tab.dart';
 import '../../shell/navigation.dart';
 import '../../shell/request_intake.dart';
@@ -147,6 +148,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     _requests.value = null;
     if (request?.fill case final fill?) _fill(fill);
     ref.listenManual(chatTabReselectProvider, (_, _) => _scroller.toBottom());
+    // SPEC-CHAT-003 REQ-007, REQ-009: a card to bring into view, once the history is drawn.
+    ref.listenManual(
+      chatScrollRequestProvider,
+      (_, next) => _takeScrollRequest(),
+      fireImmediately: true,
+    );
     final chat = ref.read(conversationProvider);
     _announcedEntries.addAll(chat.entries.map((e) => e.id));
     _announcedPending = chat.pending?.id;
@@ -187,6 +194,19 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   }
 
   late final ValueNotifier<ChatRequest?> _requests;
+
+  void _takeScrollRequest() {
+    if (ref.read(chatScrollRequestProvider) == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final id = ref.read(chatScrollRequestProvider.notifier).take();
+      if (id == null) return;
+      // The history may take a frame more after the tab switch; ask again once the frame is drawn.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scroller.highlightTask(id);
+      });
+    });
+  }
 
   /// SPEC-CHAT-003 REQ-002: `openAssistant` while the tab is alive — a request start fills the input, text mode
   /// switches, a voice request on an empty conversation listens.
@@ -1317,7 +1337,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   /// line (drawn by the shell registry); null when there is nothing to show.
   Widget? _belowTopBar() {
     final disconnected = ref.watch(liveDisconnectedProvider);
-    const Widget? pinned = null;
+    final pinned = ref.watch(chatPinnedStatusProvider).isEmpty
+        ? null
+        : const ChatPinnedBar();
     if (!disconnected && pinned == null) return null;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1445,6 +1467,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       },
       topBar: ({required compact}) => _topBar(context, state, compact: compact),
       belowTopBar: _belowTopBar(),
+      unseenTaskIds: ref.watch(chatUnseenResultsProvider),
+      onTaskSeen: (id) =>
+          ref.read(chatUnseenResultsProvider.notifier).remove(id),
       bottom: ({required tight}) => ChatInputArea(
         input: _input,
         tight: tight,

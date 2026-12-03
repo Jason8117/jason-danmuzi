@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'navigation.dart';
 import 'route_cover.dart';
 import 'routes.dart';
+import '../features/assistant/conversation.dart';
+import '../features/calls/application/calls_controller.dart';
 import 'chat_tab.dart';
 import 'task_feed.dart';
 
@@ -115,7 +117,27 @@ class _TabScaffoldState extends ConsumerState<TabScaffold> {
 
   @override
   Widget build(BuildContext context) {
-    registerTabShell(GoRouter.of(context), widget.navigationShell);
+    final router = GoRouter.of(context);
+    registerTabShell(router, widget.navigationShell);
+    // SPEC-CHAT-003 REQ-010: chat tasks that end while the conversation is not on top mark the chat tab.
+    ref.listen(
+      callsControllerProvider,
+      (before, after) =>
+          trackChatResults(ref, before?.value, after.value ?? const {}, router),
+    );
+    ref.listen(conversationProvider, (_, _) {
+      trackChatResults(
+        ref,
+        null,
+        ref.read(callsControllerProvider).value ?? const {},
+        router,
+      );
+    });
+    if (isChatOnTop(router) && ref.read(chatResultDotProvider)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ref.read(chatResultDotProvider.notifier).clear();
+      });
+    }
     final badge = ref.watch(taskGroupsProvider.select((g) => g.badgeCount));
     final dot = ref.watch(chatResultDotProvider);
     final media = MediaQuery.of(context);

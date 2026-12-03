@@ -15,6 +15,7 @@ import '../features/routines/alarms/platform_url_opener.dart';
 import '../features/routines/alarms/url_opener.dart';
 import '../features/routines/routines_controller.dart';
 import 'app_router.dart';
+import 'chat_tab.dart' show showTaskInChat;
 import 'navigation.dart';
 
 export '../features/routines/routine_group.dart' show RoutineGroup;
@@ -90,9 +91,10 @@ Future<void> handleReminderTap(
   ProviderContainer container,
   String payload,
 ) async {
-  // SPEC-SCHED-001 REQ-019: a call notice only informs; tapping it opens the assistant conversation.
-  if (_taskIdOf(payload) != null) {
-    openAssistant(container.read(routerProvider));
+  // SPEC-SCHED-001 REQ-019 with SPEC-CHAT-003 REQ-009 (OD-9 (A)): a call notice opens that task in the
+  // conversation (its card, its approval, or the task screen).
+  if (_taskIdOf(payload) case final taskId?) {
+    await showTaskInChat(container, taskId);
     return;
   }
   final id = _routineIdOf(payload);

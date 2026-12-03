@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config/app_settings.dart';
 import '../../../shell/connections.dart' show busyTimesSourceProvider;
+import '../../../shell/chat_tab.dart' show recordTaskInChat;
 import '../../../shell/navigation.dart';
 import '../../../shell/server_info.dart';
 import '../application/calls_controller.dart';
@@ -121,6 +122,8 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
       );
       HapticFeedback.lightImpact();
       // SPEC-SHELL-001 REQ-005: the new task opens on the tasks tab; back returns to the tasks list.
+      // SPEC-CHAT-003 REQ-008: the conversation keeps every task the app made.
+      if (mounted) recordTaskInChat(ref, created);
       if (mounted) openTask(GoRouter.of(context), created.id);
     } on ApiException catch (error) {
       if (!mounted) return;
