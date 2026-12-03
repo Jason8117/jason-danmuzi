@@ -280,3 +280,77 @@ review_data: /private/tmp/claude-501/-Users-jason-Documents-Jason-Danmuzi/f47de8
 | `npm run eval -- --offline` | summarize 13/13, intake 17/19(기존과 같음) |
 | 앱 `flutter test` | +679 통과 |
 | 루트 `flutter analyze` | 기준선 info 1건 |
+
+## §E.4 Sync-phase Audit-Ready Signal
+
+```yaml
+sync_complete_at: 2026-12-03
+sync_commit_sha: pending-backfill   # sync 커밋은 자기 SHA를 적을 수 없음. 뒤 커밋에서 채움
+sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
+sync_audit: pending
+spec_version: 0.1.6
+run_start_sha: 664015d   # 코드 기준선(main, INTG-001 completed 병합). 계획 커밋은 a999d56까지, 결정 기록 c018992
+run_commit_sha: 0be63fb   # 웹 검토 고침 뒤 문서 맞춤(0.1.5). 이 sync 커밋 직전 HEAD
+milestone_commits: [c018992 (소유자 결정), 6f5c869 (M1), b2bf9bd (M2), 566964b (M3), f981a13 (M4), ac03a20 (M5), d579478 (M6), 3fc85da (run 증거), 2f6d577 (웹 검토 고침), 3f4708c (고침 기록), 0be63fb (spec·design·acceptance 맞춤)]
+route: B   # 작업 폴더 /Users/jason/Documents/Jason-Danmuzi/wt-chat-003의 feat/SPEC-CHAT-003, PR은 아직(병합은 소유자)
+pushed_state: not-pushed
+measured_by: "run 단계 기록에서 옮김. manager-docs는 시험을 다시 돌리지 않았고 .moai/state/verify/SPEC-CHAT-003/final/(head.txt = d579478)과 review-fix/(2f6d577 작업 트리)의 출력 끝줄, git diff, grep만 직접 읽음. 2f6d577은 app/lib 2·app/test 2·server 9 파일만 바꿔 kolbi_core·kolbi_ui 측정은 final/ 값 그대로. 2f6d577 뒤 커밋은 문서만 바꿈. sync도 문서만 바꿈"
+server_tests_at_sync: "npx vitest run -> Test Files 43 passed (43), Tests 823 passed (823), exit 0 (review-fix/server_test.txt). 고침 전 final/server_test_1·2.txt 822 두 번, 기준 801"
+server_typecheck_at_sync: "tsc --noEmit -> exit 0 (review-fix/server_tsc.txt, final/server_tsc.txt)"
+server_eval_offline_at_sync: "npm run eval -- --offline -> exit 0 (review-fix/server_eval.txt). summarize 13/13(새 s13 '약속 전날 한 번 안내' 행 포함, 고침 전 12/12, 기준 10/10), intake 17/19(SRV-001부터 recorded/synthetic에 일부러 넣은 callAt 오탐 1·놓침 1), intake: contactQueries first: 4/4"
+app_tests_at_sync: "flutter test -> 00:37 +679: All tests passed!, exit 0 (review-fix/app_test.txt; 고침 전 final/app_test.txt +677, 기준 +603)"
+app_analyze_at_sync: "루트 flutter analyze -> 1 issue found, exit 1 (기준선 info app/test/support/fakes.dart:67:5 use_null_aware_elements 그대로, 새 문제 0; review-fix/analyze.txt, final/analyze.txt)"
+kolbi_core_tests_at_sync: "dart test -> 00:01 +445: All tests passed!, exit 0 (final/kolbi_core_test.txt, 기준 +412). dart analyze -> No issues found!, exit 0 (final/kolbi_core_analyze.txt)"
+kolbi_ui_tests_at_sync: "flutter test -> 00:02 +95: All tests passed!, exit 0 (final/kolbi_ui_test.txt, 기준 +95). kolbi_ui 변경 없음"
+acceptance_distinct_ac_ids: 25   # AC-001~AC-025, REQ/AC 25/25
+ac_result: "25 / 25 PASS (§E.2 AC 결과표). 시험으로 확인하지 못한 행: AC-001 (e) 맨 아래 이동·(g) 시트별 단추 위치, AC-006 화면 읽기 순서, AC-009 일부(기존 시험으로만), AC-010 일부(코드로만). acceptance.md 끝 sync 주석"
+coverage: "재지 않음. 서버에 coverage 패키지가 없고 Dart 쪽도 없음(SRV-001·SCHED-001·INTG-001과 같음). 새 소스마다 전용 시험 파일이 있음(§E.2 AC 표)"
+frontmatter_status_transitions:
+  spec.md: in-progress -> implemented   # version 0.1.5 -> 0.1.6, updated 2026-12-03, HISTORY 0.1.6 행
+spec_body_annotation:   # sync 커밋은 본문 요구사항·인수 기준을 바꾸지 않음
+  spec.md: "HISTORY 0.1.6 행만(sync 기록, AC 결과, 측정, 의존, 커밋, 계획과 다른 점 19개 요약과 RootCoverObserver, 웹 검토 반영, 웹 검토, 알려진 한계)"
+  acceptance.md: "끝에 sync 주석(AC 결과, 시험으로 확인하지 못한 행 다섯, AC-018·019 고침 행, 계획과 다른 점, 웹 검토로 본 AC, 알려진 한계)"
+changelog_entry_position: not-applicable   # 저장소에 CHANGELOG.md 없음. 사용자에게 보이는 변화는 README「화면 구성」「대화로 부탁하기」「결과와 후속 행동」「반복 알림」에 적음
+mx_scan: skipped   # 문서만 바꾼 sync. run이 단 @MX 표지(nextActions.ts sanitizeNextActions의 @MX:NOTE·@MX:SPEC 등)는 그대로
+divergence:
+  changed_files: "git diff --name-status 664015d..0be63fb (.moai 제외) -> 111개(추가 20, 지움 1(app/lib/features/calls/presentation/home_screen.dart), 고침 90), 6198 더함·1604 뺌. 영역별: server/src 19, server/eval 2, packages/kolbi_core 15, packages/kolbi_ui 0, app/lib 44, app/test 26, docs 5(03·04·06·11·12, run M6에서 고침). .moai 포함 118개, 7458 더함·1639 뺌"
+  protected_paths: "git diff 664015d..0be63fb -- app/pubspec.yaml pubspec.lock server/package.json server/package-lock.json packages/*/pubspec.yaml -> 0 바이트(새 의존 없음, final/deps_diff.txt와 같음)"
+  word_rules: "git diff 664015d..0be63fb -- packages/kolbi_core/lib/src/chat/chat_commands.dart packages/kolbi_core/lib/src/chat/chat_approval.dart packages/kolbi_core/lib/src/routines/reminder_intent.dart -> 0 바이트(final/wordrules_diff.txt와 같음, AC-023)"
+  plan_deviations: 19   # 전문은 §E.2 "계획과 다른 점" 1~19. 웹 검토 고침 둘은 §E.2 보충
+  notable_addition: "RootCoverObserver·isRouteShown(shell/route_cover.dart, 계획 밖). 루트 Navigator 관찰자로 루트 시트·대화 상자·다른 칸이 대화 칸을 가렸는지 판단해 카운트다운 틱·말 승인 2초 타이머·장소 자동 고르기를 바로 멈춤. 안전 쪽 보강이며 기준은 바꾸지 않음"
+  test_notes:
+    - "M3은 루트 시트 구조 시험만 RED, 나머지 M3 시험은 구현 뒤. M4의 AC-002 띠 행 셋은 처음부터 초록(회귀 고정). M1·M2·M4·M5·M6·웹 검토 고침은 RED 증거 있음(red/)"
+    - "assistant_test 'stopping or leaving'의 시스템 뒤로 경우를 뺌(대화 칸은 가지의 첫 화면), chat_countdown_test 두 곳은 뒤로 뒤 paused 흐름으로 바꿈"
+owner_decisions:
+  - "OD-1~OD-12: 2026-12-03 소유자 결정, OD-11만 (B), 나머지 (A)(spec HISTORY 0.1.4)"
+  - "plan-audit: 1회차 FAIL 0.80 -> 0.1.1, 2회차 FAIL 0.85 -> 0.1.2, 3회차 PASS 0.88(조건 반영) -> 0.1.3"
+  - "웹 검토(2026-12-03): 지적 둘(set_reminder 뜻, 띠 폭)을 2f6d577에서 고친 뒤 다시 확인. 소유자 \"이어서 진행\", 고칠 것 없음"
+  - "서버 다루기: run·sync는 server/.env를 읽지 않음. sync는 서버를 띄우거나 멈추지 않음. 검토용 연습 서버(8797)와 웹 앱(8790)은 오케스트레이터가 다룸. 소유자 개발 서버 8787은 건드리지 않음"
+owner_screen_review:   # 2026-12-03, AI 키 없는 연습 서버, Chrome 1456×839, 예시 업무 데이터 파일. 화면 내용은 오케스트레이터가 확인해 전함
+  - note: "첫 칸이 대화, 알약 네 칸(대화·업무·기록·내 정보), 위 막대 왼쪽 '연습 서버' 알약, 빈 대화 첫 모습(날짜·인사·최근 장소·예문)"
+    decision: "확인(REQ-001·003·004, AC-001·AC-003·AC-004)"
+  - note: "새 통화에서 고정 띠 '승인 대기 1' -> 승인 -> 통화가 끝나면 띠가 사라지고 결과 블록('알아낸 내용')과 구조 대체 칩 [결과 공유]"
+    decision: "확인(REQ-005~007·011·013, AC-005~AC-007·AC-011·AC-013)"
+  - note: "검토 탭에서만 대화 기록에 예시 업무 둘(강남치과, 해피동물병원)을 끼워 결과 블록(약속 줄·알아낸 내용 3줄 + '+2개 더'·해야 할 일)과 AI 칩(12월 5일 캘린더에 넣기·매달 검진 알림·결과 공유 / 월요일로 다시 걸기·지도에서 보기·결과 공유)"
+    decision: "확인(REQ-011·013, AC-011·AC-013). 제품 코드는 바꾸지 않음. 연습 서버는 AI 요약이 없어 실제 업무로는 AI 칩이 보이지 않음"
+  - note: "검토 중 발견: '하루 전 알림' 칩이 매일 반복 양식을 여는 뜻 불일치, 고정 띠가 화면 전체 폭"
+    decision: "2f6d577에서 고침(set_reminder는 반복 알림만·schedule 필수·서버가 틀린 항목을 통째로 버림, 띠 폭은 대화 목록과 같게 ResponsiveBody 가운데 최대 720). 0be63fb에서 spec·design·acceptance를 맞춤(0.1.5)"
+  - note: "다시 확인: [매달 검진 알림] -> 매월 5일 오전 9:00 양식과 반복 안내 줄 -> [저장] -> 대화 알림 카드('매월 5일 오전 9:00', '다음 알림 12월 5일(토) 오전 9:00', 켜짐 스위치, [고치기])"
+    decision: "확인(REQ-018·022, AC-018·AC-022)"
+known_limits:
+  - "안드로이드 첫 화면의 시스템 뒤로(대화 칸이 가지의 첫 화면이라 앱이 배경으로 감, 기기 확인 전)"
+  - "실기기 키보드·떠 있는 알약 그림자·iOS 안전 영역(위젯 시험 크기로만 확인)"
+  - "실제 AI nextActions 품질(AC-019는 가짜 모델·녹음 답만)"
+  - "키 없는 연습 서버에서는 AI 칩이 보이지 않음(구조 대체 칩만)"
+  - "서버 변경이 main에 병합되면 소유자 tsx watch가 다시 시작됨"
+  - "하이픈 없는 번호는 공유 글에서 가리지 못함(OD-11 대가, design §6.4)"
+  - "OD-11 (B)로 FOLLOWUP-001 OD-4('공유 글에 번호 없음')가 업체 상대에 한해 바뀜, 상세 화면 [공유]·[요약 복사]도 같이 바뀜"
+  - "커버리지 수치 없음"
+debt_carried:
+  - "실제 AI 요약이 있는 서버로 nextActions 칩을 화면으로 본 적 없음(예시 데이터를 끼운 검토 탭만)"
+handoff:
+  - "SPEC-SRV-002: 낱말표 셋(chat_commands·chat_approval·reminder_intent)은 이 SPEC에서 늘리지 않음(12 §1.2 표 그대로). 대화 맥락 해석의 intent로 바꾸는 일은 SRV-002"
+  - "소유자: 실기기 확인(시스템 뒤로·키보드·알약·안전 영역), 실제 AI 키로 nextActions 확인, 서버 병합 때 tsx watch 재시작"
+owner_checks_pending: ["안드로이드 첫 화면 시스템 뒤로", "실기기 키보드·알약·안전 영역", "실제 AI nextActions 품질", "서버 병합 때 tsx watch 재시작"]
+docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,dependencies,data-flow,entry-points}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", "docs/product/10_PRODUCT_PLAN.md", "docs/product/11_ARCHITECTURE.md", "docs/product/12_IMPLEMENTATION_PLAN.md", "README.md"]
+```
