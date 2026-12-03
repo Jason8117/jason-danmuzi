@@ -1,7 +1,8 @@
 import { AiBrain } from "./brain/aiBrain.js";
 import { HeuristicBrain } from "./brain/heuristicBrain.js";
 import { ModelRouter } from "./brain/models/router.js";
-import { buildRoutes } from "./brain/models/routes.js";
+import { buildRoutes, createTextModel } from "./brain/models/routes.js";
+import { createSearchModel } from "./brain/models/search.js";
 import { MODEL_TASKS } from "./brain/models/types.js";
 import type { CallBrain } from "./brain/types.js";
 import type { AppConfig } from "./config.js";
@@ -17,6 +18,8 @@ import type { CallProvider, ProviderRoutes } from "./providers/types.js";
 import { InMemoryRoutineStore, type RoutineStore } from "./routines/routineStore.js";
 import { RoutineService } from "./routines/routineService.js";
 import { CallService } from "./services/callService.js";
+import { LookupService, type LookupStep } from "./brain/models/lookupService.js";
+import { practiceLookupSteps } from "./services/practiceLookup.js";
 import type { TaskStore } from "./store/taskStore.js";
 
 export interface Container {
@@ -38,6 +41,8 @@ export interface Container {
   placeJudge?: (input: PlaceJudgeInput) => Promise<PlaceRelevance>;
   /** SPEC-SRV-001 REQ-019: true when an entities route exists. */
   entitiesEnabled: boolean;
+  /** SPEC-INTENT-001 REQ-014, REQ-023: wired only when a lookup route (or the practice fake) exists. */
+  lookup?: LookupService;
 }
 
 /** Wires concrete implementations from configuration. The only place that knows which ones exist. */
@@ -109,6 +114,20 @@ export function createContainer(
 
   const routines = new RoutineService(routineStore, bus);
 
+  // SPEC-INTENT-001: one search model + one organize model per lookup route item (OD-10 (A): no Gemini).
+  if (config.lookupGeminiDropped > 0) {
+    log.warn({ op: "lookup", dropped: config.lookupGeminiDropped }, "AI_ROUTE_LOOKUP: gemini steps have no search model and were dropped");
+  }
+  const keys = { openai: config.OPENAI_API_KEY, anthropic: config.ANTHROPIC_API_KEY, gemini: config.GEMINI_API_KEY };
+  const lookupSteps: LookupStep[] = config.LOOKUP_PRACTICE_FAKE
+    ? practiceLookupSteps()
+    : config.aiRoutes.lookup.flatMap((spec) =>
+        spec.provider === "gemini"
+          ? []
+          : [{ search: createSearchModel(spec.provider, keys[spec.provider]!, spec.model), organize: createTextModel(spec, keys) }],
+      );
+  const lookup = lookupSteps.length > 0 ? new LookupService(lookupSteps, { dailyLimit: config.LOOKUP_DAILY_LIMIT, log }) : undefined;
+
   return {
     calls,
     bus,
@@ -120,5 +139,6 @@ export function createContainer(
     aiRoutes,
     ...(ai && router.has("relevance") && { placeJudge: (input: PlaceJudgeInput) => ai.judgePlace(input) }),
     entitiesEnabled: router.has("entities"),
+    ...(lookup && { lookup }),
   };
 }

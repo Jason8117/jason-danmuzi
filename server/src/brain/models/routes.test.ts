@@ -18,7 +18,9 @@ afterEach(() => {
 describe("AI_ROUTE_* settings (SPEC-SRV-001 AC-001)", () => {
   it("without AI_ROUTE_* every task is one openai:${OPENAI_MODEL} step", () => {
     const config = loadConfig({ OPENAI_API_KEY: O_KEY, OPENAI_MODEL: "gpt-z" });
-    for (const task of MODEL_TASKS) expect(config.aiRoutes[task]).toEqual([{ provider: "openai", model: "gpt-z" }]);
+    for (const task of MODEL_TASKS.filter((t) => t !== "lookup")) expect(config.aiRoutes[task]).toEqual([{ provider: "openai", model: "gpt-z" }]);
+    // SPEC-INTENT-001 OD-6 (A): the lookup task defaults to the cheapest model with Responses web_search.
+    expect(config.aiRoutes.lookup).toEqual([{ provider: "openai", model: "gpt-5-nano" }]);
     expect(config.llm).toBe("openai");
   });
 

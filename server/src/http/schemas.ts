@@ -38,6 +38,12 @@ export const IntakeBody = z.object({
   language: z.enum(["ko", "en"]).default("ko"),
 });
 
+/** POST /v1/lookup (SPEC-INTENT-001 design.md §3.1): the query only, no context; masked and cut by LookupService. */
+export const LookupBody = z.object({
+  query: text(1000),
+  kind: z.enum(["lookup", "answer"]).default("lookup"),
+});
+
 /** POST /v1/places/search (SPEC-PLACE-001 design.md D1). Unknown fields are dropped. */
 export const PlaceSearchBody = z.object({
   query: text(100),

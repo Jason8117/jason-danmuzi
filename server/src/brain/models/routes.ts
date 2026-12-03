@@ -10,7 +10,21 @@ export const TASK_TIMEOUTS: Record<ModelTask, { first: number; next: number; bud
   summarize: { first: 25_000, next: 20_000, budget: 45_000, single: 30_000 },
   entities: { first: 10_000, next: 5_000, budget: 15_000, single: 15_000 },
   relevance: { first: 2_500, next: 500, budget: 3_000, single: 3_000 },
+  // SPEC-INTENT-001 design.md §4: LookupService keeps its own 40 s budget; these only shape the unused router route.
+  lookup: { first: 25_000, next: 25_000, budget: 40_000, single: 40_000 },
 };
+
+/**
+ * SPEC-INTENT-001 OD-6 (A): the cheapest OpenAI model whose official model page lists Responses `web_search`
+ * (research R8.1, 2026-12-03: gpt-5-nano, $0.05/$0.40 per 1M tokens). AI_ROUTE_LOOKUP replaces it.
+ */
+export const LOOKUP_DEFAULT_MODEL = "gpt-5-nano";
+
+/** OD-10 (A): Gemini has no search model in this SPEC; such steps are dropped with a start warning. */
+export function withoutGemini(specs: RouteSpec[]): { specs: RouteSpec[]; dropped: number } {
+  const kept = specs.filter((spec) => spec.provider !== "gemini");
+  return { specs: kept, dropped: specs.length - kept.length };
+}
 
 const ROUTE_STEP = /^(openai|anthropic|gemini):([A-Za-z0-9._\-/]+)$/;
 
@@ -41,7 +55,9 @@ export function resolveRouteSpecs(
     const key = `AI_ROUTE_${task.toUpperCase()}`;
     const value = env[key];
     const raw = typeof value === "string" ? value.trim() : undefined;
-    const specs = raw ? parseRouteValue(key, raw) : [{ provider: "openai" as const, model: defaultModel }];
+    const fallbackModel = task === "lookup" ? LOOKUP_DEFAULT_MODEL : defaultModel;
+    const parsed = raw ? parseRouteValue(key, raw) : [{ provider: "openai" as const, model: fallbackModel }];
+    const specs = task === "lookup" ? withoutGemini(parsed).specs : parsed;
     routes[task] = specs.filter((spec) => Boolean(keys[spec.provider]));
   }
   return routes;

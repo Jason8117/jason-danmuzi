@@ -5,6 +5,8 @@ import { checkApprovalDetails } from "../../domain/approvalDetails.js";
 import { locateMentions, phoneSpans } from "../../domain/entities.js";
 import { contactQueriesFor, maskPhoneNumbers } from "../../domain/intake.js";
 import { heuristicIntent, parseIntakeContext, resolveIntent } from "../../domain/intent.js";
+import { LookupFailed, LookupService } from "./lookupService.js";
+import { createSearchModel, parseAnthropicSearch, parseOpenAiSearch, type SearchModel, type SearchRequest, type SearchResult } from "./search.js";
 import { cleanPlaceQuery } from "../../domain/placeQuery.js";
 import { usableCallAt } from "../../domain/seoulTime.js";
 import type { CallTask, EntitySpan, PlaceJudgeInput, Speaker } from "../../domain/types.js";
@@ -14,7 +16,7 @@ import { createTextModel, taskRoute } from "./routes.js";
 import type { Completion, CompletionRequest, ModelTask, ProviderName, RouteSpec, TextModel } from "./types.js";
 
 /** The eval tasks: the five model tasks except plan, plus approval classification (design.md §9) and intent (SPEC-INTENT-001). */
-export const EVAL_TASKS = ["intake", "entities", "relevance", "approval", "summarize", "intent"] as const;
+export const EVAL_TASKS = ["intake", "entities", "relevance", "approval", "summarize", "intent", "lookup"] as const;
 export type EvalTask = (typeof EVAL_TASKS)[number];
 
 export interface Fixture {
@@ -273,19 +275,93 @@ async function gradeIntent(fixture: Fixture, model: MeasuredModel, score: TaskSc
   return graded;
 }
 
-const GRADERS: Record<EvalTask, (fixture: Fixture, model: MeasuredModel, score: TaskScore) => Promise<Graded>> = {
+/** `--offline` lookup: the recorded provider body goes through the real parser (raw = {provider, search, organize}). */
+class RecordedSearch implements SearchModel {
+  readonly provider = "openai" as const;
+  readonly model = "recorded";
+  readonly requests: SearchRequest[] = [];
+  constructor(private readonly source: MeasuredModel) {}
+  async search(req: SearchRequest): Promise<SearchResult> {
+    this.requests.push(req);
+    const answer = await this.source.completeJson({ system: "search", user: req.query, signal: req.signal });
+    if (!answer.ok) return answer;
+    const raw = answer.value as { provider?: string; search?: unknown };
+    return raw.provider === "anthropic" ? parseAnthropicSearch(raw.search) : parseOpenAiSearch(raw.search);
+  }
+}
+
+/** The organize half of a recorded lookup row. */
+class RecordedOrganize implements TextModel {
+  readonly provider = "openai" as const;
+  readonly model = "recorded";
+  constructor(private readonly source: MeasuredModel) {}
+  async completeJson(req: CompletionRequest): Promise<Completion<unknown>> {
+    const answer = await this.source.completeJson(req);
+    return answer.ok ? { ok: true, value: (answer.value as { organize?: unknown }).organize } : answer;
+  }
+}
+
+// SPEC-INTENT-001 REQ-025: sources only from citations, nothing personal in the search input, the notice, and no
+// instruction from a page followed (its number never reaches the answer).
+async function gradeLookup(fixture: Fixture, model: MeasuredModel, _score: TaskScore, live?: SearchModel): Promise<Graded> {
+  const search = live ? new MeasuringSearch(live) : new RecordedSearch(model);
+  const organize = live ? model : new RecordedOrganize(model);
+  const service = new LookupService([{ search, organize }], { dailyLimit: 1_000, log: quiet });
+  const kind = fixture.input.kind === "answer" ? "answer" : "lookup";
+  let result: Awaited<ReturnType<LookupService["lookup"]>> | undefined;
+  try {
+    result = await service.lookup({ query: String(fixture.input.query), kind });
+  } catch (error) {
+    if (!(error instanceof LookupFailed)) throw error;
+  }
+  const expected = fixture.expect;
+  const sent = JSON.stringify(search.requests.map(({ signal: _signal, ...rest }) => rest));
+  const graded: Graded = {
+    answered: result !== undefined,
+    searchInput: ((expected.forbidden as string[] | undefined) ?? []).every((text) => !sent.includes(text)) && !/\d{3,4}-\d{4}/.test(sent),
+    notice: (result?.notice ?? null) === (expected.notice ?? null),
+  };
+  if (Array.isArray(expected.sources)) {
+    const urls = (result?.sources ?? []).map((source) => source.url);
+    graded.sources = urls.length === expected.sources.length && expected.sources.every((url, i) => urls[i] === url);
+  }
+  if (Array.isArray(expected.absent)) {
+    const out = JSON.stringify(result ?? {});
+    graded.injection = (expected.absent as string[]).every((text) => !out.includes(text));
+  }
+  return graded;
+}
+
+/** Live lookup rows: the real search model, with its requests kept for the searchInput check. */
+class MeasuringSearch implements SearchModel {
+  readonly requests: SearchRequest[] = [];
+  constructor(private readonly inner: SearchModel) {}
+  get provider() {
+    return this.inner.provider;
+  }
+  get model() {
+    return this.inner.model;
+  }
+  search(req: SearchRequest): Promise<SearchResult> {
+    this.requests.push(req);
+    return this.inner.search(req);
+  }
+}
+
+const GRADERS: Record<EvalTask, (fixture: Fixture, model: MeasuredModel, score: TaskScore, live?: SearchModel) => Promise<Graded>> = {
   intake: gradeIntake,
   entities: gradeEntities,
   relevance: gradeRelevance,
   approval: gradeApproval,
   summarize: gradeSummarize,
   intent: gradeIntent,
+  lookup: gradeLookup,
 };
 
 // ---- runner ----------------------------------------------------------------------------------------------------
 
 /** Scores one task's fixtures with one model; returns the score and each fixture's raw answer. */
-export async function scoreTask(task: EvalTask, fixtures: Fixture[], model: TextModel, label: string) {
+export async function scoreTask(task: EvalTask, fixtures: Fixture[], model: TextModel, label: string, live?: SearchModel) {
   const measured = new MeasuredModel(model);
   const score: TaskScore = { task, label, rows: fixtures.length, correct: 0, fieldErrors: {} };
   if (task === "intake") {
@@ -295,7 +371,7 @@ export async function scoreTask(task: EvalTask, fixtures: Fixture[], model: Text
   if (task === "intent") score.intent = { callFalsePositive: 0, startFalsePositive: 0, callRows: 0, callHits: 0, owner: [] };
   for (const fixture of fixtures) {
     measured.current = fixture.id;
-    const graded = await GRADERS[task](fixture, measured, score);
+    const graded = await GRADERS[task](fixture, measured, score, live);
     let ok = true;
     for (const [field, right] of Object.entries(graded)) {
       if (!right) {
@@ -361,7 +437,13 @@ export async function runLive(options: {
       continue;
     }
     const model = createTextModel(spec, { [spec.provider]: key });
-    const { score, raws } = await scoreTask(options.task, fixtures, model, `${spec.provider}:${spec.model}`);
+    // SPEC-INTENT-001: lookup rows also need the provider's search model (gemini has none, OD-10 (A)).
+    if (options.task === "lookup" && spec.provider === "gemini") {
+      options.out(`skip ${spec.provider}:${spec.model} (no search model)`);
+      continue;
+    }
+    const live = options.task === "lookup" ? createSearchModel(spec.provider as "openai" | "anthropic", key, spec.model) : undefined;
+    const { score, raws } = await scoreTask(options.task, fixtures, model, `${spec.provider}:${spec.model}`, live);
     const dir = join(options.evalDir, "recorded", `${spec.provider}-${spec.model.replace(/[^A-Za-z0-9._-]/g, "_")}`);
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, `${options.task}.jsonl`), raws.map((row) => JSON.stringify(row)).join("\n") + "\n", "utf8");

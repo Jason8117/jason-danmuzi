@@ -174,3 +174,36 @@ describe("intent eval set (SPEC-INTENT-001 AC-025a)", () => {
     expect(out).toMatch(/call false positives 0 \| start false positives 0 \| call recall 11\/11 \| owner o1=unclear@0.45 o2=lookup@0.85/);
   });
 });
+
+describe("lookup eval set (SPEC-INTENT-001 AC-025b)", () => {
+  it("grades sources, search input, notice and page instructions offline; a wrong expectation fails", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("network must not be used"); }));
+    const [score] = await runOffline(EVAL_DIR, ["lookup"]);
+    expect(score!.correct).toBe(score!.rows);
+    const fixtures = await readFixtures(EVAL_DIR, "lookup");
+    expect(fixtures.some((row) => row.expect.notice === "medical")).toBe(true);
+    expect(fixtures.some((row) => Array.isArray(row.expect.absent) && (row.expect.absent as string[]).includes("dial_now"))).toBe(true);
+    expect(fixtures.some((row) => Array.isArray(row.expect.forbidden))).toBe(true);
+
+    const dir = mkdtempSync(join(tmpdir(), "lookup-eval-"));
+    try {
+      cpSync(EVAL_DIR, dir, { recursive: true });
+      const path = join(dir, "fixtures", "lookup.jsonl");
+      const rows = readFileSync(path, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+      rows[0].expect.sources = ["https://evil.example/ad"];
+      rows[1].expect.notice = null;
+      const { writeFileSync } = await import("node:fs");
+      writeFileSync(path, rows.map((row: unknown) => JSON.stringify(row)).join("\n") + "\n");
+      const [bad] = await runOffline(dir, ["lookup"]);
+      expect(bad!.fieldErrors).toEqual({ sources: 1, notice: 1 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("--live without a key does not run and says so", async () => {
+    const out: string[] = [];
+    expect(await main(["--live", "--task", "lookup", "--route", "openai:gpt-5-nano"], {}, (line) => out.push(line))).toBe(0);
+    expect(out[0]).toBe("skip openai:gpt-5-nano (OPENAI_API_KEY is not set)");
+  });
+});

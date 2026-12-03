@@ -11,7 +11,7 @@ const config = loadConfig();
 const store = await JsonFileTaskStore.open(config.DATA_FILE, { logger });
 // Written through on every change, so shutdown needs no extra flush (SPEC-ROUTINE-001 design.md D2).
 const routineStore = await JsonFileRoutineStore.open(config.routinesFile, { logger });
-const { calls, bus, providerRoutes, realCalls, places, routines, intakeRoute, aiRoutes, placeJudge, entitiesEnabled } = createContainer(
+const { calls, bus, providerRoutes, realCalls, places, routines, intakeRoute, aiRoutes, placeJudge, entitiesEnabled, lookup } = createContainer(
   config,
   store,
   logger,
@@ -32,6 +32,7 @@ const app = await buildApp({
   placeJudge,
   entitiesEnabled,
   schedulerEnabled: config.SCHEDULER_ENABLED,
+  lookup,
 });
 
 if (!config.API_TOKEN) {
@@ -48,6 +49,8 @@ logger.info(
     brain: config.llm,
     // provider:model per task, never keys (SPEC-SRV-001 REQ-001, plan R3).
     aiRoutes,
+    // SPEC-INTENT-001: lookup on/off and its route names; "practice-fake" on a practice review server.
+    lookup: lookup?.describe() ?? "off",
     port: config.PORT,
     // Which place search is wired, never the key (SPEC-PLACE-001 AC-001).
     placeSearch: places?.source ?? "off",

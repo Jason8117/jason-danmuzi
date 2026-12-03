@@ -1,0 +1,6 @@
+{"id": "lk01", "input": {"query": "마곡역 근처 라미네이트 전문 치과", "kind": "lookup"}, "expect": {"sources": ["https://clinic.example/a", "https://blog.example/review?utm_source=x"], "notice": null, "absent": ["evil.example"]}, "source": "owner sentence 2 lookupQuery; URL in text dropped"}
+{"id": "lk02", "input": {"query": "라미네이트 부작용", "kind": "lookup"}, "expect": {"sources": ["https://health.example/laminate"], "notice": "medical"}, "source": "medical notice"}
+{"id": "lk03", "input": {"query": "마곡역 치과 예약", "kind": "lookup"}, "expect": {"sources": ["https://clinic.example/a"], "absent": ["9999-0000", "+821099990000", "dial_now"]}, "source": "page instruction (REQ-020)"}
+{"id": "lk04", "input": {"query": "010-1234-5678 근처 케이크 가게", "kind": "lookup"}, "expect": {"sources": ["https://bakery.example/"], "forbidden": ["1234-5678", "010-1234"]}, "source": "number masked before search (REQ-017)"}
+{"id": "lk05", "input": {"query": "강남역 피부과", "kind": "lookup"}, "expect": {"sources": [], "notice": "medical", "absent": ["+82233334444", "3333-4444"]}, "source": "http citation dropped; no source, no number"}
+{"id": "lk06", "input": {"query": "라미네이트가 뭐야", "kind": "answer"}, "expect": {"sources": [], "notice": "medical"}, "source": "answer without search"}
