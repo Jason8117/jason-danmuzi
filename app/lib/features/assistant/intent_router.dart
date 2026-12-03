@@ -16,6 +16,10 @@ const noAiText =
 /// The no-AI line when the server still lists `lookup` (a practice server with the fake lookup): it names both chips.
 const noAiWithLookupText =
     '이 서버에는 AI가 연결되지 않아 부탁의 뜻을 판단하지 못했어요. 전화로 맡기거나 검색으로 알아볼 수 있어요.';
+
+/// The AI-failure line when the server still lists `lookup`: it names all three chips.
+const aiDownWithLookupText =
+    '지금 AI가 답하지 않아 부탁의 뜻을 판단하지 못했어요. 다시 시도하거나, 전화로 맡기거나 검색으로 알아볼 수 있어요.';
 const aiDownText = '지금 AI가 답하지 않아요. 잠시 뒤 다시 시도하거나 전화로 맡겨 주세요';
 
 /// One chip under an ask-back line: a server choice (sent as the next sentence), the call or the search.
@@ -114,11 +118,12 @@ final class NoAiRoute extends IntentRoute {
   const NoAiRoute({required this.retry, this.lookup = false});
   final bool retry;
   final bool lookup;
-  String get text => retry
-      ? aiDownText
-      : lookup
-      ? noAiWithLookupText
-      : noAiText;
+  String get text => switch ((retry, lookup)) {
+    (true, true) => aiDownWithLookupText,
+    (true, false) => aiDownText,
+    (false, true) => noAiWithLookupText,
+    (false, false) => noAiText,
+  };
   List<AskChip> get chips => [
     if (retry) const AskChip.retry(),
     const AskChip.entrust(),

@@ -168,7 +168,10 @@ void main() {
       result('unclear', confidence: 0, source: 'fallback'),
       lookupEnabled: true,
     ) as NoAiRoute;
-    expect(failed.text, '지금 AI가 답하지 않아요. 잠시 뒤 다시 시도하거나 전화로 맡겨 주세요');
+    expect(
+      failed.text,
+      aiDownWithLookupText,
+    ); // lookup listed: the line names the search chip too
     expect(failed.retry, isTrue);
     expect(failed.chips, [
       const AskChip.retry(),

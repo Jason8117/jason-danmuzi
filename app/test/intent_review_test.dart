@@ -104,4 +104,20 @@ void main() {
     expect(plain.text, noAiText);
     expect(plain.chips, isNot(contains(const AskChip.search())));
   });
+
+  test('the AI-failure line matches its chips too', () {
+    const withSearch = NoAiRoute(retry: true, lookup: true);
+    expect(
+      withSearch.text,
+      '지금 AI가 답하지 않아 부탁의 뜻을 판단하지 못했어요. 다시 시도하거나, 전화로 맡기거나 검색으로 알아볼 수 있어요.',
+    );
+    expect(withSearch.chips, [
+      const AskChip.retry(),
+      const AskChip.entrust(),
+      const AskChip.search(),
+    ]);
+    const plain = NoAiRoute(retry: true);
+    expect(plain.text, aiDownText);
+    expect(plain.chips, isNot(contains(const AskChip.search())));
+  });
 }

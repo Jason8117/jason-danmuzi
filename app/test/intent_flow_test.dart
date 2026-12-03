@@ -377,7 +377,7 @@ void main() {
         result: intent('unclear', confidence: 0, source: 'fallback'),
       );
       await sendText(tester, '마곡역 치과 확인해줘');
-      expect(find.textContaining('지금 AI가 답하지 않아요'), findsOneWidget);
+      expect(find.textContaining('지금 AI가 답하지 않아'), findsOneWidget);
       await tapAndSettle(tester, chip('다시 시도'));
       expect(calls.intakeCalls, ['마곡역 치과 확인해줘', '마곡역 치과 확인해줘']);
     },
