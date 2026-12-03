@@ -3,6 +3,8 @@
 // and the layout checks at three screen sizes (AC-021, AC-022). Only fakes.
 import 'dart:async';
 
+import 'package:callmate/features/connections/calendar/calendar_port.dart'
+    show DeviceCalendarPort;
 import 'package:callmate/shell/tab_scaffold.dart'
     show tabPillGap, tabPillHeight;
 import 'package:callmate/app.dart';
@@ -116,6 +118,8 @@ Future<DesignApp> pumpDesign(
   MemoryConversationStore? store,
   List<Override> overrides = const [],
   bool open = true,
+  // SPEC-CHAT-003: the follow-up chip tests bring their own device calendar.
+  DeviceCalendarPort? device,
 }) async {
   await tester.pumpWidget(const SizedBox());
   tester.view.physicalSize = size;
@@ -149,7 +153,7 @@ Future<DesignApp> pumpDesign(
         clockProvider.overrideWithValue(clock ?? () => shellNow),
         speechRecognizerProvider.overrideWithValue(FakeSpeechRecognizer()),
         conversationStoreProvider.overrideWithValue(memory),
-        ...connectionFakes(),
+        ...connectionFakes(device: device),
         ...overrides,
       ],
       child: const CallMateApp(),

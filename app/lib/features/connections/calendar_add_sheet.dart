@@ -23,10 +23,18 @@ const calendarListFailedOverlapLine = '캘린더 목록을 읽지 못해 겹치�
 // it is added only on [추가]; the overlap lines are read on the device and never sent anywhere.
 /// The preview of one event before it goes into a connected calendar. [onIcs] shares the `.ics` file instead.
 class CalendarAddSheet extends ConsumerStatefulWidget {
-  const CalendarAddSheet({super.key, required this.task, required this.onIcs});
+  const CalendarAddSheet({
+    super.key,
+    required this.task,
+    required this.onIcs,
+    this.onAdded,
+  });
 
   final CallTask task;
   final Future<void> Function() onIcs;
+
+  /// SPEC-CHAT-003 REQ-014: after an event went in (the conversation's summary line); nothing else changes.
+  final VoidCallback? onAdded;
 
   @override
   ConsumerState<CalendarAddSheet> createState() => _CalendarAddSheetState();
@@ -114,6 +122,7 @@ class _CalendarAddSheetState extends ConsumerState<CalendarAddSheet> {
       await prefs.addTaskId(draft.taskId);
       await prefs.markUsed(target.calendar.id, ref.read(clockProvider)());
       if (mounted) setState(() => _done = '${target.target.name}에 넣었어요');
+      widget.onAdded?.call();
     } on CalendarFailure catch (failure) {
       final google = target.calendar.id == ConnectionId.googleCalendar;
       if (mounted) {

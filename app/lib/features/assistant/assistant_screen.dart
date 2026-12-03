@@ -385,6 +385,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     isChatApproval: (taskId) => queue.any((i) => i.taskId == taskId),
     onHungUp: _chat.hungUp,
     say: _chat.say,
+    // SPEC-CHAT-003 REQ-014, REQ-015.
+    redialEditing: (draft) => _chat.openConfirm(draft, editGoal: true),
+    calendarAdded: () => _chat.summary(SummaryKind.calendarAdded),
   );
 
   /// The head approval when the user starts a sentence (typing or listening), once per sentence.

@@ -91,8 +91,8 @@ committed: true
 | M1 kolbi_core | 끝 | 6f5c869 |
 | M2 서버 `nextActions` | 끝 | b2bf9bd |
 | M3 대화를 첫 칸으로 | 끝 | 566964b |
-| M4 고정 띠·도착 위치 | 끝 | (M4 커밋) |
-| M5 결과·후속 | 진행 전 | |
+| M4 고정 띠·도착 위치 | 끝 | f981a13 |
+| M5 결과·후속 | 끝 | (M5 커밋) |
 | M6 알림 카드·회귀·문서 | 진행 전 | |
 
 ### 기준선(HEAD c018992, 이 트리, 2026-12-03)
@@ -136,3 +136,10 @@ blocker 없음.
 - 띠(`shell/chat_pinned_bar.dart`), 목록 시트(루트 Navigator), "그 업무로" `showTaskInChat`(`shell/chat_tab.dart`), 다른 곳 업무 기록 `recordTaskInChat`(`new_call_screen.dart`·`plan_card_screen.dart`, 상세 [다시 걸기]는 계획 카드를 지나므로 같은 길), 예약 통화 알림 탭이 `showTaskInChat`, 새 결과 점(`chatResultDotProvider`)과 "새 결과 N"(`chatUnseenResultsProvider`, `ChatThread`의 `_unread`와 따로).
 - 꺼진 앱 알림: 기록(동기)에 항목이 있으면 목록을 기다리지 않고 스크롤 요청(`chatScrollRequestProvider`), 목록은 `reminderListWait`(2초)까지 기다려 승인 대기면 초점 승인. 없으면 2초 뒤 상세(시험 둘).
 - AC-002 띠 행(메뉴 시트 위 띠 없음, 계획 카드 위 띠와 [답하기], 다른 칸 띠 한 번)은 M3에서 이미 구현돼 시험이 처음부터 초록(회귀 고정).
+
+### M5 기록
+
+- RED: `.moai/state/verify/SPEC-CHAT-003/red/m5_follow_up.txt`(15개 실패). GREEN: `app/test/chat_follow_up_test.dart` 15개.
+- 결과 블록·칩 줄 `features/calls/presentation/chat/task_result_block.dart`(업무 카드 요약 말풍선 아래), 칩 실행: 캘린더(연결 있으면 INTG-001 미리 보기, 없으면 [캘린더 연결하기]·[일정 파일 받기] 시트, 넣은 뒤 요약 `calendarAdded`·칩 "캘린더에 넣음"), [다시 걸기]·[조건 바꿔 다시](확인 카드, `ConfirmPrompt.editGoal`로 부탁할 일 칸이 열리고 커서 끝), 공유(첫 번만 안내 줄, `chat.shareNoticeSeen`, "대화 모두 지우기"에서 지움), 지도(상대 이름 검색 링크).
+- 칩의 읽기 문장 "{label}, 단추"가 대화 항목의 의미 노드에 합쳐져 따로 읽히지 않던 것을 시험이 잡아 칩·머리줄 `Semantics`에 `container: true`.
+- "+N개 더"는 카드의 [자세히 보기]와 같은 `openTask`를 카드에서 넘겨받음(기존 `chat_test`의 "chat 폴더에서 openTask는 task_status_card.dart 하나" 단언 유지).

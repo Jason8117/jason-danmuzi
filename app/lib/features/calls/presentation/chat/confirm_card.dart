@@ -47,12 +47,14 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
   late final _phone = TextEditingController(
     text: _draft.phoneNumber == null ? '' : formatPhone(_draft.phoneNumber!),
   );
-  late final _goal = TextEditingController(text: _draft.goal);
+  // SPEC-CHAT-003 REQ-015: opened to edit the goal, the cursor waits at its end.
+  late final _goal = TextEditingController(text: _draft.goal)
+    ..selection = TextSelection.collapsed(offset: _draft.goal.length);
   final _newCondition = TextEditingController();
   late final List<String> _conditions = [..._draft.conditions];
   late final Set<_Field> _editing = {
     if (_draft.targetName == null) _Field.target,
-    if (_draft.goal.isEmpty) _Field.goal,
+    if (_draft.goal.isEmpty || widget.prompt.editGoal) _Field.goal,
   };
   bool _phoneEdited = false;
   bool _addingCondition = false;

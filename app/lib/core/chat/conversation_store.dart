@@ -89,6 +89,8 @@ class ChatHistory {
   /// REQ-010: every `chatHistory.*` record on this device; the pending card closes.
   void clearAll() {
     _store.clear();
+    // SPEC-CHAT-003 REQ-016: the share notice shows again after "대화 모두 지우기".
+    _ref.read(sharedPreferencesProvider).remove(chatShareNoticeSeenKey);
     clearGeneration++;
     _files.clearAll();
     _changed(cleared: true);
@@ -105,3 +107,6 @@ class ChatHistory {
 }
 
 final chatHistoryProvider = Provider<ChatHistory>(ChatHistory.new);
+
+/// SPEC-CHAT-003 REQ-016: the share notice was shown once on this device (outside the conversation record).
+const chatShareNoticeSeenKey = 'chat.shareNoticeSeen';

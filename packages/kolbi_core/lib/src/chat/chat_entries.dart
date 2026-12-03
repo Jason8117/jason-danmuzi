@@ -348,9 +348,13 @@ final class ConfirmPrompt extends PendingEntry {
     this.scheduleMode = false,
     this.callAt,
     this.targetKind,
+    this.editGoal = false,
   });
 
   final PlanDraft draft;
+
+  /// SPEC-CHAT-003 REQ-015: [조건 바꿔 다시] opens the card with "부탁할 일" already being edited.
+  final bool editGoal;
 
   /// SPEC-SRV-001 REQ-011: a person without a number; the empty number field takes the focus.
   final bool focusNumber;

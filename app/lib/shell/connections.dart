@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:kolbi_core/kolbi_core.dart';
+import 'package:kolbi_ui/kolbi_ui.dart' show AppSpace;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/clock.dart';
@@ -740,13 +741,70 @@ Future<void> openCalendarAddSheet(
   BuildContext context,
   CallTask task, {
   required Future<void> Function() onIcs,
+  VoidCallback? onAdded,
 }) => showModalBottomSheet<void>(
   useRootNavigator: true,
   context: context,
   showDragHandle: true,
   isScrollControlled: true,
-  builder: (context) => CalendarAddSheet(task: task, onIcs: onIcs),
+  builder: (context) =>
+      CalendarAddSheet(task: task, onIcs: onIcs, onAdded: onAdded),
 );
+
+/// SPEC-CHAT-003 REQ-014: whether [taskId]'s appointment was already put into a calendar on this device.
+bool calendarAddedFor(WidgetRef ref, String taskId) =>
+    ref.read(connectionPrefsProvider).addedTaskIds.contains(taskId);
+
+/// SPEC-CHAT-003 REQ-014: no calendar connected — connect one, or get the `.ics` file. Never blocks.
+Future<void> showNoCalendarSheet(
+  BuildContext context, {
+  required VoidCallback onConnect,
+  required Future<void> Function() onIcs,
+}) => showModalBottomSheet<void>(
+  useRootNavigator: true,
+  context: context,
+  showDragHandle: true,
+  builder: (sheet) => SafeArea(
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpace.lg,
+        0,
+        AppSpace.lg,
+        AppSpace.lg,
+      ),
+      child: Column(
+        key: const Key('chat-no-calendar-sheet'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('연결된 캘린더가 없어요', style: Theme.of(sheet).textTheme.titleMedium),
+          const SizedBox(height: AppSpace.md),
+          FilledButton(
+            key: const Key('chat-no-calendar-connect'),
+            onPressed: () {
+              Navigator.of(sheet).pop();
+              onConnect();
+            },
+            child: const Text('캘린더 연결하기'),
+          ),
+          const SizedBox(height: AppSpace.sm),
+          OutlinedButton(
+            key: const Key('chat-no-calendar-ics'),
+            onPressed: () async {
+              Navigator.of(sheet).pop();
+              await onIcs();
+            },
+            child: const Text('일정 파일 받기'),
+          ),
+        ],
+      ),
+    ),
+  ),
+);
+
+/// SPEC-CHAT-003 REQ-017 (R0): the callee in the chosen map app by name — no place ID, so a search link.
+Future<Uri> openTargetInMap(WidgetRef ref, String name) =>
+    openPlaceInMap(ref, Place(id: '', name: name), PlaceSearchSource.unknown);
 
 /// Sync audit 1 N1: the chat's contacts consent sheet counts as the connection's consent too, so the connections
 /// screen does not show the same sheet again.

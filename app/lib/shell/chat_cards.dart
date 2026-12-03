@@ -227,7 +227,19 @@ class ChatTaskActions {
     required this.isChatApproval,
     this.onHungUp,
     this.say,
+    this.redialEditing,
+    this.calendarAdded,
+    this.setReminder,
   });
+
+  /// SPEC-CHAT-003 REQ-015: [조건 바꿔 다시] — a confirm card for the draft with "부탁할 일" open for editing.
+  final void Function(PlanDraft draft)? redialEditing;
+
+  /// SPEC-CHAT-003 REQ-014: an event went into a calendar from a chip (the "캘린더에 일정을 넣었어요" line).
+  final VoidCallback? calendarAdded;
+
+  /// SPEC-CHAT-003 REQ-018: [알림 만들기] — the reminder form card in the slot.
+  final void Function(FollowUpReminder reminder)? setReminder;
 
   /// SPEC-SCHED-001 REQ-016: one assistant line (the schedule card's cancel and reschedule answers).
   final void Function(String text)? say;
