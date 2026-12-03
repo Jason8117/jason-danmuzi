@@ -394,6 +394,7 @@ describe("features and task output (SPEC-SCHED-001 AC-010)", () => {
       "failure_code",
       "busy_times",
       "next_actions",
+      "intent",
     ]);
   });
 

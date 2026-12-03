@@ -7,6 +7,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { ZodError } from "zod";
 import type { AppConfig } from "../config.js";
 import { isValidIdempotencyKey, requestFingerprint } from "../domain/idempotency.js";
+import { parseIntakeContext } from "../domain/intent.js";
 import { InvalidTransitionError } from "../domain/stateMachine.js";
 import type { CallTask, PlaceJudgeInput, PlaceRelevance } from "../domain/types.js";
 import type { EventBus } from "../events/eventBus.js";
@@ -216,6 +217,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       "busy_times",
       // SPEC-CHAT-003 REQ-020: summaries may carry outcome.nextActions.
       "next_actions",
+      // SPEC-INTENT-001 REQ-023: /v1/intake answers intent, and takes history, pending and tasks.
+      "intent",
       ...(deps.placeJudge ? ["place_relevance"] : []),
       ...(deps.schedulerEnabled ? ["scheduled_calls"] : []),
     ],
@@ -260,7 +263,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Interpretation, masking and number rules live in CallService; this route only validates and delegates.
   app.post("/v1/intake", async (request) => {
     const { text, language } = IntakeBody.parse(request.body);
-    return calls.draftIntake(text, language);
+    // SPEC-INTENT-001 REQ-001: optional context; a field with the wrong shape is left out, never a 400.
+    return calls.draftIntake(text, language, parseIntakeContext(request.body));
   });
 
   // Results are passed through and never kept: no store, cache, event or log (SPEC-PLACE-001 REQ-004).

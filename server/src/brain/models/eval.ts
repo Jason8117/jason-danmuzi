@@ -4,6 +4,7 @@ import { z } from "zod";
 import { checkApprovalDetails } from "../../domain/approvalDetails.js";
 import { locateMentions, phoneSpans } from "../../domain/entities.js";
 import { contactQueriesFor, maskPhoneNumbers } from "../../domain/intake.js";
+import { heuristicIntent, parseIntakeContext, resolveIntent } from "../../domain/intent.js";
 import { cleanPlaceQuery } from "../../domain/placeQuery.js";
 import { usableCallAt } from "../../domain/seoulTime.js";
 import type { CallTask, EntitySpan, PlaceJudgeInput, Speaker } from "../../domain/types.js";
@@ -12,8 +13,8 @@ import { ModelRouter } from "./router.js";
 import { createTextModel, taskRoute } from "./routes.js";
 import type { Completion, CompletionRequest, ModelTask, ProviderName, RouteSpec, TextModel } from "./types.js";
 
-/** The eval tasks: the five model tasks except plan, plus approval classification (design.md §9). */
-export const EVAL_TASKS = ["intake", "entities", "relevance", "approval", "summarize"] as const;
+/** The eval tasks: the five model tasks except plan, plus approval classification (design.md §9) and intent (SPEC-INTENT-001). */
+export const EVAL_TASKS = ["intake", "entities", "relevance", "approval", "summarize", "intent"] as const;
 export type EvalTask = (typeof EVAL_TASKS)[number];
 
 export interface Fixture {
@@ -33,9 +34,23 @@ export interface TaskScore {
   callAt?: { falsePositive: number; miss: number };
   /** intake only (SPEC-SCHED-001 AC-011): rows that expect contactQueries, and those whose first value matches. */
   contactQueries?: { rows: number; hits: number };
+  /** intent only (SPEC-INTENT-001 REQ-025, plan §D.1): the merge checks, counted apart from correct/rows. */
+  intent?: {
+    /** Expected not call, answered call at or above the call threshold. */
+    callFalsePositive: number;
+    /** Expected not card_action start, answered start. */
+    startFalsePositive: number;
+    callRows: number;
+    callHits: number;
+    /** The owner's sentences: id, intent and confidence. */
+    owner: string[];
+  };
   latencyMs?: { p50: number; p95: number };
   tokens?: number;
 }
+
+/** OD-7 (A): the app's thresholds; re-set by the owner's --live run. */
+export const CALL_THRESHOLD = 0.7;
 
 const quiet = { warn: () => {} };
 
@@ -233,12 +248,38 @@ async function gradeSummarize(fixture: Fixture, model: MeasuredModel): Promise<G
   return graded;
 }
 
+// SPEC-INTENT-001 REQ-025: the same checks the service runs (parseIntakeContext + resolveIntent) on each answer.
+async function gradeIntent(fixture: Fixture, model: MeasuredModel, score: TaskScore): Promise<Graded> {
+  const text = String(fixture.input.text);
+  const masked = maskPhoneNumbers(text);
+  const context = parseIntakeContext(fixture.input);
+  const content = await brainFor("intake", model, new Date(String(fixture.input.now))).draftIntake(masked, "ko", context);
+  const got = resolveIntent(content.intent ?? { ...heuristicIntent(masked), intentSource: "heuristic" }, context);
+  const expected = fixture.expect;
+  const allowed = Array.isArray(expected.intent) ? (expected.intent as string[]) : [String(expected.intent)];
+  const stats = score.intent!;
+  const confidentCall = got.intent === "call" && got.intentConfidence >= CALL_THRESHOLD;
+  if (!allowed.includes("call") && confidentCall) stats.callFalsePositive++;
+  if (allowed.includes("call")) {
+    stats.callRows++;
+    if (confidentCall) stats.callHits++;
+  }
+  const start = got.cardAction?.kind === "start";
+  if (expected.cardAction !== "start" && start) stats.startFalsePositive++;
+  if (expected.owner === true) stats.owner.push(`${fixture.id}=${got.intent}@${got.intentConfidence}`);
+  const graded: Graded = { intent: allowed.includes(got.intent) && (got.intent !== "call" || confidentCall) };
+  if (typeof expected.cardAction === "string") graded.cardAction = got.cardAction?.kind === expected.cardAction;
+  if (typeof expected.candidateIndex === "number") graded.candidateIndex = got.candidateIndex === expected.candidateIndex;
+  return graded;
+}
+
 const GRADERS: Record<EvalTask, (fixture: Fixture, model: MeasuredModel, score: TaskScore) => Promise<Graded>> = {
   intake: gradeIntake,
   entities: gradeEntities,
   relevance: gradeRelevance,
   approval: gradeApproval,
   summarize: gradeSummarize,
+  intent: gradeIntent,
 };
 
 // ---- runner ----------------------------------------------------------------------------------------------------
@@ -251,6 +292,7 @@ export async function scoreTask(task: EvalTask, fixtures: Fixture[], model: Text
     score.callAt = { falsePositive: 0, miss: 0 };
     score.contactQueries = { rows: 0, hits: 0 };
   }
+  if (task === "intent") score.intent = { callFalsePositive: 0, startFalsePositive: 0, callRows: 0, callHits: 0, owner: [] };
   for (const fixture of fixtures) {
     measured.current = fixture.id;
     const graded = await GRADERS[task](fixture, measured, score);
@@ -343,6 +385,12 @@ export function formatScores(scores: TaskScore[]): string {
   }
   for (const s of scores) {
     if (s.contactQueries) lines.push(`${s.task}: contactQueries first: ${s.contactQueries.hits}/${s.contactQueries.rows}`);
+    if (s.intent) {
+      const i = s.intent;
+      lines.push(
+        `${s.task}: accuracy ${(s.correct / Math.max(1, s.rows)).toFixed(2)} | call false positives ${i.callFalsePositive} | start false positives ${i.startFalsePositive} | call recall ${i.callHits}/${i.callRows} | owner ${i.owner.join(" ")}`,
+      );
+    }
   }
   return lines.join("\n");
 }

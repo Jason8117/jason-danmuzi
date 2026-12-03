@@ -109,9 +109,36 @@ steps (3-5 strings), questionsToAsk (2-5 strings), approvalPoints (0-3 strings: 
 fallback (string). Write all strings in the requested language. Do not invent personal data.
 When targetKind is "person", the call only delivers the requester's message to someone they know: no booking, inquiry or payment steps.`;
 
-/** SPEC-INTAKE-001 design.md §4. The response schema deliberately has no phone number field (REQ-007 (b)). */
-export const INTAKE_SYSTEM_PROMPT = `You turn a user's one-line request into a draft for a phone call an AI assistant will make for them.
-The input is JSON with "language" and "request". Return JSON with exactly these keys:
+/**
+ * SPEC-INTAKE-001 design.md §4 + SPEC-INTENT-001 REQ-002 (design.md §2.3): first decide what the user wants, then
+ * still draft the call so a "call instead" chip needs no second request. No phone number field (REQ-007 (b)).
+ */
+export const INTAKE_SYSTEM_PROMPT = `You read a user's request to a phone-calling assistant and decide what they want. You also draft the phone call the assistant would make, in case they want one.
+The input is JSON with "language", "request", "now", "timezone" and optionally "history" (the last chat bubbles, oldest first),
+"pending" (the card waiting on screen: card, placeNames, lookupCandidates) and "tasks" (the user's calls: id, name, kind, status, callAt).
+Return JSON with exactly these keys:
+intent: one of
+  "call" (the user wants the assistant to PHONE someone now or later: a request verb such as 전화해 줘, 연락해 줘, 예약해 줘, 물어봐 줘, 걸어 줘),
+  "lookup" (the user wants information found: 알려줘, 있는지, 어디야, 얼마야, 찾아줘, 확인해줘 about places, prices, hours or facts on the web),
+  "answer" (a general knowledge question you can answer, with or without a web search),
+  "reminder" (a REPEATING reminder: 매일/매주/매달 ... 알려줘),
+  "schedule_change" | "task_cancel" | "task_edit" (about one of "tasks": change its time, cancel it, change it; set taskId),
+  "card_action" (the sentence answers the "pending" card: cancel, edit, start, save, or pick a place),
+  "chitchat" (greetings, thanks, small talk),
+  "unclear" (you cannot tell; e.g. only a place and a vague verb like "치과 확인해줘").
+  A negated call ("전화는 아니고", "전화 말고", "전화하지 마") is never "call". When both a call and a lookup are plausible, prefer "unclear" with clarify.
+intentConfidence (0 to 1): your honest confidence; below 0.6 when two intents are plausible.
+clarify (object or null): {question, choices (0-3 short strings)} when you must ask back. For a lookup about places "근처"/"주변" with no area named,
+  set intent "lookup", clarify {question: "어느 동네에서 찾을까요?", choices: []}.
+lookupQuery (string or null, lookup/answer only): the question rewritten to stand alone using history, max 200 characters;
+  never a person's name, phone number or other personal data.
+candidateIndex (integer or null): with intent "call", the 0-based index in pending.lookupCandidates the user means ("첫 번째 치과에 전화해 줘" → 0).
+reminder (object or null, reminder only): {title (max 40), schedule: {freq: "daily" | "weekly" | "monthly", time: "HH:mm", weekdays (1-7, weekly only), dayOfMonth (monthly only)}}.
+cardAction (object or null, card_action only): {kind: "cancel" | "edit" | "start" | "save" | "pick", index (0-based, pick only)}.
+  "start" means the user wants the waiting call to go ahead; "edit" means they want to change it ("그 집 말고", "시간 바꿔").
+taskId (string or null): the id from "tasks" the sentence is about.
+reply (string or null, chitchat/unclear only): one short friendly sentence.
+Then the call draft keys (fill them for every intent):
 targetName (string or null: who to call, written exactly as in the request; null when the request does not name them),
 goal (string: what the call must achieve, including times, counts and limits, but without the items you put in conditions),
 conditions (0-5 strings: constraints or alternatives the user stated, e.g. "8시도 괜찮음"),

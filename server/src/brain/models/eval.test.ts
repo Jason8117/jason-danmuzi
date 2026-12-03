@@ -148,3 +148,29 @@ describe("contactQueries rows (SPEC-SCHED-001 AC-011)", () => {
     expect(formatScores(scores)).toContain(`contactQueries first: ${rows.length}/${rows.length}`);
   });
 });
+
+describe("intent eval set (SPEC-INTENT-001 AC-025a)", () => {
+  it("has the rows plan §D.1 asks for and scores them offline with the merge counts", async () => {
+    const fixtures = await readFixtures(EVAL_DIR, "intent");
+    const intents = (row: (typeof fixtures)[number]) => [row.expect.intent].flat() as string[];
+    expect(fixtures.length).toBeGreaterThanOrEqual(40);
+    expect(fixtures.filter((row) => row.expect.owner === true).map((row) => row.input.text)).toEqual([
+      "마곡역 치과 확인해줘",
+      "전화는 아니고 마곡역 치과에서 라미네이트 전문 치과가 있는지 알려줘",
+    ]);
+    for (const intent of ["call", "lookup", "answer", "reminder", "schedule_change", "task_cancel", "task_edit", "card_action", "chitchat", "unclear"]) {
+      expect(fixtures.filter((row) => intents(row).length === 1 && intents(row)[0] === intent).length, intent).toBeGreaterThanOrEqual(3);
+    }
+    expect(fixtures.filter((row) => intents(row).includes("call")).length).toBeGreaterThanOrEqual(10);
+    const texts = fixtures.map((row) => String(row.input.text));
+    for (const negation of ["전화는 아니고", "전화 말고", "전화 좀 하지 마"]) expect(texts.some((t) => t.includes(negation)), negation).toBe(true);
+    const countdown = fixtures.filter((row) => (row.input.pending as { card?: string } | undefined)?.card === "countdown");
+    expect(countdown.map((row) => row.input.text)).toEqual(expect.arrayContaining(["잠깐만", "응 걸어", "아니 그 집 말고 다른 데"]));
+
+    const [score] = await runOffline(EVAL_DIR, ["intent"]);
+    expect(score!.correct).toBe(score!.rows);
+    expect(score!.intent).toMatchObject({ callFalsePositive: 0, startFalsePositive: 0 });
+    const out = formatScores([score!]);
+    expect(out).toMatch(/call false positives 0 \| start false positives 0 \| call recall 11\/11 \| owner o1=unclear@0.45 o2=lookup@0.85/);
+  });
+});

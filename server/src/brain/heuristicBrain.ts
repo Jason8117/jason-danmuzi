@@ -1,6 +1,7 @@
 import type { CallOutcome, CallPlan, CallTask, CallTaskInput, IntakeContent, Language } from "../domain/types.js";
 import { openingLine } from "./prompts.js";
 import { PHONE_PLACEHOLDER } from "../domain/intake.js";
+import { heuristicIntent } from "../domain/intent.js";
 import { detectScenario, SCENARIO_TEMPLATES } from "../domain/scenario.js";
 import type { CallBrain } from "./types.js";
 
@@ -53,7 +54,9 @@ export class HeuristicBrain implements CallBrain {
   async draftIntake(maskedText: string, _language: Language): Promise<IntakeContent> {
     const goal = maskedText.split(PHONE_PLACEHOLDER).join(" ").replace(/\s+/g, " ").trim();
     const name = INTAKE_NAME.exec(goal)?.[1]?.trim();
-    return { targetName: name ? name : null, goal, conditions: [], context: null, source: "heuristic" };
+    // SPEC-INTENT-001 REQ-022: the masked text, so a written number shows as the placeholder.
+    const intent = { ...heuristicIntent(maskedText), intentSource: "heuristic" as const };
+    return { targetName: name ? name : null, goal, conditions: [], context: null, source: "heuristic", intent };
   }
 
   async summarize(task: CallTask): Promise<CallOutcome> {

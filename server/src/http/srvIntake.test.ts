@@ -124,7 +124,8 @@ describe("intake target, place source and call time (SPEC-SRV-001 AC-009)", () =
   it("the brain alone returns only the new fields the model gave correctly", async () => {
     fakeModel({ intake: { ...BASE, targetKind: "shop", nearby: "yes", mentions: "x" } });
     const draft = await aiBrain().draftIntake("예약해 줘", "ko");
-    expect(Object.keys(draft).sort()).toEqual(["conditions", "context", "goal", "source", "targetName"]);
+    // SPEC-INTENT-001: `intent` (raw, checked by CallService) is the one key every model answer adds.
+    expect(Object.keys(draft).sort()).toEqual(["conditions", "context", "goal", "intent", "source", "targetName"]);
 
     vi.unstubAllGlobals();
     fakeModel({ intake: { ...BASE, targetKind: "business", nearby: true, callAt: "x" } });
@@ -317,12 +318,12 @@ describe("/v1/config mode and features, place relevance (SPEC-SRV-001 AC-013, AC
     const full = await appWith({ judge: true, entities: true });
     expect((await full.inject({ method: "GET", url: "/v1/config" })).json()).toMatchObject({
       mode: "practice",
-      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "entities", "failure_code", "busy_times", "next_actions", "place_relevance"],
+      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "entities", "failure_code", "busy_times", "next_actions", "intent", "place_relevance"],
     });
     const bare = await appWith({ brain: new HeuristicBrain(), realCalls: true });
     expect((await bare.inject({ method: "GET", url: "/v1/config" })).json()).toMatchObject({
       mode: "live",
-      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions"],
+      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions", "intent"],
     });
   });
 

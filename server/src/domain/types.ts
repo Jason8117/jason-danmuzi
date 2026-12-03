@@ -1,3 +1,4 @@
+import type { IntentFields, RawIntent } from "./intent.js";
 import type { BusyTime } from "./busyTimes.js";
 export type Language = "ko" | "en";
 
@@ -224,6 +225,8 @@ export interface IntakeContent {
   mentions?: Mention[];
   /** SPEC-SCHED-001 REQ-011: the model's raw value, present only when it was an array; CallService checks each item. */
   contactQueries?: unknown[];
+  /** SPEC-INTENT-001 REQ-002: the brain's raw intent answer; CallService checks every field (domain/intent.ts). */
+  intent?: RawIntent;
 }
 
 export type TargetKind = "business" | "person" | "unknown";
@@ -241,7 +244,7 @@ export interface IntakeDraft {
 
 export type IntakeMissingField = "targetName" | "phoneNumber" | "goal";
 
-export interface IntakeResult {
+export interface IntakeResult extends IntentFields {
   draft: IntakeDraft;
   missing: IntakeMissingField[];
   phoneSource: "text" | "history" | null;

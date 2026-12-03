@@ -15,6 +15,7 @@ import type {
   PlaceJudgeInput,
   PlaceRelevance,
 } from "../domain/types.js";
+import type { IntakeContext } from "../domain/intent.js";
 import { HeuristicBrain } from "./heuristicBrain.js";
 import type { ModelRouter } from "./models/router.js";
 import type { ModelLogger } from "./models/types.js";
@@ -128,6 +129,16 @@ const IntakeSchema = z.object({
     .max(8)
     .optional()
     .catch(undefined),
+  // SPEC-INTENT-001 REQ-002: unknown on purpose; domain/intent.ts checks each one so a bad one costs only itself.
+  intent: z.unknown().optional(),
+  intentConfidence: z.unknown().optional(),
+  clarify: z.unknown().optional(),
+  lookupQuery: z.unknown().optional(),
+  candidateIndex: z.unknown().optional(),
+  reminder: z.unknown().optional(),
+  cardAction: z.unknown().optional(),
+  taskId: z.unknown().optional(),
+  reply: z.unknown().optional(),
 });
 
 const EntitiesSchema = z.object({
@@ -171,13 +182,36 @@ export class AiBrain implements CallBrain {
    * Sends the text exactly as given; the caller (CallService) masks numbers first and post-processes the answer,
    * so the validated values are returned unchanged (SPEC-INTAKE-001 REQ-008). No task id: none exists yet.
    */
-  async draftIntake(maskedText: string, language: Language): Promise<IntakeContent> {
-    const user = JSON.stringify({ language, request: maskedText, now: seoulIso(this.clock()), timezone: SEOUL_TIMEZONE });
+  async draftIntake(maskedText: string, language: Language, context: IntakeContext = {}): Promise<IntakeContent> {
+    // SPEC-INTENT-001 REQ-001: the context goes only to this call (no search tool), already masked by the caller.
+    const user = JSON.stringify({ language, request: maskedText, now: seoulIso(this.clock()), timezone: SEOUL_TIMEZONE, ...context });
     const answer = await this.router.run("intake", { system: INTAKE_SYSTEM_PROMPT, user }, IntakeSchema);
-    if (!answer.ok) return this.fallback.draftIntake(maskedText, language);
-    const { placeQuery, targetKind, nearby, callAt, mentions, contactQueries, ...rest } = answer.value;
+    if (!answer.ok) {
+      // REQ-022: same rules as a server without a key, but the app says the AI did not answer.
+      const rules = await this.fallback.draftIntake(maskedText, language);
+      return { ...rules, intent: { ...rules.intent!, intentSource: "fallback" } };
+    }
+    const {
+      placeQuery,
+      targetKind,
+      nearby,
+      callAt,
+      mentions,
+      contactQueries,
+      intent,
+      intentConfidence,
+      clarify,
+      lookupQuery,
+      candidateIndex,
+      reminder,
+      cardAction,
+      taskId,
+      reply,
+      ...rest
+    } = answer.value;
     return {
       ...rest,
+      intent: { intent, intentConfidence, clarify, lookupQuery, candidateIndex, reminder, cardAction, taskId, reply, intentSource: "llm" },
       ...(placeQuery !== undefined && { placeQuery }),
       ...(targetKind !== undefined && { targetKind }),
       ...(nearby !== undefined && { nearby }),
