@@ -33,7 +33,10 @@ class ChatIntentLine extends StatelessWidget {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
+      // Owner web review 2026-12-03: only as tall as the line and its chips; a full-height column took the slot's
+      // whole share and left the history no room.
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Semantics(

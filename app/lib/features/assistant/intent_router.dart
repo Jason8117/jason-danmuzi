@@ -12,6 +12,10 @@ const defaultAskQuestion = '전화로 알아볼까요, 검색으로 알아볼까
 const defaultChitchatReply = '무엇을 도와드릴까요? 전화 걸기, 알아보기, 반복 알림을 맡길 수 있어요';
 const noAiText =
     "이 서버에는 AI가 연결되지 않아 알아보기나 질문에 답할 수 없어요. 전화를 맡기려면 '○○에 전화해 줘'처럼 말씀해 주세요";
+
+/// The no-AI line when the server still lists `lookup` (a practice server with the fake lookup): it names both chips.
+const noAiWithLookupText =
+    '이 서버에는 AI가 연결되지 않아 부탁의 뜻을 판단하지 못했어요. 전화로 맡기거나 검색으로 알아볼 수 있어요.';
 const aiDownText = '지금 AI가 답하지 않아요. 잠시 뒤 다시 시도하거나 전화로 맡겨 주세요';
 
 /// One chip under an ask-back line: a server choice (sent as the next sentence), the call or the search.
@@ -110,7 +114,11 @@ final class NoAiRoute extends IntentRoute {
   const NoAiRoute({required this.retry, this.lookup = false});
   final bool retry;
   final bool lookup;
-  String get text => retry ? aiDownText : noAiText;
+  String get text => retry
+      ? aiDownText
+      : lookup
+      ? noAiWithLookupText
+      : noAiText;
   List<AskChip> get chips => [
     if (retry) const AskChip.retry(),
     const AskChip.entrust(),
