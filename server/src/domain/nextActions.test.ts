@@ -32,7 +32,11 @@ describe("sanitizeNextActions (SPEC-CHAT-003 AC-019)", () => {
   it("masks phone numbers in the label and the reminder title", () => {
     const raw = [
       { kind: "call_again", label: "010-1234-5678로 다시" },
-      { kind: "set_reminder", label: "알림", reminder: { title: "010-1234-5678 확인" } },
+      {
+        kind: "set_reminder",
+        label: "매주 알림",
+        reminder: { title: "010-1234-5678 확인", schedule: { freq: "weekly", weekdays: [1], time: "09:00" } },
+      },
     ];
     const out = sanitizeNextActions(raw, ok)!;
     expect(out[0]!.label).toBe("[전화번호]로 다시");
@@ -44,12 +48,24 @@ describe("sanitizeNextActions (SPEC-CHAT-003 AC-019)", () => {
     expect(sanitizeNextActions([{ kind: "set_reminder", label: "알림", reminder: { title: "가".repeat(41) } }], ok)).toBeUndefined();
   });
 
-  it("keeps the title when the schedule fails the routine schedule check", () => {
-    const out = sanitizeNextActions(
-      [{ kind: "set_reminder", label: "알림", reminder: { title: "확인", schedule: { freq: "weekly", time: "09:00" } } }],
-      ok,
-    );
-    expect(out).toEqual([{ kind: "set_reminder", label: "알림", reminder: { title: "확인" } }]);
+  // Owner web review 2026-12-03: set_reminder is a REPEATING routine (daily/weekly/monthly only), so an item
+  // without a schedule that passes the routine check is dropped instead of opening a default daily form.
+  it("drops set_reminder without a schedule or with one that fails the routine check", () => {
+    expect(
+      sanitizeNextActions([{ kind: "set_reminder", label: "하루 전 알림", reminder: { title: "확인" } }], ok),
+    ).toBeUndefined();
+    expect(
+      sanitizeNextActions(
+        [{ kind: "set_reminder", label: "알림", reminder: { title: "확인", schedule: { freq: "weekly", time: "09:00" } } }],
+        ok,
+      ),
+    ).toBeUndefined();
+    expect(
+      sanitizeNextActions(
+        [{ kind: "set_reminder", label: "한 번", reminder: { title: "확인", schedule: { freq: "once", time: "09:00" } } }],
+        ok,
+      ),
+    ).toBeUndefined();
   });
 
   it("keeps a valid schedule in the routine form", () => {

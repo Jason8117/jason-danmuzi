@@ -10,3 +10,4 @@
 {"id": "s10", "input": {"goal": "가구 대여 문의", "transcript": [{"speaker": "callee", "text": "보증금 10만 원이 필요합니다."}]}, "expect": {"result": "partial", "mentions": [{"kind": "amount", "value": 100000}]}}
 {"id": "s11", "input": {"goal": "치과 진료 예약", "transcript": [{"speaker": "callee", "text": "12월 5일 오후 3시로 예약됐어요. 신분증 챙겨 오세요."}]}, "expect": {"result": "success", "mentions": [{"kind": "time", "value": "2026-12-05T15:00:00+09:00"}], "nextActions": ["add_calendar", "share_result"]}}
 {"id": "s12", "input": {"goal": "토요일 7시 예약", "transcript": [{"speaker": "callee", "text": "그 시간은 꽉 찼고 일요일은 가능해요."}]}, "expect": {"result": "failed", "mentions": [], "nextActions": ["call_again_changed"]}}
+{"id": "s13", "input": {"goal": "치과 예약 확인", "transcript": [{"speaker": "callee", "text": "12월 10일 오전 11시로 예약됐어요. 전날 한 번 문자 드릴게요."}]}, "expect": {"result": "success", "mentions": [{"kind": "time", "value": "2026-12-10T11:00:00+09:00"}], "nextActions": ["add_calendar"]}}

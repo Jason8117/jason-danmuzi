@@ -220,4 +220,12 @@ describe("summary prompt next actions (SPEC-CHAT-003 AC-020)", () => {
     }
     expect(SUMMARY_SYSTEM_PROMPT).toContain("Never invent");
   });
+
+  // Owner web review 2026-12-03: set_reminder only for a repeating reminder; a one-time reminder before an
+  // appointment is the appointment's calendar entry instead.
+  it("keeps set_reminder for repeating reminders only", () => {
+    expect(SUMMARY_SYSTEM_PROMPT).toContain("set_reminder is only for a REPEATING reminder");
+    expect(SUMMARY_SYSTEM_PROMPT).toContain("a one-time reminder before an appointment is not set_reminder");
+    expect(SUMMARY_SYSTEM_PROMPT).toMatch(/label must say the repeat/);
+  });
 });

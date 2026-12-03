@@ -32,7 +32,10 @@ describe("summary next actions in the eval set (SPEC-CHAT-003 M2)", () => {
   it("has rows that expect nextActions kinds, and the recorded answers carry them", async () => {
     const summarize = await readFixtures(EVAL_DIR, "summarize");
     const rows = summarize.filter((f) => Array.isArray(f.expect.nextActions));
-    expect(rows.length).toBeGreaterThanOrEqual(2);
+    expect(rows.length).toBeGreaterThanOrEqual(3);
+    // Owner web review 2026-12-03: a one-time reminder before an appointment is not set_reminder.
+    const oneTime = summarize.find((f) => f.id === "s13");
+    expect(oneTime?.expect.nextActions).toEqual(["add_calendar"]);
     const scores = await runOffline(EVAL_DIR, ["summarize"]);
     expect(scores[0]!.fieldErrors).toEqual({});
   });

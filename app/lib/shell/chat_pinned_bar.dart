@@ -54,47 +54,55 @@ class _ChatPinnedBarState extends ConsumerState<ChatPinnedBar> {
     final base = theme.textTheme.bodyMedium?.copyWith(
       color: scheme.onSurfaceVariant,
     );
-    return Material(
-      color: scheme.surfaceContainerHigh,
-      child: Semantics(
-        button: true,
-        label: text,
-        excludeSemantics: true,
-        child: InkWell(
-          key: const Key('chat-pinned-bar'),
-          onTap: () => _open(status),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: kMinTapTarget),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          for (final (i, (part, strong)) in parts.indexed) ...[
-                            if (i > 0) const TextSpan(text: ' · '),
-                            if (strong)
-                              TextSpan(
-                                text: part,
-                                style: base?.copyWith(
-                                  color: scheme.primary,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              )
-                            else
-                              TextSpan(text: part),
+    // Owner web review 2026-12-03: the line keeps the conversation's column width (ResponsiveBody, as the
+    // history) instead of the whole screen.
+    return ResponsiveBody(
+      shrinkHeight: true,
+      child: Material(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        clipBehavior: Clip.antiAlias,
+        child: Semantics(
+          button: true,
+          label: text,
+          excludeSemantics: true,
+          child: InkWell(
+            key: const Key('chat-pinned-bar'),
+            onTap: () => _open(status),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: kMinTapTarget),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            for (final (i, (part, strong))
+                                in parts.indexed) ...[
+                              if (i > 0) const TextSpan(text: ' · '),
+                              if (strong)
+                                TextSpan(
+                                  text: part,
+                                  style: base?.copyWith(
+                                    color: scheme.primary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                )
+                              else
+                                TextSpan(text: part),
+                            ],
                           ],
-                        ],
+                        ),
+                        style: base,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      style: base,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                  Icon(Icons.chevron_right_rounded, color: base?.color),
-                ],
+                    Icon(Icons.chevron_right_rounded, color: base?.color),
+                  ],
+                ),
               ),
             ),
           ),

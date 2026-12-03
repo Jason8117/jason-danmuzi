@@ -226,6 +226,15 @@ class _RoutineFormState extends ConsumerState<RoutineForm> {
               style: theme.textTheme.titleLarge,
             ),
           ),
+          // Owner web review 2026-12-03: in the conversation the card says plainly that it repeats.
+          if (widget.onCancel != null) ...[
+            const SizedBox(height: AppSpace.xs),
+            Text(
+              '정한 날마다 되풀이해 알려 드려요. 한 번만 알릴 일정은 캘린더에 넣어 주세요.',
+              key: const Key('chat-routine-repeat-note'),
+              style: muted,
+            ),
+          ],
           const SizedBox(height: AppSpace.lg),
           TextField(
             key: const Key('routine-title'),

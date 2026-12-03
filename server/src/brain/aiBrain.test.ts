@@ -107,14 +107,24 @@ describe("AiBrain summary nextActions (SPEC-CHAT-003 AC-019)", () => {
       ...base,
       nextActions: [
         { kind: "add_calendar", label: "12월 5일 캘린더에 넣기" },
-        { kind: "set_reminder", label: "하루 전 알림", followUp: 1, reminder: { title: "강남치과 예약 확인" } },
+        {
+          kind: "set_reminder",
+          label: "매달 검진 알림",
+          followUp: 1,
+          reminder: { title: "강남치과 정기 검진", schedule: { freq: "monthly", dayOfMonth: 5, time: "09:00" } },
+        },
         { kind: "send_sms", label: "문자" },
       ],
     }).summarize(finished);
     expect(outcome.source).toBe("llm");
     expect(outcome.nextActions).toEqual([
       { kind: "add_calendar", label: "12월 5일 캘린더에 넣기" },
-      { kind: "set_reminder", label: "하루 전 알림", followUp: 1, reminder: { title: "강남치과 예약 확인" } },
+      {
+        kind: "set_reminder",
+        label: "매달 검진 알림",
+        followUp: 1,
+        reminder: { title: "강남치과 정기 검진", schedule: { freq: "monthly", time: "09:00", tz: "Asia/Seoul", dayOfMonth: 5 } },
+      },
     ]);
   });
 

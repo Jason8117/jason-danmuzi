@@ -59,8 +59,11 @@ export function sanitizeNextActions(raw: unknown, context: NextActionContext): N
       const fields = reminder as Record<string, unknown>;
       const title = shortText(fields.title, TITLE_MAX);
       if (title === undefined) continue;
-      const schedule = fields.schedule === undefined ? undefined : RoutineScheduleBody.safeParse(fields.schedule);
-      action.reminder = { title, ...(schedule?.success && { schedule: schedule.data }) };
+      // Owner web review 2026-12-03: a reminder routine always repeats (daily/weekly/monthly); without a schedule
+      // that passes the routine check the item would open a default daily form for a one-time note, so it goes.
+      const schedule = RoutineScheduleBody.safeParse(fields.schedule);
+      if (!schedule.success) continue;
+      action.reminder = { title, schedule: schedule.data };
     }
     out.push(action);
   }

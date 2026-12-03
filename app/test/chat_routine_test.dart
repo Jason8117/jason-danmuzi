@@ -71,6 +71,26 @@ void main() {
       expect(harness.calls.intakeCalls, isEmpty);
     });
 
+    // Owner web review 2026-12-03: the card says it is a repeating reminder.
+    testWidgets('the card says it repeats', (tester) async {
+      await openForm(tester);
+      expect(
+        find.descendant(of: find.byKey(form), matching: find.text('반복 알림 만들기')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(form),
+          matching: find.byKey(const Key('chat-routine-repeat-note')),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text('정한 날마다 되풀이해 알려 드려요. 한 번만 알릴 일정은 캘린더에 넣어 주세요.'),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('the sheet checks stay: weekdays, address, limit', (
       tester,
     ) async {

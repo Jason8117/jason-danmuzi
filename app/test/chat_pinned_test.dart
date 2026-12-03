@@ -111,6 +111,21 @@ void main() {
       expect(approvals.style?.fontWeight, FontWeight.w700);
     });
 
+    // Owner web review 2026-12-03: on a wide screen the line keeps the conversation's column width.
+    testWidgets('on a wide screen the line keeps the conversation width', (
+      tester,
+    ) async {
+      await pumpDesign(
+        tester,
+        size: const Size(1456, 839),
+        tasks: [shellTask('o', '라 파스타')],
+        seed: longHistory(),
+      );
+      final line = tester.getRect(find.byKey(bar));
+      expect(line.width, lessThanOrEqualTo(720));
+      expect(line.center.dx, closeTo(1456 / 2, 1));
+    });
+
     testWidgets('stays put while the history scrolls', (tester) async {
       await pumpDesign(
         tester,

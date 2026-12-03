@@ -115,6 +115,7 @@ export interface NextAction {
   followUp?: number;
   reminder?: {
     title: string;
+    /** Always set: a reminder routine repeats (owner web review 2026-12-03). */
     schedule?: { freq: "daily" | "weekly" | "monthly"; time: string; tz: string; weekdays?: number[]; dayOfMonth?: number };
   };
 }
