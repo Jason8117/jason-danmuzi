@@ -287,7 +287,7 @@ review_data: /private/tmp/claude-501/-Users-jason-Documents-Jason-Danmuzi/f47de8
 sync_complete_at: 2026-12-03
 sync_commit_sha: e5d2f20
 sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
-sync_audit: pending
+sync_audit: "audit-1 FAIL 0.84, M1·S1·S2·N1-N4 fixed, re-audit pending"   # 고침 커밋 e830ad3, 기록은 아래 "sync 감사 1차 후속"
 spec_version: 0.1.6
 run_start_sha: 664015d   # 코드 기준선(main, INTG-001 completed 병합). 계획 커밋은 a999d56까지, 결정 기록 c018992
 run_commit_sha: 0be63fb   # 웹 검토 고침 뒤 문서 맞춤(0.1.5). 이 sync 커밋 직전 HEAD
@@ -354,3 +354,23 @@ handoff:
 owner_checks_pending: ["안드로이드 첫 화면 시스템 뒤로", "실기기 키보드·알약·안전 영역", "실제 AI nextActions 품질", "서버 병합 때 tsx watch 재시작"]
 docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,dependencies,data-flow,entry-points}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", "docs/product/10_PRODUCT_PLAN.md", "docs/product/11_ARCHITECTURE.md", "docs/product/12_IMPLEMENTATION_PLAN.md", "README.md"]
 ```
+
+### sync 감사 1차 후속(2026-12-03, 고침 커밋 e830ad3)
+
+감사 보고서 `.moai/reports/sync-audit/SPEC-CHAT-003-audit-1.md`(HEAD 026f940, FAIL 0.84, Functionality 0.81)의 지적을 고쳤다. 시험을 먼저 쓰고 실패를 확인한 뒤 고쳤다(RED 원문 `.moai/state/verify/SPEC-CHAT-003/red/audit1-{m1,n1,n2,n3}.txt`). 확인 출력은 `.moai/state/verify/SPEC-CHAT-003/audit1-fix/`(`head.txt` = e830ad3)에 있다.
+
+| 지적 | 고친 내용 | 시험 |
+|---|---|---|
+| M1 대화의 [다시 걸기]·[조건 바꿔 다시]에서 사람 상대가 사라짐 | `openConfirm`이 초안의 `targetKind`를 `ConfirmPrompt.targetKind`로 넘기고, 확인 카드는 `widget.prompt.targetKind ?? _draft.targetKind`를 씀(요청·`_currentDraft()`·[자세히 보기] 모두) | `chat_follow_up_test` "redial/changed, person/business: the request keeps the kind" 넷(캘린더 연결 가짜에 바쁜 일정 1개, `busy_times` 서버): 사람은 `targetKind == person`이고 `busyTimes` 없음, 업체는 `business`이고 `busyTimes` 있음. "[자세히 보기] to the plan card keeps a person a person". RED: 네 시험 모두 `Actual: <null>` |
+| S1 AC-015 행이 초안만 봄 | 같은 시험이 [이대로 시작] 뒤 나가는 요청의 `targetKind`까지 봄 | "a person stays a person in the new draft" |
+| S1 시험으로 확인하지 못한 행 | AC-001 (e) 목록이 실제로 맨 아래로 감, AC-001 (g) 예약 시각·연락처 동의·캘린더 미리 보기 시트의 단추(360×640, 1.5배), AC-006 화면 읽기 순서, AC-010 계획 카드 위에서 끝남·지우기·대화 모두 지우기 | `chat_first_screen_test` "(e) scrolled up, a tap on the chat tab brings the newest line", 새 `chat_sheet_buttons_test.dart` 셋, `chat_pinned_test` "screen reader order: top bar, line, list, input, tabs", "ended under a plan card: the dot, gone when the card closes", "delete: the dot goes", "clear all: the dot goes". (e)와 읽기 순서 시험은 연결을 끊는 변이(`toBottom` 호출 제거, 띠 `OrdinalSortKey(0.5)`→`9`)에서 실패함을 확인하고 되돌림 |
+| S2 코드맵·structure에 지운 `home_screen.dart` | `codemaps/modules.md`의 "쓰는 곳" 다섯 칸과 presentation 설명, `structure.md:216`의 예를 지금 코드에 맞춤(지금 `presentation`은 `data`를 직접 가져오지 않고, 직접 쓰는 곳은 `shell/`의 공급자) | 문서 |
+| README:98 | 대화의 [다시 걸기]·[조건 바꿔 다시]와 거기서 연 계획 카드도 사람 상대를 이어받는다고 고침(고친 동작과 맞음) | 문서 |
+| N1 칩 글의 카드 번호 | `task_result_block.dart` `_label`이 `maskCardNumbersForDisplay`를 거침 | "a card number in a server label is masked on the chip". RED: 칩에 "1234 5678 9012 3456"이 보임 |
+| N2 모르는 종류만 오면 칩 없음 | `followUpChipsFor`가 읽은 목록이 비면(모두 모르는 종류) 구조 대체를 씀 | `follow_up_chips_test` "only unknown kinds from the server: the structural fallback". RED: `Actual: []` |
+| N3 공백·점으로 나눈 번호 | `_phoneInText`가 하이픈·공백·점 가운데 한 가지로 일관되게 나눈 번호를 잡음(`0\d{1,2}([-. ])\d{3,4}\1\d{4}`, 앞뒤 숫자 아님). 업체의 자기 번호는 그대로 남김. 날짜 "2026.12.05"·시각은 꼴이 달라 잡히지 않음. 붙여 쓴 번호는 여전히 남는 한계로 README·11_ARCHITECTURE에 적음 | `follow_up_test` "numbers with spaces or dots are masked as well". RED: "010 9876 5432"가 그대로 나감 |
+| N4 `/assistant` 넘김의 부수 효과 | 옮기지 않음. go_router 18.1.4의 최상위 `onEnter`로 옮기자 첫 탐색까지 모든 탐색이 onEnter 처리기를 지나며 셸 시험 11개가 Scaffold 없는 상태에서 리스너가 돌아 실패함(`audit1-fix/n4-onenter-attempt.txt`, 같은 시험은 원래 코드에서 `+28: All tests passed!`). 이유를 `app_router.dart`의 넘김 옆 주석에 적음. 두 번 올려도 대화 칸이 한 번 읽고 비우므로(`assistant_screen.dart` `_onChatRequest`의 `_requests.value = null`) 해가 없음 | 기존 `assistant_test`·`chat_test`·`shell_test` |
+
+AC-001 (g) 시트 단추 행의 판정 방법: 세 시트 모두 단추가 화면 안이다. 예약 시각 시트 [적용]과 캘린더 미리 보기 [추가]는 알약과 같은 높이(예: 단추 572~624, 알약 572~632)에 있지만, 루트 시트가 셸 위에 그려져 알약은 시트 밑에 깔린다. 그래서 사각형 겹침 대신 "단추 가운데를 누르면 그 단추에 닿고 알약에는 닿지 않음"을 단언하고 한 번 누르면 동작이 한 번 일어남(적용된 시각, `contacts.requests == 1`, `inserted` 1개)을 본다. acceptance의 "알약과 겹치지 않음(`getRect`)"을 글자 그대로 재면 두 시트는 겹친다. 이것은 기준 본문을 바꾸지 않고 여기 적어 두며 재감사 판단에 맡긴다.
+
+확인(`audit1-fix/`, 고침 커밋 e830ad3 기준): 서버 `npm --prefix server test` 두 번 모두 `Test Files 43 passed (43)`·`Tests 823 passed (823)`·exit 0, `npx tsc --noEmit` exit 0, `npm --prefix server run eval -- --offline` exit 0(summarize 13/13, intake 17/19, contactQueries first 4/4), 앱 `flutter test` `+694: All tests passed!`(감사 때 +679), kolbi_core `+446: All tests passed!`(+445)·`dart analyze` `No issues found!`, kolbi_ui `+95: All tests passed!`, 루트 `flutter analyze` `1 issue found`(기준선 info `app/test/support/fakes.dart:67:5`만, exit 1). 서버 코드는 바꾸지 않았다. 새 의존 없음, 낱말표 세 파일·`createWithOneResend`·확인 카드 관문·카운트다운은 그대로다.

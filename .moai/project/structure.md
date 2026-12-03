@@ -213,7 +213,7 @@ lib/
     └── settings/settings_screen.dart        설정. SPEC-AUTOPILOT-001부터 "AI 비서와 기록" 앞에 "전화 거는 방식" 칸(자동 진행 / 직접 확인, 고르는 즉시 저장). SPEC-CHAT-004부터 "대화 기록" 칸(보존 기간 7일·30일·90일·지울 때까지, 고르는 즉시 저장하고 바로 지움; [대화 기록 모두 지우기]; 새 버전 앱의 레코드가 있으면 안내 한 줄)
 ```
 
-의존 방향은 주로 `presentation → application → data → domain`이며, `core/`는 모든 기능이 공유한다. `shell/`은 기능 화면을 모아 라우터에 등록하고, 업무·기록·내 정보 기능은 `features/calls`를 직접 가져오지 않고 `shell/`의 공급자(`task_feed.dart`, `kind_registration.dart`)와 이동 함수(`navigation.dart`, `routes.dart`)를 쓴다(SPEC-SHELL-001). 다만 엄격하게 지켜지지는 않아 `presentation`이 `data`를 직접 가져오는 곳도 있다(예: `home_screen.dart`의 `calls_repository.dart` import).
+의존 방향은 주로 `presentation → application → data → domain`이며, `core/`는 모든 기능이 공유한다. `shell/`은 기능 화면을 모아 라우터에 등록하고, 업무·기록·내 정보 기능은 `features/calls`를 직접 가져오지 않고 `shell/`의 공급자(`task_feed.dart`, `kind_registration.dart`)와 이동 함수(`navigation.dart`, `routes.dart`)를 쓴다(SPEC-SHELL-001). 그 예외였던 `home_screen.dart`의 `calls_repository.dart` 직접 import는 SPEC-CHAT-003에서 화면과 함께 없어졌고, 지금 `presentation` 가운데 `data`를 직접 가져오는 곳은 없다. `data`를 직접 쓰는 곳은 `shell/`의 공급자(`server_info.dart`, `request_intake.dart`, `place_search.dart`, `routine_feed.dart`)다.
 
 SPEC-MODULE-001 이후 앱 소스는 옛 경로 대신 배럴 `package:kolbi_core/kolbi_core.dart`·`package:kolbi_ui/kolbi_ui.dart`를 가져온다. 옛 경로는 테스트 import를 고치지 않기 위해 다시 내보내기 파일로 남아 있다(이후 SPEC에서 지움). SPEC-MODULE-001의 14개에 SPEC-SHELL-001이 `core/router/app_router.dart`와 `features/calls/presentation/trust_notice.dart`를 더해 16개다. 패키지 의존 방향은 `kolbi_core ◄── kolbi_ui ◄── app`이며, 다음 테스트가 import 줄을 글자로 읽어 검사한다.
 
