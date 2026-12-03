@@ -8,7 +8,7 @@
 
 | M | 내용 | REQ | 끝 조건 |
 |---|---|---|---|
-| M1 | 서버 목적 판단: `/v1/intake` 선택 입력(`history`·`pending`·`tasks`)과 가리기, `IntakeSchema`·`INTAKE_SYSTEM_PROMPT`에 `intent`·`intentConfidence`·`clarify`·갈래별 필드, 규칙 해석기의 최소 전화 판단(REQ-022), `features` `intent`, 평가 작업 `intent`와 기대값 30행 이상 | 001·002·005(서버 쪽)·022·023·025 | 서버 시험 통과, `npm --prefix server run eval -- --offline --task intent` 통과 |
+| M1 | 서버 목적 판단: `/v1/intake` 선택 입력(`history`·`pending`·`tasks`)과 가리기, `IntakeSchema`·`INTAKE_SYSTEM_PROMPT`에 `intent`·`intentConfidence`·`clarify`·갈래별 필드, 규칙 해석기의 최소 전화 판단(REQ-022), `features` `intent`, 평가 작업 `intent`와 기대값 40행 이상 | 001·002·005(서버 쪽)·022·023·025 | 서버 시험 통과, `npm --prefix server run eval -- --offline --task intent` 통과 |
 | M2 | 서버 알아보기: 모델 작업 `lookup`과 `AI_ROUTE_LOOKUP`, 검색 모델(OpenAI Responses `web_search`, Anthropic `web_search_20250305`; Gemini는 OD-10), 정리 단계, `POST /v1/lookup`, 출처 검사·번호 검사·안내 분류, 하루 한도, 로그 규칙, `features` `lookup`, 평가 작업 `lookup`(기록된 응답) | 012~014·016(서버 쪽)·017~021·023·025 | 서버 시험 통과, `--offline --task lookup` 통과, 로그에 글·URL이 없음을 시험으로 봄 |
 | M3 | `kolbi_core`: `IntakeResult`의 새 필드와 관대한 읽기, `LookupResult` 모델과 `CallsRepository.lookup`, `ApiClient`의 요청별 제한 시간(`lookup` 50초)과 끊기, 대화 기록 새 종류 `lookupAnswer`(CHAT-004 규칙), 남길 정확한 명령 함수(`exactChatCommandFor`), 해석 요청의 `history`·`pending`·`tasks` 만들기(순수 함수) | 001·006·009·012(제한 시간)·024(모델·저장) | `kolbi_core` 시험 통과 |
 | M4 | 앱 갈래: 대화 화면의 보내기 흐름을 `intent`로 나눔(전화·되묻기 칩·알림 양식·카드 동작·업무 이동·잡담·키 없는 서버 안내), 옛 서버·네트워크 오류 대체 경로 | 003~011·022 | 앱 위젯 시험(가짜 저장소) 통과 |
@@ -51,7 +51,7 @@
 - `server/src/services/lookupService.ts` — 한도, 검색 → 정리, 출처·번호 검사, 안내 분류, 로그
 - `server/src/domain/lookup.ts` — 응답 꼴(zod), 출처 URL 검사, 후보 번호 검사(순수)
 - 시험: `server/src/brain/models/search.test.ts`, `server/src/services/lookupService.test.ts`, `server/src/http/lookup.test.ts`
-- 평가: `server/eval/fixtures/intent.jsonl`(30행 이상), `server/eval/fixtures/lookup.jsonl`, `server/eval/recorded/synthetic/lookup.jsonl`(제공자 응답 기록, 페이지 속 지시 행 포함)
+- 평가: `server/eval/fixtures/intent.jsonl`(40행 이상, §D.1), `server/eval/fixtures/lookup.jsonl`, `server/eval/recorded/synthetic/lookup.jsonl`(제공자 응답 기록, 페이지 속 지시 행 포함)
 
 ### §B.2 서버 — 고치는 파일 (예상 12)
 
