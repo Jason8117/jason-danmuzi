@@ -224,7 +224,7 @@ AI 키 없는 연습 서버(`CALL_PROVIDER=simulated`) + `LOOKUP_PRACTICE_FAKE=t
 
 ```yaml
 sync_complete_at: 2026-12-04
-sync_commit_sha: pending-backfill   # sync 커밋은 자기 SHA를 적을 수 없음. 뒤 커밋에서 채움
+sync_commit_sha: d5a6330
 sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
 sync_audit: pending
 merge_gate: owner --live intent pending   # plan §D.1, 소유자만 키를 다룸
