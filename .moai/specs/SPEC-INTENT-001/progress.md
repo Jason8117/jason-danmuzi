@@ -84,3 +84,114 @@ REQ 25·AC 25 그대로. 새 OD 없음.
 
 - OD-1~OD-10 모두 (A), N-A는 `fromCommand: true`. spec §5.1 표에 기록하고 spec status를 in-progress로.
 - OD-1 (A)에 맞춘 문구 조정: REQ-009(옛 서버에서 지운 명령 목록의 "승인 안내" → "확인 안내"), REQ-010(지울 목록에서 `_approval` 집합을 빼고, 승인 카드가 없을 때의 "승인해" 안내는 기기에 그대로, `chatApprovalCommandFor`와 함께 SRV-002가 맡음), AC-010a(남는 기기 명령 = 취소 9·걸기 2·끊기 3 + 승인 안내 4, grep 0 목록에서 `_approval` 뺌), AC-010b("승인해"는 서버로 가지 않음), design §7.1 표의 "승인해" 행.
+
+## §E.2 Run-phase Evidence
+
+### 실행 기록(2026-12-03, manager-develop, TDD)
+
+| 커밋 | 내용 |
+|---|---|
+| `0fd65b1` | 소유자 결정 기록(spec 0.1.3, §5.1), OD-1 (A)에 맞춘 REQ-009·REQ-010·AC-010·design §7.1 문구 |
+| `d1e054d` | run 첫 확인(research R8: 기본 모델, 요청·응답 꼴, 끊기, 기준선, 호출 곳) |
+| `1c44191` | M1 서버 목적 판단(`/v1/intake` 맥락·`intent` 필드, 규칙 해석기 최소 규칙, `features` `intent`, 평가 `intent` 46행) |
+| `75539f5` | M2 서버 알아보기(검색 모델 둘, `LookupService`, `POST /v1/lookup`, 끊김 감지, 한도, `AI_ROUTE_LOOKUP`, 연습 가짜 답, 평가 `lookup` 6행) |
+| `a39bbe9` | M3 `kolbi_core`(`IntakeResult` 새 필드, `LookupResult`, `lookupAnswer` 저장, `intakeContextFor`, `exactChatCommandFor`, 요청별 제한 시간·끊기) |
+| `b996ce3` | M4 앱 갈래(`intent_router.dart`, 되묻기·실패·AI 없음 줄과 칩, 카드 동작, 업무 이동, 알아보기 흐름) |
+| `ebd1988` | M5 답 블록(`lookup_answer_block.dart`, 칩 동작, 질문 저장) |
+| `bfaba4f` | M6 낱말 규칙 지우기, 바뀐 시험 정리, 12 §1.2·11 §4.10 |
+| `dc5349a` | M6 연습 서버 검토용: `lookup`이 있으면 AI 없음 줄에도 [검색으로 알아보기] |
+
+RED 증거(`.moai/state/verify/SPEC-INTENT-001/red/`): `m1-intent.txt`(모듈 없음), `m3-core.txt`(새 API 없음 30종), `m4-router.txt`(라우터 없음), `m5-block.txt`(블록 없음), `m6-frozen.txt`(`const _edit` 남음). 최종 확인 원문: `.moai/state/verify/SPEC-INTENT-001/final/`.
+
+### 측정값
+
+| 항목 | 기준선(HEAD 0fd65b1 전) | 끝(HEAD dc5349a) |
+|---|---|---|
+| `npm --prefix server test` | 43 files, 823 | 47 files, 869 (두 번 모두 통과) |
+| `npm --prefix server run eval -- --offline` | intake 17/19 외 모두 통과 | 같음 + intent 46/46(정답률 1.00, 전화 오판 0, `start` 오판 0, 재현율 11/11, 소유자 o1=unclear@0.45 o2=lookup@0.85), lookup 6/6 |
+| `cd packages/kolbi_core && dart test` | +446 | +459 |
+| `cd packages/kolbi_ui && flutter test` | +95 | +95 |
+| `cd app && flutter test` | +694 | +786 |
+| 루트 `flutter analyze` | info 1(`fakes.dart:67:5`) | info 1(같은 경고, import 한 줄이 늘어 `fakes.dart:68:5`) |
+| 의존 변경(ad4d219 대비 `pubspec*`·`package*.json`) | — | 없음(0줄) |
+
+`평가 intent`의 수치는 녹음된 합성 답(`recorded/synthetic/intent.jsonl`, run이 기대값에 맞춰 쓴 것)이라 파이프라인 검사일 뿐 실제 모델 판단이 아니다. 실제 판단은 plan §D.1 소유자 `--live`가 본다.
+
+### 계획과 다른 점
+
+1. **기본 알아보기 모델 `gpt-5-nano`**(OD-6 (A) 결정 규칙). 공식 모델 문서로 Responses `web_search` 지원이 확인된 모델 가운데 가장 싸다(research R8.1). 그래서 `AI_ROUTE_LOOKUP`이 비면 `openai:${OPENAI_MODEL}`가 아니라 `openai:gpt-5-nano`다(AC-014a 문구와 다름). `gpt-5` 계열은 문서대로 `reasoning: { effort: "low" }`를 싣는다. 정리 단계도 같은 모델(`chat/completions`)을 쓴다. 두 후보 모두 Deprecated 표시.
+2. **`LookupService` 위치**: plan은 `server/src/services/lookupService.ts`였지만 `server/src/brain/models/lookupService.ts`에 두었다. 평가(`brain/models/eval.ts`)가 같은 경로로 채점해야 하는데 `architecture.test.ts`가 `brain/models/`의 `services` import를 막기 때문이다. 연습 가짜 답만 `services/practiceLookup.ts`.
+3. **하루 한도는 메모리만**: design §3.2-1의 "메모리 + 저장 파일"과 달리 서버 재시작 때 그날 수가 0으로 돌아간다. 서버 하나·하루 200회 기준에서 재시작은 드물다고 보았다.
+4. **시험 파일 묶음**: `kolbi_core`의 `lookup_models_test`·`chat_context_test`·`exact_chat_commands_test`를 `intent_core_test.dart` 하나로, 앱 `clarify_chips_test`를 `intent_routing_test.dart`·`intent_flow_test.dart`로 묶었다. 앱 시험 파일은 `intent_routing_test`·`intent_flow_test`·`intent_card_actions_test`·`lookup_answer_block_test`·`lookup_flow_test`.
+5. **화면 파일 위치**: `clarify_chips.dart`·`lookup_answer_block.dart`를 `app/lib/features/calls/presentation/chat/`이 아니라 `app/lib/features/assistant/`에 두고, 대화 목록(`chat_thread.dart`)이 셸 카드 등록부 없이 직접 그린다. 칩 동작이 모두 비서 화면의 콜백이라 기능 간 import 없이 끝난다. 새 파일 넷은 `architecture_test.dart`의 글 규칙 금지 시험에 넣었다(새 시험, 기존 AC-023 시험은 그대로).
+6. **RED를 늦게 쓴 곳**: M2 서버 시험(`search.test.ts`·`lookupService.test.ts`·`lookup.test.ts`)과 M4 화면 흐름 시험은 구현을 먼저 쓰고 바로 뒤에 썼다(RED 출력 없음). RED 증거는 M1·M3·M4 라우터·M5 블록·M6 낱말 집합에만 있다.
+7. **AC-011 표 시험 크기**: 카드 셋(없음·확인·카운트다운) × `intent` 열 개(카드 동작은 돌아가며 하나) + 카드 셋 × `card_action` 다섯 = 45행. 장소 후보·이름 양식 카드는 위젯 표에 넣지 않고 `commandForCard` 순수 시험(AC-006d)으로 본다.
+8. **카드 유지 조건**: `intent` 서버(`/v1/config`를 이미 읽어 `intent`가 있음)일 때만 보낸 뒤에도 카드를 두고 카운트다운을 멈춘다. 설정을 아직 못 읽었으면 지금처럼 새 부탁이 카드를 닫는다(그때 온 `card_action`은 바꿀 카드가 없어 아무것도 하지 않음).
+9. **되묻기 줄과 맥락**: 되묻기 줄은 화면 메모리에만 두고(REQ-024), 다음 해석 요청의 `history` 끝에 도우미 줄로 붙인다(AC-004b와 REQ-024를 함께 지킴).
+10. **서버 선택지 칩**: `clarify.choices` 칩을 누르면 그 글을 새 문장으로 보낸다(설계에 동작이 적혀 있지 않았음).
+11. **AI 없음 줄의 검색 칩**: `/v1/config`에 `lookup`이 있으면 규칙 해석기·AI 실패 줄에도 [검색으로 알아보기]를 더한다. 키 없는 실제 서버에는 `lookup`이 없으므로 연습 서버 가짜 답(`LOOKUP_PRACTICE_FAKE`)에서만 보인다(웹 검토용).
+12. **OpenAI 검색 수 제한**: 요청에 `max_tool_calls`를 넣지 않았다(run 중 공식 문서로 확인하지 않음). 지시문으로 3회를 요구하고 응답의 `web_search_call` 수를 세어 넘으면 로그에 `over`를 남긴다(REQ-021 문구 그대로).
+13. **이름 양식 관문**: 이름이 없는 사용자는 알아보기 문장도 지금처럼 이름 양식을 먼저 거친다(바꾸지 않음).
+14. **명령 낱말 정리 범위**: `ChatAskReason`의 `filler`·`trustNotice`·`outOfRange` 등과 `ChatPrompt`의 후보 필드는 공개 API라 남겼다. 확인·카운트다운 카드의 잘못된 카드 안내 문구는 이제 나오지 않는다.
+
+### 바뀐 기존 시험(지운 시험 없음)
+
+- `packages/kolbi_core/test/chat_commands_test.dart`: 지운 낱말 42행의 기대를 `none`(서버 해석으로 감)으로 바꾸고 행마다 주석. "every ask" 시험에서 지운 답 셋을 빼고 장소 카드의 "걸어" 안내를 넣음.
+- `chat_rules_frozen_test.dart`: 남은 집합(취소 9·걸기 2·끊기 3·승인 안내 4)과 지운 표 이름 grep 시험을 더함.
+- `schedule_models_test.dart`: 맞장구 "네"가 이제 요청임을 봄.
+- `server` `app.test.ts`·`schedule.test.ts`·`srvIntake.test.ts`·`places.test.ts`·`routines.test.ts`: `features`에 `intent`, 응답 키 목록에 `intent` 필드. `heuristicBrain.test.ts`·`openaiBrain.test.ts`: 내용에 `intent`가 더해짐(대체 경로는 `fallback`). `routes.test.ts`: `lookup` 기본 모델.
+- `app/test/chat_test.dart`: "저장" 낱말 대신 저장 단추가 꺼져 있음을 봄, 맞장구·"확인했어요"가 요청이 됨, 연습 대본의 "두 번째 거"·"수정"을 단추 누르기로.
+- `chat_countdown_test.dart`: "2번"·"두 번째 거"를 단추로, "확인했어요"는 요청이 되고 여전히 안내를 확인하지 않음(말로 한 경우 수 세기는 `isNotEmpty`로 약해짐).
+- `schedule_test.dart`: "좋아"에 예약 안내가 나오지 않음.
+
+### 인수 기준 표(25행)
+
+| AC | 결과 | 시험 |
+|---|---|---|
+| AC-001 | PASS | a·b `server/src/http/intent.test.ts` "intake context (AC-001)" 3건, c `packages/kolbi_core/test/intent_core_test.dart` "intake context (AC-001c)" 2건, 앱 `intent_flow_test.dart` "the intake request carries the context" |
+| AC-002 | PASS | `intent.test.ts` "intent fields (AC-002)" 6건, `intent_core_test.dart` "IntakeResult intent fields (AC-002)" 2건 |
+| AC-003 | PASS | `intent_flow_test.dart` "branches (AC-003)" 5건, `intent_routing_test.dart` "call at or above 0.7…" |
+| AC-004 | PASS | `intent_flow_test.dart` "[전화로 알아보기] opens the same draft…(AC-004a)", "the \"근처\" ask-back…(AC-004b)", `intent_routing_test.dart` unclear·lookup 행 |
+| AC-005 | PASS | `intent_flow_test.dart` "reminder opens the form…(AC-005, AC-010b)", `intent.test.ts` reminder 검사 |
+| AC-006 | PASS | `intent_card_actions_test.dart` a·b·c·d, `intent_routing_test.dart` "a card action reaches only the card it belongs to (AC-006d)" |
+| AC-007 | PASS | `intent_flow_test.dart` "a task sentence with a known task…", "without a taskId…" |
+| AC-008 | PASS | `intent_flow_test.dart` "chitchat says the server's reply…", `intent_routing_test.dart` 기본 문장 |
+| AC-009 | PASS | `intent_flow_test.dart` "older server and network errors" a·c, `intent_card_actions_test.dart` "older server: \"응 걸어\"…(AC-009b)" |
+| AC-010 | PASS | a `chat_rules_frozen_test.dart` "only the exact commands and the approval notice are left", `intent_core_test.dart` "exact commands", b `intent_flow_test.dart` 알림 규칙 호출 0, 12 §1.2 표 |
+| AC-011 | PASS | `intent_card_actions_test.dart` "AC-011" 45건, `final/boundary.txt`(`chat_approval.dart` 변경 없음) |
+| AC-012 | PASS | a `lookup_flow_test.dart` "a: the working line…", b `intent_core_test.dart` "ApiClient per-request timeout and abort" 4건 + 10초 줄, c `lookupService.test.ts` "c. more searches…", `search.test.ts` `max_uses` 3 |
+| AC-013 | PASS | `lookupService.test.ts` "lookup answer checks" 2건, `intent_core_test.dart` "LookupResult (AC-013)" |
+| AC-014 | PASS | a `lookupService.test.ts` "a. a failing search…", `lookup.test.ts` "wiring (AC-014a…)" 3건, b `lookupService.test.ts` "b." 2건 |
+| AC-015 | PASS | `lookup_flow_test.dart` "chips (AC-015a)" 3건, "\"첫 번째 치과에 전화해 줘\"…(AC-015b)" |
+| AC-016 | PASS | a `lookup_flow_test.dart` 그만 찾기·서버 실패·한도·기능 없음 4건, b `lookup.test.ts` 끊김 2건, `lookupService.test.ts` "daily limit and aborts" |
+| AC-017 | PASS | a·c `lookupService.test.ts` "what leaves the server", b `intent.test.ts` "person names never go to search" 3건 |
+| AC-018 | PASS | `lookupService.test.ts` 출처·표지, `lookup_answer_block_test.dart` 링크 셋·더 보기·표지 |
+| AC-019 | PASS | `lookup_answer_block_test.dart` "the notice line…", 평가 `lookup` lk02 |
+| AC-020 | PASS | `lookupService.test.ts`(주입 번호·`dial_now` 없음), 평가 lk03, `lookup_flow_test.dart` "a page instruction…" |
+| AC-021 | PASS | `lookupService.test.ts` "counts started lookups, aborted ones included…" |
+| AC-022 | PASS | a `intent.test.ts` "no AI key and AI failure (AC-022a)" 9건, b `intent_flow_test.dart` 키 없음·대체·다시 시도 3건 |
+| AC-023 | PASS | `intent.test.ts` "/v1/config lists intent", `lookup.test.ts` 기능 목록, `intent_flow_test.dart` 검색 칩 숨김 |
+| AC-024 | PASS | `lookup_answer_block_test.dart` 칩 48·이름, `intent_core_test.dart` 저장·`utm_`·깨진 행, `lookup_flow_test.dart` "a stored block draws again after a restart" |
+| AC-025 | PASS(오프라인) | a `eval.test.ts` "intent eval set (AC-025a)", b "lookup eval set (AC-025b)" 2건, `final/eval.txt`. 병합 전 `--live`는 소유자 몫(미실행) |
+
+### 연습 서버 확인(2026-12-03, 포트 8902, 끝난 뒤 끔)
+
+- 키 없음(`env -i … CALL_PROVIDER=simulated PORT=8902 HOST=127.0.0.1 DATA_FILE=<스크래치>/data.json npx tsx src/index.ts`): `features`에 `intent`가 있고 `lookup`은 없음. "마곡역 치과 확인해줘"·"전화는 아니고 …알려줘" → `unclear`·0·`heuristic`, "치과에 전화해서 예약해 줘" → `call`·0.7. `POST /v1/lookup` → 503 `lookup_unavailable`.
+- 같은 서버 + `LOOKUP_PRACTICE_FAKE=true`: `features`에 `lookup`, `/v1/lookup`이 "연습 서버의 가짜 답이에요…" 답·후보 둘·`example.com`/`example.org` 출처·의료 안내·칩 셋을 돌려줌. 서버 로그에 검색어 글자가 없음(grep 0).
+
+### 병합 전 소유자 확인(plan §D.1, 미실행)
+
+`npm --prefix server run eval -- --live --task intent --route openai:gpt-4.1-mini`(지금 intake 기본 모델; 다른 경로면 그 값). 알아보기 품질은 `--live --task lookup --route openai:gpt-5-nano`. 통과 기준은 plan §D.1 다섯 줄. 출력 꼴은 `final/eval.txt`의 `intent:` 줄과 같다.
+
+## §E.3 Run-phase Audit-Ready Signal
+
+```yaml
+run_status: audit-ready
+run_complete_at: 2026-12-03
+head_sha: dc5349a
+ac_pass: 25/25   # AC-025는 오프라인만, --live는 소유자
+deviations: 14   # §E.2 "계획과 다른 점"
+deleted_tests: 0
+new_dependency: none
+merge_gate: 소유자 --live --task intent(plan §D.1), 병합은 통화 없는 때(D-11)
+```
