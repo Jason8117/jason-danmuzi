@@ -195,3 +195,13 @@ deleted_tests: 0
 new_dependency: none
 merge_gate: 소유자 --live --task intent(plan §D.1), 병합은 통화 없는 때(D-11)
 ```
+
+## 오케스트레이터 웹 검토 반영(2026-12-03, `52cb073`)
+
+연습 서버(가짜 알아보기)에서 오케스트레이터가 웹으로 본 결과: 소유자 두 문장 모두 확인 카드 없이 AI 없음 줄과 칩이 뜨고, [검색으로 알아보기]가 가짜 답 블록을 그리며, 번호 없는 후보의 [전화로 물어보기]는 장소 찾기로 간다(자동 통화 없음). 고친 것:
+
+1. **기록이 사라져 보이던 화면 버그**: 원인은 저장이 아니라 그리기였다. `ChatIntentLine`(되묻기·AI 없음·처리 줄)의 `Column`이 기본값 `MainAxisSize.max`라, 카드 자리(대화 높이의 85%까지)를 다 차지해 위의 기록 칸이 거의 남지 않았다. `mainAxisSize: MainAxisSize.min`으로 줄과 칩 높이만 쓰게 했다. 시험 `app/test/intent_review_test.dart` "every earlier entry stays in the list under the no-AI line": 390×844에서 기록 넷(사용자 말·도우미 말·답 블록·"취소했어요")을 위로 굴려 화면에 보이는지(hit-testable) 본다. 같은 굴림의 대조 시험(줄 없음)도 둠. RED `red/review-1.txt`(고치기 전 "이전에 보낸 말"이 화면에 0개).
+2. **문구 모순**: `/v1/config`에 `lookup`이 있으면 AI 없음 줄을 "이 서버에는 AI가 연결되지 않아 부탁의 뜻을 판단하지 못했어요. 전화로 맡기거나 검색으로 알아볼 수 있어요."로(`noAiWithLookupText`), 없으면 예전 문구 그대로. AI 실패(`fallback`) 줄은 바꾸지 않았다(검색 칩이 함께 보일 수 있으나 이번 지적 범위 밖).
+3. **되묻기·AI 없음·처리 줄은 화면 메모리에만**: 새로 고침하면 사라지는 것이 REQ-024 의도("고르기 칩·되묻기 줄·처리 줄은 화면 메모리에만 둔다")이므로 그대로 둔다. 사용자 말풍선과 답 블록은 저장되어 다시 보인다.
+
+확인(`.moai/state/verify/SPEC-INTENT-001/review-fix/`): 앱 `flutter test` +789 통과, `kolbi_core` `dart test` +459 통과, 루트 `flutter analyze` info 1(기준선과 같은 `fakes.dart:68:5`), 서버 `npm --prefix server test` 47 files 869 통과.
