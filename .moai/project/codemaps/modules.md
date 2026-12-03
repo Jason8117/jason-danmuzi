@@ -166,6 +166,23 @@
 | `http/app.ts` 더한 것 | `/v1/config` `features`의 `next_actions` | `index.ts` |
 | `brain/models/eval.ts`, `server/eval/` | summarize 평가의 `nextActions` 비교, 새 행 `s13`(약속 전날 한 번 안내 → `[add_calendar]`) | `npm run eval` |
 
+### SPEC-INTENT-001 추가분(서버, 2026-12-04)
+
+부탁의 목적 판단과 알아보기. 새 패키지는 없다.
+
+| 파일 | 공개 인터페이스 | 사용처 |
+|---|---|---|
+| `domain/intent.ts` | `INTENTS`(열), `Intent`, `IntentSource`(`llm`·`heuristic`·`fallback`), `PENDING_CARDS`, `CARD_ACTIONS`, `IntakeContext{history?, pending?, tasks?}`, `IntentFields`, `parseIntakeContext(body)`, `heuristicIntent(maskedText)`, `RawIntent`, `resolveIntent(raw, context)` | `http/app.ts`, `brain/{aiBrain,heuristicBrain,types}.ts`, `brain/models/eval.ts`, `domain/types.ts`, `services/callService.ts` |
+| `domain/lookup.ts` | `LOOKUP_NOTICES`, `LOOKUP_NEXT_ACTIONS`, `LookupSource`, `LookupCandidate`, `LookupAnswer`, `sourcesFrom(citations)`, `shapeLookupAnswer(raw, citations, fallbackText, searched)`, `LIMIT_REACHED` | `brain/models/lookupService.ts` |
+| `brain/models/search.ts` | `SearchModel`, `SearchRequest{system, query, maxSearches, location, signal}`, `SearchResult`, `Citation`, `SearchFailure`, OpenAI Responses `web_search` 모델과 Anthropic `web_search_20250305` 모델(`fetch`) | `lookupService.ts`, `container.ts` |
+| `brain/models/lookupService.ts` | `LookupStep{search, organize}`, `LookupOptions{dailyLimit, log, clock?, budgetMs?, …}`, `MAX_SEARCHES`(3), `LOOKUP_LOCATION`(`KR`·`Asia/Seoul`), `LookupFailed`, `LookupService.lookup(input, signal?)`·`describe()`·`startedToday()` | `http/app.ts`, `container.ts`, `eval.ts` |
+| `brain/models/routes.ts`·`types.ts` 더한 것 | 작업 `lookup`, `LOOKUP_DEFAULT_MODEL` = `gpt-5-nano`(경로가 비었을 때) | `config.ts`, `container.ts` |
+| `brain/prompts.ts`·`aiBrain.ts` 더한 것 | 해석 지시문의 목적 판단(맥락·`intent` 필드), `LOOKUP_SYSTEM_PROMPT`, `LOOKUP_ORGANIZE_PROMPT` | `aiBrain.ts`, `lookupService.ts` |
+| `services/practiceLookup.ts` | `practiceLookupSteps()`(네트워크 없는 고정 가짜 단계) | `container.ts`(`LOOKUP_PRACTICE_FAKE`) |
+| `config.ts`·`container.ts` 더한 것 | `AI_ROUTE_LOOKUP`, `AI_TIMEOUT_LOOKUP_MS`, `LOOKUP_DAILY_LIMIT`, `LOOKUP_PRACTICE_FAKE`(`kat`이면 거절), `lookupGeminiDropped`(경고), `LookupService` 조립(경로가 없으면 없음) | `index.ts` |
+| `http/app.ts`·`schemas.ts` 더한 것 | `AppDeps.lookup?`, `LookupBody{query, kind}`, `POST /v1/lookup`, `/v1/intake` 맥락, `features`의 `intent`·`lookup` | `index.ts` |
+| `brain/models/eval.ts`, `server/eval/` | 평가 작업 `intent`(46행, 정답률·전화 오판·`start` 오판·`call` 재현율·소유자 두 문장)과 `lookup`(6행) | `npm run eval` |
+
 ## Flutter 앱 (`app/lib/`)
 
 SPEC-MODULE-001 이후 아래 표에서 "다시 내보내기"로 표시한 파일은 본문이 공용 패키지로 옮겨졌고, 옛 경로에는 `export` 줄만 남아 있다(테스트 import를 고치지 않기 위함). 앱 소스는 배럴 `package:kolbi_core/kolbi_core.dart`·`package:kolbi_ui/kolbi_ui.dart`를 가져오며, 공개 인터페이스는 각 배럴의 `show` 목록과 같다. 패키지 쪽 위치는 아래 「공용 패키지」 절에 있다.
@@ -496,6 +513,23 @@ SPEC-CHAT-003 추가분(대화를 첫 칸으로, 결과·후속·알림):
 | 대화 양식 카드·알림 카드 | 앱 `features/routines/chat_routine_cards.dart` | "반복 알림 만들기"와 반복 안내 줄, 알림 카드(일정·다음 알림·스위치·[고치기]) |
 
 
+SPEC-INTENT-001 추가분(목적 판단과 대화 안 알아보기):
+
+| 이름 | 위치 | 내용 |
+|---|---|---|
+| `ChatIntent`, `IntentSource`, `Clarify`, `CardAction`·`CardActionKind`, `IntakeResult`의 `intent`·`intentConfidence`·`intentSource`·`clarify`·`lookupQuery`·`candidateIndex`·`reminder`·`cardAction`·`taskId`·`reply` | `kolbi_core` `models/intake_models.dart` | 서버 목적 필드 읽기(모르는 값은 `unclear`) |
+| `LookupKind`, `LookupNotice`(안내 문구), `LookupActionKind`, `LookupSource`, `LookupCandidate`, `LookupNextAction`, `LookupResult`, `withoutTrackingValues(url)` | `kolbi_core` `models/lookup_models.dart` | `/v1/lookup` 응답과 저장 꼴, 출처 URL의 `utm_` 값만 지움 |
+| `PendingCardKind`, `lookupCandidatesFrom(entries)`, `intakeContextFor(...)` | `kolbi_core` `chat/chat_context.dart` | 해석 요청 맥락(말풍선 6개·300자, 지금 카드, 업무 5개) |
+| `ExactCommand`, `exactChatCommandFor(sentence)` | `kolbi_core` `chat/chat_commands.dart` | 남은 기기 명령(취소 9·걸기 2·끊기 3), 그 밖의 낱말 집합은 지움 |
+| `LookupAnswer` 항목 | `kolbi_core` `chat/chat_entries.dart`·`chat_retention.dart` | 대화 기록 `lookupAnswer`(저장 때 카드 번호 가림·`utm_` 지움) |
+| `CallsRepository.intake(..., context:)`·`lookup(query, kind, abortTrigger:)`·`lookupTimeout`(50초), `ApiClient.postWith` | `kolbi_core` `data/calls_repository.dart`, `network/api_client.dart` | 요청별 제한 시간과 끊기 |
+| `routeFor(result, lookupEnabled:)`, `IntentRoute` 갈래 여덟, `AskChip`·`AskChipKind`, `commandForCard`, `callThreshold`·`lookupThreshold`, 줄 문구 | 앱 `features/assistant/intent_router.dart` | 갈래 결정(기준값은 여기에만) |
+| `ChatIntentLine` | 앱 `features/assistant/clarify_chips.dart` | 되묻기·AI 없음·처리 줄과 칩(화면 메모리) |
+| `LookupAnswerBlock`, `lookupShownSources`(3) | 앱 `features/assistant/lookup_answer_block.dart` | 답 블록 |
+| `requestIntakeResult(..., context:)`, `requestLookup`·`LookupOutcome` | 앱 `shell/request_intake.dart` | 셸 다리(기능 간 import 없음) |
+| `openTaskListInChat` | 앱 `shell/chat_pinned_bar.dart` | 업무를 못 집은 업무 문장의 목록 시트 |
+
+
 `kolbi_ui` 추가분(SPEC-CHAT-001): `KolbiChatBubble`(사용자 말은 오른쪽·받아쓴 말은 마이크 아이콘, 비서 말은 왼쪽, 처리 중 줄은 도는 표시), `KolbiChatNote`(가운데 한 줄 요약), `KolbiChatCard`(대화 카드 틀: 머리·상태·본문은 함께 스크롤, 버튼 줄은 늘 보임).
 
 테스트(SPEC-CHAT-001): `kolbi_core` `test/chat_commands_test.dart`(명령 예시 표 68줄, 저장 항목 직렬화, 메모리 저장소), `kolbi_ui` `test/chat_widgets_test.dart`, 앱 `test/chat_test.dart`(대화 배치·갈래·확인 카드·진행 상태 카드·이름 양식·접근성·SCR-A02 삭제·연습 서버 시연 대본), `test/chat_countdown_test.dart`(카운트다운 카드, 출입구, 비서 경로·장소 경로 이식). 앱 `test/autopilot_test.dart`는 SCR-A02 묶음을 지우고 남은 시험만 둠.
@@ -504,4 +538,4 @@ SPEC-CHAT-003 추가분(대화를 첫 칸으로, 결과·후속·알림):
 
 ---
 
-Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-UX-001 (state at c2e732d). Updated by /moai sync on 2026-11-27 for SPEC-MODULE-001 (state at 6cdf8af). Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (state at 5ee6eef). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (chat entries, command table, conversation store port, chat cards, SCR-A02 removed; state at 6edb151). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-004 (chat retention rules, widened ConversationStore, device adapter, change signal, ChatHistory, settings section, delete UI; state at 1d0e01f). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-002 (chat approval rules, shell chat approvals, approval card and call text cards; state at 8026b9e). Updated by /moai sync on 2026-12-01 for SPEC-CHAT-005 (chat layout, entity spans, attachments, chat chrome widgets, shell task actions; state at c56319d). Updated by /moai sync on 2026-12-02 for SPEC-SRV-001 (model layer, idempotency, approval details, entity spans, failure codes, eval; app-side server fields; state at 3d60b6c). Updated by /moai sync on 2026-12-02 for SPEC-SCHED-001 (domain/schedule.ts, scheduler.ts, contactQueries, person prompt; seoul_time, contact_match, call notices, contacts adapter; state at d069bc2). Updated by /moai sync on 2026-12-03 for SPEC-INTG-001 (domain/busyTimes.ts, unavailableSection; kolbi_core connections, calendar ports and adapters, connections shell bridge; state at 70cee21). Updated by /moai sync on 2026-12-03 for SPEC-CHAT-003 (nextActions on the server, chat tab shell, pinned status, follow-up chips, reminder cards; state at 0be63fb).
+Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-UX-001 (state at c2e732d). Updated by /moai sync on 2026-11-27 for SPEC-MODULE-001 (state at 6cdf8af). Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (state at 5ee6eef). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (chat entries, command table, conversation store port, chat cards, SCR-A02 removed; state at 6edb151). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-004 (chat retention rules, widened ConversationStore, device adapter, change signal, ChatHistory, settings section, delete UI; state at 1d0e01f). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-002 (chat approval rules, shell chat approvals, approval card and call text cards; state at 8026b9e). Updated by /moai sync on 2026-12-01 for SPEC-CHAT-005 (chat layout, entity spans, attachments, chat chrome widgets, shell task actions; state at c56319d). Updated by /moai sync on 2026-12-02 for SPEC-SRV-001 (model layer, idempotency, approval details, entity spans, failure codes, eval; app-side server fields; state at 3d60b6c). Updated by /moai sync on 2026-12-02 for SPEC-SCHED-001 (domain/schedule.ts, scheduler.ts, contactQueries, person prompt; seoul_time, contact_match, call notices, contacts adapter; state at d069bc2). Updated by /moai sync on 2026-12-03 for SPEC-INTG-001 (domain/busyTimes.ts, unavailableSection; kolbi_core connections, calendar ports and adapters, connections shell bridge; state at 70cee21). Updated by /moai sync on 2026-12-03 for SPEC-CHAT-003 (nextActions on the server, chat tab shell, pinned status, follow-up chips, reminder cards; state at 0be63fb). Updated by /moai sync on 2026-12-04 for SPEC-INTENT-001 (domain/intent.ts, domain/lookup.ts, search models, LookupService, practiceLookup, chat_context, lookup_models, intent_router, answer block; state at 2b59266).

@@ -5,6 +5,7 @@
 - 근거: 현재 코드(인용한 `path:line`은 2026-11-26 작업 트리 기준), `docs/planning/03_SERVICE_FEATURE_PLAN.md`(이하 "03"), `docs/planning/04_DESIGN_PLAN.md`(이하 "04"), `docs/04_SDK_ADDON_PLATFORM_ARCHITECTURE.md`(이하 "SDK 제안"), `.moai/project/{product,structure,tech}.md`.
 - 표기: **가정**은 근거 없이 둔 설계 전제, **검증 필요**는 외부 계약(허브, A2A 세부 필드, 외부 API)과 맞춰 보아야 하는 항목이다. 코드 조각은 모양을 보이기 위한 설계용 의사 코드이며 최종 이름은 각 SPEC의 run 단계에서 정한다.
 - 개정 이력
+  - 2026-12-04: SPEC-INTENT-001 sync. §4.10을 implemented 상태로 정리하고 `intent` 갈래 표, `POST /v1/lookup` 계약, 검색 입력 최소화 표, 끊김·하루 한도, 연습용 가짜 답(`LOOKUP_PRACTICE_FAKE`), 검증과 남은 일을 더함.
   - 2026-11-29: SPEC-CHAT-001 sync. §2.5 구현 표의 `/assistant/dial`을 redirect만 남은 경로로 고치고, SPEC-CHAT-001 구현 문단(대화 모델과 저장소 포트, 대화 제어기, 카드 등록부, 단일 출입구, 명령 규칙표, 카드 넷, SCR-A02와 장소 선택 자동 고르기 삭제, `kolbi_ui` 대화 틀)을 더함. 서버는 바뀌지 않음.
   - 2026-11-29: SPEC-AUTOPILOT-001 sync. §2.5 구현 표에 `/assistant/dial`, SPEC-AUTOPILOT-001 구현 문단(두 방식과 설정 키, `kolbi_core` 판단 함수, SCR-A02, 장소 자동 고르기, 서버 정보 shell 다리, 연습 서버 규칙, 이동 함수)을 더함. 서버는 바뀌지 않음.
   - 2026-11-29: SPEC-ROUTINE-001 sync. §2.5 구현 표에 `/routines/:id`, SPEC-ROUTINE-001 구현 문단(반복 화면, 알림·주소 열기 포트와 어댑터, 맞추기, 누름, 권한, 플랫폼 설정)을 더함. §3.4 `kind` 행을 OD-9대로 고침(서버 필드는 회차 작업이 생기는 SPEC으로 미룸). §3.5 반복 행, §4.4를 실제 경로 모양·저장 파일·한도·`routine.deleted`로 고침. S-9를 더함.
@@ -613,12 +614,50 @@ export interface ChannelRun {
 
 ### 4.10 부탁의 목적 판단과 대화 안 알아보기 — SPEC-INTENT-001
 
-**구현(SPEC-INTENT-001, 2026-12-03, run 완료·sync 대기).** 서버 해석이 전화 초안만 만들던 것을, 같은 모델 호출 한 번에 목적(`intent`)부터 판단하도록 바꿨다. 확인 카드는 `call`일 때만 열고, 알아보기·질문은 모델 내장 웹 검색으로 답 블록을 대화에 보인다. 서버 변경은 더하기뿐이고 새 의존은 없다.
+**구현(SPEC-INTENT-001, implemented 0.1.4, 2026-12-04 sync, sync 감사 대기).** 서버 해석이 전화 초안만 만들던 것을, 같은 모델 호출 한 번에 목적(`intent`)부터 판단하도록 바꿨다. 확인 카드는 `call`일 때만 열고, 알아보기·질문은 모델 내장 웹 검색으로 답 블록을 대화에 보인다. 서버 변경은 더하기뿐이고(`/v1/intake` 선택 필드·응답 필드, `POST /v1/lookup`, 모델 작업 `lookup`, `features` `intent`·`lookup`) 새 의존은 없다. 병합 조건은 소유자의 실제 모델 평가(`--live --task intent`, 아래 "검증과 남은 일")다.
 
-- **서버 목적 판단**(`server/src/domain/intent.ts`, `brain/aiBrain.ts`, `brain/prompts.ts`): `/v1/intake`가 선택 필드 `history`(말풍선 6개, 300자)·`pending`·`tasks`를 받아 가린 뒤 목적 판단 호출에만 넣는다. 응답에 `intent`·`intentConfidence`·`intentSource`(`llm`·`heuristic`·`fallback`)·`clarify`·`lookupQuery`·`candidateIndex`·`reminder`·`cardAction`·`taskId`·`reply`가 늘 있다. 필드마다 따로 검사해 틀린 것만 버리고, `person` 상대 이름이 든 `lookupQuery`는 `null`로 바꾼다. 규칙 해석기는 번호 자리표시나 '전화'·'연락' 요청 동사꼴일 때만 `call`(0.7), 그 밖에는 `unclear`다.
-- **서버 알아보기**(`brain/models/search.ts`, `brain/models/lookupService.ts`, `domain/lookup.ts`, `POST /v1/lookup`): 검색 모델(OpenAI Responses `web_search`, Anthropic `web_search_20250305`) → 검색 없는 정리 모델 두 단계. 검색에는 가린 `query` 한 문장과 `KR`·`Asia/Seoul`만 나간다. 출처는 제공자 인용 메타데이터의 `https` URL만, 후보 번호는 출처가 있고 번호 검사를 지난 것만 남는다. 하루 한도는 시작한 알아보기 수(기본 200), 한 번에 검색 3회. 클라이언트가 끊으면(`reply.raw` `close`이고 `writableFinished`가 거짓) 검색을 멈추고, 끊긴 호출의 검색 수는 3으로 추정해 기록한다. 기본 경로는 `openai:gpt-5-nano`(Responses `web_search` 지원이 확인된 가장 싼 모델), `AI_ROUTE_LOOKUP`으로 바꾼다. Gemini 항목은 경고하고 뺀다. `LOOKUP_PRACTICE_FAKE=true`는 연습 서버(모의 통화)에서만 고정 가짜 답을 낸다.
-- **앱**(`app/lib/features/assistant/intent_router.dart`, `clarify_chips.dart`, `lookup_answer_block.dart`, `assistant_screen.dart`): 새 서버면 보내기 흐름이 `intent` 표로 갈린다. 전화만 지금 흐름(AI 키 없음·AI 실패의 `call`은 확인 카드만), 애매하면 되묻는 줄과 [전화로 알아보기]·[검색으로 알아보기], 알아보기는 "찾는 중이에요"·[그만 찾기]·답 블록, 반복 알림은 서버 값으로 양식, 카드 동작은 그 카드의 명령으로만(`start`는 카운트다운을 여는 데까지), 업무 문장은 그 업무 카드로, 잡담은 말풍선. 기기 명령은 취소·걸어·끊어의 정확한 형태만 남았다. 답 블록은 대화 기록 `lookupAnswer`로 저장하고(출처 URL의 `utm_` 값만 지움), 되묻기·처리 줄은 화면 메모리에만 둔다.
-- **바꾸지 않은 것**: 돈 승인 관문(`chat_approval.dart`, OD-1 (A)로 SRV-002가 맡음), 단일 통화 출입구, 확인 카드·카운트다운. `intent` 결과만으로 업무를 만들거나 승인·거절하는 경로는 없다(앱 표 시험).
+**서버 목적 판단**(`server/src/domain/intent.ts`, `brain/aiBrain.ts`, `brain/prompts.ts`). `/v1/intake`가 선택 필드 `history`(말풍선 글만, 6개, 각 300자)·`pending`(지금 카드 종류, 장소 후보 이름, 답 후보 이름)·`tasks`(5개)를 받는다. 꼴이 틀린 필드는 400 없이 빼고, 글은 모두 번호를 가린 뒤 목적 판단 호출에만 넣는다. 응답에는 `intent`·`intentConfidence`·`intentSource`(`llm`·`heuristic`·`fallback`)·`clarify`·`lookupQuery`·`candidateIndex`·`reminder`·`cardAction`·`taskId`·`reply`가 늘 있고, 필드마다 따로 검사해 틀린 것만 버린다. `tasks`의 `person` 상대 이름이 든 `lookupQuery`는 `null`로 바꾼다.
+
+| `intent` | 앱이 하는 일(`app/lib/features/assistant/intent_router.dart` `routeFor`) |
+|---|---|
+| `call` | 확신도 0.7(`callThreshold`) 이상이면 지금 전화 흐름(확인 카드, 자동 진행 조건이면 카운트다운). 미만이면 되묻기 |
+| `lookup`·`answer` | 되묻기가 없고 확신도 0.6(`lookupThreshold`) 이상이면 알아보기("찾는 중이에요", [그만 찾기], 답 블록). 아니면 되묻기 |
+| `reminder` | 서버 `reminder`(제목·`RoutineScheduleBody` 검사를 지난 일정)로 반복 알림 양식 |
+| `card_action` | 그 카드의 명령으로만(`commandForCard`). `start`는 카운트다운을 (다시) 여는 데까지, 통화 시작은 사람 단추·정확한 명령·카운트다운 만료뿐 |
+| `schedule_change`·`task_cancel`·`task_edit` | `taskId`의 업무 카드로(없으면 업무 목록 시트) |
+| `chitchat` | 서버 `reply` 말풍선 |
+| `unclear` | 되묻는 줄과 [전화로 알아보기]·[검색으로 알아보기](`lookup`이 없으면 검색 칩 숨김), 서버 `clarify.choices` 칩 |
+| `intentSource`가 `heuristic`·`fallback` | `call`이면 확인 카드만(자동 진행 없음). 그 밖은 AI 없음 줄(키 없음) 또는 AI 실패 줄([다시 시도])과 [전화로 맡기기], `lookup`이 있으면 [검색으로 알아보기]와 그에 맞춘 문구(`noAiWithLookupText`·`aiDownWithLookupText`) |
+
+규칙 해석기(`heuristicIntent`)는 가린 글의 번호 자리표시나 '전화'·'연락' 요청 동사꼴일 때만 `call`(0.7), 그 밖에는 `unclear`(0)다. 옛 서버(`features`에 `intent` 없음)와 네트워크 오류면 앱은 지금 흐름과 기기 대체 규칙(`reminderDraftFor`, 정확한 명령)을 쓴다.
+
+**`POST /v1/lookup` 계약**(`server/src/http/app.ts`, `http/schemas.ts` `LookupBody`, `domain/lookup.ts`).
+
+- 요청: `{ query: string(1~1000자), kind: "lookup" | "answer" (기본 lookup) }`. 맥락은 받지 않는다. 서버가 번호를 가리고 300자로 자른다.
+- 응답 200: `{ answer, candidates[{name, address?, phone?, sourceIds}], sources[{id, url, title}], notice: "medical"|"legal"|"financial"|null, nextActions[{kind: "call_ask"|"open_map"|"booking_call", candidate}], noSource, searched, limitReached }`. 응답 머리 `Cache-Control: no-store`.
+- 503 `lookup_unavailable`(검색 경로가 없음, `features`에 `lookup` 없음), 503 `lookup_failed`(모든 제공자 실패·예산 초과). 앱은 이 경로만 제한 시간 50초(`CallsRepository.lookupTimeout`), 10초 뒤 "조금 더 걸리고 있어요".
+- 결정적 검사(`shapeLookupAnswer`): 출처는 제공자 인용 메타데이터의 `https` URL만(본문에 적힌 URL은 버림, 최대 8개), 후보 번호는 자기 출처가 있고 번호 검사(`checkTargetNumber`)를 지난 것만, `nextActions`는 세 종류·후보 범위 안·최대 3개. 출처가 하나도 없으면 `noSource`이고 번호도 없다.
+- 두 단계(`brain/models/lookupService.ts`): 검색 모델(OpenAI Responses `web_search`, `gpt-5` 계열은 `reasoning.effort: low`; Anthropic `web_search_20250305` `max_uses` 3) → 검색 도구 없는 정리 모델(JSON). 검색이 실패하면 다음 제공자, 정리가 실패하면 검색은 다시 하지 않고 다음 정리 모델. 기본 경로는 `openai:gpt-5-nano`(`LOOKUP_DEFAULT_MODEL`, Responses `web_search` 지원이 확인된 가장 싼 모델), `AI_ROUTE_LOOKUP`으로 바꾼다. Gemini 항목은 기동 때 경고하고 뺀다(OD-10). OpenAI 요청에는 `max_tool_calls`를 넣지 않았다. 지시문으로 3회를 요구하고 응답의 `web_search_call` 수가 넘으면 `over`를 로그에 남긴다.
+
+**검색 입력 최소화**(design §2.5).
+
+| 받는 곳 | 나가는 글 | 나가지 않는 글 |
+|---|---|---|
+| 해석 제공자(목적 판단, 검색 도구 없음) | 가린 문장, 가린 `history`(말풍선 글만), `pending`, `tasks`(id·상대 이름·종류·상태·시각), 언어·현재 시각 | 결과 블록·통화 글·요약·첨부, 요청자 이름·되걸 번호·연락처, 좌표 |
+| 검색 제공자(검색 단계) | 지시문, 가린 `query` 한 문장(`lookupQuery` 또는 지금 문장), `country: KR`·`timezone: Asia/Seoul`(`LOOKUP_LOCATION`) | `history`·`pending`·`tasks`, 번호, 좌표, `tasks`의 사람 이름(`/v1/intake`가 그런 `lookupQuery`를 버림) |
+| 검색 제공자(정리 단계, 검색 도구 없음) | 가린 `query`, `kind`, 검색 단계의 답 글과 번호 붙인 출처 목록 | 위와 같음 |
+
+지난 말에만 나온 사람 이름은 지시문에 기대는 남은 위험이다(spec I-4). 서버 로그에는 문장·검색어·답·URL을 남기지 않고 제공자·모델 이름, 요청·검색·후보·출처 수, 실패 종류 같은 숫자와 종류만 남긴다.
+
+**끊김과 한도.** 앱이 50초를 넘기거나 사용자가 [그만 찾기]를 누르면 요청을 끊는다. 서버는 응답 쪽 `reply.raw`의 `close`가 `writableFinished` 전에 오면 끊긴 것으로 보고 `AbortSignal`로 진행 중인 제공자 호출을 멈춘다. 한 번의 알아보기 예산은 40초(검색 시도 25초, 정리에 최소 5초). 하루 한도 `LOOKUP_DAILY_LIMIT`(기본 200)은 서울 날짜마다 **시작한** 알아보기 수를 센다(끊긴 것도 셈, 제공자 청구가 이미 났을 수 있음). 한도를 넘으면 제공자를 부르지 않고 200 `limitReached: true`. 끊긴 호출은 사용량을 받지 못해 검색 수를 3회로 추정해 기록한다. 한도 수는 메모리에서만 세므로 서버를 다시 켜면 0이 된다(계획의 저장 파일은 만들지 않음).
+
+**연습용 가짜**(`server/src/services/practiceLookup.ts`). `LOOKUP_PRACTICE_FAKE=true`는 연습 서버(`CALL_PROVIDER=simulated`)에서만 받고 실제 통화 서버(`kat`)에서는 기동을 거절한다. 켜면 `features`에 `lookup`이 생기고, 네트워크 없이 고정 답(“연습 서버의 가짜 답이에요…”, 번호 없는 후보 둘, `example.com`·`example.org` 출처, 의료 안내, 칩 셋)을 돌려준다. AI 키 없는 서버에서 답 블록을 화면으로 보기 위한 것이다. 이 값이 없고 키도 없으면 `features`에 `intent`만 있고 `/v1/lookup`은 503이다.
+
+**앱**(`app/lib/features/assistant/intent_router.dart`, `clarify_chips.dart`, `lookup_answer_block.dart`, `assistant_screen.dart`, 셸 다리 `app/lib/shell/request_intake.dart` `requestIntakeResult`·`requestLookup`, 핵심 `packages/kolbi_core/lib/src/chat/chat_context.dart` `intakeContextFor`, `models/lookup_models.dart` `LookupResult`). 기기 명령은 취소 9·걸기 2·끊기 3의 정확한 형태(`exactChatCommandFor`)와 승인 카드가 없을 때의 승인 안내만 남았다(`chat_rules_frozen_test.dart`). 답 블록은 대화 기록 `lookupAnswer`로 저장하고(카드 번호 가림, 출처 URL의 `utm_` 값만 지움), 출처 셋까지는 펼친 링크, 넷째부터 [출처 N곳 더]. 되묻기·AI 없음·처리 줄은 화면 메모리에만 두며 다음 해석 요청의 `history` 끝에 도우미 줄로 붙는다. 그 줄(`ChatIntentLine`)은 `MainAxisSize.min`으로 자기 높이만 써서 위의 기록을 가리지 않는다(웹 검토 고침).
+
+**바꾸지 않은 것.** 돈 승인 관문(`chat_approval.dart`, 승인 중 문장 뜻 가르기는 OD-1 (A)로 SRV-002), 단일 통화 출입구, 확인 카드·카운트다운, 이름 양식 관문. `intent` 결과만으로 업무를 만들거나 승인·거절하는 경로는 없다(`intent_card_actions_test.dart` AC-011 표 45행).
+
+**검증과 남은 일.** 오프라인 평가(`npm --prefix server run eval -- --offline`)의 `intent` 46행·`lookup` 6행은 녹음된 합성 답이라 파이프라인 검사다. 병합 전 소유자가 `npm --prefix server run eval -- --live --task intent --route openai:gpt-4.1-mini`(통과 기준 SPEC plan §D.1)를 돌리고, 그 결과로 0.7·0.6 기준값을 다시 정하며, `--live --task lookup`으로 알아보기 품질을 본다. `gpt-5-nano`·`gpt-4.1-mini`는 공식 문서에 Deprecated로 표시되어 있어 종료되면 `AI_ROUTE_LOOKUP`(과 해석 경로)을 바꾼다. 키 없는 서버에서 "전화 좀 하지 마"는 `call`로 읽혀 확인 카드까지 간다(자동 진행 없음). 서버가 main에 병합되면 소유자 개발 서버의 `tsx watch`가 다시 시작된다.
 
 ## 5. 허브·A2A 연동
 

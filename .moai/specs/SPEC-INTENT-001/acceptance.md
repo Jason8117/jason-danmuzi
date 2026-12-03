@@ -82,3 +82,15 @@
 - **AC-025** (REQ-025)
   - a. `npm --prefix server run eval -- --offline --task intent`는 40행 이상(소유자 두 문장, 갈래마다 3행 이상, `call` 기대 10행 이상, 전화 부정 표현 3행 이상, 카운트다운 중 문장 3행 이상)을 네트워크 없이 채점하고 통과한다. 채점 출력에 갈래 정답률·전화 오판 수·`start` 오판 수·소유자 두 문장 결과가 따로 있다.
   - b. `--task lookup`은 출처·검색 입력(번호·이름·맥락 없음)·의료 안내·페이지 속 지시 행을 채점하고 통과한다. `--live`는 키가 없으면 돌지 않고 안내를 낸다.
+
+## sync 주석(2026-12-04, manager-docs)
+
+요구사항·인수 기준 본문은 바꾸지 않았다. 아래는 sync 때 확인한 결과다.
+
+- **결과**: AC-001~AC-025 모두 PASS(progress §E.2 인수 기준 표). 시험 파일과 시험 이름은 그 표에 있다.
+- **AC-025는 오프라인만**: a·b는 녹음된 합성 답(`server/eval/recorded/synthetic/intent.jsonl`·`lookup.jsonl`, run이 기대값에 맞춰 쓴 것)으로 채점한 파이프라인 검사다(intent 46/46, lookup 6/6). 실제 모델 판단은 확인하지 않았다. **병합 조건**은 소유자의 `npm --prefix server run eval -- --live --task intent --route openai:gpt-4.1-mini` 통과(plan §D.1 기준)이고, 그 결과로 `intent_router.dart`의 기준값 0.7(`callThreshold`)·0.6(`lookupThreshold`)을 다시 정한다. 알아보기 품질은 `--live --task lookup`으로 본다.
+- **AC-014a 문구와 다른 점**: `AI_ROUTE_LOOKUP`이 비면 기본 경로는 `openai:${OPENAI_MODEL}`가 아니라 `openai:gpt-5-nano`다(OD-6 (A) 결정 규칙, `server/src/brain/models/routes.ts` `LOOKUP_DEFAULT_MODEL`). 시험은 이 값으로 본다.
+- **AC-021과 재시작**: 하루 한도는 메모리에서만 센다. 서버를 다시 켜면 그날 수가 0이 된다(design §3.2-1의 저장 파일은 만들지 않음).
+- **AC-012c와 검색 수 제한**: OpenAI 요청에 `max_tool_calls`를 넣지 않았다. 지시문으로 3회를 요구하고 응답의 `web_search_call` 수를 세어 넘으면 로그에 `over`를 남긴다. Anthropic은 `max_uses` 3.
+- **AC-022a의 알려진 한계**: 키 없는 서버에서 "전화 좀 하지 마"는 `call`(0.7)로 읽힌다. 자동 진행이 없어 확인 카드까지만 간다.
+- **웹 검토로 본 AC**(2026-12-03~04, AI 키 없는 연습 서버 + `LOOKUP_PRACTICE_FAKE=true`, Chrome): AC-003·AC-004(소유자 두 문장에 확인 카드 없음), AC-015a(번호 없는 후보의 [전화로 물어보기]는 장소 찾기), AC-018·AC-019·AC-024(가짜 답 블록의 후보·출처·의료 안내·칩), AC-022b·AC-023(AI 없음 줄과 [검색으로 알아보기]). 검토에서 고친 그리기 버그와 문구는 `app/test/intent_review_test.dart`(기록이 보이는지와 줄 문구)와 `intent_routing_test.dart`(줄 문구)로 고정했다.

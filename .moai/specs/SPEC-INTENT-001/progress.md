@@ -206,3 +206,85 @@ merge_gate: 소유자 --live --task intent(plan §D.1), 병합은 통화 없는 
 
 확인(`.moai/state/verify/SPEC-INTENT-001/review-fix/`): 앱 `flutter test` +789 통과, `kolbi_core` `dart test` +459 통과, 루트 `flutter analyze` info 1(기준선과 같은 `fakes.dart:68:5`), 서버 `npm --prefix server test` 47 files 869 통과.
 - 2026-12-04: AI 실패(`fallback`) 줄도 `lookup`이 있으면 "지금 AI가 답하지 않아 부탁의 뜻을 판단하지 못했어요. 다시 시도하거나, 전화로 맡기거나 검색으로 알아볼 수 있어요."(`aiDownWithLookupText`), 없으면 예전 문구. RED `red/review-2.txt`, 확인 `review-fix-2/`(앱 +790 통과, 루트 analyze 기준선 info 1).
+
+## 오케스트레이터 확인과 소유자 웹 검토(2026-12-03~04)
+
+AI 키 없는 연습 서버(`CALL_PROVIDER=simulated`) + `LOOKUP_PRACTICE_FAKE=true`, 웹 앱, Chrome. 서버와 웹 앱은 오케스트레이터가 띄우고 다뤘다. 화면 내용은 오케스트레이터가 확인해 전했다.
+
+| 본 것 | 결과 |
+|---|---|
+| 소유자 두 문장 "마곡역 치과 확인해줘", "전화는 아니고 마곡역 치과에서 라미네이트 전문 치과가 있는지 알려줘" | 둘 다 확인 카드 없이 AI 없음 줄과 [전화로 맡기기]·[검색으로 알아보기] |
+| [검색으로 알아보기] | 가짜 답 블록: 후보 둘(연습 A치과·연습 B치과), `example.com`·`example.org` 출처, 의료 안내 줄, 칩 셋 |
+| [연습 A치과 전화로 물어보기] | 번호가 없어 장소 찾기로 감(자동 통화 없음) |
+| 검토에서 찾아 고친 것 | AI 없음 줄이 이전 기록을 가리던 그리기 버그(`ChatIntentLine` `MainAxisSize.min`, `52cb073`), AI 없음 줄 문구가 칩과 어긋남(`noAiWithLookupText`, `52cb073`), AI 실패 줄 문구가 칩과 어긋남(`aiDownWithLookupText`, `700ad30`) |
+| "근처 약국 어디 있어?" | 고친 뒤 이전 기록이 그대로 보임을 다시 확인 |
+| 소유자 답 | "이어서 진행"(더 고칠 것 없음) |
+
+## §E.4 Sync-phase Audit-Ready Signal
+
+```yaml
+sync_complete_at: 2026-12-04
+sync_commit_sha: pending-backfill   # sync 커밋은 자기 SHA를 적을 수 없음. 뒤 커밋에서 채움
+sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터(소유자 규칙)
+sync_audit: pending
+merge_gate: owner --live intent pending   # plan §D.1, 소유자만 키를 다룸
+spec_version: 0.1.4
+run_start_sha: ad4d219   # 코드 기준선(main, CHAT-003 PR #15 병합). 계획 문서는 98ea493 위에서 썼고 ad4d219로 옮김
+run_commit_sha: 2b59266   # 웹 검토 고침 기록 뒤. 이 sync 커밋 직전 HEAD
+milestone_commits: [0fd65b1 (소유자 결정), d1e054d (첫 확인), 1c44191 (M1), 75539f5 (M2), a39bbe9 (M3), b996ce3 (M4), ebd1988 (M5), bfaba4f (M6), dc5349a (M6 검색 칩), 131e224 (run 증거), 52cb073 (웹 검토 고침 1), 8503882 (고침 기록), 700ad30 (웹 검토 고침 2), 2b59266 (고침 기록)]
+route: B   # 작업 폴더 /Users/jason/Documents/Jason-Danmuzi/wt-intent-001의 feat/SPEC-INTENT-001, push·PR은 아직(병합은 소유자)
+pushed_state: not-pushed
+measured_by: "run 단계 기록에서 옮김. manager-docs는 시험을 다시 돌리지 않았고 .moai/state/verify/SPEC-INTENT-001/final/(head.txt = dc5349a)·review-fix/(52cb073 작업 트리)·review-fix-2/(700ad30 작업 트리)의 출력 끝줄, git diff, grep만 직접 읽음. 700ad30은 app/lib·app/test만 바꿔 서버·kolbi_core·kolbi_ui 값은 review-fix/·final/ 그대로. sync는 문서만 바꿈"
+server_tests_at_sync: "npx vitest -> Tests 869 passed (869) (review-fix/server-test.txt; final/server-test-1·2.txt도 869 두 번, 기준 823)"
+server_typecheck_at_sync: "tsc --noEmit -> 오류 0(final/tsc.txt 0바이트, exit 값은 파일에 적히지 않음)"
+server_eval_offline_at_sync: "npm run eval -- --offline -> exit 0(run 기록). final/eval.txt: intent 46/46(accuracy 1.00, call false positives 0, start false positives 0, call recall 11/11, owner o1=unclear@0.45 o2=lookup@0.85), lookup 6/6, intake 17/19(SRV-001부터 recorded/synthetic에 일부러 넣은 callAt 오탐 1·놓침 1), contactQueries first 4/4. 녹음된 합성 답이라 실제 모델 판단이 아님"
+app_tests_at_sync: "flutter test -> 00:40 +790: All tests passed! (review-fix-2/app-test.txt; review-fix/ +789, final/ +786, 기준 +694)"
+app_analyze_at_sync: "루트 flutter analyze -> 1 issue found(기준선 info app/test/support/fakes.dart use_null_aware_elements, import 한 줄이 늘어 67:5 -> 68:5, 새 문제 0; review-fix-2/root-analyze.txt)"
+kolbi_core_tests_at_sync: "dart test -> +459: All tests passed! (review-fix/core-test.txt, final/ 같음, 기준 +446). dart analyze -> No issues found! (final/core-analyze.txt)"
+kolbi_ui_tests_at_sync: "flutter test -> +95: All tests passed! (final/ui-test.txt, 기준 +95). kolbi_ui 변경 없음"
+acceptance_distinct_ac_ids: 25   # AC-001~AC-025, REQ/AC 25/25
+ac_result: "25 / 25 PASS (§E.2 인수 기준 표). AC-025는 오프라인(합성 녹음)만, 소유자 --live가 병합 조건. acceptance.md 끝 sync 주석"
+coverage: "재지 않음. 서버·Dart 모두 coverage 패키지 없음(앞선 SPEC과 같음). 새 소스마다 전용 시험 파일이 있음(§E.2 AC 표)"
+frontmatter_status_transitions:
+  spec.md: in-progress -> implemented   # version 0.1.3 -> 0.1.4, updated 2026-12-04, HISTORY 0.1.4 행
+spec_body_annotation:   # sync 커밋은 본문 요구사항·인수 기준을 바꾸지 않음
+  spec.md: "HISTORY 0.1.4 행만(AC 결과, 커밋, 측정, 계획과 다른 점 요약, 웹 검토 반영, 웹 검토)"
+  acceptance.md: "끝에 sync 주석(AC 결과, AC-025 오프라인만과 병합 조건, AC-014a 기본 모델, AC-021 재시작, AC-012c max_tool_calls, AC-022a 한계, 웹 검토로 본 AC)"
+changelog_entry_position: not-applicable   # 저장소에 CHANGELOG.md 없음. 사용자에게 보이는 변화는 README에 적음
+mx_scan: skipped   # 문서만 바꾼 sync. run이 단 @MX 표지(shapeLookupAnswer ANCHOR, LookupService WARN, routeFor 등)는 그대로
+divergence:
+  changed_files: "git diff --name-status ad4d219..2b59266 (.moai 제외) -> 72개(추가 25, 지움 0, 고침 47), 6023 더함·328 뺌. 영역별: server/src 32, server/eval 4, packages/kolbi_core 15, packages/kolbi_ui 0, app/lib 8, app/test 11, docs 2(11·12, run M6에서 고침). .moai 포함 79개, 7086 더함·330 뺌"
+  protected_paths: "git diff ad4d219..2b59266 -- app/pubspec.yaml pubspec.lock server/package.json server/package-lock.json packages/*/pubspec.yaml -> 0 바이트(새 의존 없음, final/deps-diff.txt 0바이트와 같음)"
+  approval_gate: "git diff ad4d219 -- packages/kolbi_core/lib/src/chat/chat_approval.dart -> 0(final/boundary.txt). 승인 문장은 SRV-002(OD-1 (A))"
+  plan_deviations: 14   # 전문은 §E.2 "계획과 다른 점" 1~14. 웹 검토 고침 셋은 위 "오케스트레이터 웹 검토 반영"
+  notable_deviations:
+    - "기본 알아보기 모델 gpt-5-nano(AI_ROUTE_LOOKUP이 비면 openai:${OPENAI_MODEL}가 아님, AC-014a 문구와 다름)"
+    - "하루 한도는 메모리 집계(재시작하면 0, design §3.2-1의 저장 파일 없음)"
+    - "OpenAI 요청에 max_tool_calls 미사용(지시문 3회 + web_search_call 수를 세어 over 로그)"
+  test_notes:
+    - "M2 서버 시험과 M4 화면 흐름 시험은 구현 바로 뒤에 씀(RED 출력 없음). RED 증거는 M1·M3·M4 라우터·M5·M6·웹 검토 고침 둘(red/)"
+    - "바뀐 기존 시험은 §E.2 목록, 지운 시험 0"
+owner_decisions:
+  - "OD-1~OD-10 모두 (A), N-A fromCommand: true(2026-12-03, spec §5.1)"
+  - "plan-audit: 1회차 FAIL 0.80 -> 0.1.1, 2회차 조건부 PASS 0.87 -> 0.1.2"
+  - "웹 검토(2026-12-03~04): 고친 셋 반영 뒤 소유자 \"이어서 진행\""
+  - "서버 다루기: run·sync는 server/.env를 읽지 않음. sync는 서버를 띄우거나 멈추지 않음. 검토용 연습 서버(8797)와 웹 앱(8790)은 오케스트레이터가 다룸. 소유자 개발 서버 8787은 건드리지 않음"
+known_limits:
+  - "실제 모델의 목적 판단·알아보기 품질은 확인 전(오프라인 평가는 합성 녹음). 병합 전 소유자 --live"
+  - "gpt-5-nano·gpt-4.1-mini 모두 공식 문서에 Deprecated 표시. 종료되면 AI_ROUTE_LOOKUP(와 intake 경로)을 바꿈"
+  - "하루 알아보기 한도는 서버를 다시 켜면 0. 끊긴 알아보기의 검색 수는 알 수 없어 3회로 추정해 기록"
+  - "지난 말에만 나온 사람 이름은 지시문에 기댐(위험 I-4). /v1/intake의 이름 검사는 tasks의 person 이름만"
+  - "키 없는 서버에서 \"전화 좀 하지 마\"가 call(0.7)로 읽힘(확인 카드까지만, 자동 진행 없음)"
+  - "승인 중 문장 뜻 가르기는 SRV-002(OD-1 (A)). 승인 카드가 없을 때의 \"승인해\" 안내는 기기 규칙 그대로"
+  - "Gemini는 알아보기 경로에서 뺌(OD-10, 기동 때 경고)"
+  - "되묻기·AI 없음·처리 줄은 화면 메모리에만(REQ-024). 앱을 다시 켜면 사라지고 사용자 말풍선·답 블록만 남음"
+  - "서버 변경이 main에 병합되면 소유자 tsx watch가 다시 시작됨"
+  - "간헐 서버 시험(router.test.ts 시간 예산 등). final/ 두 번은 모두 통과"
+  - "커버리지 수치 없음"
+handoff:
+  - "소유자(병합 전): npm --prefix server run eval -- --live --task intent --route openai:gpt-4.1-mini(plan §D.1 통과 기준), 그 결과로 intent_router.dart의 0.7·0.6 기준값 다시 정함, npm --prefix server run eval -- --live --task lookup --route openai:gpt-5-nano"
+  - "소유자(병합 뒤): 서버 tsx watch 재시작, 실제 키 서버에서 알아보기 화면 확인"
+  - "SPEC-SRV-002: 승인 중 문장 뜻 가르기(chat_approval.dart), 통화 중 지시"
+owner_checks_pending: ["--live --task intent (병합 조건)", "0.7·0.6 기준값 재조정", "--live --task lookup", "서버 병합 때 tsx watch 재시작", "실제 키 서버에서 알아보기 답 블록"]
+docs_updated: [".moai/project/structure.md", ".moai/project/tech.md", ".moai/project/codemaps/{modules,dependencies,data-flow,entry-points}.md", ".moai/specs/EPIC-KOLBI-APP/overview.md", "docs/product/10_PRODUCT_PLAN.md", "docs/product/11_ARCHITECTURE.md", "docs/product/12_IMPLEMENTATION_PLAN.md", "server/.env.example", "README.md"]
+```

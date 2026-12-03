@@ -1,10 +1,10 @@
 ---
 id: SPEC-INTENT-001
 title: "부탁의 목적을 AI가 먼저 판단하고, 알아보기·질문은 대화에서 답하기"
-version: "0.1.3"
-status: in-progress
+version: "0.1.4"
+status: implemented
 created: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-04
 author: jason
 priority: High
 phase: "v0.13.0 target"
@@ -22,6 +22,7 @@ related_specs: [SPEC-INTAKE-001, SPEC-CHAT-001, SPEC-CHAT-002, SPEC-ROUTINE-001,
 
 | 버전 | 날짜 | 작성 | 변경 |
 |------|------|------|------|
+| 0.1.4 | 2026-12-04 | jason (manager-docs, sync) | sync 기록. status implemented. AC 25/25 PASS(AC-025는 녹음된 합성 답의 오프라인 평가만, 병합 전 소유자 `--live --task intent`가 병합 조건). run 커밋(`git log ad4d219..HEAD`): 계획 `7be9b6e`·`e7adc8a`·`b0ba01b`·`6e9d8fc`, 결정 `0fd65b1`, 첫 확인 `d1e054d`, M1 `1c44191`, M2 `75539f5`, M3 `a39bbe9`, M4 `b996ce3`, M5 `ebd1988`, M6 `bfaba4f`·`dc5349a`, run 증거 `131e224`, 웹 검토 고침 `52cb073`·`700ad30`, 기록 `8503882`·`2b59266`. 측정: 서버 47 files 869, tsc 오류 0(출력 없음), 오프라인 평가 intent 46/46·lookup 6/6, kolbi_core +459, kolbi_ui +95, 앱 +790, 루트 analyze 기준선 info 1(`fakes.dart:68:5`), 의존 변경 없음. 계획과 다른 점 14개(progress §E.2): 기본 알아보기 모델 `gpt-5-nano`(`AI_ROUTE_LOOKUP`이 비면 `openai:${OPENAI_MODEL}`가 아님, AC-014a 문구와 다름), `LookupService`를 `brain/models/`에, 하루 한도는 메모리 집계(재시작하면 0), OpenAI 요청에 `max_tool_calls` 미사용(지시문 3회 + 응답 수 세어 `over` 로그), 시험 파일 묶음, 화면 파일을 `features/assistant/`에, AI 없음 줄의 검색 칩(`lookup`이 있을 때) 등. 웹 검토 반영: AI 없음 줄이 이전 기록을 가리던 그리기 버그(`ChatIntentLine` `MainAxisSize.min`, `52cb073`), AI 없음·AI 실패 줄 문구를 칩과 맞춤(`noAiWithLookupText` `52cb073`, `aiDownWithLookupText` `700ad30`). 오케스트레이터 확인과 소유자 웹 검토(2026-12-03~04, AI 키 없는 연습 서버 + `LOOKUP_PRACTICE_FAKE=true`, Chrome): 소유자 두 문장 모두 확인 카드 없이 AI 없음 줄과 [전화로 맡기기]·[검색으로 알아보기], 가짜 답 블록, 번호 없는 후보는 장소 찾기, 소유자 "이어서 진행". 요구사항·인수 기준 본문은 바꾸지 않음 |
 | 0.1.3 | 2026-12-03 | jason (manager-develop, run 시작) | 소유자 결정(2026-12-03) 기록: OD-1 (A), OD-6 (A, 기본 모델은 run 첫 확인에서 OpenAI 공식 문서로 Responses `web_search` 지원이 확인된 가장 저렴한 모델), OD-2~5·7~10 (A), N-A(`fromCommand: true`). OD-1 (A)에 맞춰 REQ-009·REQ-010·AC-010의 지울 목록에서 승인 관련 항목(`_approval` 집합과 승인 카드가 없을 때의 "승인해" 안내)을 뺌: 이 안내는 기기에 그대로 남고 승인 문장 전체는 SRV-002가 맡음. §5.1 결정 표 추가. status in-progress |
 | 0.1.2 | 2026-12-03 | jason (manager-spec) | 계획 감사 2회차 조건부 PASS(0.87)의 조건 C1·C2와 N-A~N-E 반영. C1: 하루 한도는 시작한 알아보기 수로 셈(끊겨도 뺌 없음), 끊긴 호출은 제공자 청구가 이미 났을 수 있고 사용량을 받지 못함(검색 수 "알 수 없음, 최대 3으로 추정"), 끊김 감지는 `reply.raw` `close` + `!writableFinished`(REQ-016·021, design §3.2·§4, I-6·I-12). C2: 사람 이름 검사를 `/v1/intake`로 옮김, `/v1/lookup`은 가림만(REQ-002·017, I-4). N-A: AI가 다시 연 카운트다운은 지금 "응 걸어"와 같은 길(`fromCommand: true`)(REQ-006). N-B·N-C: 평가에 카운트다운 중 문장 행·`start` 오판 수, `call` 기대 10행 이상(REQ-025, plan §D.1). N-D: 앱은 지금 문장을 보내고 서버가 가림(REQ-012). N-E: 끊지 못하면 결과만 버림(plan §A.3-5) |
 | 0.1.1 | 2026-12-03 | jason (manager-spec) | 계획 감사 1회차(FAIL 0.80) 반영. M1: AI `card_action: start`는 카운트다운을 여는 데까지만, 통화 시작은 사람 단추·정확한 명령·카운트다운 만료뿐(REQ-006·011). M2: `/v1/lookup` 전용 앱 제한 시간 50초, [그만 찾기], 끊긴 요청은 서버가 멈추고 한도에서 뺌(REQ-012·016·021). M3: 맥락은 목적 판단 호출에만, 검색 호출은 `lookupQuery` 한 문장(REQ-001·002·017, design §2.5). M4: 병합 전 소유자 `--live --task intent` 확인과 통과 기준(REQ-025, plan §D.1). S1 `intentSource: fallback`, S2 규칙 해석기 자리표시·확신도 0.7·자동 진행 없음, S3 옛 서버 동작 표, S4 출처 접지 않음, S5 OD-1 run 전 결정·REQ-010 목록, S6 `lookupCandidates`·`candidateIndex`, S7 근처 되묻기, S8 OD-6 비용·기본 모델 미확인, S9 두 단계와 `ModelRouter`, N1~N6. REQ 25·AC 25 그대로(AC는 하위 행 a·b로 판정 단위를 나눔). OD-6·7·8 문구 고침 |
