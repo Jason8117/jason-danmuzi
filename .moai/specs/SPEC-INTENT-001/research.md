@@ -1,6 +1,6 @@
 # SPEC-INTENT-001 조사 기록
 
-판 0.1.1(2026-12-03, 계획 감사 1회차 반영). base `98ea493`(`origin/feat/SPEC-CHAT-003` 끝). 코드 주장은 이 작업 트리에서 grep으로 확인했다. 웹 문서는 2026-12-03에 공식 페이지를 직접 읽었다.
+판 0.1.2(2026-12-03, 계획 감사 2회차 조건 반영). base `98ea493`(`origin/feat/SPEC-CHAT-003` 끝). 코드 주장은 이 작업 트리에서 grep으로 확인했다. 웹 문서는 2026-12-03에 공식 페이지를 직접 읽었다.
 
 ## R1. 코드에서 확인한 지금 상태
 
@@ -73,6 +73,16 @@
 - 가격: Gemini 3 이상은 모델이 실행한 검색어마다 청구, 한 달 5,000회 무료 후 1,000회에 $14. 인용되지 않은 검색어도 셈. 유료 등급 기본 한도 하루 1,500회(프로젝트).
 - 구조화 출력 + 내장 도구(`google_search` 포함) 결합은 Gemini 4·3 계열의 미리 보기 기능.
 
+### R2.5 Node.js 연결 끊김 감지(2026-12-03 확인)
+
+출처: https://nodejs.org/api/http.html
+
+- `http.IncomingMessage`의 `'close'`: "Emitted when the request has been completed." 변경 기록 v16.0.0: "The close event is now emitted when the request has been completed and not when the underlying socket is closed." 그러므로 요청 쪽 `close`로는 클라이언트가 응답 전에 끊었는지 알 수 없다(본문을 다 읽으면 늘 나옴).
+- `http.ServerResponse`의 `'close'`: "Indicates that the response is completed, or its underlying connection was terminated prematurely (before the response completion)."
+- `response.writableFinished`: "Is `true` if all data has been flushed to the underlying system, immediately before the `'finish'` event is emitted."
+- 결론: 응답 쪽 `close`에서 `writableFinished`가 거짓이면 응답을 다 쓰기 전에 연결이 끊긴 것이다(design §3.2-2b). Fastify의 `reply.raw`가 이 `ServerResponse`다.
+- 끊긴 제공자 호출: fetch를 `AbortSignal`로 끊으면 응답 본문이 오지 않아 사용량(`usage.server_tool_use.web_search_requests`, OpenAI `web_search_call` 항목)을 받을 수 없다. Anthropic 문서는 "A web search that fails with an error is not billed"라고만 적어, 우리가 끊은 호출에서 이미 돈 검색은 청구될 수 있다고 본다(R2.2).
+
 ### R2.4 정리
 
 | 항목 | OpenAI | Anthropic | Gemini |
@@ -114,5 +124,6 @@ spec §1.1·§1.3의 원문 그대로. 12 §1.2(2026-12-01) AI 우선 원칙이 
 5. 세 제공자 표시 약관의 세부(Gemini 이용 약관, Anthropic의 "가공해 보일 때" 기준). 출시 전 소유자 확인(I-11).
 6. Anthropic 웹 검색 인용과 `output_config.format`을 함께 쓸 때의 동작(문서는 문서 인용 기준으로만 금지를 적음).
 7. 검색 1회의 결과가 몇 토큰으로 청구되는지(두 문서 모두 토큰으로 청구한다고만 적음). 소유자 `--live`의 `usage`로 잰다(OD-6).
-8. `package:http` `^1.6.0`에서 진행 중 요청을 끊는 가장 단순한 방법(plan §A.3-5).
+8. `package:http` `^1.6.0`에서 진행 중 요청을 끊는 가장 단순한 방법(plan §A.3-5). 끊지 못하면 [그만 찾기]는 결과만 버리고 서버는 끝까지 검색한다(한도는 시작한 수로 세므로 같음).
+10. 끊긴 호출에서 제공자가 실제로 청구한 검색 수. 서버는 받을 수 없으므로 3으로 추정해 기록하고, 실제 값은 소유자가 제공자 콘솔로만 본다(spec I-12).
 9. 실제 모델이 소유자 두 문장을 어떻게 읽는지. 병합 전 소유자 `--live --task intent`(plan §D.1)로만 알 수 있다.

@@ -4,8 +4,8 @@
 
 ```yaml
 plan_status: audit-ready
-plan_audit: review-1 FAIL 0.80 (must-fix M1~M4, should S1~S9, nice N1~N6) → 0.1.1 전부 반영, 2회차 대기
-spec_version: "0.1.1"
+plan_audit: review-1 FAIL 0.80 → 0.1.1 전부 반영; review-2 조건부 PASS 0.87 (C1·C2, N-A~N-E) → 0.1.2 반영
+spec_version: "0.1.2"
 plan_complete_at: 2026-12-03
 base_sha: 98ea493   # origin/feat/SPEC-CHAT-003 끝(CHAT-003 PR #15 병합 대기)
 branch: feat/SPEC-INTENT-001
@@ -65,3 +65,19 @@ dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버�
 | N6 | "전화 좀 하지 마" 행(AC-022a, 알려진 한계) |
 
 REQ 25·AC 25 그대로(상한 안). 새 OD 없음. OD-6·7·8 문구를 고침.
+
+## 계획 감사 2회차 조건부 PASS 0.87, C1·C2 반영(0.1.2, 2026-12-03)
+
+보고서 `.moai/reports/plan-audit/SPEC-INTENT-001-audit-2.md`(기본 체크아웃 쪽).
+
+| 지적 | 반영 |
+|---|---|
+| C1 끊기와 비용 | 하루 한도는 시작한 알아보기 수(끊겨도 셈)(REQ-021, AC-021). 끊긴 호출은 제공자 청구가 이미 났을 수 있고 사용량을 받지 못함 → 검색 수 "알 수 없음, 추정 3"(REQ-016, design §3.2-2a·2b·§4, 위험 I-6·I-12). 끊김 감지는 `reply.raw` `close` + `!writableFinished`(Node 문서 근거 research R2.5). AC-016b |
+| C2 이름 검사 자리 | `/v1/intake`가 `person` 상대 이름이 든 `lookupQuery`를 `null`로, 앱은 지금 문장을 보냄, `/v1/lookup`은 가림만(REQ-017, design §2.1·§2.5, AC-017b). 지난 말에만 나온 이름은 남은 위험(I-4) |
+| N-A | AI가 다시 연 카운트다운은 "응 걸어"와 같은 길 `fromCommand: true`(코디네이터 권장, REQ-006, AC-006c). 감사 보고서의 다른 권장(화면 읽기면 세지 않음)은 따르지 않음: 같은 문장 의도를 명령과 다르게 다루면 행동이 갈리고, 카운트다운은 보이고 취소할 수 있음 |
+| N-B | 카운트다운 중 문장 3행 이상, `start` 오판 0건(REQ-025, plan §D.1, AC-025a) |
+| N-C | `call` 기대 10행 이상(같은 곳) |
+| N-D | REQ-012: 앱은 지금 문장을 그대로, 가림은 서버 |
+| N-E | 끊지 못하면 결과만 버림(plan §A.3-5, research R7-8) |
+
+REQ 25·AC 25 그대로. 새 OD 없음.

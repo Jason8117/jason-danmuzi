@@ -1,6 +1,6 @@
 # SPEC-INTENT-001 실행 계획
 
-판 0.1.1(2026-12-03, 계획 감사 1회차 반영). 근거는 `spec.md`, 설계는 `design.md`, 조사는 `research.md`.
+판 0.1.2(2026-12-03, 계획 감사 2회차 조건 반영). 근거는 `spec.md`, 설계는 `design.md`, 조사는 `research.md`.
 
 ## §A 마일스톤
 
@@ -35,7 +35,7 @@
 1. 기준선: `npm --prefix server test`, `npm --prefix server run eval -- --offline`, `cd packages/kolbi_core && dart test`, `cd app && flutter test`의 통과 수를 적는다.
 2. OpenAI Responses API와 Anthropic `web_search` 응답 예시를 공식 문서에서 다시 읽고(research R2 URL), 기록된 응답 파일의 꼴이 문서와 같은지 본다. 문서가 바뀌었으면 progress에 적고 design §6을 맞춘다.
 3. `OPENAI_MODEL` 기본값(`gpt-4.1-mini`)이 Responses `web_search`를 받는지 공식 모델 문서로 확인한다(research R7-1). 이 미확인은 OD-6을 소유자에게 물을 때 함께 알리므로, 소유자가 다른 모델을 정했으면 그 모델로 확인한다. 받지 않으면 blocker로 올린다.
-5. `package:http`(`^1.6.0`)에서 진행 중 요청을 끊는 방법(요청별 `Client`를 닫기, 또는 판이 지원하면 끊을 수 있는 요청)을 확인해 [그만 찾기] 구현을 정한다. 서버 쪽은 Fastify에서 클라이언트 연결 종료를 감지하는 방법(`request.raw`의 `close`)을 확인한다.
+5. `package:http`(`^1.6.0`)에서 진행 중 요청을 끊는 방법(요청별 `Client`를 닫기, 또는 판이 지원하면 끊을 수 있는 요청)을 확인해 [그만 찾기] 구현을 정한다. 끊을 수 없으면 [그만 찾기]는 앱에서 결과만 버리고 서버는 끝까지 검색한다(한도는 시작한 수로 세므로 계산은 같음). 서버 쪽 끊김 감지는 `reply.raw`의 `close` + `!writableFinished`로 하고(design §3.2-2b), Fastify에서 그 이벤트가 정상 종료와 구분되는지 시험으로 확인한다.
 6. OD-1 결정이 progress에 적혀 있는지 본다. 없으면 시작하지 않고 blocker로 올린다.
 4. `chatCommandFor`·`reminderDraftFor`의 호출 곳을 grep으로 다시 세고(research R1.4) §B.7 목록을 확정한다.
 
@@ -131,12 +131,13 @@ npm --prefix server run eval -- --offline
 
 - **누가**: 소유자. 이 명령은 소유자 키(`server/.env`)가 있어야 돈다. 오케스트레이터와 run 에이전트는 키·`.env`를 읽거나 다루지 않으며 `--live`를 돌리지 않는다. run은 명령과 기대 출력 꼴만 progress에 적어 넘긴다.
 - **명령**: `npm --prefix server run eval -- --live --task intent`(기본 경로 모델, OD-6 결정 모델). 알아보기 품질은 `--live --task lookup`(선택).
-- **평가 세트**: `server/eval/fixtures/intent.jsonl` 40행 이상. 소유자 두 문장, 대표 문장 20개 이상(전화 부탁·알아보기·질문·알림·업무 바꾸기·잡담·애매함), 갈래마다 3행 이상, 전화 부정 표현 3행 이상.
+- **평가 세트**: `server/eval/fixtures/intent.jsonl` 40행 이상. 소유자 두 문장, 대표 문장 20개 이상(전화 부탁·알아보기·질문·알림·업무 바꾸기·잡담·애매함), 갈래마다 3행 이상, `call` 기대 10행 이상(재현율 판정이 한 행에 크게 흔들리지 않게), 전화 부정 표현 3행 이상, 카운트다운 중 문장("잠깐만", "응 걸어", "아니 그 집 말고", `pending.card: countdown`) 3행 이상.
 - **통과 기준**:
   1. 소유자 두 문장이 `call`·0.7 이상으로 나오지 않는다.
   2. 전화 오판(기대가 `call`이 아닌데 `call`·0.7 이상) 0건.
   3. 전체 갈래 정답률 0.85 이상.
-  4. 기대가 `call`인 행의 `call` 재현율 0.9 이상.
+  4. 기대가 `call`인 행(10행 이상)의 `call` 재현율 0.9 이상.
+  5. `start` 오판(기대가 `card_action: start`가 아닌데 `start`) 0건.
 - **결과 쓰기**: 소유자가 채점 출력(숫자만, 문장 원문 없이)을 progress §E.2에 남기거나 run에 전해 남긴다. 기준값 0.7·0.6(OD-7)은 이 결과의 확신도 분포로 다시 정해 progress에 적는다. 기준을 못 넘으면 지시문·예시를 고쳐 다시 돌린다(병합하지 않음). 소유자가 원하면 실제 응답을 `server/eval/recorded/<provider>-<model>/intent.jsonl`로 남겨 이후 `--offline`이 실제 응답도 채점하게 한다.
 
 포맷은 고친 파일만 한다(`dart format <파일>`, 프로젝트 전체 포맷 금지).

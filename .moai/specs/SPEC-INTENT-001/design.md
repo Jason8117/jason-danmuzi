@@ -1,6 +1,6 @@
 # SPEC-INTENT-001 설계
 
-판 0.1.1(2026-12-03, 계획 감사 1회차 반영). 열린 결정은 모두 권장값 (A)를 가정한다(spec §5).
+판 0.1.2(2026-12-03, 계획 감사 2회차 조건 반영). 열린 결정은 모두 권장값 (A)를 가정한다(spec §5).
 
 ## 1. 전체 모양
 
@@ -45,7 +45,7 @@
 
 - `history`: 가장 최근 6개, 항목 `text` 300자. 앱이 대화 기록에서 `UserSaid`·`AssistantSaid` 글만 골라 만든다(`chat_context.dart`). 결과 블록·업무 카드·통화 글·요약(`Summary`)·첨부·답 블록은 넣지 않는다. 보내기 전에 `sanitizeForStorage`(카드 번호 가림)를 지난다.
 - `pending.card`: `confirm`·`countdown`·`placeChoice`·`nameForm`·`reminderForm`·`none`. `pending.lookupCandidates`: 직전 답 블록이 마지막 도우미 항목일 때 그 후보 이름(번호 없음, 최대 5개). "첫 번째 치과에 전화해 줘"는 `intent: call` + `candidateIndex: 0`으로 돌아오고, 앱은 그 후보로 [전화로 물어보기]와 같은 확인 카드를 연다(자동 진행 없음).
-- `tasks[].kind`: `business`·`person`. 검색 `query`에서 사람 이름을 거르는 데 쓴다(§2.5).
+- `tasks[].kind`: `business`·`person`. 서버가 응답 전에 `lookupQuery`에 `person` 상대 이름이 들었는지 보고, 들었으면 `lookupQuery`를 `null`로 바꾼다(§2.5). 앱은 그때 지금 문장을 `/v1/lookup`의 `query`로 보낸다.
 - 서버는 `history[].text`, `pending.placeNames`, `tasks[].name`을 `maskPhoneNumbers`로 가린 뒤 모델 사용자 글에 붙인다. 저장·로그 없음.
 
 ### 2.2 응답 더하기
@@ -98,10 +98,10 @@ return { ...draft, intent: call ? "call" : "unclear", intentConfidence: call ? 0
 | 받는 곳 | 호출 | 나가는 글 | 나가지 않는 글 |
 |---|---|---|---|
 | 해석 제공자(지금과 같은 회사·경로) | 목적 판단(`intake` 작업, 검색 도구 없음) | 가린 `text`, 가린 `history`(말풍선 글만), `pending`(카드 종류·장소 후보 이름·답 후보 이름), `tasks`(id·상대 이름·종류·상태·시각), 언어·현재 시각 | 결과 블록·통화 글·요약·첨부, 요청자 이름·되걸 번호·연락처, 좌표 |
-| 검색 제공자(웹 검색 도구가 붙은 호출) | 검색(`lookup` 작업 1단계) | 지시문, 가린 `query` 한 문장(해석의 `lookupQuery` 또는 가린 지금 문장), `country`·`timezone` | `history`·`pending`·`tasks`, 결과 요약, 사람 이름(`person` 이름이 들면 `query`를 버림), 번호, 좌표 |
+| 검색 제공자(웹 검색 도구가 붙은 호출) | 검색(`lookup` 작업 1단계) | 지시문, 가린 `query` 한 문장(해석의 `lookupQuery` 또는 지금 문장, 가림은 `/v1/lookup`이 함), `country`·`timezone` | `history`·`pending`·`tasks`, 결과 요약, `tasks`의 사람 이름(`/v1/intake`가 그런 `lookupQuery`를 버림), 번호, 좌표 |
 | 검색 제공자 | 정리(`lookup` 작업 2단계, 검색 도구 없음) | 1단계의 답 글과 번호 붙인 인용 목록, 가린 `query` | 위와 같음 |
 
-목적 판단 호출은 지금 해석보다 지난 말과 업무 목록을 더 내보낸다(원칙이 넓어짐, research R4). 검색 호출은 지금 해석이 보내는 글보다 적게 내보낸다. AC-017은 가짜 검색 모델이 받은 요청 본문 전체를 본다.
+이름 검사는 `/v1/intake`에서만 한다(`/v1/lookup`은 맥락을 받지 않으므로 검사할 재료가 없음). `tasks`에 없고 지난 말에만 나온 사람 이름은 지시문에만 기대는 남은 위험이다(spec I-4). 목적 판단 호출은 지금 해석보다 지난 말과 업무 목록을 더 내보낸다(원칙이 넓어짐, research R4). 검색 호출은 지금 해석이 보내는 글보다 적게 내보낸다. AC-017은 가짜 검색 모델이 받은 요청 본문 전체를 본다.
 
 ## 3. 서버: `POST /v1/lookup`
 
@@ -129,7 +129,8 @@ return { ...draft, intent: call ? "call" : "unclear", intentConfidence: call ? 0
 
 1. 하루 한도 확인(서울 날짜 키, 메모리 + 기존 서버 저장 방식과 같은 파일 하나). 넘으면 빈 답 + `limitReached`.
 2. 가리기: `query`에 `maskPhoneNumbers`, 300자 자르기. 요청자 정보·맥락·좌표는 이 경로가 받지 않는다(요청 꼴에 필드가 없음).
-2a. 끊김: Fastify 요청의 연결 종료(`request.raw`의 `close`에서 응답 전이면)로 `AbortController`를 끊고, 그 신호를 검색·정리 호출에 넘긴다. 끊긴 알아보기는 요청 수에 넣지 않고 제공자가 보고한 검색 수만 더한다.
+2a. 한도 세기: 제공자를 부르기 직전에 그날 "시작한 알아보기 수"를 하나 늘린다(끊겨도 되돌리지 않음).
+2b. 끊김: `reply.raw`(`http.ServerResponse`)의 `close`에서 `reply.raw.writableFinished`가 거짓이면 응답 전에 연결이 끊긴 것으로 보고 `AbortController`를 끊어 검색·정리 호출에 넘긴다. `request.raw`의 `close`는 Node 16부터 요청 본문을 다 읽으면 나오므로 쓰지 않는다(research R2.5). 끊긴 호출은 응답 본문이 없어 사용량을 받지 못하므로 검색 수를 "알 수 없음"으로 두고 3으로 추정해 기록한다. 제공자 쪽에서는 이미 돈 검색이 청구됐을 수 있다.
 3. 검색 호출: 작업 `lookup` 경로의 `SearchModel.search({ system, user, maxSearches: 3, location: { country: "KR", timezone: "Asia/Seoul" } })` → `{ text, citations: [{url, title, startIndex?, endIndex?}], searchCount }`.
 4. 정리 호출: 작업 `lookup`과 같은 제공자의 `TextModel.completeJson`(검색 없음). 입력은 검색 글과 번호를 붙인 인용 목록(`s1`…)뿐. 출력은 §3.1 꼴, `sourceIds`는 그 번호만.
 5. 결정적 검사: `sources`는 3번 인용에서만 만들고 `https:`만, 정리 출력의 `sourceIds`가 가리키지 않는 출처도 남김(링크 목록용). 후보 `phone`은 출처가 있고 `checkTargetNumber` 통과만. 출처가 없으면 표지와 번호 빼기. 글 길이·개수 자르기.
@@ -145,7 +146,7 @@ return { ...draft, intent: call ? "call" : "unclear", intentConfidence: call ? 0
 - 경로의 각 항목은 `{ search: SearchModel, organize: TextModel }` 짝을 만든다. 지금 `ModelRouter.run`(`router.ts:29-53`)은 단계마다 `TextModel.completeJson` 하나만 부르므로, 검색용으로 같은 넘기기·예산 규칙을 쓰는 `runSearch`를 더한다.
 - 예산: 알아보기 전체 40초(앱 제한 시간 50초보다 10초 짧음). 검색 시도 25초, 정리는 남은 시간(최소 5초, 모자라면 실패 `timeout`).
 - 넘기기: 검색이 실패하면 다음 항목의 검색으로 간다. 검색이 성공한 뒤 정리가 실패하면 **검색을 다시 하지 않고** 같은 검색 결과로 다음 항목의 정리 모델만 부른다(검색 비용이 두 번 들지 않음). 정리가 모두 실패하면 `answer`는 검색 글 앞 400자, `candidates`는 빈 목록, 출처는 인용 그대로로 돌려준다.
-- 검색 수: 실패·넘기기·끊김과 관계없이 제공자가 보고한 검색 수를 모두 더해 기록한다(청구는 그 수를 따름).
+- 검색 수: 실패·넘기기와 관계없이 제공자가 보고한 검색 수를 모두 더해 기록한다. 끊긴 호출(앱 제한 시간·그만 찾기·예산 초과로 우리가 끊은 것)은 응답 본문이 오지 않아 보고를 받지 못하므로 호출마다 3으로 추정해 따로 적는다. 청구는 제공자 쪽에서 실제로 돈 검색 수를 따르므로, 로그의 수는 청구와 정확히 같지 않을 수 있다(spec I-12).
 - OD-10 (A): `gemini:` 항목은 경고 후 뺌. `features`의 `lookup`은 남은 경로가 있을 때만.
 
 ## 5. 앱
