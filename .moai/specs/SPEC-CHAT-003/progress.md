@@ -92,8 +92,8 @@ committed: true
 | M2 서버 `nextActions` | 끝 | b2bf9bd |
 | M3 대화를 첫 칸으로 | 끝 | 566964b |
 | M4 고정 띠·도착 위치 | 끝 | f981a13 |
-| M5 결과·후속 | 끝 | (M5 커밋) |
-| M6 알림 카드·회귀·문서 | 진행 전 | |
+| M5 결과·후속 | 끝 | ac03a20 |
+| M6 알림 카드·회귀·문서 | 끝 | (M6 커밋) |
 
 ### 기준선(HEAD c018992, 이 트리, 2026-12-03)
 
@@ -143,3 +143,14 @@ blocker 없음.
 - 결과 블록·칩 줄 `features/calls/presentation/chat/task_result_block.dart`(업무 카드 요약 말풍선 아래), 칩 실행: 캘린더(연결 있으면 INTG-001 미리 보기, 없으면 [캘린더 연결하기]·[일정 파일 받기] 시트, 넣은 뒤 요약 `calendarAdded`·칩 "캘린더에 넣음"), [다시 걸기]·[조건 바꿔 다시](확인 카드, `ConfirmPrompt.editGoal`로 부탁할 일 칸이 열리고 커서 끝), 공유(첫 번만 안내 줄, `chat.shareNoticeSeen`, "대화 모두 지우기"에서 지움), 지도(상대 이름 검색 링크).
 - 칩의 읽기 문장 "{label}, 단추"가 대화 항목의 의미 노드에 합쳐져 따로 읽히지 않던 것을 시험이 잡아 칩·머리줄 `Semantics`에 `container: true`.
 - "+N개 더"는 카드의 [자세히 보기]와 같은 `openTask`를 카드에서 넘겨받음(기존 `chat_test`의 "chat 폴더에서 openTask는 task_status_card.dart 하나" 단언 유지).
+
+### M6 기록
+
+- RED: `.moai/state/verify/SPEC-CHAT-003/red/m6_routine.txt`(7개 실패). GREEN: `app/test/chat_routine_test.dart` 10개.
+- 양식 칸 뽑기: `routine_sheet.dart`의 칸·검사·문장을 `routine_form_fields.dart`의 `RoutineForm`으로 옮기고 시트는 그것을 감쌈. 뽑은 뒤 `routines_test.dart` 그대로 11개 통과(뽑기 직후 실행). 날짜 고르기는 `DropdownButton` 대신 루트 Navigator로 여는 고르기 시트(`routine-day-sheet`, 칩 31개).
+- 양식 카드는 대화 제어기의 대기 항목이 아니라 대화 칸 화면 메모리(`_routineForm`)에 둠(이유는 §E.2 다른 점 7). 승인 카드가 먼저, 새 부탁·[취소]면 요약 `cancelled`, 저장하면 `afterRoutineCreated` 뒤 기록에 `routine` 항목.
+- AC-023 구조 시험(`architecture_test.dart`): `follow_up_chips.dart`·`task_result_block.dart`에 `RegExp(` 없음, `.contains(`는 칩이 짝지은 번호 집합(`paired`) 하나뿐, `startsWith(`·`endsWith(`·`indexOf(`·`split(` 없음.
+- AC-024: kolbi_core `chat_routine_entry_test.dart`에 보존 기간(30일·7일)·날짜별·모두 지우기·제목 숫자 가림 시험 둘 더함.
+- AC-025: `chat_follow_up_test.dart`에 지침 셋(띠·칩·알약, 짙은 대화 테마)과 360 폭 1.5배 칩 줄 바꿈 시험. 승인 카드 높이 시험(`chat_approval_test.dart` AC-017 "360x640 at x2")은 알약·띠가 있는 대화 칸에서 그대로 통과.
+- 시험 고친 곳: `routines_test` "the assistant opens the routine sheet…" → 양식 카드(ROUTINE-001 REQ-017 단언), `chat_test`·`chat_countdown_test`의 알림 부탁 시트 단언 → 양식 카드. 시트를 닫으면 입력칸에 문장이 돌아오던 단언은 [취소] 뒤 요약 줄 단언으로 바꿈.
+- 문서 개정: 03 §5.1 개정 메모, 04 §6 탭 칸 줄·§17.2 SCR-H01 없앰, 06 DR-2·DR-4 개정과 DR-17 새 행·화면 표, 11 §4.9 새, 12 §1 표 행·§2.13 상태 줄, 에픽 overview CHAT-003 행.

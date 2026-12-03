@@ -23,7 +23,6 @@ import '../../shell/chat_tab.dart';
 import '../../shell/navigation.dart';
 import '../../shell/request_intake.dart';
 import '../../shell/route_cover.dart';
-import '../../shell/routine_feed.dart';
 import '../../shell/server_info.dart';
 import 'assistant_controller.dart';
 import '../../core/chat/attachment_files.dart';
@@ -194,6 +193,27 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   }
 
   late final ValueNotifier<ChatRequest?> _requests;
+
+  /// SPEC-CHAT-003 REQ-021: the reminder form card waiting in the slot (screen memory only, never stored).
+  ChatRoutineFormRequest? _routineForm;
+
+  void _openRoutineForm(ChatRoutineFormRequest request) {
+    _chat.moveOn();
+    setState(() => _routineForm = request);
+  }
+
+  /// [취소] or a new request: the form goes with the cancel line; nothing was made.
+  void _dropRoutineForm() {
+    if (_routineForm == null) return;
+    setState(() => _routineForm = null);
+    _chat.summary(SummaryKind.cancelled);
+  }
+
+  void _routineSaved(Routine saved) {
+    if (!mounted) return;
+    setState(() => _routineForm = null);
+    _chat.addRoutine(routineId: saved.id, title: saved.title);
+  }
 
   void _takeScrollRequest() {
     if (ref.read(chatScrollRequestProvider) == null) return;
@@ -378,7 +398,10 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   }
 
   ChatTaskActions _taskActions(List<ChatApprovalItem> queue) => ChatTaskActions(
-    redial: _chat.openConfirm,
+    redial: (draft) {
+      _dropRoutineForm();
+      _chat.openConfirm(draft);
+    },
     goToApproval: _goToApproval,
     onEntity: _onEntity,
     entitiesFor: ref.read(chatEntitySourceProvider),
@@ -386,7 +409,17 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     onHungUp: _chat.hungUp,
     say: _chat.say,
     // SPEC-CHAT-003 REQ-014, REQ-015.
-    redialEditing: (draft) => _chat.openConfirm(draft, editGoal: true),
+    redialEditing: (draft) {
+      _dropRoutineForm();
+      _chat.openConfirm(draft, editGoal: true);
+    },
+    // SPEC-CHAT-003 REQ-018: the server's reminder suggestion fills the form card.
+    setReminder: (reminder) => _openRoutineForm(
+      ChatRoutineFormRequest(
+        title: reminder.title,
+        schedule: reminder.schedule,
+      ),
+    ),
     calendarAdded: () => _chat.summary(SummaryKind.calendarAdded),
   );
 
@@ -701,14 +734,21 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         _finish(spoken: spoken);
         return;
     }
+    // SPEC-CHAT-003 REQ-021: a new request closes an unsaved reminder form; nothing is made.
+    _dropRoutineForm();
     // A new request: the waiting card closes; a countdown stops without calling (OD-4).
     chat.moveOn();
-    // SPEC-ROUTINE-001 REQ-017 (OD-3): a reminder request opens the routine sheet; nothing goes to the server.
+    // SPEC-ROUTINE-001 REQ-017 (OD-3) with SPEC-CHAT-003 REQ-021 (OD-6 (A)): a reminder request opens the form
+    // card in the slot (the rule is unchanged); nothing goes to the server until [저장].
     if (reminderDraftFor(text) case final draft?) {
-      chat.say('반복 알림 설정 창을 열었어요');
       _finish(spoken: spoken);
-      await showRoutineSheet(context, draft: draft);
-      if (mounted) _fill(text);
+      _openRoutineForm(
+        ChatRoutineFormRequest(
+          title: draft.title,
+          schedule: draft.schedule,
+          openUrl: draft.openUrl,
+        ),
+      );
       return;
     }
     if (!ref.read(settingsProvider).hasProfile) {
@@ -1215,7 +1255,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       _syncSettle();
     }
     // SPEC-CHAT-002 REQ-002: an approval alone is enough for the conversation layout.
-    final conversation = !chat.isEmpty || queue.isNotEmpty;
+    final conversation =
+        !chat.isEmpty || queue.isNotEmpty || _routineForm != null;
     return KeyedSubtree(
       key: const Key('chat-screen'),
       child: Theme(
@@ -1429,6 +1470,14 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
               : null,
         ),
       );
+    } else if (_routineForm case final request?) {
+      // SPEC-CHAT-003 REQ-021: a waiting card like the others; an approval takes the slot first.
+      card = registry.routineForm?.call(
+        context,
+        request,
+        onSaved: _routineSaved,
+        onCancel: _dropRoutineForm,
+      );
     } else if (view != null) {
       final callbacks = _chat.callbacksFor(
         view.entry.id,
@@ -1457,6 +1506,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       scroller: _scroller,
       entitiesFor: ref.watch(chatEntitySourceProvider),
       onEntity: _onEntity,
+      routineCard: registry.routineCard,
       taskStatus: (context, entry) =>
           registry.taskStatus?.call(context, entry, _taskActions(queue)) ??
           const SizedBox.shrink(),

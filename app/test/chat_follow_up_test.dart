@@ -337,4 +337,59 @@ void main() {
       expect(find.byKey(chip('open_map')), findsNothing);
     });
   });
+
+  // AC-025: the guidelines with the pill, the pinned line and the chips on the dark chat theme.
+  group('AC-025 accessibility', () {
+    testWidgets('tap targets and contrast with the pill, line and chips', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpDesign(
+        tester,
+        tasks: [done(resultOutcome(nextActions: null)), shellTask('o', '헤어살롱')],
+        seed: [statusOf('x')],
+      );
+      expect(find.byKey(const Key('chat-pinned-bar')), findsOneWidget);
+      expect(find.byKey(chip('share_result')), findsOneWidget);
+      for (final guideline in [
+        androidTapTargetGuideline,
+        iOSTapTargetGuideline,
+        textContrastGuideline,
+      ]) {
+        await expectLater(tester, meetsGuideline(guideline));
+      }
+      handle.dispose();
+    });
+
+    testWidgets('360 wide at 1.5x: the chip row wraps, nothing overflows', (
+      tester,
+    ) async {
+      await pumpDesign(
+        tester,
+        size: const Size(360, 640),
+        textScale: 1.5,
+        tasks: [
+          done(
+            resultOutcome(
+              nextActions: const [
+                {'kind': 'add_calendar', 'label': '12월 5일 캘린더에 넣기'},
+                {'kind': 'share_result', 'label': '결과 공유'},
+                {'kind': 'open_map', 'label': '지도에서 보기'},
+              ],
+            ),
+          ),
+        ],
+        seed: [statusOf('x')],
+      );
+      expect(tester.takeException(), isNull);
+      final chips = [
+        for (final wire in ['add_calendar', 'share_result', 'open_map'])
+          tester.getRect(find.byKey(chip(wire))),
+      ];
+      expect(chips.map((r) => r.top).toSet().length, greaterThan(1));
+      for (final r in chips) {
+        expect(r.right, lessThanOrEqualTo(360));
+      }
+    });
+  });
 }

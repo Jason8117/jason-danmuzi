@@ -1613,7 +1613,8 @@ void main() {
         var app = await pumpFlow(tester, intake: ready);
         await sendText(tester, '매일 밤 9시에 ○○앱 출석 알려 줘');
         await settle(tester);
-        expect(find.byKey(const Key('routine-sheet')), findsOneWidget);
+        // SPEC-CHAT-003 REQ-021: the form card in the slot instead of the sheet.
+        expect(find.byKey(const Key('chat-routine-form')), findsOneWidget);
         expect(app.calls.intakeCalls, isEmpty);
         expect(countdown, findsNothing);
 

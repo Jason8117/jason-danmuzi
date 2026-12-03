@@ -10,6 +10,7 @@ import '../features/calls/presentation/chat/confirm_card.dart';
 import '../features/calls/presentation/chat/countdown_card.dart';
 import '../features/calls/presentation/chat/task_status_card.dart';
 import '../features/places/chat/place_candidates_card.dart';
+import '../features/routines/chat_routine_cards.dart';
 import 'navigation.dart';
 
 // SPEC-CHAT-001 design.md §2.2: the assistant draws chat cards owned by other features through this registry,
@@ -273,7 +274,21 @@ class ChatCardRegistry {
     this.taskStatus,
     this.approval,
     this.contactPick,
+    this.routineForm,
+    this.routineCard,
   });
+
+  /// SPEC-CHAT-003 REQ-021: the reminder form card for the slot (routines feature).
+  final Widget Function(
+    BuildContext context,
+    ChatRoutineFormRequest request, {
+    required void Function(Routine saved) onSaved,
+    required VoidCallback onCancel,
+  })?
+  routineForm;
+
+  /// SPEC-CHAT-003 REQ-022: the routine card of a history entry (routines feature).
+  final Widget Function(BuildContext context, ChatRoutine entry)? routineCard;
 
   final ChatCardBuilder countdown;
   final ChatCardBuilder? confirm;
@@ -306,8 +321,33 @@ class ChatCardRegistry {
   }
 }
 
+/// SPEC-CHAT-003 REQ-018, REQ-021: what the reminder form card starts with (the reminder rule's draft or a server
+/// [알림 만들기] suggestion). Null schedule: the form's defaults.
+@immutable
+class ChatRoutineFormRequest {
+  const ChatRoutineFormRequest({
+    required this.title,
+    this.schedule,
+    this.openUrl,
+  });
+
+  final String title;
+  final RoutineSchedule? schedule;
+  final String? openUrl;
+}
+
 final chatCardRegistryProvider = Provider<ChatCardRegistry>(
   (ref) => ChatCardRegistry(
+    routineForm: (context, request, {required onSaved, required onCancel}) =>
+        ChatRoutineFormCard(
+          title: request.title,
+          schedule: request.schedule,
+          openUrl: request.openUrl,
+          onSaved: onSaved,
+          onCancel: onCancel,
+        ),
+    routineCard: (context, entry) =>
+        ChatRoutineCard(key: ValueKey(entry.id), entry: entry),
     countdown: (context, view, callbacks) => ChatCountdownCard(
       key: ValueKey('chat-countdown-${view.entry.id}'),
       prompt: view.entry as CountdownPrompt,

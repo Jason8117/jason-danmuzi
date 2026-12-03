@@ -77,4 +77,41 @@ void main() {
     expect(isPhoneToken('010-1234-5678로'), isFalse);
     expect(isPhoneToken('01012345678'), isFalse);
   });
+
+  // AC-024: the routine entry follows the CHAT-004 retention and delete rules like any other entry.
+  test('retention, day delete and clear all take routine entries too', () {
+    final now = DateTime.utc(2026, 12, 3, 3);
+    ChatRoutine routine(String id, int daysAgo) => ChatRoutine(
+      id: id,
+      createdAt: now.subtract(Duration(days: daysAgo)),
+      routineId: 'r-$id',
+      title: '약 먹기',
+    );
+    final store = MemoryConversationStore()
+      ..add(routine('old', 31))
+      ..add(routine('week', 8))
+      ..add(routine('new', 1));
+    store.purge(now, ChatRetention.days30);
+    expect(store.entries.map((e) => e.id), ['week', 'new']);
+    store.purge(now, ChatRetention.days7);
+    expect(store.entries.map((e) => e.id), ['new']);
+    final day = entriesOnDay(
+      store.entries,
+      chatDayOf(store.entries.single.createdAt),
+    );
+    expect(day.map((e) => e.id), ['new']);
+    store.clear();
+    expect(store.entries, isEmpty);
+  });
+
+  test('a card-number-like title is masked before it is stored', () {
+    final entry = ChatRoutine(
+      id: 'm',
+      createdAt: at,
+      routineId: 'r',
+      title: '카드 4111 1111 1111 1111 결제일',
+    );
+    final stored = sanitizeForStorage(entry) as ChatRoutine;
+    expect(stored.title, '카드 •••• 결제일');
+  });
 }

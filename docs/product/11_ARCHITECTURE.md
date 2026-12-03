@@ -595,6 +595,18 @@ export interface ChannelRun {
 - **권한 선언**: iOS `Info.plist`의 `NSCalendarsUsageDescription`·`NSCalendarsFullAccessUsageDescription`, Android `READ_CALENDAR`·`WRITE_CALENDAR`. Google URL 스킴(되돌린 iOS 클라이언트 ID)은 소유자가 클라이언트 ID를 정한 뒤 넣는다.
 - **알려진 한계**(병합 뒤 소유자 확인): 실기기 캘린더 권한·읽기·넣기와 종일 일정 표현, 실제 Google 로그인·권한·`disconnect()` 효과, 기기 지도 링크 두 꼴, 테스트 상태 OAuth의 갱신 토큰 만료는 확인하지 않았다. 실제 Google 연결에는 소유자의 Google Cloud OAuth 클라이언트 ID(iOS·웹)와 dart-define 두 값, iOS URL 스킴이 필요하다. 병합 뒤 소유자 서버에 새 서버·앱을 붙이고 캘린더를 연결하면 실제 업체 통화 지시문에 바쁜 시간 칸이 들어간다(상세의 스위치로 끔). 연습 서버는 AI 요약 `appointment`를 내지 않아 [캘린더에 추가] 미리 보기는 웹 검토에서 보지 못했다.
 
+### 4.9 대화 중심 비서 3단계 — SPEC-CHAT-003
+
+**구현(SPEC-CHAT-003, 2026-12-03, run 단계).** 대화를 앱의 첫 칸으로 만들고, 통화 결과·후속 행동·반복 알림을 대화 카드 안에서 끝낸다. 후속 행동의 뜻은 서버 AI가 고르고 앱은 실행 조건과 안전·개인 정보 관문만 둔다(12 §1.2).
+
+- **셸과 경로**(`app/lib/shell/app_router.dart`, `navigation.dart`, `tab_scaffold.dart`): 첫 가지 `/`가 대화 칸(`AssistantScreen`, 닫기 없음)이고 `/plan`·`/places`·`/calls/new`·`/chat/settings`가 그 위에 쌓인다. 옛 `/assistant` 주소는 넘김이며, go_router 18의 넘김은 `extra`를 잃으므로 채울 문장은 `chatRequestsOf(router)`로 넘긴다. `openAssistant`는 대화 가지만 첫 화면으로 되돌린다(`goBranch(initialLocation: true)`, OD-12 (A)). "대화 칸이 보임"은 `isChatOnTop`(고른 가지 = 대화, 위치 = `/`, 시트는 세지 않음) 하나로 정하고 승인 알림 띠가 쓴다.
+- **떠 있는 알약**: 셸 `Stack`의 마지막 자식, 높이 60 + 간격 8. 알약이 보이는 동안 모든 칸에 그 높이를 `MediaQuery.padding.bottom`으로 넘기고 키보드가 올라오면 숨긴다. 하단 시트는 모두 루트 Navigator로 연다(구조 시험). 루트 시트·대화 상자·다른 칸은 대화 칸의 가지 경로를 "가리지" 않으므로 `RootCoverObserver`(루트 Navigator 관찰자, go_router가 가지에도 넘기는 관찰자를 루트 키로 거름)와 `isRouteShown`으로 카운트다운·말 승인 타이머·장소 자동 고르기를 멈춘다.
+- **고정 상태 띠와 도착 위치**(`shell/chat_pinned_bar.dart`, `chat_tab.dart`): 숫자는 `kolbi_core` `chatPinnedStatus`(업무 묶음과 같은 수). "그 업무로" `showTaskInChat`은 승인 대기면 초점 승인, 대화에 카드가 있으면 스크롤·강조, 없으면 상세. 예약 통화 알림이 이 길을 쓰며, 꺼진 앱에서는 기록(동기)에 카드가 있으면 목록을 기다리지 않는다. 대화 밖에서 만든 업무는 `recordTaskInChat`으로 대화에 남는다. 다른 칸에 있을 때 끝난 대화 업무는 대화 칸 점과 "새 결과 N"(기존 "새 메시지 N"과 따로 셈).
+- **결과와 후속**(`features/calls/presentation/chat/task_result_block.dart`, `kolbi_core` `follow_up_chips.dart`): 결과 블록(약속, 알아낸 내용 3줄 + "+N개 더", 칩이 대신하지 않는 해야 할 일)과 칩 줄. 칩은 `followUpChipsFor(task)`가 서버 `nextActions`(최대 3개)와 실행 조건으로 고르고, 없으면 구조 대체(캘린더·공유). 공유 글(`buildShareText`)은 카드 번호를 가리고, 업체 상대만 "전화 {번호}" 줄과 그 번호를 남기며 다른 전화번호 꼴은 글 안에서 찾아 가린다(OD-11 (B)).
+- **서버 `nextActions`**(`server/src/domain/nextActions.ts`): 요약 모델이 같은 호출 안에서 고르고, 서버는 종류·글 길이·`followUp` 범위·알림 제목·일정(`routines/schedule.ts`의 `RoutineScheduleBody`)을 항목마다 검사해 틀린 항목만 버린다. `features`에 `next_actions`, 로그는 종류별 개수만.
+- **반복 알림**(`features/routines/routine_form_fields.dart`, `chat_routine_cards.dart`): 시트와 대화 양식 카드가 같은 `RoutineForm`을 쓴다. 대화의 알림 부탁(`reminderDraftFor` 그대로)과 [알림 만들기] 칩은 "지금 할 일" 자리의 양식 카드를 열고, 저장하면 대화 기록에 `routine` 항목(알림 ID·제목만)이 남아 반복 목록에서 그때그때 읽는다.
+- **저장**: 진행 상태 항목은 그대로 업무 ID·상대 이름뿐이고 결과 글·`nextActions`는 저장하지 않는다. 새 기록 종류 `routine`, 새 요약 틀 `calendarAdded`, 공유 안내 본 적 `chat.shareNoticeSeen`("대화 모두 지우기"에서 지움).
+
 ---
 
 ## 5. 허브·A2A 연동

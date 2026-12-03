@@ -266,6 +266,19 @@ class ConversationController extends Notifier<ConversationState> {
     return true;
   }
 
+  /// SPEC-CHAT-003 REQ-022: a routine saved from the conversation leaves its card (id and title only).
+  void addRoutine({required String routineId, required String title}) {
+    _add(
+      ChatRoutine(
+        id: _newId(),
+        createdAt: _now,
+        routineId: routineId,
+        title: title,
+      ),
+    );
+    _emit();
+  }
+
   /// SPEC-CHAT-003 REQ-008 (OD-8 (A)): a task made outside the conversation (the manual form, the plan card, the
   /// detail's [다시 걸기]) gets the same status line and summary as one made here — once; a task that already has a
   /// line adds nothing.

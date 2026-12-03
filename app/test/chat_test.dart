@@ -332,11 +332,15 @@ void main() {
     ) async {
       var app = await pumpChat(tester, intake: readyResult());
       await sendText(tester, '매일 아침 9시 출석 알림');
-      expect(find.byKey(const Key('routine-sheet')), findsOneWidget);
+      // SPEC-CHAT-003 REQ-021 (OD-6 (A)): the form card in the slot instead of the sheet; [취소] closes it with
+      // the cancel line (the sheet used to put the sentence back in the input).
+      expect(find.byKey(const Key('routine-sheet')), findsNothing);
+      expect(find.byKey(const Key('chat-routine-form')), findsOneWidget);
       expect(app.calls.intakeCalls, isEmpty);
-      await tester.tapAt(const Offset(10, 10));
-      await settle(tester);
-      expect(input(tester).text, '매일 아침 9시 출석 알림');
+      await tester.ensureVisible(find.byKey(const Key('chat-routine-cancel')));
+      await tapAndSettle(tester, find.byKey(const Key('chat-routine-cancel')));
+      expect(find.byKey(const Key('chat-routine-form')), findsNothing);
+      expect(find.text('취소했어요. 전화는 걸지 않았어요'), findsOneWidget);
 
       app = await pumpChat(
         tester,
