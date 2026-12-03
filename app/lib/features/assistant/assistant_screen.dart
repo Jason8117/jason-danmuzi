@@ -16,7 +16,8 @@ import '../../core/config/app_settings.dart';
 import '../../shell/chat_approvals.dart';
 import '../../shell/chat_cards.dart';
 import '../../shell/connections.dart'
-    show contactsEnabled, recordContactsConsent;
+    show contactsEnabled, openPlaceInMap, recordContactsConsent;
+import '../../shell/routine_feed.dart' show urlOpenerProvider;
 import '../../shell/app_router.dart';
 import '../../shell/chat_pinned_bar.dart';
 import '../../shell/task_feed.dart' show taskListProvider;
@@ -36,6 +37,7 @@ import 'chat_thread.dart';
 import 'chat_welcome.dart';
 import 'clarify_chips.dart';
 import 'intent_router.dart';
+import 'lookup_answer_block.dart';
 import 'conversation.dart';
 import 'mic_consent_sheet.dart';
 import 'profile_card.dart';
@@ -1114,7 +1116,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         );
       case LookupAnswered(result: final answer):
         _dropIntentSlot();
-        _chat.lookupAnswered(answer);
+        // REQ-015: the question stays with the block as the goal of a later [전화로 물어보기].
+        _chat.lookupAnswered(answer.copyWith(question: query));
       case LookupNotAnswered():
         _showIntentSlot(
           _IntentSlot(
@@ -1123,6 +1126,30 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
             result: result,
             sentence: sentence,
           ),
+        );
+    }
+  }
+
+  /// REQ-015: every chip goes through a confirm step or the map; nothing starts a call by itself.
+  Future<void> _onLookupAction(
+    LookupActionKind kind,
+    LookupCandidate candidate,
+    LookupResult result,
+  ) async {
+    _dropIntentSlot();
+    switch (kind) {
+      case LookupActionKind.callAsk:
+        _callCandidate(
+          candidate,
+          goal: result.question ?? '${candidate.name}에 문의',
+        );
+      case LookupActionKind.bookingCall:
+        _callCandidate(candidate, goal: '예약 문의');
+      case LookupActionKind.openMap:
+        await openPlaceInMap(
+          ref,
+          Place(id: '', name: candidate.name, address: candidate.address),
+          PlaceSearchSource.unknown,
         );
     }
   }
@@ -1905,6 +1932,15 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       entitiesFor: ref.watch(chatEntitySourceProvider),
       onEntity: _onEntity,
       routineCard: registry.routineCard,
+      lookupAnswer: (context, entry) => LookupAnswerBlock(
+        key: ValueKey('lookup-answer-${entry.id}'),
+        result: entry.result,
+        onAction: (kind, candidate) =>
+            _onLookupAction(kind, candidate, entry.result),
+        onPhone: (candidate) =>
+            _onLookupAction(LookupActionKind.callAsk, candidate, entry.result),
+        onOpenLink: (url) => ref.read(urlOpenerProvider).open(url),
+      ),
       taskStatus: (context, entry) =>
           registry.taskStatus?.call(context, entry, _taskActions(queue)) ??
           const SizedBox.shrink(),

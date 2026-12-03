@@ -167,7 +167,7 @@ void main() {
           {'kind': 'open_map', 'candidate': 0},
         ],
         'noSource': false,
-      }),
+      }).copyWith(question: '마곡역 치과 1234-5678-9012-3456'),
     );
 
     test('round-trips, masks card numbers and strips only utm_ values', () {
@@ -182,6 +182,7 @@ void main() {
       expect(back.result.notice, LookupNotice.legal);
       expect(back.result.nextActions.single.kind, LookupActionKind.openMap);
       expect(back, stored);
+      expect(back.result.question, '마곡역 치과 ••••');
     });
 
     test('a broken lookup answer row is skipped', () {

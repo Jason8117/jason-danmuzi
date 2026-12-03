@@ -607,6 +607,7 @@ void main() {
     for (final path in [
       'lib/features/assistant/intent_router.dart',
       'lib/features/assistant/clarify_chips.dart',
+      'lib/features/assistant/lookup_answer_block.dart',
       '../packages/kolbi_core/lib/src/chat/chat_context.dart',
     ]) {
       final code = File(path)

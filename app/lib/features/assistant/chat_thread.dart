@@ -80,6 +80,7 @@ class ChatThread extends StatefulWidget {
     required this.pendingCard,
     required this.taskStatus,
     this.routineCard,
+    this.lookupAnswer,
     required this.bottom,
     required this.topBar,
     this.belowTopBar,
@@ -101,6 +102,9 @@ class ChatThread extends StatefulWidget {
 
   /// SPEC-CHAT-003 REQ-022: the routine card of a [ChatRoutine] entry; nothing when not given.
   final Widget Function(BuildContext context, ChatRoutine entry)? routineCard;
+
+  /// SPEC-INTENT-001 REQ-024: the answer block of a [LookupAnswer] entry; the answer text when not given.
+  final Widget Function(BuildContext context, LookupAnswer entry)? lookupAnswer;
 
   /// The input area; [tight] when the slot and the input have less than 320 (the field keeps to two lines).
   final Widget Function({required bool tight}) bottom;
@@ -403,12 +407,13 @@ class _ChatThreadState extends State<ChatThread> {
       Summary(template: SummaryKind.started, :final text) =>
         KolbiChatBubble.assistant(text, group: item.group, time: item.time),
       Summary(:final text) => KolbiChatNote(text),
-      // SPEC-INTENT-001 M3: the answer text until the answer block (M5) is drawn through the shell.
-      LookupAnswer(:final result) => KolbiChatBubble.assistant(
-        result.answer,
-        group: item.group,
-        time: item.time,
-      ),
+      LookupAnswer(:final result) =>
+        widget.lookupAnswer?.call(context, entry) ??
+            KolbiChatBubble.assistant(
+              result.answer,
+              group: item.group,
+              time: item.time,
+            ),
       UserAttachment() => ChatAttachmentEntry(
         key: Key('chat-attachment-${entry.id}'),
         entry: entry,

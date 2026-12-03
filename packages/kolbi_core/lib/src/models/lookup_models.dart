@@ -127,6 +127,7 @@ class LookupResult {
     this.noSource = false,
     this.searched = false,
     this.limitReached = false,
+    this.question,
   });
 
   factory LookupResult.fromJson(Map<String, Object?> json) {
@@ -151,6 +152,7 @@ class LookupResult {
       noSource: json['noSource'] == true || sources.isEmpty,
       searched: json['searched'] == true,
       limitReached: json['limitReached'] == true,
+      question: _text(json['question']),
     );
   }
 
@@ -164,6 +166,10 @@ class LookupResult {
   final bool noSource;
   final bool searched;
   final bool limitReached;
+
+  /// App-side: the question looked up, kept with the stored block so [전화로 물어보기] can make it the call's
+  /// goal after a restart (REQ-015). The server never sends it.
+  final String? question;
 
   /// The first source of [candidate], shown on its row (REQ-018).
   LookupSource? firstSourceOf(LookupCandidate candidate) {
@@ -182,12 +188,14 @@ class LookupResult {
     'notice': notice?.name,
     'nextActions': [for (final a in nextActions) a.toJson()],
     'noSource': noSource,
+    'question': question,
   };
 
   LookupResult copyWith({
     String? answer,
     List<LookupCandidate>? candidates,
     List<LookupSource>? sources,
+    String? question,
   }) => LookupResult(
     answer: answer ?? this.answer,
     candidates: candidates ?? this.candidates,
@@ -197,6 +205,7 @@ class LookupResult {
     noSource: noSource,
     searched: searched,
     limitReached: limitReached,
+    question: question ?? this.question,
   );
 }
 

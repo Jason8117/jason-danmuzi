@@ -132,6 +132,7 @@ StoredChatEntry sanitizeForStorage(StoredChatEntry entry) => switch (entry) {
     createdAt: entry.createdAt,
     result: result.copyWith(
       answer: _clean(result.answer),
+      question: result.question == null ? null : _clean(result.question!),
       candidates: [
         for (final c in result.candidates)
           LookupCandidate(
