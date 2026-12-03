@@ -1,6 +1,6 @@
 # SPEC-INTENT-001 실행 계획
 
-판 0.1.0(2026-12-03). 근거는 `spec.md`, 설계는 `design.md`, 조사는 `research.md`.
+판 0.1.1(2026-12-03, 계획 감사 1회차 반영). 근거는 `spec.md`, 설계는 `design.md`, 조사는 `research.md`.
 
 ## §A 마일스톤
 
@@ -10,10 +10,10 @@
 |---|---|---|---|
 | M1 | 서버 목적 판단: `/v1/intake` 선택 입력(`history`·`pending`·`tasks`)과 가리기, `IntakeSchema`·`INTAKE_SYSTEM_PROMPT`에 `intent`·`intentConfidence`·`clarify`·갈래별 필드, 규칙 해석기의 최소 전화 판단(REQ-022), `features` `intent`, 평가 작업 `intent`와 기대값 30행 이상 | 001·002·005(서버 쪽)·022·023·025 | 서버 시험 통과, `npm --prefix server run eval -- --offline --task intent` 통과 |
 | M2 | 서버 알아보기: 모델 작업 `lookup`과 `AI_ROUTE_LOOKUP`, 검색 모델(OpenAI Responses `web_search`, Anthropic `web_search_20250305`; Gemini는 OD-10), 정리 단계, `POST /v1/lookup`, 출처 검사·번호 검사·안내 분류, 하루 한도, 로그 규칙, `features` `lookup`, 평가 작업 `lookup`(기록된 응답) | 012~014·016(서버 쪽)·017~021·023·025 | 서버 시험 통과, `--offline --task lookup` 통과, 로그에 글·URL이 없음을 시험으로 봄 |
-| M3 | `kolbi_core`: `IntakeResult`의 새 필드와 관대한 읽기, `LookupResult` 모델과 `CallsRepository.lookup`, 대화 기록 새 종류 `lookupAnswer`(CHAT-004 규칙), 남길 정확한 명령 함수(`exactChatCommandFor`), 해석 요청의 `history`·`pending`·`tasks` 만들기(순수 함수) | 001·006·009·024(모델·저장) | `kolbi_core` 시험 통과 |
+| M3 | `kolbi_core`: `IntakeResult`의 새 필드와 관대한 읽기, `LookupResult` 모델과 `CallsRepository.lookup`, `ApiClient`의 요청별 제한 시간(`lookup` 50초)과 끊기, 대화 기록 새 종류 `lookupAnswer`(CHAT-004 규칙), 남길 정확한 명령 함수(`exactChatCommandFor`), 해석 요청의 `history`·`pending`·`tasks` 만들기(순수 함수) | 001·006·009·012(제한 시간)·024(모델·저장) | `kolbi_core` 시험 통과 |
 | M4 | 앱 갈래: 대화 화면의 보내기 흐름을 `intent`로 나눔(전화·되묻기 칩·알림 양식·카드 동작·업무 이동·잡담·키 없는 서버 안내), 옛 서버·네트워크 오류 대체 경로 | 003~011·022 | 앱 위젯 시험(가짜 저장소) 통과 |
 | M5 | 앱 알아보기: "알아보는 중" 줄, 답 블록(답·후보·출처·안내·표지·후속 칩), 칩 동작([전화로 물어보기]·[지도]·[예약 전화]), 실패·한도·기능 없음 문장, 저장과 다시 읽기 | 012·015·016·018·019·024 | 앱 위젯 시험 통과, 접근성 이름·48px 시험 |
-| M6 | 지우기와 회귀: `chatCommandFor`의 낱말 집합·갈래 지우기, 새 서버 경로에서 `reminderDraftFor` 호출 지우기, `chat_rules_frozen_test.dart`를 "남긴 정확한 명령 집합" 시험으로 바꿈, 바뀌는 시험 정리(§B.7), 12 §1.2 표와 11 문서 갱신, 연습 서버 + 웹 검토 | 010·011·025, 전체 | §D 완료 확인 전부 |
+| M6 | 지우기와 회귀(소유자 `--live` 확인은 §D.1): `chatCommandFor`의 낱말 집합·갈래 지우기, 새 서버 경로에서 `reminderDraftFor` 호출 지우기, `chat_rules_frozen_test.dart`를 "남긴 정확한 명령 집합" 시험으로 바꿈, 바뀌는 시험 정리(§B.7), 12 §1.2 표와 11 문서 갱신, 연습 서버 + 웹 검토 | 010·011·025, 전체 | §D 완료 확인 전부 |
 
 ### §A.1 서버 확인 방법(에픽 D-11)
 
@@ -25,7 +25,7 @@
 
 열린 결정 10개(spec §5)는 소유자 결정 대기다. 소유자가 다르게 정하기 전까지 계획은 모든 OD를 권장값 (A)로 둔다. 영향이 큰 것만 적는다.
 
-- OD-1 (A): `chat_approval.dart`는 고치지 않는다. (B)로 정해지면 이 SPEC을 INTENT-001(목적·알아보기)과 INTENT-002(명령·승인 낱말표)로 나누고, M6의 지우기 일부가 INTENT-002로 간다.
+- **OD-1은 run 시작 전 소유자 결정 필수다**(progress의 blocker). (A)면 `chat_approval.dart`는 고치지 않는다. (B)로 정해지면 이 SPEC을 INTENT-001(목적·알아보기)과 INTENT-002(명령·승인 낱말표)로 나누고, M6의 지우기 일부가 INTENT-002로 간다.
 - OD-2 (A): `/v1/intake` 더하기 + `POST /v1/lookup`.
 - OD-4 (A): 검색 호출과 정리 호출 두 단계.
 - OD-10 (A): Gemini 검색 모델은 만들지 않는다. 경로에 있으면 경고하고 뺀다.
@@ -34,7 +34,9 @@
 
 1. 기준선: `npm --prefix server test`, `npm --prefix server run eval -- --offline`, `cd packages/kolbi_core && dart test`, `cd app && flutter test`의 통과 수를 적는다.
 2. OpenAI Responses API와 Anthropic `web_search` 응답 예시를 공식 문서에서 다시 읽고(research R2 URL), 기록된 응답 파일의 꼴이 문서와 같은지 본다. 문서가 바뀌었으면 progress에 적고 design §6을 맞춘다.
-3. `OPENAI_MODEL` 기본값(`gpt-4.1-mini`)이 Responses `web_search`를 받는지 공식 문서로 확인한다(research R7). 받지 않으면 OD-6 기본 경로를 소유자에게 다시 묻는 blocker로 올린다.
+3. `OPENAI_MODEL` 기본값(`gpt-4.1-mini`)이 Responses `web_search`를 받는지 공식 모델 문서로 확인한다(research R7-1). 이 미확인은 OD-6을 소유자에게 물을 때 함께 알리므로, 소유자가 다른 모델을 정했으면 그 모델로 확인한다. 받지 않으면 blocker로 올린다.
+5. `package:http`(`^1.6.0`)에서 진행 중 요청을 끊는 방법(요청별 `Client`를 닫기, 또는 판이 지원하면 끊을 수 있는 요청)을 확인해 [그만 찾기] 구현을 정한다. 서버 쪽은 Fastify에서 클라이언트 연결 종료를 감지하는 방법(`request.raw`의 `close`)을 확인한다.
+6. OD-1 결정이 progress에 적혀 있는지 본다. 없으면 시작하지 않고 blocker로 올린다.
 4. `chatCommandFor`·`reminderDraftFor`의 호출 곳을 grep으로 다시 세고(research R1.4) §B.7 목록을 확정한다.
 
 ## §B 파일 목록
@@ -74,6 +76,7 @@
 
 - `lib/src/models/intake_models.dart` — `IntakeResult`에 `intent` 등
 - `lib/src/data/calls_repository.dart` — `intake`에 맥락 인자, `lookup`
+- `lib/src/network/api_client.dart` — `:41`의 고정 20초 `_timeout`을 요청별 값으로(기본 20초, `lookup` 50초), 끊을 수 있는 `lookup` 요청
 - `lib/src/chat/chat_commands.dart` — 정확한 명령만 남김(M6에서 지움)
 - `lib/src/chat/chat_entries.dart` — `LookupAnswer` 종류
 - `lib/src/routines/reminder_intent.dart` — 대체 경로 전용임을 주석과 이름으로 표시(동작 그대로)
@@ -101,6 +104,7 @@
 - 앱의 대화 보내기 시험(명령·알림·해석 갈래를 기대하는 것) — 새 서버면 `intent`로 가는 것으로 기대를 바꿈
 - `server/src/http/app.test.ts:469` — `features` 목록에 `intent`(늘)·`lookup`(경로 있을 때)
 - `packages/kolbi_core/test/chat_approval_rules_test.dart` — 바뀌지 않음(OD-1 (A))
+- `app/test/architecture_test.dart:581-591` — `RegExp(` 금지 파일 목록에 `intent_router.dart`·`lookup_answer_block.dart`·`clarify_chips.dart`·`chat_context.dart`를 더함(AI 우선 원칙을 기계로 지킴)
 
 ## §C TDD 차례(마일스톤 안)
 
@@ -121,6 +125,20 @@ npm --prefix server run eval -- --offline
 
 완료 확인(번호 없음): 연습 서버(키 없음)와 가짜 제공자 연습 서버에서 소유자 두 문장(§1.1)을 보내 확인 카드가 뜨지 않음을 웹에서 본다. 소유자 웹 검토 한 번.
 
+### §D.1 병합 전 소유자 실제 모델 확인(완료 조건)
+
+소유자 지적은 "AI가 판단하지 않는다"였으므로, 가짜 모델 시험만으로는 이 SPEC을 끝내지 않는다.
+
+- **누가**: 소유자. 이 명령은 소유자 키(`server/.env`)가 있어야 돈다. 오케스트레이터와 run 에이전트는 키·`.env`를 읽거나 다루지 않으며 `--live`를 돌리지 않는다. run은 명령과 기대 출력 꼴만 progress에 적어 넘긴다.
+- **명령**: `npm --prefix server run eval -- --live --task intent`(기본 경로 모델, OD-6 결정 모델). 알아보기 품질은 `--live --task lookup`(선택).
+- **평가 세트**: `server/eval/fixtures/intent.jsonl` 40행 이상. 소유자 두 문장, 대표 문장 20개 이상(전화 부탁·알아보기·질문·알림·업무 바꾸기·잡담·애매함), 갈래마다 3행 이상, 전화 부정 표현 3행 이상.
+- **통과 기준**:
+  1. 소유자 두 문장이 `call`·0.7 이상으로 나오지 않는다.
+  2. 전화 오판(기대가 `call`이 아닌데 `call`·0.7 이상) 0건.
+  3. 전체 갈래 정답률 0.85 이상.
+  4. 기대가 `call`인 행의 `call` 재현율 0.9 이상.
+- **결과 쓰기**: 소유자가 채점 출력(숫자만, 문장 원문 없이)을 progress §E.2에 남기거나 run에 전해 남긴다. 기준값 0.7·0.6(OD-7)은 이 결과의 확신도 분포로 다시 정해 progress에 적는다. 기준을 못 넘으면 지시문·예시를 고쳐 다시 돌린다(병합하지 않음). 소유자가 원하면 실제 응답을 `server/eval/recorded/<provider>-<model>/intent.jsonl`로 남겨 이후 `--offline`이 실제 응답도 채점하게 한다.
+
 포맷은 고친 파일만 한다(`dart format <파일>`, 프로젝트 전체 포맷 금지).
 
 ## §E 위험(실행)
@@ -129,5 +147,6 @@ npm --prefix server run eval -- --offline
 |---|---|
 | 해석 지시문이 길어져 전화 부탁의 지연이 늚 | 맥락은 6턴·300자로 자름, 평가로 지연을 봄 |
 | 제공자 API 꼴이 문서와 다름 | 기록된 응답 계약 시험, `schema_mismatch`로 다음 제공자, §A.3-2 |
+| 소유자 `--live` 확인이 늦어 병합이 밀림 | run 끝에 명령·기대 꼴을 먼저 넘기고, 다른 확인과 나란히 기다림 |
 | `assistant_screen.dart`가 커서 갈래 바꾸기가 회귀를 낳음 | 갈래 결정을 `intent_router.dart` 순수 함수로 빼고 표 시험 |
 | 낱말 규칙 지우기가 오프라인 취소를 깸 | 정확한 명령은 서버 답보다 먼저(REQ-006), 오프라인 시험 |

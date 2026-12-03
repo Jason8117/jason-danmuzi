@@ -1,6 +1,6 @@
 # SPEC-INTENT-001 설계
 
-판 0.1.0(2026-12-03). 열린 결정은 모두 권장값 (A)를 가정한다(spec §5).
+판 0.1.1(2026-12-03, 계획 감사 1회차 반영). 열린 결정은 모두 권장값 (A)를 가정한다(spec §5).
 
 ## 1. 전체 모양
 
@@ -18,7 +18,7 @@
      intent ─┬ call (≥0.7) ─────→ 지금 전화 흐름(사람·예약 갈래, 카운트다운, 장소 후보, 확인 카드)
              ├ lookup/answer (≥0.6) → "알아보는 중" → POST /v1/lookup → 답 블록
              ├ reminder ─────────→ 반복 알림 양식 카드(CHAT-003)
-             ├ card_action ──────→ 자리의 카드 동작(start는 카운트다운만)
+             ├ card_action ──────→ 자리의 카드 동작(start는 카운트다운을 처음부터 열기까지만, 걸지 않음)
              ├ schedule_change / task_cancel / task_edit → 그 업무 카드 + 단추 안내
              ├ chitchat ─────────→ 말풍선 한 줄
              └ unclear / 낮은 확신도 → 되묻는 줄 + [전화로 알아보기] [검색으로 알아보기]
@@ -38,13 +38,14 @@
     { "role": "user", "text": "내일 오후에 시간 돼?" },
     { "role": "assistant", "text": "무엇을 도와드릴까요?" }
   ],
-  "pending": { "card": "confirm", "placeNames": [] },
-  "tasks": [ { "id": "t_12", "name": "OO치과", "status": "scheduled", "callAt": "2026-12-04T10:00:00+09:00" } ]
+  "pending": { "card": "confirm", "placeNames": [], "lookupCandidates": [] },
+  "tasks": [ { "id": "t_12", "name": "OO치과", "kind": "business", "status": "scheduled", "callAt": "2026-12-04T10:00:00+09:00" } ]
 }
 ```
 
-- `history`: 최대 6개(앞에서 자름이 아니라 가장 최근 6개), 항목 `text` 300자. 앱이 대화 기록에서 사용자·도우미 말만 골라 만든다(`chat_context.dart`). 카드 동작·결과 블록은 한 줄 요약 글로만 넣는다.
-- `pending.card`: `confirm`·`countdown`·`placeChoice`·`nameForm`·`reminderForm`·`none`.
+- `history`: 가장 최근 6개, 항목 `text` 300자. 앱이 대화 기록에서 `UserSaid`·`AssistantSaid` 글만 골라 만든다(`chat_context.dart`). 결과 블록·업무 카드·통화 글·요약(`Summary`)·첨부·답 블록은 넣지 않는다. 보내기 전에 `sanitizeForStorage`(카드 번호 가림)를 지난다.
+- `pending.card`: `confirm`·`countdown`·`placeChoice`·`nameForm`·`reminderForm`·`none`. `pending.lookupCandidates`: 직전 답 블록이 마지막 도우미 항목일 때 그 후보 이름(번호 없음, 최대 5개). "첫 번째 치과에 전화해 줘"는 `intent: call` + `candidateIndex: 0`으로 돌아오고, 앱은 그 후보로 [전화로 물어보기]와 같은 확인 카드를 연다(자동 진행 없음).
+- `tasks[].kind`: `business`·`person`. 검색 `query`에서 사람 이름을 거르는 데 쓴다(§2.5).
 - 서버는 `history[].text`, `pending.placeNames`, `tasks[].name`을 `maskPhoneNumbers`로 가린 뒤 모델 사용자 글에 붙인다. 저장·로그 없음.
 
 ### 2.2 응답 더하기
@@ -56,6 +57,8 @@
   "intentConfidence": 0.82,
   "intentSource": "llm",
   "clarify": null,
+  "lookupQuery": "마곡역 근처 치과 가운데 라미네이트 전문 치과",
+  "candidateIndex": null,
   "reminder": null,
   "cardAction": null,
   "taskId": null,
@@ -78,20 +81,35 @@
 
 ### 2.4 규칙 해석기(키 없음, REQ-022)
 
+규칙 해석기는 `CallService.draftIntake`가 가린 글(`maskPhoneNumbers` 결과, `server/src/services/callService.ts:499-503`)을 받는다. 그래서 번호는 자리표시 `PHONE_PLACEHOLDER`(`"[전화번호]"`, `server/src/domain/intake.ts:5`)로 본다.
+
 ```ts
 const CALL_VERB = /(전화|연락)\s*(해|걸어|해서|좀|부탁)/; // "전화는", "전화가"는 맞지 않음
-intent = findPhoneNumberInText(text).found || CALL_VERB.test(text) ? "call" : "unclear";
+const call = maskedText.includes(PHONE_PLACEHOLDER) || CALL_VERB.test(maskedText);
+return { ...draft, intent: call ? "call" : "unclear", intentConfidence: call ? 0.7 : 0, intentSource };
+// intentSource: 경로가 없으면 "heuristic", AiBrain이 모델 실패로 fallback을 부르면 "fallback"(aiBrain.ts:177)
 ```
 
-이것은 AI가 없을 때만 쓰는 결정적 규칙 하나다(OD-8 (A)). 앱의 AI 우선 구조 시험(CHAT-003 AC-023, `RegExp(` 금지)은 `kolbi_core`·앱만 보므로 서버 규칙 해석기에는 걸리지 않는다.
+- "전화 좀 하지 마"도 `call`이 된다(부정이 뒤에 옴). 앱은 `heuristic`·`fallback`의 `call`에 자동 진행을 쓰지 않고 확인 카드만 열므로 걸리지는 않는다(AC-022 표의 한 행).
+- 이것은 AI가 없을 때만 쓰는 결정적 규칙 하나다(OD-8 (A)). 앱의 `RegExp(` 금지 구조 시험(`app/test/architecture_test.dart:581-591`)은 정해진 파일 목록만 보며 서버 파일은 대상이 아니다. 이 SPEC은 새 앱 파일 `intent_router.dart`·`lookup_answer_block.dart`·`clarify_chips.dart`와 `chat_context.dart`를 그 목록에 더한다(plan §B.7).
+
+### 2.5 호출별로 나가는 글(검색 호출은 최소)
+
+| 받는 곳 | 호출 | 나가는 글 | 나가지 않는 글 |
+|---|---|---|---|
+| 해석 제공자(지금과 같은 회사·경로) | 목적 판단(`intake` 작업, 검색 도구 없음) | 가린 `text`, 가린 `history`(말풍선 글만), `pending`(카드 종류·장소 후보 이름·답 후보 이름), `tasks`(id·상대 이름·종류·상태·시각), 언어·현재 시각 | 결과 블록·통화 글·요약·첨부, 요청자 이름·되걸 번호·연락처, 좌표 |
+| 검색 제공자(웹 검색 도구가 붙은 호출) | 검색(`lookup` 작업 1단계) | 지시문, 가린 `query` 한 문장(해석의 `lookupQuery` 또는 가린 지금 문장), `country`·`timezone` | `history`·`pending`·`tasks`, 결과 요약, 사람 이름(`person` 이름이 들면 `query`를 버림), 번호, 좌표 |
+| 검색 제공자 | 정리(`lookup` 작업 2단계, 검색 도구 없음) | 1단계의 답 글과 번호 붙인 인용 목록, 가린 `query` | 위와 같음 |
+
+목적 판단 호출은 지금 해석보다 지난 말과 업무 목록을 더 내보낸다(원칙이 넓어짐, research R4). 검색 호출은 지금 해석이 보내는 글보다 적게 내보낸다. AC-017은 가짜 검색 모델이 받은 요청 본문 전체를 본다.
 
 ## 3. 서버: `POST /v1/lookup`
 
 ### 3.1 요청·응답
 
 ```json
-// 요청
-{ "text": "전화는 아니고 마곡역 치과에서 라미네이트 전문 치과가 있는지 알려줘", "history": [], "kind": "lookup" }
+// 요청(맥락 없음, §2.5)
+{ "query": "마곡역 근처 치과 가운데 라미네이트 전문 치과", "kind": "lookup" }
 
 // 응답
 {
@@ -110,7 +128,8 @@ intent = findPhoneNumberInText(text).found || CALL_VERB.test(text) ? "call" : "u
 ### 3.2 흐름(`LookupService`)
 
 1. 하루 한도 확인(서울 날짜 키, 메모리 + 기존 서버 저장 방식과 같은 파일 하나). 넘으면 빈 답 + `limitReached`.
-2. 가리기: `text`·`history`에 `maskPhoneNumbers`. 요청자 정보·좌표는 처음부터 받지 않는다.
+2. 가리기: `query`에 `maskPhoneNumbers`, 300자 자르기. 요청자 정보·맥락·좌표는 이 경로가 받지 않는다(요청 꼴에 필드가 없음).
+2a. 끊김: Fastify 요청의 연결 종료(`request.raw`의 `close`에서 응답 전이면)로 `AbortController`를 끊고, 그 신호를 검색·정리 호출에 넘긴다. 끊긴 알아보기는 요청 수에 넣지 않고 제공자가 보고한 검색 수만 더한다.
 3. 검색 호출: 작업 `lookup` 경로의 `SearchModel.search({ system, user, maxSearches: 3, location: { country: "KR", timezone: "Asia/Seoul" } })` → `{ text, citations: [{url, title, startIndex?, endIndex?}], searchCount }`.
 4. 정리 호출: 작업 `lookup`과 같은 제공자의 `TextModel.completeJson`(검색 없음). 입력은 검색 글과 번호를 붙인 인용 목록(`s1`…)뿐. 출력은 §3.1 꼴, `sourceIds`는 그 번호만.
 5. 결정적 검사: `sources`는 3번 인용에서만 만들고 `https:`만, 정리 출력의 `sourceIds`가 가리키지 않는 출처도 남김(링크 목록용). 후보 `phone`은 출처가 있고 `checkTargetNumber` 통과만. 출처가 없으면 표지와 번호 빼기. 글 길이·개수 자르기.
@@ -123,7 +142,10 @@ intent = findPhoneNumberInText(text).found || CALL_VERB.test(text) ? "call" : "u
 ## 4. 모델 계층
 
 - `MODEL_TASKS`에 `lookup`. `AI_ROUTE_LOOKUP` 꼴은 다른 작업과 같음(`provider:model` 쉼표 목록).
-- 경로의 각 항목은 `{ search: SearchModel, organize: TextModel }` 짝을 만든다. 넘기기·시간 제한·실패 종류는 `ModelRouter` 그대로(검색 시도 제한 시간은 OD 없이 20초, 작업 전체 예산 40초를 기본으로 두고 평가로 맞춤).
+- 경로의 각 항목은 `{ search: SearchModel, organize: TextModel }` 짝을 만든다. 지금 `ModelRouter.run`(`router.ts:29-53`)은 단계마다 `TextModel.completeJson` 하나만 부르므로, 검색용으로 같은 넘기기·예산 규칙을 쓰는 `runSearch`를 더한다.
+- 예산: 알아보기 전체 40초(앱 제한 시간 50초보다 10초 짧음). 검색 시도 25초, 정리는 남은 시간(최소 5초, 모자라면 실패 `timeout`).
+- 넘기기: 검색이 실패하면 다음 항목의 검색으로 간다. 검색이 성공한 뒤 정리가 실패하면 **검색을 다시 하지 않고** 같은 검색 결과로 다음 항목의 정리 모델만 부른다(검색 비용이 두 번 들지 않음). 정리가 모두 실패하면 `answer`는 검색 글 앞 400자, `candidates`는 빈 목록, 출처는 인용 그대로로 돌려준다.
+- 검색 수: 실패·넘기기·끊김과 관계없이 제공자가 보고한 검색 수를 모두 더해 기록한다(청구는 그 수를 따름).
 - OD-10 (A): `gemini:` 항목은 경고 후 뺌. `features`의 `lookup`은 남은 경로가 있을 때만.
 
 ## 5. 앱
@@ -138,7 +160,7 @@ intent = findPhoneNumberInText(text).found || CALL_VERB.test(text) ? "call" : "u
 ┌ 사용자 ─────────────────────────────────────────┐
 │ 전화는 아니고 마곡역 치과에서 라미네이트 전문 치과가 있는지 알려줘 │
 └─────────────────────────────────────────────────┘
- 콜비  알아보는 중이에요…
+ 콜비  찾는 중이에요…  [그만 찾기]      (10초가 넘으면 "조금 더 걸리고 있어요")
 
 ┌ 답 블록(결과 블록과 같은 선 카드) ─────────────────┐
 │ 마곡역 근처에서 라미네이트를 내세우는 치과는 두 곳… │
@@ -146,7 +168,8 @@ intent = findPhoneNumberInText(text).found || CALL_VERB.test(text) ? "call" : "u
 │ ● OO치과의원  서울 강서구 …   [02-…]               │
 │ ● △△치과      서울 강서구 …                        │
 │                                                   │
-│ 출처 3곳 ▾                                        │
+│ 출처  clinic-a.example · blog.example · map.example │  ← 접지 않음, 누르면 열림
+│ [출처 2곳 더]                                       │
 │ ⓘ 진단이나 처방이 아니에요. 정확한 판단은 …       │
 │                                                   │
 │ [OO치과의원 전화로 물어보기] [지도] [예약 전화]     │
@@ -170,7 +193,7 @@ AI 키 없는 서버:
 
 ### 5.3 저장(`LookupAnswer`)
 
-`kind: "lookupAnswer"`, 필드 `answer`·`candidates`(이름·주소·번호)·`sources`(URL·제목)·`notice`·`noSource`·`nextActions`. 저장 전에 `sanitizeForStorage`. 모르는 필드는 버리고 꼴이 틀리면 행을 건너뜀(CHAT-004). 되묻기 칩·처리 줄은 저장하지 않는다.
+`kind: "lookupAnswer"`, 필드 `answer`·`candidates`(이름·주소·번호)·`sources`(URL·제목)·`notice`·`noSource`·`nextActions`. 저장 전에 `sanitizeForStorage`, 출처 URL에서 `utm_`로 시작하는 질의 값만 지운다(다른 질의 값은 주소를 깨뜨릴 수 있어 둠). 모르는 필드는 버리고 꼴이 틀리면 행을 건너뜀(CHAT-004). 되묻기 칩·처리 줄은 저장하지 않는다.
 
 ## 6. 제공자별 검색 호출 꼴(조사 기준, research R2)
 
@@ -186,10 +209,23 @@ AI 키 없는 서버:
 
 | 상황 | 앱 동작 |
 |---|---|
-| 옛 서버(`intent` 없음) | 지금 흐름 그대로: `chatCommandFor`의 남은 정확한 명령 → `reminderDraftFor` → 해석 → 전화 흐름 |
+| 옛 서버(`intent` 없음) | 남은 정확한 명령 → `reminderDraftFor` → 해석 → 전화 흐름(확인 카드). 지운 낱말 명령은 없음(§7.1) |
 | 네트워크 오류 | 정확한 명령, `reminderDraftFor`만 기기에서. 나머지는 오류 문장 + 입력칸 되돌림 |
 | AI 키 없는 새 서버 | REQ-022 안내 + [전화로 맡기기], 알림 문장은 `reminderDraftFor` |
-| `lookup` 실패·한도·기능 없음 | REQ-016 문장 + [전화로 알아보기] |
+| `lookup` 실패·한도·기능 없음·그만 찾기 | REQ-016 문장 + [전화로 알아보기] |
+| 키 있는 서버의 AI 실패(`fallback`) | "지금 AI가 답하지 않아요…" + [다시 시도]·[전화로 맡기기], `call`이면 확인 카드만 |
+
+### 7.1 옛 서버에서 줄어드는 것(정직하게)
+
+| 문장 예 | 지금(0.1.0 전) | 이 SPEC 뒤 옛 서버 | 할 수 있는 길 |
+|---|---|---|---|
+| "취소", "걸어", "지금 걸어", "끊어" | 기기 명령 | 그대로 기기 명령 | — |
+| "응 걸어", "이대로 해", "전화해"(카운트다운·확인 카드에서) | 걸기 명령 | 새 부탁으로 해석 → 확인 카드(카운트다운 중이면 먼저 멈춤) | 카드의 걸기 단추 |
+| "두 번째 거", "OO로 걸어" | 장소 고르기 | 새 부탁으로 해석 → 확인 카드, 장소 후보 카드는 고르지 않음 | 후보 카드를 누름 |
+| "수정", "저장", "확인했어요", "좋아" | 고치기·저장·맞장구 | 새 부탁으로 해석 | 카드 단추 |
+| "승인해"(승인 카드 없음) | "지금 기다리는 승인 요청이 없어요" 안내(`chat_commands.dart:181-183`) | 새 부탁으로 해석 | — |
+
+모두 확인 단계를 거치므로 통화가 잘못 걸리지는 않는다. 옛 서버는 소유자 개발 서버가 이 SPEC 병합으로 새 서버가 되므로 짧은 기간의 문제다.
 
 ## 8. SRV-002로 넘기는 연결 지점
 
