@@ -127,3 +127,43 @@ spec §1.1·§1.3의 원문 그대로. 12 §1.2(2026-12-01) AI 우선 원칙이 
 8. `package:http` `^1.6.0`에서 진행 중 요청을 끊는 가장 단순한 방법(plan §A.3-5). 끊지 못하면 [그만 찾기]는 결과만 버리고 서버는 끝까지 검색한다(한도는 시작한 수로 세므로 같음).
 10. 끊긴 호출에서 제공자가 실제로 청구한 검색 수. 서버는 받을 수 없으므로 3으로 추정해 기록하고, 실제 값은 소유자가 제공자 콘솔로만 본다(spec I-12).
 9. 실제 모델이 소유자 두 문장을 어떻게 읽는지. 병합 전 소유자 `--live --task intent`(plan §D.1)로만 알 수 있다.
+
+## R8. run 첫 확인(2026-12-03, plan §A.3)
+
+### R8.1 알아보기 기본 모델(OD-6 (A))
+
+| 모델 | 문서 | Responses `web_search` | 단가(입력/출력, 1M 토큰) | 상태 |
+|---|---|---|---|---|
+| `gpt-5-nano` | https://developers.openai.com/api/docs/models/gpt-5-nano | 지원(도구 목록: function_calling, web_search, file_search, code_interpreter, mcp) | $0.05 / $0.40 | Deprecated(GPT-6 Luna 권장) |
+| `gpt-4.1-mini` | https://developers.openai.com/api/docs/models/gpt-4.1-mini | 지원 | $0.40 / $1.60 | Deprecated |
+| `gpt-4.1-nano` | https://developers.openai.com/api/docs/models/gpt-4.1-nano | 지원 안 함(도구 목록에 web_search 없음) | $0.10 / — | Shut down |
+
+- 단가 표: https://developers.openai.com/api/docs/pricing. 표준 글 모델 가운데 입력 단가가 가장 낮은 것이 `gpt-5-nano`($0.05)이고, 웹 검색 지원이 모델 문서로 확인된다. 그러므로 **기본 모델은 `gpt-5-nano`**(`AI_ROUTE_LOOKUP`이 비면 `openai:gpt-5-nano`). `gpt-4.1-mini`는 지원되지만 더 비싸다.
+- 웹 검색 가격: "$10.00 / 1k calls + Search content tokens billed at model rates"(`gpt-4o-mini`·`gpt-4.1-mini`만 검색 글을 호출당 입력 8,000토큰 고정으로 셈). `gpt-5-nano`는 검색 글을 모델 단가로 셈.
+- 웹 검색 안내 문서(https://developers.openai.com/api/docs/guides/tools-web-search): "For models still using `gpt-5`, web search requires reasoning effort above `minimal`." 그러므로 `gpt-5` 계열 이름이면 Responses 요청에 `reasoning: { effort: "low" }`를 싣는다.
+- 남은 위험: 두 모델 모두 Deprecated. 종료 일정은 모델 문서에 없었다. 종료되면 `AI_ROUTE_LOOKUP`으로 바꾼다(소유자).
+
+### R8.2 요청·응답 꼴(문서 다시 읽음, R2와 같음)
+
+- OpenAI Responses: 요청 `{ model, tools: [{ type: "web_search", user_location: { type: "approximate", country, timezone } }], input }`. 출력 `output[]`에 `{ type: "web_search_call", status, action: { type: "search", query } }`와 `{ type: "message", content: [{ type: "output_text", text, annotations: [{ type: "url_citation", start_index, end_index, url, title }] }] }`. 검색 수는 `web_search_call` 항목 수로 센다(`action.type == "search"`). 문서 예시 모델은 `gpt-6.2-astra`.
+- Anthropic: 도구 `{ type: "web_search_20250305", name: "web_search", max_uses, user_location: { type: "approximate", country, timezone } }`. 응답 `content[]`에 `server_tool_use`, `web_search_tool_result`(오류면 `content`가 `{ type: "web_search_tool_result_error", error_code }`), 글 블록 `citations[]`의 `web_search_result_location`(`url`·`title`·`encrypted_index`·`cited_text`), `usage.server_tool_use.web_search_requests`, `stop_reason`(`end_turn`·`pause_turn`). `pause_turn`은 받은 assistant 메시지를 그대로 다시 보내 이어 감. 문서 헤더 예시 `anthropic-version: 2026-10-21`(서버 `anthropicText.ts`가 보내는 판은 바꾸지 않음).
+
+### R8.3 앱 요청 끊기
+
+- `package:http` 1.6.0(`pubspec.lock`)에 `AbortableRequest`(`abortTrigger: Future<void>`)가 있고(`lib/src/abortable.dart`), IO·브라우저 클라이언트 모두 지원. 그러므로 [그만 찾기]는 실제로 요청을 끊고, 서버는 `reply.raw` `close` + `!writableFinished`로 이를 감지한다(plan §A.3-5 첫 길).
+
+### R8.4 기준선(이 작업 트리, HEAD 0fd65b1)
+
+| 명령 | 결과 |
+|---|---|
+| `npm --prefix server test` | 43 files, 823 passed |
+| `npm --prefix server run eval -- --offline` | 통과(intake 17/19 callAt=2 기존 그대로, entities 10/10, relevance 10/10, approval 13/13, summarize 13/13) |
+| `cd packages/kolbi_core && dart test` | +446 All tests passed |
+| `cd packages/kolbi_ui && flutter test` | +95 All tests passed |
+| `cd app && flutter test` | +694 All tests passed |
+
+원문: `.moai/state/verify/SPEC-INTENT-001/baseline/`.
+
+### R8.5 호출 곳(§A.3-4)
+
+`chatCommandFor`·`reminderDraftFor`·`chatApprovalCommandFor`를 부르는 앱 코드는 `app/lib/features/assistant/assistant_screen.dart`(`:478` 승인, `:707` 명령, `:743` 알림)뿐이다.
