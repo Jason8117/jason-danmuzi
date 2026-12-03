@@ -403,8 +403,9 @@ void main() {
       final bytes = utf8.encode(line);
       expect(bytes.length, lessThanOrEqualTo(75), reason: line);
       expect(utf8.decode(bytes), line);
-      if (i > 0 && !RegExp(r'^[A-Z]').hasMatch(line))
+      if (i > 0 && !RegExp(r'^[A-Z]').hasMatch(line)) {
         expect(line.startsWith(' '), isTrue, reason: line);
+      }
     }
 
     // (4) TEXT escaping

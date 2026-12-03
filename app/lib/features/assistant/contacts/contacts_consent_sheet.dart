@@ -7,6 +7,7 @@ const contactsPurpose = '연락처는 이 기기 안에서만 찾아요. 고른 
 /// True for [허락하기], false for [번호 직접 입력] or a dismissed sheet.
 Future<bool> showContactsConsentSheet(BuildContext context) async {
   final allowed = await showModalBottomSheet<bool>(
+    useRootNavigator: true,
     context: context,
     showDragHandle: true,
     builder: (context) => SafeArea(

@@ -11,6 +11,7 @@ import '../../../shell/connections.dart'
     show gatedLocationReaderProvider, openPlaceInMap;
 import '../../../shell/navigation.dart';
 import '../../../shell/place_search.dart';
+import '../../../shell/route_cover.dart';
 import '../../../shell/server_info.dart';
 import '../location_consent_sheet.dart';
 import '../place_card.dart';
@@ -130,7 +131,7 @@ class _ChatPlacesCardState extends ConsumerState<ChatPlacesCard>
     if (!mounted ||
         _userActs != acts ||
         !identical(_controller.value, state) ||
-        !(ModalRoute.of(context)?.isCurrent ?? false)) {
+        !isRouteShown(context)) {
       return;
     }
     final picked = autoPickFor(

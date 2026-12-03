@@ -11,6 +11,7 @@ Future<DateTime?> showScheduleTimeSheet(
   DateTime? initial,
   String applyLabel = '바꾸기',
 }) => showModalBottomSheet<DateTime>(
+  useRootNavigator: true,
   context: context,
   isScrollControlled: true,
   showDragHandle: true,

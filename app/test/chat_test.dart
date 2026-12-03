@@ -191,6 +191,10 @@ Future<ChatApp> pumpChat(
 Future<void> sendText(WidgetTester tester, String text) async {
   await tester.enterText(find.byKey(field), text);
   await tester.pump();
+  // SPEC-CHAT-003: the empty conversation's date and greeting sit above the box, so a long line at x2 can push
+  // the send button below the fold.
+  await tester.ensureVisible(find.byKey(send));
+  await tester.pump();
   await tester.tap(find.byKey(send));
   await settle(tester);
 }
@@ -201,7 +205,7 @@ TextEditingController input(WidgetTester tester) =>
     tester.widget<TextField>(find.byKey(field)).controller!;
 
 Future<void> closeAssistant(WidgetTester tester) async {
-  await tester.tap(find.byKey(const Key('assistant-close')));
+  await tester.tap(find.byKey(tabTasks).hitTestable());
   await settle(tester);
 }
 
@@ -241,7 +245,7 @@ void main() {
         await tester.tap(find.byKey(confirmStart));
         await settle(tester);
         expect(app.calls.createRequests, hasLength(1));
-        expect(currentPath(tester), '/assistant');
+        expect(currentPath(tester), '/');
         expect(find.byKey(const Key('chat-task-task-9')), findsOneWidget);
         expect(find.text('라 파스타에 전화를 시작했어요'), findsOneWidget);
         expect(app.store.calls.toSet(), {'add'});
@@ -558,7 +562,7 @@ void main() {
       await sendText(tester, '라 파스타 예약해 줘');
       await tester.tap(find.byKey(confirmDetail));
       await settle(tester);
-      expect(currentPath(tester), '/assistant/plan');
+      expect(currentPath(tester), '/plan');
       expect(find.byType(PlanCardScreen), findsOneWidget);
       await tester.binding.handlePopRoute();
       await settle(tester);
@@ -845,7 +849,7 @@ void main() {
           origin: AutoDialOrigin.intake,
         ),
       );
-      expect(currentPath(tester), '/assistant');
+      expect(currentPath(tester), '/');
       expect(find.byKey(const Key('chat-countdown')), findsNothing);
     });
 

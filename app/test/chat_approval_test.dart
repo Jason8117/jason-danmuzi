@@ -168,7 +168,13 @@ Future<ApprovalApp> pumpApprovals(
     ),
   );
   await settle(tester);
-  if (open) await openChat(tester);
+  // SPEC-CHAT-003: the conversation is the first tab; "not open" means another tab (the tasks tab) is selected.
+  if (open) {
+    await openChat(tester);
+  } else {
+    await tester.tap(find.byKey(tabTasks).hitTestable());
+    await settle(tester);
+  }
   return ApprovalApp(calls, preferences, recognizer, placesRepo);
 }
 
@@ -178,7 +184,7 @@ Future<void> openChat(WidgetTester tester) async {
 }
 
 Future<void> closeChat(WidgetTester tester) async {
-  await tester.tap(find.byKey(const Key('assistant-close')));
+  await tester.tap(find.byKey(tabTasks).hitTestable());
   await settle(tester);
 }
 
@@ -691,12 +697,7 @@ void main() {
         final hold = Completer<void>();
         app.calls.hold = hold;
         await tapNow(tester, approveButton);
-        await closeWhileSending(
-          tester,
-          app,
-          hold,
-          find.byKey(const Key('assistant-close')),
-        );
+        await closeWhileSending(tester, app, hold, find.byKey(tabTasks));
         expect(tester.takeException(), isNull);
         expect(app.calls.decisions, hasLength(1));
         expect(summaries(tester, SummaryKind.approvalApproved), 1);
@@ -716,12 +717,7 @@ void main() {
         final hold = Completer<void>();
         app.calls.hold = hold;
         await sendText(tester, '승인');
-        await closeWhileSending(
-          tester,
-          app,
-          hold,
-          find.byKey(const Key('assistant-close')),
-        );
+        await closeWhileSending(tester, app, hold, find.byKey(tabTasks));
         expect(tester.takeException(), isNull);
         expect(app.calls.decisions.single.approve, isTrue);
         expect(summaries(tester, SummaryKind.approvalApproved), 1);
@@ -1097,7 +1093,7 @@ void main() {
         final app = await pumpWithApproval(tester);
         await pushLocation(
           tester,
-          '/assistant/plan',
+          '/plan',
           extra: const PlanDraft(goal: '예약', source: IntakeSource.llm),
         );
         await emit(
@@ -1597,7 +1593,7 @@ void main() {
         await settle(tester);
         expect(find.byType(SnackBar), findsOneWidget);
         await answerBanner(tester);
-        expect(appRouter(tester).state.uri.path, '/assistant');
+        expect(appRouter(tester).state.uri.path, '/');
         expect(find.byKey(approvalCard), findsOneWidget);
       },
     );
@@ -1617,7 +1613,7 @@ void main() {
         );
         await settle(tester);
         expect(find.byType(SnackBar), findsOneWidget);
-        await tapAndSettle(tester, find.byKey(assistantButton));
+        await openChat(tester);
         await settle(tester);
         expect(find.byKey(approvalCard), findsOneWidget);
         expect(find.byType(SnackBar), findsNothing);
@@ -1643,7 +1639,7 @@ void main() {
         );
         await settle(tester);
         expect(find.text('라 파스타 통화: $question'), findsOneWidget);
-        await tapAndSettle(tester, find.byKey(assistantButton));
+        await openChat(tester);
         await settle(tester);
         expect(inCard(find.text('라 파스타 통화')), findsOneWidget);
         expect(find.text('봉골레 키친 통화: $question'), findsOneWidget);

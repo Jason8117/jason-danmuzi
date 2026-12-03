@@ -19,6 +19,7 @@ Future<void> showConnectionDetail(
   ConnectionId id, {
   bool googleMaps = false,
 }) => showModalBottomSheet<void>(
+  useRootNavigator: true,
   context: context,
   showDragHandle: true,
   isScrollControlled: true,

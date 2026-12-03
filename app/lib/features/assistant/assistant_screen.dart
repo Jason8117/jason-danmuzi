@@ -17,8 +17,11 @@ import '../../shell/chat_approvals.dart';
 import '../../shell/chat_cards.dart';
 import '../../shell/connections.dart'
     show contactsEnabled, recordContactsConsent;
+import '../../shell/app_router.dart';
+import '../../shell/chat_tab.dart';
 import '../../shell/navigation.dart';
 import '../../shell/request_intake.dart';
+import '../../shell/route_cover.dart';
 import '../../shell/routine_feed.dart';
 import '../../shell/server_info.dart';
 import 'assistant_controller.dart';
@@ -29,24 +32,20 @@ import 'contacts/contact_pick_card.dart';
 import 'contacts/contacts_consent_sheet.dart';
 import 'contacts/contacts_port.dart';
 import 'chat_thread.dart';
+import 'chat_welcome.dart';
 import 'conversation.dart';
 import 'mic_consent_sheet.dart';
 import 'profile_card.dart';
 import 'request_box.dart';
 import 'speech/speech_recognizer.dart';
 
-/// SCR-A01, `/assistant` outside the tab shell: always immersive dark (REQ-001). Voice mode listens through
-/// the speech port; text mode holds today's request box (REQ-008). Everything it opens is one of its child
-/// routes (REQ-009). SPEC-CHAT-001: once the conversation has a line, the screen is the conversation — the
-/// history, the pending card above the input, and the input row; requests stay in it.
+/// SCR-A01, the chat tab's first screen (SPEC-CHAT-003 REQ-001, OD-1 (A)): always immersive dark, no close
+/// button. Voice mode listens through the speech port; text mode holds the request box. Everything it opens is
+/// a route of the chat branch. SPEC-CHAT-001: once the conversation has a line, the screen is the conversation —
+/// the history, the pending card above the input, and the input row; requests stay in it. Callers reach it
+/// through `openAssistant`, whose text/fill request arrives by [chatRequestsOf].
 class AssistantScreen extends ConsumerStatefulWidget {
-  const AssistantScreen({super.key, this.textMode = false, this.fill});
-
-  /// `/assistant?mode=text`.
-  final bool textMode;
-
-  /// A request start for the input ("{이름}에 ", from today's recent places); opens in text mode.
-  final String? fill;
+  const AssistantScreen({super.key});
 
   @override
   ConsumerState<AssistantScreen> createState() => _AssistantScreenState();
@@ -83,6 +82,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
 
   /// The assistant route is on top (no child route or sheet over it) and the app is in front.
   bool _routeCurrent = true;
+
+  /// SPEC-CHAT-003: the chat tab is the selected tab (its branch tickers run).
+  bool _tabSelected = true;
   bool _foreground = true;
 
   /// The head approval ID when the user started typing or listening (`changed`, design.md §5.2).
@@ -139,7 +141,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       needsSpeechServiceNotice: _needsSpeechServiceNotice,
       acknowledgeSpeechServiceNotice: _acknowledgeSpeechServiceNotice,
     )..addListener(_onState);
-    if (widget.fill case final fill?) _fill(fill);
+    final router = ref.read(routerProvider);
+    _requests = chatRequestsOf(router)..addListener(_onChatRequest);
+    final request = _requests.value;
+    _requests.value = null;
+    if (request?.fill case final fill?) _fill(fill);
+    ref.listenManual(chatTabReselectProvider, (_, _) => _scroller.toBottom());
     final chat = ref.read(conversationProvider);
     _announcedEntries.addAll(chat.entries.map((e) => e.id));
     _announcedPending = chat.pending?.id;
@@ -172,13 +179,30 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       _onQueue(ref.read(chatApprovalQueueProvider));
     });
     // REQ-002: reopened on a conversation (or an approval card), the assistant waits for the microphone button.
+    // SPEC-CHAT-003 REQ-001: as the first tab it never listens on its own; only a voice request does.
     _controller.start(
       textMode:
-          widget.textMode ||
-          widget.fill != null ||
-          !chat.isEmpty ||
-          queue.isNotEmpty,
+          request == null || request.text || !chat.isEmpty || queue.isNotEmpty,
     );
+  }
+
+  late final ValueNotifier<ChatRequest?> _requests;
+
+  /// SPEC-CHAT-003 REQ-002: `openAssistant` while the tab is alive — a request start fills the input, text mode
+  /// switches, a voice request on an empty conversation listens.
+  void _onChatRequest() {
+    final request = _requests.value;
+    if (request == null || !mounted) return;
+    _requests.value = null;
+    final empty =
+        ref.read(conversationProvider).isEmpty &&
+        ref.read(chatApprovalQueueProvider).isEmpty;
+    if (request.text) {
+      if (!_controller.value.isText) _controller.switchToText();
+      if (request.fill case final fill?) _fill(fill);
+    } else if (empty && _controller.value.phase != AssistantPhase.listening) {
+      _controller.start(textMode: false);
+    }
   }
 
   /// SPEC-CHAT-002 design.md §5.2: `paused`, `hidden` and `detached` are "not in front"; the first value (null in
@@ -214,10 +238,34 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final current = ModalRoute.of(context)?.isCurrent ?? true;
+    // SPEC-CHAT-003 REQ-002: as a tab, the screen is also covered while another tab is selected (the branch
+    // stack turns its tickers off).
+    final current = isRouteShown(context);
     if (current != _routeCurrent) {
       _routeCurrent = current;
       _syncSettle();
+    }
+    // SPEC-CHAT-003: leaving the chat tab does what closing the assistant did, and coming back what opening it
+    // did — dictation ends (SPEC-ASSIST-001 REQ-007), a head seen before is not summarised on expiry
+    // (SPEC-CHAT-002 REQ-004), and the retention purge runs again (SPEC-CHAT-004 REQ-002).
+    final selected = TickerMode.valuesOf(context).enabled;
+    if (selected != _tabSelected) {
+      _tabSelected = selected;
+      if (!selected) {
+        if (_controller.value.phase == AssistantPhase.listening) {
+          _controller.cancel();
+        }
+        _shownApprovals.clear();
+        // A build follows didChangeDependencies, so the cleared preview is drawn without setState.
+        _releasePicks();
+      } else {
+        _picker.openScreens += 1;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          _chat.load();
+          _onQueue(ref.read(chatApprovalQueueProvider));
+        });
+      }
     }
   }
 
@@ -245,7 +293,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         }
       });
     }
-    if (head == null) return;
+    // SPEC-CHAT-003: a head drawn on an unselected chat tab is not seen yet; it counts once the tab is back.
+    if (head == null || !_tabSelected) return;
     _shownApprovals[head.approval.id] = head.taskId;
     if (_announcedApprovals.add(head.approval.id)) {
       SemanticsService.sendAnnouncement(
@@ -462,8 +511,20 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
 
   @override
   void dispose() {
-    // SPEC-CHAT-005 design.md §11.1: unsent picks go; the plugins' copies are cleaned once the file store is
-    // idle (a copy in flight keeps its source) and only when no assistant screen is open again by then.
+    if (_tabSelected) _releasePicks();
+    _settleTimer?.cancel();
+    _requests.removeListener(_onChatRequest);
+    WidgetsBinding.instance.removeObserver(this);
+    _controller.dispose();
+    _input.dispose();
+    _approvalLink.dispose();
+    super.dispose();
+  }
+
+  // SPEC-CHAT-005 design.md §11.1: unsent picks go; the plugins' copies are cleaned once the file store is
+  // idle (a copy in flight keeps its source) and only when no assistant screen is open again by then.
+  // SPEC-CHAT-003: leaving the chat tab counts as closing the screen, coming back as opening it.
+  void _releasePicks() {
     final picker = _picker;
     picker.openScreens -= 1;
     final files = _files;
@@ -474,12 +535,6 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       await files.whenIdle();
       if (picker.openScreens == 0) await picker.clearTemporaryFiles();
     }());
-    _settleTimer?.cancel();
-    WidgetsBinding.instance.removeObserver(this);
-    _controller.dispose();
-    _input.dispose();
-    _approvalLink.dispose();
-    super.dispose();
   }
 
   /// REQ-007: the background (`paused`, `hidden`) ends dictation; `inactive` (the OS permission dialog) does not.
@@ -1120,9 +1175,10 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     if (ok && mounted) _chat.removeEntries(ids);
   }
 
-  void _close() {
+  /// The voice mode's [그만하기]: stops listening and waits in text mode (the tab has nothing to close).
+  void _stopVoice() {
     _controller.cancel();
-    closeAssistant(GoRouter.of(context));
+    _controller.switchToText();
   }
 
   @override
@@ -1137,27 +1193,39 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     }
     // SPEC-CHAT-002 REQ-002: an approval alone is enough for the conversation layout.
     final conversation = !chat.isEmpty || queue.isNotEmpty;
-    return Theme(
-      data: KolbiTheme.immersive(),
-      child: Builder(
-        builder: (context) => Scaffold(
-          key: const Key('assistant-screen'),
-          // SPEC-CHAT-005 REQ-001: the conversation draws its own floating top bar.
-          appBar: conversation
-              ? null
-              : AppBar(
-                  leading: CloseButton(
-                    key: const Key('assistant-close'),
-                    onPressed: _close,
+    return KeyedSubtree(
+      key: const Key('chat-screen'),
+      child: Theme(
+        data: KolbiTheme.immersive(),
+        child: Builder(
+          builder: (context) => Scaffold(
+            key: const Key('assistant-screen'),
+            // SPEC-CHAT-005 REQ-001: the conversation draws its own floating top bar.
+            appBar: conversation
+                ? null
+                : AppBar(
+                    automaticallyImplyLeading: false,
+                    leading: _practicePill(context),
+                    leadingWidth: 112,
+                    title: const Text('콜비'),
+                    centerTitle: true,
+                    actions: [_menuButton(context)],
                   ),
-                  title: const Text('AI 비서'),
-                ),
-          body: SafeArea(
-            child: conversation
-                ? _chatMode(context, state, chat, queue)
-                : state.isText
-                ? _textMode(context, state)
-                : _voiceMode(context, state),
+            body: SafeArea(
+              child: conversation
+                  ? _chatMode(context, state, chat, queue)
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ?_belowTopBar(),
+                        Expanded(
+                          child: state.isText
+                              ? _textMode(context, state)
+                              : _voiceMode(context, state),
+                        ),
+                      ],
+                    ),
+            ),
           ),
         ),
       ),
@@ -1186,7 +1254,100 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     },
   );
 
-  /// SPEC-CHAT-005 design.md §3.1: close, the orb with the name or status pill, and the menu pill.
+  /// The conversation menu (settings, clear all), in both the empty and the conversation layouts.
+  Widget _menuButton(BuildContext context, {ColorScheme? scheme}) {
+    final colors = scheme ?? Theme.of(context).colorScheme;
+    return IconButton(
+      key: const Key('chat-menu'),
+      tooltip: '대화 메뉴',
+      onPressed: _openChatMenu,
+      style: IconButton.styleFrom(backgroundColor: colors.surfaceContainerHigh),
+      icon: const Icon(Icons.more_horiz),
+    );
+  }
+
+  /// SPEC-CHAT-003 REQ-004 (OD-2 (A)): the practice server pill where the today screen had its banner; a tap
+  /// says what it means in one line. Nothing on a live server or before `/v1/config` answered.
+  Widget? _practicePill(BuildContext context) {
+    final practice = ref.watch(practiceServerProvider);
+    if (!practice) return null;
+    final scheme = Theme.of(context).colorScheme;
+    return Center(
+      child: Semantics(
+        button: true,
+        label: '연습 서버, 설명 보기',
+        excludeSemantics: true,
+        child: InkWell(
+          key: const Key('chat-practice-pill'),
+          customBorder: const StadiumBorder(),
+          onTap: () => ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              const SnackBar(
+                key: Key('chat-practice-note'),
+                content: Text('실제 전화는 걸리지 않고 가상의 상대와 통화해요'),
+              ),
+            ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: kMinTapTarget),
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpace.sm,
+                  vertical: AppSpace.xs,
+                ),
+                decoration: ShapeDecoration(
+                  color: scheme.tertiaryContainer,
+                  shape: const StadiumBorder(),
+                ),
+                child: Text(
+                  '연습 서버',
+                  style: Theme.of(context).textTheme.labelMedium
+                      ?.copyWith(color: scheme.onTertiaryContainer),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// SPEC-CHAT-003 REQ-004, REQ-006: the lines fixed under the top bar — reconnecting, then the pinned status
+  /// line (drawn by the shell registry); null when there is nothing to show.
+  Widget? _belowTopBar() {
+    final disconnected = ref.watch(liveDisconnectedProvider);
+    const Widget? pinned = null;
+    if (!disconnected && pinned == null) return null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (disconnected)
+          Semantics(
+            liveRegion: true,
+            child: Container(
+              key: const Key('chat-reconnecting'),
+              color: Theme.of(context).colorScheme.errorContainer,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpace.lg,
+                vertical: AppSpace.xs,
+              ),
+              child: Text(
+                '연결이 끊겨 다시 잇는 중이에요',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onErrorContainer,
+                ),
+              ),
+            ),
+          ),
+        ?pinned,
+      ],
+    );
+  }
+
+  /// SPEC-CHAT-005 design.md §3.1: the practice pill, the orb with the name or status pill, and the menu pill.
   Widget _topBar(
     BuildContext context,
     AssistantState state, {
@@ -1196,22 +1357,11 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     final status = _chipLabel(state);
     return KolbiChatTopBar(
       compact: compact,
-      leading: CloseButton(
-        key: const Key('assistant-close'),
-        onPressed: _close,
-        style: IconButton.styleFrom(
-          backgroundColor: scheme.surfaceContainerHigh,
-        ),
+      leading: KeyedSubtree(
+        key: const Key('chat-topbar-leading'),
+        child: _practicePill(context) ?? const SizedBox(width: kMinTapTarget),
       ),
-      trailing: IconButton(
-        key: const Key('chat-menu'),
-        tooltip: '대화 메뉴',
-        onPressed: _openChatMenu,
-        style: IconButton.styleFrom(
-          backgroundColor: scheme.surfaceContainerHigh,
-        ),
-        icon: const Icon(Icons.more_horiz),
-      ),
+      trailing: _menuButton(context, scheme: scheme),
       orb: _orb(state, 32),
       title: status ?? '콜비',
       titleKey: status == null
@@ -1294,6 +1444,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         null => null,
       },
       topBar: ({required compact}) => _topBar(context, state, compact: compact),
+      belowTopBar: _belowTopBar(),
       bottom: ({required tight}) => ChatInputArea(
         input: _input,
         tight: tight,
@@ -1374,6 +1525,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
           AppSpace.xxl,
         ),
         children: [
+          // SPEC-CHAT-003 REQ-003: the first look of the empty conversation (the former today screen's part).
+          const ChatWelcome(),
+          const SizedBox(height: AppSpace.md),
           Center(child: _orb(state, 56)),
           if (state.notice case final notice?) ...[
             const SizedBox(height: AppSpace.md),
@@ -1389,6 +1543,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
                 : openAssistantSettings(router),
             onFill: _fill,
           ),
+          const ChatProfilePrompt(),
         ],
       ),
     );
@@ -1411,6 +1566,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
                 AppSpace.lg,
               ),
               children: [
+                const ChatWelcome(),
+                const SizedBox(height: AppSpace.lg),
                 if (_chipLabel(state) case final label?) ...[
                   Center(
                     child: Chip(
@@ -1529,7 +1686,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
                 const SizedBox(width: AppSpace.sm),
                 Expanded(
                   child: TextButton(
-                    onPressed: _close,
+                    onPressed: _stopVoice,
                     child: const Text('그만하기', semanticsLabel: '그만하기'),
                   ),
                 ),

@@ -88,9 +88,9 @@ committed: true
 |---|---|---|
 | 결정 기록(문서) | 끝 | c018992 |
 | run 첫 확인(§A.3) + 기준선 | 끝 | M1 커밋에 기록 |
-| M1 kolbi_core | 진행 전 | |
-| M2 서버 `nextActions` | 진행 전 | |
-| M3 대화를 첫 칸으로 | 진행 전 | |
+| M1 kolbi_core | 끝 | 6f5c869 |
+| M2 서버 `nextActions` | 끝 | b2bf9bd |
+| M3 대화를 첫 칸으로 | 끝 | (M3 커밋) |
 | M4 고정 띠·도착 위치 | 진행 전 | |
 | M5 결과·후속 | 진행 전 | |
 | M6 알림 카드·회귀·문서 | 진행 전 | |
@@ -121,3 +121,11 @@ INTG-001 sync 측정값(앱 +603, kolbi_core +412, kolbi_ui +95, 서버 801, ana
 7. 아래 여백이 필요한 화면: M3에서 화면별로 정해 아래에 적는다.
 
 blocker 없음.
+
+### M3 기록
+
+- 아래 여백이 필요한 화면(§A.3-7, 실측): 목록이 `padding.bottom`을 쓰지 않던 `me_screen.dart`·`history_screen.dart`·`inbox_screen.dart`·`settings_screen.dart`·`connections_screen.dart`·`new_call_screen.dart`·`place_search_screen.dart`에 `MediaQuery.paddingOf(context).bottom`을 더함. `call_detail_screen.dart`·`plan_card_screen.dart`·`routine_detail_screen.dart`는 아래 막대·`SafeArea`가 이미 여백을 씀. 업무 상세의 고정 승인 자리 상한도 `높이 − padding.bottom`으로 잼(2배 글자 360×640에서 승인 띠가 화면 밖으로 밀리는 문제를 시험이 잡음).
+- "지금 할 일" 자리 85% 상한: 대화 칸 몸통이 `SafeArea` 안이라 `ChatThread`의 `LayoutBuilder` 높이가 이미 알약 여백을 뺀 값이다. `chat_thread.dart:335`는 바꾸지 않음(시험 `chat_design_test` 세 크기에서 `room = 높이 − 68`으로 확인).
+- 알약 실측: 높이 60 + 아래 간격 8 = 68(+ 기기 아래 안전 영역). 360×640에서 대화 입력 막대 아래 끝 572, 알약 572~632.
+- 시험 고친 곳(지운 시험 없음): 경로 단언 `/assistant…` → `/`·`/plan`·`/places`·`/chat/settings`, `assistantButton` → `openChat`(= `openAssistant`), `assistant-close` → 업무 칸 누르기, `tabToday`·`todayScreen` → `tabChat`·`chatScreen`, 오늘 화면을 보던 시험(`today_test` 둘, `approval_flow_test` 둘, `assistant_test` "today hands…", `accessibility_test` 넷, `font_overflow_test`, `inbox_test`, `shell_test` 셋)은 빈 대화 첫 모습·업무 칸 기준으로 바꿈. 시험 경우를 뺀 곳 둘(이유): `assistant_test` "stopping or leaving"의 (3) 시스템 뒤로 — 대화 칸은 가지의 첫 화면이라 닫을 화면이 없음. `chat_countdown_test`의 시스템 뒤로 두 경우는 "앱이 뒤로 감(paused)"을 함께 보내도록 바꿈(안드로이드에서 첫 화면 뒤로 = 앱이 배경으로).
+- 새 시험: `app/test/chat_first_screen_test.dart`(20개), `architecture_test.dart` 루트 시트 구조 시험 1개.

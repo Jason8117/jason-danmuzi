@@ -373,7 +373,7 @@ void main() {
         picked('B.jpg', 10),
       ]);
       await pick(tester, 'chat-attach-media');
-      await tester.tap(find.byKey(const Key('assistant-close')));
+      await tester.tap(find.byKey(tabTasks).hitTestable());
       await settle(tester);
       expect(a.picker.clearCalls, 1);
       expect(a.files.discarded, ['/tmp/picker/A.jpg', '/tmp/picker/B.jpg']);
@@ -393,7 +393,7 @@ void main() {
         await pick(tester, 'chat-attach-media');
         await tester.tap(find.byKey(const Key('home-intake-send')));
         await tester.pump();
-        await tester.tap(find.byKey(const Key('assistant-close')));
+        await tester.tap(find.byKey(tabTasks).hitTestable());
         await settle(tester);
         expect(a.picker.clearCalls, 0);
         hold.complete();

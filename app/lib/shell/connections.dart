@@ -577,6 +577,7 @@ const googleRevokeHintLine = 'Google 계정 설정에서도 콜비 권한을 지
 
 Future<bool> _showLocationConsent(BuildContext context) async {
   final allowed = await showModalBottomSheet<bool>(
+    useRootNavigator: true,
     context: context,
     showDragHandle: true,
     builder: (context) => SafeArea(
@@ -740,6 +741,7 @@ Future<void> openCalendarAddSheet(
   CallTask task, {
   required Future<void> Function() onIcs,
 }) => showModalBottomSheet<void>(
+  useRootNavigator: true,
   context: context,
   showDragHandle: true,
   isScrollControlled: true,

@@ -384,7 +384,7 @@ TextEditingController input(WidgetTester tester) =>
 Finder get countdown => find.byKey(countdownCard);
 
 Future<void> closeAssistant(WidgetTester tester) async {
-  await tester.tap(find.byKey(const Key('assistant-close')));
+  await tester.tap(find.byKey(tabTasks).hitTestable());
   await settle(tester);
 }
 
@@ -975,7 +975,7 @@ void main() {
         }
         if (auto) expect(app.preferences.containsKey('callStartMode'), isFalse);
         expect(app.calls.intakeCalls, [request]);
-        expect(currentPath(tester), '/assistant');
+        expect(currentPath(tester), '/');
       }
     });
 
@@ -1158,7 +1158,7 @@ void main() {
         await settle(tester);
         expect(app.calls.createRequests, hasLength(1));
         // REQ-015: no navigation; the task status card instead of the task screen.
-        expect(currentPath(tester), '/assistant');
+        expect(currentPath(tester), '/');
         expect(detailOf('task-9'), findsNothing);
         expect(find.byKey(const Key('chat-task-task-9')), findsOneWidget);
         final fromCountdown = app.calls.createRequests.single.toJson();
@@ -1170,7 +1170,7 @@ void main() {
           intake: ready,
           overrides: const [],
         );
-        await pushLocation(tester, '/assistant/plan', extra: ready.draft);
+        await pushLocation(tester, '/plan', extra: ready.draft);
         await tester.tap(find.byKey(const Key('plan-start')));
         await settle(tester);
         expect(app.calls.createRequests.single.toJson(), fromCountdown);
@@ -1213,8 +1213,29 @@ void main() {
           'closing the assistant',
           (_) => closeAssistant(tester),
         );
+        // SPEC-CHAT-003: the chat tab is a branch root, so system back there leaves the app (Android sends it to
+        // the background) instead of closing a screen; the countdown stops with the app going away.
         await afterTwoSeconds('system back', (_) async {
           await tester.binding.handlePopRoute();
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.hidden,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.paused,
+          );
+          await tester.pump();
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.hidden,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
           await tester.pump();
         });
         for (final sheet in [false, true]) {
@@ -1283,7 +1304,7 @@ void main() {
         );
         expect(find.byKey(dialNow), findsNothing);
         expect(app.calls.createRequests, hasLength(1));
-        expect(currentPath(tester), '/assistant');
+        expect(currentPath(tester), '/');
       }
     });
 
@@ -1601,7 +1622,7 @@ void main() {
         await sendText(tester, request);
         await settle(tester);
         expect(find.byKey(const Key('chat-profile')), findsOneWidget);
-        expect(currentPath(tester), '/assistant');
+        expect(currentPath(tester), '/');
         expect(app.calls.intakeCalls, isEmpty);
         expect(countdown, findsNothing);
       },
@@ -1907,7 +1928,7 @@ void main() {
       await settle(tester);
       await wait(tester, 10);
       expect(find.text('취소했어요. 전화는 걸지 않았어요'), findsOneWidget);
-      expect(currentPath(tester), '/assistant');
+      expect(currentPath(tester), '/');
       expect(app.calls.createRequests, isEmpty);
       // AC-003: no place name in what is stored after a cancel.
       final stored = chatState(tester).entries
@@ -1919,10 +1940,16 @@ void main() {
       await sendText(tester, placeRequest);
       await settle(tester);
       await tester.pump(const Duration(seconds: 1));
+      // SPEC-CHAT-003: back on the chat tab's root leaves the app; the card stops with it.
       await tester.binding.handlePopRoute();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await settle(tester);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await wait(tester, 10);
-      expect(find.byKey(const Key('assistant-screen')), findsNothing);
       expect(app.calls.createRequests, isEmpty);
       expect(app.places.queries, ['강남역 파스타집']);
     });
@@ -1965,12 +1992,12 @@ void main() {
       final app = await pumpFlow(tester, intake: needsPlace);
       await pushLocation(
         tester,
-        '/assistant/places',
+        '/places',
         extra: placeSearchStartFor(placeRequest, needsPlace),
       );
       await wait(tester, 10);
       await settle(tester);
-      expect(currentPath(tester), '/assistant/places');
+      expect(currentPath(tester), '/places');
       expect(find.byType(PlaceSearchScreen), findsOneWidget);
       expect(app.calls.createRequests, isEmpty);
       expect(find.textContaining('초 뒤 전화할게요'), findsNothing);
@@ -2021,21 +2048,21 @@ void main() {
         );
         expect(app.calls.intakeCalls, [placeRequest]);
 
-        // Drawn again after closing: no results, [다시 찾기] only.
+        // SPEC-CHAT-003: the conversation is a tab, so another tab and back keeps the card as it was (the old
+        // "closed and drawn again: no results" case had the screen gone); still no second search.
         app = await pumpFlow(tester, prefs: confirmProfile, intake: needsPlace);
         await sendText(tester, placeRequest);
         await settle(tester);
         await closeAssistant(tester);
         await reopen(tester);
         expect(find.byKey(placesCard), findsOneWidget);
-        expect(find.byKey(const Key('place-card-k1')), findsNothing);
-        expect(find.byKey(const Key('place-search-again')), findsOneWidget);
+        expect(find.byKey(const Key('place-card-k1')), findsOneWidget);
         expect(app.places.queries, ['강남역 파스타집']);
 
         // [목록 크게 보기]: the card closes, SCR-H02 opens over the assistant.
         await tester.tap(find.byKey(const Key('chat-places-full')));
         await settle(tester);
-        expect(currentPath(tester), '/assistant/places');
+        expect(currentPath(tester), '/places');
         expect(find.byType(PlaceSearchScreen), findsOneWidget);
         await tester.binding.handlePopRoute();
         await settle(tester);
@@ -2246,11 +2273,22 @@ void main() {
         await sendText(tester, '걸어');
         await settle(tester);
         expect(find.text('전화하기 전에 알려 드려요'), findsOneWidget);
-        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        // Through hidden and inactive both ways: earlier tests leave a known lifecycle state behind.
+        for (final state in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
         await tester.pump();
-        tester.binding.handleAppLifecycleStateChanged(
+        for (final state in [
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
           AppLifecycleState.resumed,
-        );
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
         await tester.pump();
         await tester.tap(find.text('확인했어요').last);
         for (var i = 0; i < 4; i++) {

@@ -101,11 +101,11 @@ class _NewCallScreenState extends ConsumerState<NewCallScreen> {
         child: Form(
           key: _formKey,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(
+            padding: EdgeInsets.fromLTRB(
               AppSpace.xl,
               AppSpace.sm,
               AppSpace.xl,
-              AppSpace.xxxl,
+              AppSpace.xxxl + MediaQuery.paddingOf(context).bottom,
             ),
             children: [
               Text('자주 하는 부탁', style: theme.textTheme.labelLarge),

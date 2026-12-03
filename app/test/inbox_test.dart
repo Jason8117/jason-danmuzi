@@ -17,8 +17,7 @@ void main() {
 
   testWidgets('rows are drawn through the registered kind', (tester) async {
     await pumpShell(tester, tasks: mixedTasks());
-    // Today
-    expect(find.byKey(const Key('kind-call-row')), findsWidgets);
+    // SPEC-CHAT-003: the today screen's rows are gone (the conversation is the first tab).
     // Tasks: a, b, c
     await openTasksTab(tester);
     expect(inTasks(find.byKey(const Key('kind-call-row'))), findsNWidgets(3));

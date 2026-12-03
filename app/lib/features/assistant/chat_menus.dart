@@ -21,6 +21,7 @@ Future<ChatEntryAction?> showChatEntryMenu(
   BuildContext context, {
   required bool canCopy,
 }) => showModalBottomSheet<ChatEntryAction>(
+  useRootNavigator: true,
   context: context,
   builder: (context) => SafeArea(
     child: Column(
@@ -47,6 +48,7 @@ Future<ChatEntryAction?> showChatEntryMenu(
 /// The day header's menu; true for [이 날짜 지우기].
 Future<bool> showChatDayMenu(BuildContext context) async =>
     await showModalBottomSheet<bool>(
+      useRootNavigator: true,
       context: context,
       builder: (context) => SafeArea(
         child: ListTile(
@@ -74,6 +76,7 @@ Future<ChatPlusAction?> showChatPlusSheet(
   BuildContext context, {
   required bool canUseCamera,
 }) => showModalBottomSheet<ChatPlusAction>(
+  useRootNavigator: true,
   context: context,
   isScrollControlled: true,
   builder: (context) {
@@ -128,6 +131,7 @@ enum ChatMenuAction { settings, clearAll }
 /// design.md §3.1: [비서 설정] and [대화 모두 지우기].
 Future<ChatMenuAction?> showChatMenuSheet(BuildContext context) =>
     showModalBottomSheet<ChatMenuAction>(
+      useRootNavigator: true,
       context: context,
       builder: (context) => SafeArea(
         child: Column(
@@ -180,6 +184,7 @@ Future<ChatTokenAction?> showChatTokenSheet(
   BuildContext context,
   ChatEntity entity,
 ) => showModalBottomSheet<ChatTokenAction>(
+  useRootNavigator: true,
   context: context,
   builder: (context) => SafeArea(
     child: Column(
@@ -209,6 +214,7 @@ Future<ChatTokenAction?> showChatTokenSheet(
 /// (the same one as "내 정보 → 연결 앱 · 스킬"). Opening it asks nothing: the location row only reads the state.
 Future<void> showChatConnectionsSheet(BuildContext context) =>
     showModalBottomSheet<void>(
+      useRootNavigator: true,
       context: context,
       isScrollControlled: true,
       builder: (context) => SafeArea(

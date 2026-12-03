@@ -421,12 +421,12 @@ void main() {
           if (profile) 'requesterName': '김민수',
         },
       );
-      await pushLocation(tester, '/assistant?mode=text');
+      await openChat(tester, text: true);
       await tester.enterText(find.byKey(field), '○○앱 출석체크 매일 밤 9시에 알려 줘');
       await tester.pump();
       await tapAndSettle(tester, find.byKey(send));
       expect(find.byKey(sheet), findsOneWidget, reason: 'profile $profile');
-      expect(currentPath(tester), '/assistant');
+      expect(currentPath(tester), '/');
       expect(
         tester.widget<TextField>(find.byKey(titleField)).controller!.text,
         '○○앱 출석체크',
@@ -453,7 +453,7 @@ void main() {
 
     // A call request keeps today's flow: with a profile it goes to intake.
     final harness = await pumpRoutines(tester);
-    await pushLocation(tester, '/assistant?mode=text');
+    await openChat(tester, text: true);
     await tester.enterText(find.byKey(field), '매달 25일에 관리사무소에 전화해서 관리비 물어봐 줘');
     await tester.pump();
     await tapAndSettle(tester, find.byKey(send));
@@ -800,7 +800,7 @@ void main() {
         setup: setup,
       );
       await openTasksTab(tester);
-      await tapAndSettle(tester, find.byKey(tabToday));
+      await tapAndSettle(tester, find.byKey(tabChat));
       unawaited(startReminderTaps(containerOf(tester)));
       await settle(tester);
       return harness;

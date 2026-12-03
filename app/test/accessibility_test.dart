@@ -340,10 +340,10 @@ void main() {
 
     // (1) no tasks
     await pumpAt(tester);
-    // SPEC-ASSIST-001 REQ-010: the briefing's empty wording replaces the first-use empty state.
+    // SPEC-CHAT-003 REQ-003: the app opens on the empty conversation's first look (no today briefing).
     expect(find.byType(MessageView), findsNothing);
-    expect(find.text('오늘은 맡긴 일이 없어요.'), findsOneWidget);
-    expect(find.text('가운데 버튼으로 부탁해 보세요.'), findsOneWidget);
+    expect(find.byKey(const Key('chat-welcome')), findsOneWidget);
+    expect(find.text('오늘은 맡긴 일이 없어요.'), findsNothing);
 
     // (2) ringing, (3) in progress, both without transcript
     for (final (status, message) in [
@@ -361,7 +361,10 @@ void main() {
     }
 
     // (4) the list fails
+    // SPEC-CHAT-003: the task list (and its failure state) lives on the tasks tab.
     await pumpAt(tester, setup: (r) => r.listError = Exception('down'));
+    await tester.tap(find.byKey(shell.tabTasks));
+    await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(MessageView), findsOneWidget);
     expect(find.text('서버와 연결되지 않았어요'), findsOneWidget);
@@ -562,10 +565,9 @@ void main() {
     // The status chip and the icon buttons have labels.
     await pumpAt(tester, location: '/calls/task-1', tasks: [CallTask.fromJson(taskJson())]);
     expect(find.bySemanticsLabel('상태: 통화 중'), findsOneWidget);
+    // SPEC-CHAT-003: the first tab is the conversation; its menu and send button carry labels.
     await pumpAt(tester, tasks: homeTasks());
-    expect(find.byTooltip('설정'), findsOneWidget);
-    // SPEC-ASSIST-001 REQ-010: the send button lives in the assistant's text mode.
-    await pumpAt(tester, location: '/assistant?mode=text', tasks: homeTasks());
+    expect(find.byTooltip('대화 메뉴'), findsOneWidget);
     expect(find.byTooltip('보내기'), findsOneWidget);
     await pumpAt(tester, location: '/plan', extra: draft());
     expect(find.byTooltip('수정'), findsWidgets);
@@ -616,9 +618,10 @@ void main() {
       }
     }
 
+    // SPEC-CHAT-003 REQ-003: the empty conversation — greeting, then the request box with "최근 장소".
     await pumpAt(tester, tasks: homeTasks(), size: const Size(800, 2400));
     expectOrder([
-      find.text('진행 중'),
+      find.byKey(const Key('chat-welcome')),
       find.text('최근 장소'),
     ]);
 
@@ -709,7 +712,7 @@ void main() {
       final error = tester.takeException();
       expect(error, isNull, reason: '$name: $error');
       for (final (key, label) in [
-        (shell.tabToday, '오늘'),
+        (shell.tabChat, '대화'),
         (shell.tabTasks, '업무'),
         (shell.tabHistory, '기록'),
         (shell.tabMe, '내 정보'),

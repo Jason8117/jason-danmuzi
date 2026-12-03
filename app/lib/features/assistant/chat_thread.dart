@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, OrdinalSortKey;
 import 'package:kolbi_core/kolbi_core.dart';
@@ -44,6 +46,14 @@ String? _copyText(StoredChatEntry entry) => switch (entry) {
 class ChatThreadScroller {
   bool Function(String taskId)? _has;
   void Function(String taskId)? _show;
+  void Function()? _bottom;
+  void Function(String taskId)? _highlight;
+
+  /// SPEC-CHAT-003 REQ-001 (e), REQ-009: to the newest line at the bottom.
+  void toBottom() => _bottom?.call();
+
+  /// SPEC-CHAT-003 REQ-007: brings the card of [taskId] into view and marks it for a moment.
+  void highlightTask(String taskId) => _highlight?.call(taskId);
 
   /// The conversation has a card for [taskId].
   bool hasTask(String taskId) => _has?.call(taskId) ?? false;
@@ -67,6 +77,9 @@ class ChatThread extends StatefulWidget {
     this.routineCard,
     required this.bottom,
     required this.topBar,
+    this.belowTopBar,
+    this.unseenTaskIds = const {},
+    this.onTaskSeen,
     required this.now,
     required this.onDelete,
     required this.onDeleteDay,
@@ -89,6 +102,16 @@ class ChatThread extends StatefulWidget {
 
   /// The floating top bar; [compact] when the history area is under 160 (no orb).
   final Widget Function({required bool compact}) topBar;
+
+  /// SPEC-CHAT-003 REQ-004, REQ-006: lines fixed right under the top bar (the reconnecting line, the pinned
+  /// status line); they never scroll with the history and are read after the top bar.
+  final Widget? belowTopBar;
+
+  /// SPEC-CHAT-003 REQ-010: finished chat tasks not seen yet; their cards off screen show "새 결과 N".
+  final Set<String> unseenTaskIds;
+
+  /// Called once a card of [unseenTaskIds] is on screen.
+  final void Function(String taskId)? onTaskSeen;
 
   /// The app clock's time, for the day headers' year (SPEC-CHAT-004 REQ-012).
   final DateTime now;
@@ -148,7 +171,26 @@ class _ChatThreadState extends State<ChatThread> {
     scroller._has = (id) =>
         widget.state.entries.any((e) => e is ChatTaskStatus && e.taskId == id);
     scroller._show = _showTask;
+    scroller._bottom = () {
+      if (mounted) setState(() => _unread = 0);
+      _toBottom();
+    };
+    scroller._highlight = (taskId) {
+      _showTask(taskId);
+      if (mounted) setState(() => _highlighted = taskId);
+      _highlightTimer?.cancel();
+      _highlightTimer = Timer(const Duration(milliseconds: 1200), () {
+        if (mounted) setState(() => _highlighted = null);
+      });
+    };
   }
+
+  /// SPEC-CHAT-003 REQ-007: the card shown by [ChatThreadScroller.highlightTask], for 1.2 seconds.
+  String? _highlighted;
+  Timer? _highlightTimer;
+
+  /// design.md §2.3: the measured height of the top bar and the lines under it.
+  double _topExtent = KolbiChatTopBar.height;
 
   // @MX:NOTE: [AUTO] The list builds lazily, so a card far off screen has no context yet: jump near it by its
   // place among the items, then bring it into view on the next frame (audit 1 N4).
@@ -216,6 +258,7 @@ class _ChatThreadState extends State<ChatThread> {
 
   @override
   void dispose() {
+    _highlightTimer?.cancel();
     _scroll.dispose();
     super.dispose();
   }
@@ -314,7 +357,20 @@ class _ChatThreadState extends State<ChatThread> {
       ),
       ChatTaskStatus() => KeyedSubtree(
         key: _taskKeys.putIfAbsent(entry.id, GlobalKey.new),
-        child: widget.taskStatus(context, entry),
+        child: entry.taskId == _highlighted
+            ? DecoratedBox(
+                key: Key('chat-task-highlight-${entry.taskId}'),
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.primary,
+                    width: 2,
+                  ),
+                ),
+                child: widget.taskStatus(context, entry),
+              )
+            : widget.taskStatus(context, entry),
       ),
       // SPEC-CHAT-003 REQ-022: the routine card is drawn by the shell registry (routines feature).
       ChatRoutine() =>
@@ -351,7 +407,7 @@ class _ChatThreadState extends State<ChatThread> {
                   // design.md §3.1: under 160 the bar is compact; with no room to see through it, the list
                   // starts below it instead of under it.
                   final compact = area.maxHeight < 160;
-                  final top = compact ? KolbiChatTopBar.height : 0.0;
+                  final top = compact ? _topExtent : 0.0;
                   return Stack(
                     children: [
                       Padding(
@@ -369,14 +425,10 @@ class _ChatThreadState extends State<ChatThread> {
                                         onNotification: _onScroll,
                                         child: KolbiCoveredListView(
                                           controller: _scroll,
-                                          covered: compact
-                                              ? 0
-                                              : KolbiChatTopBar.height,
+                                          covered: compact ? 0 : _topExtent,
                                           padding: EdgeInsets.fromLTRB(
                                             AppSpace.lg,
-                                            (compact
-                                                    ? 0
-                                                    : KolbiChatTopBar.height) +
+                                            (compact ? 0 : _topExtent) +
                                                 AppSpace.sm,
                                             AppSpace.lg,
                                             AppSpace.lg,
@@ -472,10 +524,27 @@ class _ChatThreadState extends State<ChatThread> {
                         left: 0,
                         right: 0,
                         // design.md §9: read first although drawn last.
-                        child: Semantics(
-                          sortKey: const OrdinalSortKey(0),
-                          container: true,
-                          child: widget.topBar(compact: compact),
+                        child: _MeasureHeight(
+                          onHeight: (h) {
+                            if (h != _topExtent) setState(() => _topExtent = h);
+                          },
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Semantics(
+                                sortKey: const OrdinalSortKey(0),
+                                container: true,
+                                child: widget.topBar(compact: compact),
+                              ),
+                              if (widget.belowTopBar case final below?)
+                                Semantics(
+                                  sortKey: const OrdinalSortKey(0.5),
+                                  container: true,
+                                  child: below,
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     ],
@@ -975,4 +1044,38 @@ class _ChatAttachmentEntryState extends State<ChatAttachmentEntry> {
           time: widget.time,
         ),
       );
+}
+
+/// Reports its child's height after layout (the top bar plus the lines under it, design.md §2.3).
+class _MeasureHeight extends SingleChildRenderObjectWidget {
+  const _MeasureHeight({required this.onHeight, required super.child});
+
+  final ValueChanged<double> onHeight;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderMeasureHeight(onHeight);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderMeasureHeight renderObject,
+  ) => renderObject.onHeight = onHeight;
+}
+
+class _RenderMeasureHeight extends RenderProxyBox {
+  _RenderMeasureHeight(this.onHeight);
+
+  ValueChanged<double> onHeight;
+  double? _last;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final h = size.height;
+    if (h != _last) {
+      _last = h;
+      WidgetsBinding.instance.addPostFrameCallback((_) => onHeight(h));
+    }
+  }
 }

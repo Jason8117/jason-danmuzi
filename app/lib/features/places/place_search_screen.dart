@@ -238,11 +238,11 @@ class _PlaceSearchScreenState extends ConsumerState<PlaceSearchScreen> {
         child: ValueListenableBuilder<PlaceSearchState>(
           valueListenable: _controller,
           builder: (context, state, _) => ListView(
-            padding: const EdgeInsets.fromLTRB(
+            padding: EdgeInsets.fromLTRB(
               AppSpace.xl,
               AppSpace.sm,
               AppSpace.xl,
-              AppSpace.xxl,
+              AppSpace.xxl + MediaQuery.paddingOf(context).bottom,
             ),
             children: [
               Row(

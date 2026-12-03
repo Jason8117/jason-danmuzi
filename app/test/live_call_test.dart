@@ -195,7 +195,7 @@ void main() {
       tester,
       tasks: [CallTask.fromJson(callJson()), CallTask.fromJson(salon)],
     );
-    await tapAndSettle(tester, find.byKey(assistantButton));
+    await openChat(tester);
     expect(find.byKey(const Key('assistant-screen')), findsOneWidget);
     await update(tester, repo, {
       ...salon,

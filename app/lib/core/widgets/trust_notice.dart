@@ -27,6 +27,7 @@ const liveCallTrustLine = 'AI 비서는 AI임을 밝히도록 정해져 있어�
 Future<bool> ensureTrustAcknowledged(BuildContext context, WidgetRef ref) async {
   if (ref.read(settingsProvider).trustNoticeAcknowledged) return true;
   final confirmed = await showModalBottomSheet<bool>(
+    useRootNavigator: true,
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

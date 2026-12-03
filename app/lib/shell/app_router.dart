@@ -5,7 +5,6 @@ import 'package:kolbi_core/kolbi_core.dart';
 import '../features/connections/connections_screen.dart';
 import '../features/assistant/assistant_screen.dart';
 import '../features/calls/presentation/call_templates.dart';
-import '../features/calls/presentation/home_screen.dart';
 import '../features/calls/presentation/live_call_screen.dart';
 import '../features/calls/presentation/new_call_screen.dart';
 import '../features/calls/presentation/plan_card_screen.dart';
@@ -16,14 +15,21 @@ import '../features/places/place_search_screen.dart';
 import '../features/routines/routine_detail_screen.dart';
 import '../features/settings/settings_screen.dart';
 import 'kind_registration.dart';
+import 'navigation.dart';
+import 'route_cover.dart';
 import 'routes.dart';
 import 'tab_scaffold.dart';
 
-// @MX:ANCHOR: [AUTO] The app's only GoRouter: four tab branches, /assistant (with its child routes) outside the shell (design.md D1.1).
+// @MX:ANCHOR: [AUTO] The app's only GoRouter: four tab branches (the conversation first), the live call outside
+// the shell, and the old /assistant addresses as redirects (SPEC-CHAT-003 design.md §2).
 // @MX:REASON: The tab-switching rules in navigation.dart rely on this layout (research R1); AC-018 pins it to the shell.
-// @MX:SPEC: SPEC-SHELL-001 REQ-004
+// @MX:SPEC: SPEC-SHELL-001 REQ-004, SPEC-CHAT-003 REQ-002
 final routerProvider = Provider<GoRouter>((ref) {
-  final router = GoRouter(
+  late final GoRouter router;
+  // SPEC-CHAT-003 REQ-001 (g): sheets and dialogs on the root navigator cover the tabs (route_cover.dart).
+  final cover = RootCoverObserver();
+  router = GoRouter(
+    observers: [cover],
     routes: [
       StatefulShellRoute(
         builder: (context, state, navigationShell) =>
@@ -36,10 +42,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         branches: [
           StatefulShellBranch(
             routes: [
+              // SPEC-CHAT-003 REQ-001: the conversation is the first tab (OD-1 (A)); no close button.
               GoRoute(
                 path: '/',
-                name: RouteNames.today,
-                builder: (context, state) => const HomeScreen(),
+                name: RouteNames.chat,
+                builder: (context, state) => const AssistantScreen(),
               ),
               GoRoute(
                 path: '/calls/new',
@@ -61,6 +68,20 @@ final routerProvider = Provider<GoRouter>((ref) {
                     state.extra is PlanDraft ? null : '/',
                 builder: (context, state) =>
                     PlanCardScreen(draft: state.extra! as PlanDraft),
+              ),
+              // SPEC-PLACE-001 REQ-009: place selection; the plan card it opens is pushed over it.
+              GoRoute(
+                path: '/places',
+                name: RouteNames.places,
+                redirect: (context, state) =>
+                    state.extra is PlaceSearchStart ? null : '/',
+                builder: (context, state) =>
+                    PlaceSearchScreen(start: state.extra! as PlaceSearchStart),
+              ),
+              GoRoute(
+                path: '/chat/settings',
+                name: RouteNames.chatSettings,
+                builder: (context, state) => const SettingsScreen(),
               ),
             ],
           ),
@@ -122,54 +143,47 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) =>
             LiveCallScreen(taskId: state.pathParameters['id']!),
       ),
-      // SPEC-ASSIST-001 REQ-009: what the assistant opens are its child routes, never tab routes pushed over
-      // it (research R1-G3); the same screen widgets as their tab routes.
+      // SPEC-CHAT-003 design.md §2: the old assistant addresses land on the chat tab. A redirect loses `extra`
+      // (go_router 18), so a typed request start travels through the chat request notifier instead.
       GoRoute(
         path: '/assistant',
         name: RouteNames.assistant,
-        builder: (context, state) => AssistantScreen(
-          textMode: state.uri.queryParameters['mode'] == 'text',
-          fill: state.extra is String ? state.extra! as String : null,
-        ),
+        redirect: (context, state) {
+          if (state.uri.path == '/assistant' ||
+              state.uri.path == '/assistant/dial') {
+            final fill = state.extra is String ? state.extra! as String : null;
+            final text = state.uri.queryParameters['mode'] == 'text';
+            if (text || fill != null) {
+              chatRequestsOf(router).value = ChatRequest(
+                text: true,
+                fill: fill,
+              );
+            }
+          }
+          return switch (state.uri.path) {
+            '/assistant/new' => '/calls/new',
+            '/assistant/settings' => '/chat/settings',
+            _ => '/',
+          };
+        },
         routes: [
-          GoRoute(
-            path: 'plan',
-            name: RouteNames.assistantPlan,
-            redirect: (context, state) =>
-                state.extra is PlanDraft ? null : '/assistant',
-            builder: (context, state) =>
-                PlanCardScreen(draft: state.extra! as PlanDraft),
-          ),
-          // SPEC-PLACE-001 REQ-009: place selection; the plan card it opens is pushed over it.
-          GoRoute(
-            path: 'places',
-            name: RouteNames.assistantPlaces,
-            redirect: (context, state) =>
-                state.extra is PlaceSearchStart ? null : '/assistant',
-            builder: (context, state) =>
-                PlaceSearchScreen(start: state.extra! as PlaceSearchStart),
-          ),
-          // SPEC-CHAT-001 REQ-023: SCR-A02 is gone (the countdown is a chat card); the old address only
-          // returns to the assistant, so an old link never lands on an error screen.
-          GoRoute(
-            path: 'dial',
-            name: RouteNames.assistantDial,
-            redirect: (context, state) => '/assistant',
-          ),
-          GoRoute(
-            path: 'settings',
-            name: RouteNames.assistantSettings,
-            builder: (context, state) => const SettingsScreen(),
-          ),
-          GoRoute(
-            path: 'new',
-            name: RouteNames.assistantNew,
-            builder: (context, state) => const NewCallScreen(),
-          ),
+          for (final path in const [
+            'plan',
+            'places',
+            'dial',
+            'settings',
+            'new',
+          ])
+            GoRoute(path: path, redirect: (context, state) => null),
         ],
       ),
     ],
   );
-  ref.onDispose(router.dispose);
+  cover.rootKey = router.routerDelegate.navigatorKey;
+  attachRootCover(router, cover);
+  ref.onDispose(() {
+    router.dispose();
+    cover.dispose();
+  });
   return router;
 });

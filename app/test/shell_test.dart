@@ -36,13 +36,7 @@ void main() {
     required bool visible,
     String? reason,
   }) {
-    for (final key in [
-      tabToday,
-      tabTasks,
-      assistantButton,
-      tabHistory,
-      tabMe,
-    ]) {
+    for (final key in [tabChat, tabTasks, tabHistory, tabMe]) {
       expect(
         find.byKey(key).hitTestable(),
         visible ? findsOneWidget : findsNothing,
@@ -51,67 +45,61 @@ void main() {
     }
   }
 
-  testWidgets('tab bar shows four tabs and the centre assistant button', (
-    tester,
-  ) async {
-    final handle = tester.ensureSemantics();
-    await pumpShell(tester, tasks: mixedTasks());
-
-    expectTabBar(tester, visible: true, reason: 'first screen');
-    final xs = [
-      for (final key in [
-        tabToday,
-        tabTasks,
-        assistantButton,
-        tabHistory,
-        tabMe,
-      ])
-        tester.getCenter(find.byKey(key)).dx,
-    ];
-    for (var i = 1; i < xs.length; i++) {
-      expect(xs[i], greaterThan(xs[i - 1]));
-    }
-    final labels = {
-      tabToday: '오늘',
-      tabTasks: '업무',
-      assistantButton: '비서',
-      tabHistory: '기록',
-      tabMe: '내 정보',
-    };
-    for (final MapEntry(:key, :value) in labels.entries) {
-      expect(
-        find.descendant(of: find.byKey(key), matching: find.text(value)),
-        findsOneWidget,
-        reason: value,
-      );
-    }
-    expect(isSelected(tester, tabToday), isTrue);
-    expect(isSelected(tester, tabTasks), isFalse);
-    final todayLabel = tester.widget<Text>(
-      find.descendant(of: find.byKey(tabToday), matching: find.text('오늘')),
-    );
-    expect(todayLabel.style?.color, const Color(0xFF4F46E5));
-    final assistant = tester.getSemantics(find.byKey(assistantButton));
-    expect(assistant.label, '비서 부르기');
-    expect(assistant.flagsCollection.isSelected.toBoolOrNull(), isNull);
-
-    for (final (location, extra) in [
-      ('/plan', draft() as Object?),
-      ('/calls/a', null),
-      ('/calls/new', null),
-      ('/settings', null),
-    ]) {
+  // SPEC-CHAT-003 AC-001 (REQ-001, OD-1 (A)): four tabs in a floating pill, the conversation first; no centre
+  // assistant button; the old /assistant address lands on the chat tab with the pill still there.
+  testWidgets(
+    'tab bar shows four tabs, the conversation first, no centre button',
+    (tester) async {
+      final handle = tester.ensureSemantics();
       await pumpShell(tester, tasks: mixedTasks());
-      await pushLocation(tester, location, extra: extra);
-      expectTabBar(tester, visible: true, reason: location);
-    }
 
-    await pumpShell(tester, tasks: mixedTasks());
-    await pushLocation(tester, '/assistant');
-    expect(find.byKey(const Key('assistant-intake-field')), findsOneWidget);
-    expectTabBar(tester, visible: false, reason: '/assistant');
-    handle.dispose();
-  });
+      expectTabBar(tester, visible: true, reason: 'first screen');
+      expect(find.byKey(chatScreen), findsOneWidget);
+      expect(find.byKey(const Key('assistant-button')), findsNothing);
+      final xs = [
+        for (final key in [tabChat, tabTasks, tabHistory, tabMe])
+          tester.getCenter(find.byKey(key)).dx,
+      ];
+      for (var i = 1; i < xs.length; i++) {
+        expect(xs[i], greaterThan(xs[i - 1]));
+      }
+      final labels = {
+        tabChat: '대화',
+        tabTasks: '업무',
+        tabHistory: '기록',
+        tabMe: '내 정보',
+      };
+      for (final MapEntry(:key, :value) in labels.entries) {
+        expect(
+          find.descendant(of: find.byKey(key), matching: find.text(value)),
+          findsOneWidget,
+          reason: value,
+        );
+      }
+      expect(isSelected(tester, tabChat), isTrue);
+      expect(isSelected(tester, tabTasks), isFalse);
+
+      for (final (location, extra) in [
+        ('/plan', draft() as Object?),
+        ('/calls/a', null),
+        ('/calls/new', null),
+        ('/settings', null),
+      ]) {
+        await pumpShell(tester, tasks: mixedTasks());
+        await pushLocation(tester, location, extra: extra);
+        expectTabBar(tester, visible: true, reason: location);
+      }
+
+      await pumpShell(tester, tasks: mixedTasks());
+      await tapAndSettle(tester, find.byKey(tabHistory));
+      appRouter(tester).go('/assistant');
+      await settle(tester);
+      expect(find.byKey(const Key('assistant-intake-field')), findsOneWidget);
+      expect(isSelected(tester, tabChat), isTrue);
+      expectTabBar(tester, visible: true, reason: '/assistant');
+      handle.dispose();
+    },
+  );
 
   testWidgets(
     're-tapping the current tab pops to its root, then scrolls to top',
@@ -212,7 +200,7 @@ void main() {
     final cases = <(String, Object?, Finder)>[
       ('/calls/new', null, find.text('통화 계획 만들기')),
       ('/plan', draft(), find.byType(PlanCardScreen)),
-      ('/plan', null, find.byKey(todayScreen)),
+      ('/plan', null, find.byKey(chatScreen)),
       ('/calls/a', null, detailOf('a')),
       ('/calls/nope', null, find.text('통화를 찾을 수 없어요')),
       ('/settings', null, find.text('AI 비서와 기록')),
@@ -224,7 +212,7 @@ void main() {
       await pumpShell(tester, tasks: mixedTasks());
       await pushLocation(tester, location, extra: extra);
       expect(expected, findsOneWidget, reason: location);
-      if (i < 6) expect(isSelected(tester, tabToday), isTrue, reason: location);
+      if (i < 6) expect(isSelected(tester, tabChat), isTrue, reason: location);
     }
     handle.dispose();
   });
@@ -238,9 +226,10 @@ void main() {
       expect(find.byKey(tasksScreen), findsOneWidget, reason: '$reason back');
     }
 
-    // (1) today's row
+    // (1) from the chat tab (the today screen's rows are gone, SPEC-CHAT-003 OD-2 (A))
     await pumpShell(tester, tasks: mixedTasks());
-    await tapAndSettle(tester, find.text('라 파스타'));
+    openTask(appRouter(tester), 'a');
+    await settle(tester);
     await expectOnTask('a', '(1)');
 
     // (2) the tasks tab's row
@@ -275,8 +264,8 @@ void main() {
     await pushLocation(tester, '/plan', extra: draft());
     await tapAndSettle(tester, find.byKey(const Key('plan-start')));
     await expectOnTask('task-9', '(4)');
-    await tapAndSettle(tester, find.byKey(tabToday));
-    expect(find.byKey(todayScreen), findsOneWidget);
+    await tapAndSettle(tester, find.byKey(tabChat));
+    expect(find.byKey(chatScreen), findsOneWidget);
     expect(find.byType(PlanCardScreen), findsNothing);
 
     // (5) the approval snack bar's [답하기], received on today: the assistant on that approval (SPEC-CHAT-002
@@ -305,15 +294,15 @@ void main() {
     await goBack(tester);
     await tapAndSettle(tester, find.byKey(const Key('plan-start')));
     await expectOnTask('task-9', '(6)');
-    await tapAndSettle(tester, find.byKey(tabToday));
-    expect(find.byKey(todayScreen), findsOneWidget);
+    await tapAndSettle(tester, find.byKey(tabChat));
+    expect(find.byKey(chatScreen), findsOneWidget);
     expect(find.byType(PlanCardScreen), findsNothing);
 
     // (7) another tab keeps the tasks tab's detail; re-tapping tasks goes to its first screen.
     await pumpShell(tester, tasks: mixedTasks());
     openTask(appRouter(tester), 'c');
     await settle(tester);
-    await tapAndSettle(tester, find.byKey(tabToday));
+    await tapAndSettle(tester, find.byKey(tabChat));
     await tapAndSettle(tester, find.byKey(tabTasks));
     expect(detailOf('c'), findsOneWidget);
     await tapAndSettle(tester, find.byKey(tabTasks));
@@ -321,7 +310,8 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('centre button opens the assistant over the current tab', (
+  // SPEC-CHAT-003 AC-002 (OD-12 (A)): openAssistant selects the chat tab; the tasks tab keeps its detail.
+  testWidgets('openAssistant selects the chat tab and keeps the other tab', (
     tester,
   ) async {
     final handle = tester.ensureSemantics();
@@ -330,16 +320,17 @@ void main() {
     await settle(tester);
 
     // (1) open and close
-    await tapAndSettle(tester, find.byKey(assistantButton));
+    await openChat(tester);
     expect(find.byKey(const Key('assistant-intake-field')), findsOneWidget);
-    expect(find.byKey(tabTasks).hitTestable(), findsNothing);
-    await tapAndSettle(tester, find.byKey(const Key('assistant-close')));
+    expect(find.byKey(tabTasks).hitTestable(), findsOneWidget);
+    expect(isSelected(tester, tabChat), isTrue);
+    await tapAndSettle(tester, find.byKey(tabTasks));
     expect(detailOf('c'), findsOneWidget);
     expect(isSelected(tester, tabTasks), isTrue);
 
     // (2) send a request: the confirm card opens in the assistant's conversation (SPEC-CHAT-001); [취소]
     // closes it, and closing the assistant shows the same detail on the tasks tab.
-    await tapAndSettle(tester, find.byKey(assistantButton));
+    await openChat(tester);
     await tester.enterText(
       find.byKey(const Key('assistant-intake-field')),
       '내일 치과 예약',
@@ -348,25 +339,21 @@ void main() {
     await tapAndSettle(tester, find.byKey(const Key('assistant-intake-send')));
     expect(repo.intakeCalls, ['내일 치과 예약']);
     expect(find.byKey(const Key('chat-confirm')), findsOneWidget);
-    expect(find.byKey(tabTasks).hitTestable(), findsNothing);
+    expect(find.byKey(tabTasks).hitTestable(), findsOneWidget);
     await tapAndSettle(tester, find.byKey(const Key('chat-confirm-cancel')));
     expect(find.byKey(const Key('assistant-intake-field')), findsOneWidget);
-    await tapAndSettle(tester, find.byKey(const Key('assistant-close')));
+    await tapAndSettle(tester, find.byKey(tabTasks));
     expect(detailOf('c'), findsOneWidget);
     expect(isSelected(tester, tabTasks), isTrue);
     expect(tester.takeException(), isNull);
     handle.dispose();
   });
 
-  testWidgets('badge, tasks and today agree', (tester) async {
+  testWidgets('badge and tasks agree', (tester) async {
     await pumpShell(tester, tasks: mixedTasks());
     expect(
       find.descendant(of: find.byKey(tabTasks), matching: find.text('2')),
       findsOneWidget,
-    );
-    expect(
-      tester.widget<Text>(find.byKey(const Key('today-approvals-count'))).data,
-      '2',
     );
     // The approval listener still alerts only in-call approvals: a, never b's plan approval.
     expect(find.textContaining('라 파스타 통화:'), findsOneWidget);

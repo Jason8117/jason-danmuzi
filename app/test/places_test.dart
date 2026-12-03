@@ -163,7 +163,7 @@ Future<void> openPlacesRoute(
   await tester.pump();
   await pushLocation(
     tester,
-    '/assistant/places',
+    '/places',
     extra: placeSearchStartFor(text, intake),
   );
 }
@@ -191,13 +191,16 @@ void main() {
         expect(find.byKey(placeCard), findsOneWidget);
         expect(find.byKey(confirmCard), findsNothing);
         expect(find.byType(PlaceSearchScreen), findsNothing);
-        expect(currentPath(tester), '/assistant');
-        expect(find.byKey(tabToday).hitTestable(), findsNothing);
+        expect(currentPath(tester), '/');
+        expect(
+          find.byKey(tabChat).hitTestable(),
+          findsOneWidget,
+        ); // SPEC-CHAT-003: the pill stays
         expect(app.calls.intakeCalls, [pastaRequest]);
 
         await tapAndSettle(tester, find.byKey(const Key('chat-places-cancel')));
         expect(find.byKey(placeCard), findsNothing);
-        expect(currentPath(tester), '/assistant');
+        expect(currentPath(tester), '/');
       }
 
       final others = <({IntakeResult? intake, Object? error})>[
@@ -227,7 +230,7 @@ void main() {
         await sendRequest(tester, pastaRequest);
         expect(find.byKey(placeCard), findsNothing);
         expect(find.byKey(confirmCard), findsOneWidget);
-        expect(currentPath(tester), '/assistant');
+        expect(currentPath(tester), '/');
         expect(app.places.searchCalls, isEmpty);
       }
     },
@@ -576,18 +579,18 @@ void main() {
     var app = await openPlaces(tester, intake: draft);
     await tapAndSettle(tester, find.byKey(callKey('k1')));
     await expectPlan('라 파스타', '02-111-0000');
-    expect(currentPath(tester), '/assistant/plan');
+    expect(currentPath(tester), '/plan');
     await systemBack(tester);
     expect(find.byType(PlaceSearchScreen), findsOneWidget);
     expect(find.byKey(cardKey('k4')), findsOneWidget);
     expect(app.places.searchCalls, hasLength(1));
     await systemBack(tester);
     expect(find.byType(PlaceSearchScreen), findsNothing);
-    expect(currentPath(tester), '/assistant');
+    expect(currentPath(tester), '/');
     // SPEC-CHAT-001: place selection opened again directly (sending would open the chat's place card).
     await pushLocation(
       tester,
-      '/assistant/places',
+      '/places',
       extra: placeSearchStartFor(pastaRequest, draft),
     );
     await tapAndSettle(tester, find.byKey(callKey('k1')));
@@ -681,7 +684,7 @@ void main() {
     places.hold!.complete();
     await settle(tester);
     expect(tester.takeException(), isNull);
-    expect(currentPath(tester), '/assistant');
+    expect(currentPath(tester), '/');
   });
 
   // AC-016 / REQ-016
@@ -843,7 +846,7 @@ void main() {
     await tapAndSettle(tester, find.text('한국어'));
     expect(find.text('English'), findsOneWidget);
     await tapAndSettle(tester, find.text('김민수'));
-    expect(currentPath(tester), '/assistant/settings');
+    expect(currentPath(tester), '/chat/settings');
   });
 
   // AC-021 / REQ-021
