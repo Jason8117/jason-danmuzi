@@ -205,3 +205,4 @@ merge_gate: 소유자 --live --task intent(plan §D.1), 병합은 통화 없는 
 3. **되묻기·AI 없음·처리 줄은 화면 메모리에만**: 새로 고침하면 사라지는 것이 REQ-024 의도("고르기 칩·되묻기 줄·처리 줄은 화면 메모리에만 둔다")이므로 그대로 둔다. 사용자 말풍선과 답 블록은 저장되어 다시 보인다.
 
 확인(`.moai/state/verify/SPEC-INTENT-001/review-fix/`): 앱 `flutter test` +789 통과, `kolbi_core` `dart test` +459 통과, 루트 `flutter analyze` info 1(기준선과 같은 `fakes.dart:68:5`), 서버 `npm --prefix server test` 47 files 869 통과.
+- 2026-12-04: AI 실패(`fallback`) 줄도 `lookup`이 있으면 "지금 AI가 답하지 않아 부탁의 뜻을 판단하지 못했어요. 다시 시도하거나, 전화로 맡기거나 검색으로 알아볼 수 있어요."(`aiDownWithLookupText`), 없으면 예전 문구. RED `red/review-2.txt`, 확인 `review-fix-2/`(앱 +790 통과, 루트 analyze 기준선 info 1).
