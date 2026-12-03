@@ -93,7 +93,7 @@ committed: true
 | M3 대화를 첫 칸으로 | 끝 | 566964b |
 | M4 고정 띠·도착 위치 | 끝 | f981a13 |
 | M5 결과·후속 | 끝 | ac03a20 |
-| M6 알림 카드·회귀·문서 | 끝 | (M6 커밋) |
+| M6 알림 카드·회귀·문서 | 끝 | d579478 |
 
 ### 기준선(HEAD c018992, 이 트리, 2026-12-03)
 
@@ -154,3 +154,102 @@ blocker 없음.
 - AC-025: `chat_follow_up_test.dart`에 지침 셋(띠·칩·알약, 짙은 대화 테마)과 360 폭 1.5배 칩 줄 바꿈 시험. 승인 카드 높이 시험(`chat_approval_test.dart` AC-017 "360x640 at x2")은 알약·띠가 있는 대화 칸에서 그대로 통과.
 - 시험 고친 곳: `routines_test` "the assistant opens the routine sheet…" → 양식 카드(ROUTINE-001 REQ-017 단언), `chat_test`·`chat_countdown_test`의 알림 부탁 시트 단언 → 양식 카드. 시트를 닫으면 입력칸에 문장이 돌아오던 단언은 [취소] 뒤 요약 줄 단언으로 바꿈.
 - 문서 개정: 03 §5.1 개정 메모, 04 §6 탭 칸 줄·§17.2 SCR-H01 없앰, 06 DR-2·DR-4 개정과 DR-17 새 행·화면 표, 11 §4.9 새, 12 §1 표 행·§2.13 상태 줄, 에픽 overview CHAT-003 행.
+
+### 마지막 확인(HEAD d579478, 원문 `.moai/state/verify/SPEC-CHAT-003/final/`)
+
+| 명령 | 결과 | 기준선 |
+|---|---|---|
+| `npm --prefix server test`(1회차) | `Test Files 43 passed (43)`, `Tests 822 passed (822)` exit 0 | 42 파일·801 |
+| `npm --prefix server test`(2회차) | `Test Files 43 passed (43)`, `Tests 822 passed (822)` exit 0 | |
+| `cd server && npx tsc --noEmit` | exit 0 | |
+| `npm --prefix server run eval -- --offline` | summarize 12/12(새 `nextActions` 두 행), intake 17/19(SRV-001부터의 `callAt` 오탐 1·놓침 1), exit 0 | summarize 10/10 |
+| `cd packages/kolbi_core && dart test` | `+445: All tests passed!` | +412 |
+| `cd packages/kolbi_core && dart analyze` | `No issues found!` | 같음 |
+| `cd packages/kolbi_ui && flutter test` | `+95: All tests passed!` | +95 |
+| `cd app && flutter test` | `+677: All tests passed!` | +603 |
+| 루트 `flutter analyze` | `1 issue found` — `app/test/support/fakes.dart:67:5` info 하나(exit 1) | 같음 |
+| `git diff 664015d -- chat_commands.dart chat_approval.dart reminder_intent.dart` | 0 바이트 | |
+| `git diff 664015d --stat -- app/pubspec.yaml server/package.json server/package-lock.json pubspec.lock packages/*/pubspec.yaml` | 0 바이트(새 의존 없음) | |
+
+연습 서버 확인(8901, `env -i … CALL_PROVIDER=simulated PORT=8901 HOST=127.0.0.1 SCHEDULER_ENABLED=false DATA_FILE=<스크래치>/chat3-run/data.json npx tsx src/index.ts`, 확인 뒤 멈춤): `/v1/config` `realCalls: false`, `features`에 `next_actions`. 웹 검토용 데이터 `chat003-review-tasks.json`(끝난 업무 둘: 강남치과 `source: llm`·`result: success`·`appointment`·`nextActions` [add_calendar, set_reminder, share_result], 해피동물병원 `partial`·[call_again_changed, open_map, share_result])을 `GET /v1/tasks`가 그대로 내보냄을 확인.
+
+### AC 결과표
+
+| AC | 결과 | 시험(파일: 이름) |
+|---|---|---|
+| AC-001 기본 | PASS | `chat_first_screen_test`: "four tabs, the conversation first, no centre button"; `shell_test`: "tab bar shows four tabs, the conversation first, no centre button" |
+| AC-001 (a) | PASS | `chat_first_screen_test`: "(a) the tasks badge reads its approvals" |
+| AC-001 (b) | PASS | "(b) 360 wide at 1.5x: one-line labels, no overflow"; `accessibility_test` "shell screens…" 탭 라벨 1.5배 이하 |
+| AC-001 (c) | PASS | "(c) the last row of every tab ends above the pill"(업무·내 정보), "(c) the approval alert floats above the pill" |
+| AC-001 (d) | PASS | "(d) a keyboard hides the pill and keeps the device padding"(대화·내 정보), "(d) with a keyboard the input sits on it" |
+| AC-001 (e) | PASS(부분) | "(e) tapping the selected chat tab goes to the newest line" — 다시 누르기 신호(`chatTabReselectProvider`)를 확인, 대화 목록 맨 아래 이동은 `ChatThreadScroller.toBottom` 연결로만 확인 |
+| AC-001 (f) | PASS | "(f) wide screens centre a pill of at most 480" |
+| AC-001 (g) 구조 | PASS | `architecture_test`: "every bottom sheet opens on the root navigator (SPEC-CHAT-003 AC-001 (g))"(RED `red/m3_root_sheets.txt`) |
+| AC-001 (g) 시트 | PASS(부분) | "(g) a sheet covers the pill; tapping there keeps the tab"(메뉴 시트, 360×640·1.5배). 예약 시각·연락처 동의·캘린더 미리 보기 시트 각각의 단추 위치 행은 시험하지 않음 |
+| AC-002 경로 | PASS | `chat_first_screen_test` AC-002 그룹 다섯(상세 유지, 계획 카드 닫힘·`fill`, 옛 주소 다섯, 닫기 없음·메뉴, `isChatOnTop` 단위) |
+| AC-002 띠 행 | PASS | `chat_pinned_test` "AC-002 the approval alert follows isChatOnTop" 셋; `chat_approval_test` AC-011 "opened by its button, the head's banner closes" |
+| AC-003 | PASS | `chat_first_screen_test` AC-003 둘, `today_test` "the empty conversation keeps date, greeting and recent places"·"a recent place fills the input without sending" |
+| AC-004 | PASS | `chat_first_screen_test` AC-004 셋 |
+| AC-005 | PASS | kolbi_core `pinned_status_test` 7개 |
+| AC-006 | PASS(부분) | `chat_pinned_test` AC-006 다섯(없음, 순서, 승인 강조, 스크롤해도 제자리, 공손한 알림 한 번). 화면 읽기 순서 순회 행은 시험하지 않음(띠는 `OrdinalSortKey(0.5)`로 위 막대 다음) |
+| AC-007 | PASS | `chat_pinned_test` AC-007 넷 |
+| AC-008 | PASS | `chat_pinned_test` AC-008 둘 |
+| AC-009 | PASS(부분) | `chat_pinned_test` AC-009 넷(알림 탭 카드·상세, 꺼진 앱 카드 대기 없이·없으면 2초 뒤 상세). 30줄 다시 켜기 맨 아래·승인 카드 자리·반복 알림 URL은 기존 시험(`chat_storage_test`, `chat_approval_test`, `routines_test`)으로만 |
+| AC-010 | PASS(부분) | `chat_pinned_test` AC-010 둘(점·읽기 문장·"새 결과 1"·누르면 사라짐, 기록 밖·대화 칸 위에서는 점 없음). 계획 카드 위에서 끝난 경우·지우면 사라짐 행은 코드(`trackChatResults`)로만 |
+| AC-011 | PASS | `chat_follow_up_test` AC-011 넷 |
+| AC-012 | PASS | `chat_follow_up_test` "the stored entry keeps only the id and the name", 기존 `chat_task_card_test`(지워진 업무) |
+| AC-013 | PASS | kolbi_core `follow_up_chips_test` 15개, `chat_follow_up_test` AC-013 둘 |
+| AC-014 | PASS | `chat_follow_up_test` AC-014 둘("이미 넣은 일정" 흐름은 `calendar_add_test` 그대로) |
+| AC-015 | PASS | `chat_follow_up_test` AC-015 셋(승인 카드가 자리에 있을 때 기다림 행은 CHAT-002 기존 시험으로만) |
+| AC-016 | PASS | `follow_up_test` "share text masking (SPEC-CHAT-003 AC-016)" 다섯, `chat_follow_up_test` AC-016 |
+| AC-017 | PASS | `chat_follow_up_test` AC-017 둘(열기 실패 뒤 웹 지도는 기존 `openPlaceInMap` 시험) |
+| AC-018 | PASS | `chat_routine_test` "fills the form from the server; saving makes one" |
+| AC-019 | PASS | `server/src/domain/nextActions.test.ts` 12개, `aiBrain.test.ts` "AiBrain summary nextActions" 넷 |
+| AC-020 | PASS | `app.test.ts`(features·`GET /v1/tasks/:id`), `callService.test.ts` "next actions log" 둘, `prompts.test.ts` "summary prompt next actions", eval offline |
+| AC-021 | PASS | `chat_routine_test` AC-021 일곱, `routines_test` 시트 시험 그대로 |
+| AC-022 | PASS | `chat_routine_test` AC-022 둘 |
+| AC-023 | PASS | 낱말표 diff 0 바이트, kolbi_core `chat_rules_frozen_test` 셋, `architecture_test` "the chip chooser and the result block hold no text rules" |
+| AC-024 | PASS | kolbi_core `chat_routine_entry_test` 여덟 |
+| AC-025 | PASS | `chat_follow_up_test` AC-025 둘, `chat_approval_test` AC-017(360×640·2배, 띠·알약 있는 대화 칸) |
+
+### 계획과 다른 점
+
+1. 채울 문장·글 방식 요청은 `pendingChatFillProvider`가 아니라 라우터에 붙은 `chatRequestsOf(router)`(`ValueNotifier`)로 넘김. `navigation.dart`의 이동 함수는 라우터만 받기 때문이고, 넘김(`/assistant`)도 같은 길을 씀.
+2. `RouteNames`: `today` → `chat`, 비서 아래 이름 다섯을 없애고 `places`·`chatSettings`를 더함. `AppTab.today` → `AppTab.chat`.
+3. 계획에 없던 `RootCoverObserver`·`isRouteShown`(`shell/route_cover.dart`): 대화 칸이 가지 안으로 들어가자 루트로 뜬 시트·대화 상자·다른 칸이 대화 칸 경로의 `isCurrent`를 바꾸지 않아, 카운트다운이 시트 밑에서 계속 세어 전화를 거는 일이 시험으로 드러남(`chat_storage_test` AC-010·012). 카운트다운 틱·말 승인 2초 타이머·장소 자동 고르기가 이 판정을 씀. 가려지면 다음 틱이 아니라 바로 멈춤.
+4. 대화 칸을 떠날 때·돌아올 때 옛 "닫기·열기"가 하던 일: 받아쓰기 멈춤, 본 승인 목록 비움(꺼진 동안 만료 요약 없음), 보내지 않은 첨부 버림, 돌아오면 보존 기간 지우기와 승인 대기열 다시 확인.
+5. 음성: 첫 칸이라 앱을 열 때 듣기 시작하지 않음(글 방식). `openAssistant(text: false)`는 빈 대화에서만 듣기. `AssistantController.start`가 글 방식에서 듣기로 갈 때 먼저 `idle`로 둠.
+6. `chat_thread.dart:335` 85% 상한은 바꾸지 않음: 대화 칸 몸통이 `SafeArea` 안이라 이미 알약 여백을 뺀 높이를 받음.
+7. 반복 알림 양식 카드는 kolbi_core의 대기 항목(`PendingEntry`)이 아니라 대화 칸 화면 메모리에 둠. 대기 항목은 `ChatPromptKind`가 필요하고, 그 값을 더하면 `chat_commands.dart`의 빠짐없는 `switch`를 고쳐야 해 낱말표 파일 diff 0 조건을 깸.
+8. 이름 안내 카드를 요청 상자 아래로 둠: 360×640·2배 글자에서 날짜·인사 아래 이름 카드가 입력칸을 화면 밖으로 밀어 냄(`chat_test` 접근성 시험).
+9. 업무 상세의 고정 승인 자리 상한을 `높이 − padding.bottom`으로(계획의 "아래 여백" 목록 밖). 2배 글자 360×640에서 승인 띠가 화면 밖으로 밀리는 것을 시험이 잡음.
+10. kolbi_core 새 시험 파일 `chat_routine_entry_test.dart`(계획의 `chat_rules_frozen_test` 등 셋 외): `ChatRoutine`·`calendarAdded`·`isPhoneToken`·AC-024.
+11. [조건 바꿔 다시]는 `ConfirmPrompt.editGoal`(kolbi_core `chat_entries.dart`)로 넘김(계획은 `confirm_card.dart` 인자).
+12. INTG-001의 "지시문에 캘린더 말 없음" 서버 시험(`prompts.test.ts`)이 요약 지시문의 `add_calendar` 종류 이름만은 빼고 검사하도록 바꿈(캘린더 자료가 아니라 단추 종류 이름).
+13. TDD 순서: M3은 루트 시트 구조 시험만 RED를 남기고 나머지 M3 시험(`chat_first_screen_test`)은 구현 뒤에 씀. M4의 AC-002 띠 행 셋은 M3 구현으로 처음부터 초록. M1·M2·M4·M5·M6은 RED 증거 있음(`red/`).
+14. 서버 파일은 서식을 돌리지 않음: 서버에 서식 설정·스크립트가 없음. 앱·kolbi_core는 base에서 서식이 맞던 파일만 `dart format`(맞지 않던 파일을 돌리면 새 lint가 생겨 되돌림).
+15. 시스템 뒤로: 대화 칸은 가지의 첫 화면이라 닫을 화면이 없음. `assistant_test` "stopping or leaving"의 (3) 경우를 뺐고, `chat_countdown_test` 두 곳은 뒤로 뒤 앱이 배경으로 가는(paused) 흐름으로 바꿈.
+16. 시험 조정: `chat_task_card_test` 두 승인 시험 화면 높이 844 → 920(알약만큼), 장소 카드는 칸을 오가도 결과가 남음(옛 "닫고 다시 열면 결과 없음" 대신), `pumpDesign`에 `device` 인자, 결과 블록 줄은 개체 칩을 그리지 않음(서버 개체 구간은 요약 글에만 있음, 요약 말풍선은 그대로 칩).
+17. "+N개 더"는 카드의 [자세히 보기]와 같은 `openTask`를 카드에서 받음(기존 `chat_test`의 "chat 폴더의 openTask는 task_status_card.dart 하나" 단언 유지).
+18. 첫 커밋의 결정 기록은 INTG-001처럼 spec §5 표 상태와 HISTORY에 적음.
+19. M3 첫 커밋 시도가 `git add` 실패로 삭제 한 개만 담겨 `git reset --soft HEAD~1`로 되돌린 뒤 다시 커밋함(밀어 넣지 않은 로컬 커밋, 작업 내용 손실 없음).
+
+### 확인하지 못한 것
+
+- 실기기(안드로이드 시스템 뒤로·키보드·떠 있는 알약 그림자, iOS 안전 영역), 실제 AI 키로 `nextActions` 품질(AC-019는 가짜 모델·녹음 답만), 웹 디버그 빌드로 소유자 화면 검토(오케스트레이터 몫).
+- AC 표에서 "부분"으로 적은 행의 남은 줄.
+
+## §E.3 Run-phase Audit-Ready Signal
+
+```yaml
+run_status: audit-ready
+run_complete_at: 2026-12-03
+head: d579478
+commits: [c018992, 6f5c869, b2bf9bd, 566964b, f981a13, ac03a20, d579478]
+ac: 25/25 PASS (부분 6행: AC-001 (e)·(g) 시트, AC-006, AC-009, AC-010 — 표 참고)
+tests: {server: 822, kolbi_core: 445, kolbi_ui: 95, app: 677}
+analyze: baseline info 1 (app/test/support/fakes.dart:67:5)
+new_dependency: none
+word_rule_diff: empty
+review_data: /private/tmp/claude-501/-Users-jason-Documents-Jason-Danmuzi/f47de845-0cb4-4022-8df9-ac0384089423/scratchpad/chat3-run/chat003-review-tasks.json
+```
