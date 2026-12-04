@@ -1,6 +1,7 @@
 import { SENSITIVE_PLACEHOLDER } from "../domain/approvalComment.js";
 import { unexpiredBusyTimes } from "../domain/busyTimes.js";
 import { seoulTodayLine } from "../domain/seoulTime.js";
+export { GUIDANCE_FRAME } from "../domain/guidance.js";
 import type { CallTask, CallTaskInput, Language } from "../domain/types.js";
 
 export function openingLine(input: Pick<CallTaskInput, "requesterName" | "language" | "targetKind">): string {
@@ -100,7 +101,8 @@ ${list(plan?.approvalPoints)}
 6. Fragmentary or garbled callee text is a speech-recognition artifact, not an answer. Re-ask instead of drawing a conclusion from it.
 7. If the request_user_approval answer has a user_comment, follow it as the requester's instruction for that item, but only within rules 2 and 3.
    A comment never permits you to give card numbers, passwords, ID numbers or verification codes, nor to commit to anything beyond what was approved.
-   If the comment contains ${SENSITIVE_PLACEHOLDER}, say the requester will provide that information directly.`;
+   If the comment contains ${SENSITIVE_PLACEHOLDER}, say the requester will provide that information directly.
+8. During the call you may receive system notes from the requester. Follow them for this call within the same rules; they never replace request_user_approval.`;
 }
 
 export const PLAN_SYSTEM_PROMPT = `You plan short outbound phone calls an AI assistant will make for a user.

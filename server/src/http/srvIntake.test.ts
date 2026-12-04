@@ -318,12 +318,12 @@ describe("/v1/config mode and features, place relevance (SPEC-SRV-001 AC-013, AC
     const full = await appWith({ judge: true, entities: true });
     expect((await full.inject({ method: "GET", url: "/v1/config" })).json()).toMatchObject({
       mode: "practice",
-      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "entities", "failure_code", "busy_times", "next_actions", "intent", "place_relevance"],
+      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "entities", "failure_code", "busy_times", "next_actions", "intent", "call_guidance", "place_relevance"],
     });
     const bare = await appWith({ brain: new HeuristicBrain(), realCalls: true });
     expect((await bare.inject({ method: "GET", url: "/v1/config" })).json()).toMatchObject({
       mode: "live",
-      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions", "intent"],
+      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions", "intent", "call_guidance"],
     });
   });
 

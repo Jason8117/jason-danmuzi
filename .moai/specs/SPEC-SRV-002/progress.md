@@ -42,7 +42,7 @@ dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버�
 
 ## 소유자 결정 기록
 
-(결정 대기 — 결정되면 spec §5 아래에 §5.1 표를 더하고 여기 날짜와 함께 적는다.)
+- 2026-12-04: OD-1~OD-16 모두 (A)(spec 0.1.4 HISTORY, AskUserQuestion). OD-3 좁게 허용, OD-13 늘 [통화에 전하기] 한 번 누름, OD-16 업무 생성·취소·창 6개까지. run blocker 없음(plan §A.3-8 확인).
 
 ## 계획 감사 1회차 반영(0.1.1, 2026-12-04)
 
@@ -108,3 +108,39 @@ dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버�
 | P8 `visionRouteSpecs` 키 없는 제공자 | design §4.2: `routes.ts:61`과 같은 `keys` 거르기, 남는 항목이 없으면 `attachment_read` 없음. AC-015b |
 | P9 낡은 수 | plan §A.2 "열린 결정 16개". research.md 머리 0.1.1은 내용 변경이 없어 둠 |
 | P10 전체 목록 → 계획 카드의 첨부 줄 | 결정: 보임. REQ-021, design §5.5(표지를 `place_search_screen.dart`·`plan_card_screen.dart`까지 넘김), plan §B.6에 두 파일 추가(앱 고침 11 → 15), AC-021l |
+
+## run 기록(manager-develop, 2026-12-04~)
+
+작업 트리 `wt-srv-002`, 브랜치 `feat/SPEC-SRV-002`, 시작 HEAD `b890e09`.
+
+### run 첫 확인(plan §A.3)
+
+1. 기준선(시작 HEAD `b890e09`):
+
+| 명령 | 결과 |
+|---|---|
+| `npm --prefix server test` | 48 파일, 874 통과 |
+| `npm --prefix server run typecheck` | exit 0 |
+| `npm --prefix server run eval -- --offline` | intake 17/19(기존), entities 10/10, relevance 10/10, approval 13/13, summarize 13/13, intent 47/47, lookup 7/7, exit 0 |
+| `packages/kolbi_core` `flutter test` | 462 통과 |
+| `packages/kolbi_ui` `flutter test` | 95 통과 |
+| `app` `flutter test` | 824 통과 |
+| `flutter analyze` | info 1개(`app/test/support/fakes.dart:68` `use_null_aware_elements`), 기준선 그대로 |
+
+2~7. 공식 문서 확인 결과는 `research.md` §R8(출처 URL 포함). 요약: R7-1 항목 추가는 응답을 만들지 않음 → OD-4 (A) 유지. R7-2 Chat Completions `image_url`·`file` 꼴 확인 → Responses API로 바꾸지 않음. R7-3 Gemini `generateContent` 인라인 꼴 확인 못 함 → 비전 경로에서 `gemini:` 경고·제외(OD-10 대체안). R7-5 경로별 `bodyLimit` 확인. R7-7 OpenAI 악용 감시 최대 30일·학습 안 함, Anthropic 30일 안 삭제 → 동의 문구 사실과 맞음(blocker 아님). R7-8 `gpt-4.1-mini` 2027-01-14·`gpt-realtime` 2027-01-20 종료 예정, 비전 대체 후보 `anthropic:claude-haiku-4-5-20251001`.
+8. OD-1·3·13·16 결정 기록 있음(위 "소유자 결정 기록").
+9. §B.7 grep은 M3·M4 시작 때 확정해 아래 마일스톤 기록에 적는다.
+
+### M1 서버 통화 중 지시 — 완료
+
+- RED: `server/src/http/guidance.test.ts` 10건 실패 확인(`addGuidance`·경로 없음) 뒤 구현.
+- 구현: `POST /v1/tasks/:id/guidance`(`GuidanceBody` 1~300자) → `CallService.addGuidance`(404 → 409 `not_in_call` → 가린 뒤 빔 400 `invalid_request` → 세션 5개 429 `guidance_limit` → 제공자 `dropped` 409 `not_deliverable`), `sent`·`queued`면 통화 글 `system` 줄 "요청자 지시: …"(영어 업무는 "Requester note:"). 세션 메모리 `guidanceCount`, 로그는 `{ op: "guidance", taskId, chars, delivery }`만. `CallSession.onGuidance`·`GuidanceDelivery`(`providers/types.ts`). Realtime 다리: 열림 → `conversation.item.create`(system·`input_text`) `sent`, 처음 열리기 전 → 큐 5개 `queued`(열릴 때 `session.update` 다음, `response.create` 앞에 보냄), 열린 뒤 닫힘·세션 끝·실패 → `dropped`, 끝나면 큐 비움. OD-4 (A) `response.create` 없음. 가짜 제공자는 `sent`와 상담원 줄 하나(통화 글 순서를 위해 300ms 뒤). `features`에 `call_guidance`.
+- **계획과 다른 점**: `GUIDANCE_FRAME`은 `prompts.ts`가 아니라 `server/src/domain/guidance.ts`에 두고 `prompts.ts`가 다시 내보낸다. 다리(`realtimeBridge.ts`)는 `brain/`을 import하지 못한다는 구조 시험(SPEC-ARCH-001)이 있어서다. `buildAgentInstructions`의 규칙은 "Hard rules" 8번 줄로 더했고, 이전 SPEC의 바이트 고정 해시 시험(`prompts.test.ts`)은 이 줄을 뺀 글로 같은 해시를 확인하도록 바꿨다.
+- 구조 시험(`architecture.test.ts`): `addGuidance` 본문과 경로 처리기에 `respondToApproval`·`hangup`·`.create(`·`createOnce`·`resolveApproval`·`endSession`·`.cancel(` 없음.
+- 바뀐 기존 시험: `features` 통째 비교 6곳(`app.test.ts`·`places.test.ts`·`srvIntake.test.ts`·`routines.test.ts`·`schedule.test.ts`)에 `call_guidance`, `realtimeBridge.test.ts`·`katProvider.test.ts` 가짜 세션에 `onGuidance`.
+- 확인: `npm --prefix server test` 49 파일 893 통과, `npm --prefix server run typecheck` exit 0.
+- AC: 001a~d, 002a~d, 003, 024(지시 부분) 충족(가짜 소켓·가짜 제공자 시험).
+
+### 다음 할 일
+
+- M2 서버 문장 종류(`/v1/intake` `inCall`·`approval`·`pending.call`·새 intent 셋·허용 표·`via: "ai"`·`role: "attachment"`·평가 행).

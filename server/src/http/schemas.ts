@@ -109,6 +109,11 @@ export const ApprovalDecisionBody = z
     };
   });
 
+/** POST /v1/tasks/:id/guidance (SPEC-SRV-002 REQ-001): 1-300 characters; masking and the empty check are CallService's. */
+export const GuidanceBody = z.object({
+  text: z.string().trim().min(1).max(300),
+});
+
 export const TaskParams = z.object({ id: z.uuid() });
 export const ApprovalParams = z.object({ id: z.uuid(), approvalId: z.uuid() });
 

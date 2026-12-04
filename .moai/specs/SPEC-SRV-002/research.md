@@ -140,3 +140,15 @@
 7. 제공자들의 API 입력 보관 정책(악용 감시 보관 기간 등). 동의 문구의 "우리 서버에는 남기지 않아요"는 우리 서버만 말한다. plan §A.3-6에서 확인한다.
 8. `gpt-4.1-mini`·`gpt-realtime`의 종료 예정(INTENT-001 sync에서 `gpt-4.1-mini`가 Deprecated 표시로 적힘). plan §A.3-7에서 확인하고, 대체 후보는 `anthropic:claude-haiku-4-5-20251001`(R2.4의 비전·PDF 지원 모델 목록에 있음).
 9. 그림 한 장(2048px, `detail: high`)의 실제 토큰·비용 — 소유자 `--live --task vision` 사용량으로 재어 progress에 적음.
+
+## R8. run 첫 확인 결과(2026-12-04, plan §A.3)
+
+| 항목 | 결과 | 출처 |
+|---|---|---|
+| R7-1 Realtime `conversation.item.create` | 항목만 더하고 응답은 만들지 않는다. 문서: "After adding the user message to the conversation, send the `response.create` event to initiate a response from the model." 음성 VAD 켜짐이면 상대 말이 끝날 때 저절로 응답하므로, 더한 `system` 항목은 다음 차례 응답에 반영된다고 본다. 말 도중 `system` 항목의 반영은 문서에 예시가 없음 → OD-4 (A) 그대로(`response.create` 보내지 않음), 실제 반영은 소유자 KAT 통화(plan §D.1-3) | https://developers.openai.com/api/docs/guides/realtime-conversations |
+| R7-2 Chat Completions 그림·PDF 꼴 | 확인됨. 그림 `{ "type": "image_url", "image_url": { "url": "<URL 또는 base64>", "detail": "auto|low|high|original" } }`, 파일 `{ "type": "file", "file": { "file_data", "file_id", "filename" } }`. `url`에 `data:<mime>;base64,` 데이터 URL을 쓴다(images-vision 안내의 데이터 URL 꼴). Responses API로 바꾸지 않음 | https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create |
+| R7-3 Gemini `generateContent` 인라인 | 확인 못 함. 문서 예시는 Interactions API(`/v1beta/interactions`, `type: document`, 파일당 50MB)뿐이고 `generateContent`·`inline_data`는 없음 → OD-10 (A) 대체안: 비전 경로에서 `gemini:` 항목은 경고하고 뺀다 | https://aistudio.google.com/docs/document-processing |
+| R7-5 Fastify 5 경로별 `bodyLimit` | 확인됨. 경로 옵션 `bodyLimit`: "prevents the default JSON body parser from parsing request bodies larger than this number of bytes." 전역 값을 경로에서 덮음 | https://fastify.dev/docs/latest/Reference/Routes/ |
+| R7-7 제공자 입력 보관 | OpenAI: 학습에 쓰지 않음, 악용 감시 기록 최대 30일("retained for up to 30 days"), 그림·파일은 CSAM 검사. Anthropic: 상용 API 입력·출력은 30일 안에 지움(Files API·ZDR·정책 집행 예외). 동의 문구 "우리 서버에는 남기지 않아요"는 우리 서버만 말하므로 사실과 맞음 → blocker 아님. 문구에 제공자 쪽 보관(최대 30일)을 더할지는 소유자 웹 검토에서 볼 것 | https://developers.openai.com/api/docs/guides/your-data , https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data |
+| R7-8 모델 종료 예정 | `gpt-4.1-mini`: Deprecated, 종료 2027-01-14, 대체 `gpt-6-luna`. `gpt-realtime`: Deprecated, 종료 2027-01-20, 대체 `gpt-realtime-2.1`. 비전 기본 `openai:${OPENAI_MODEL}`은 그대로 두고(계획), `AI_ROUTE_VISION` 대체 후보는 `anthropic:claude-haiku-4-5-20251001`(R2.4). 종료 전 기본 모델 교체는 소유자 결정(이 SPEC 밖) | https://developers.openai.com/api/docs/deprecations |
+| R7-4 `image_picker` iOS 출력 | 실기기 없음 → 확인 못 함. 앞 바이트 판정으로 HEIC는 이유 줄로 빠지므로 안전(계획 그대로) | — |

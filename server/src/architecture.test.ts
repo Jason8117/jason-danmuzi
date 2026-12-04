@@ -198,3 +198,30 @@ describe("model layer boundaries (SPEC-SRV-001)", () => {
     expect(bad).toEqual([]);
   });
 });
+
+/** From `declaration` to the first closing brace at two-space indentation (the end of a class method). */
+function methodBody(text: string, declaration: string): string {
+  const start = text.indexOf(declaration);
+  if (start === -1) return "";
+  const end = text.indexOf("\n  }\n", start);
+  return end === -1 ? "" : text.slice(start, end);
+}
+
+describe("call guidance stays a note (SPEC-SRV-002 AC-003)", () => {
+  const forbidden = ["respondToApproval", "hangup", ".create(", "createOnce", "resolveApproval", "endSession", ".cancel("];
+
+  it("CallService.addGuidance never approves, creates or hangs up", () => {
+    const body = methodBody(source("services/callService.ts"), "  addGuidance(");
+    expect(body.length).toBeGreaterThan(100);
+    expect(linesContaining(body, forbidden)).toEqual([]);
+  });
+
+  it("the guidance route handler only delegates to addGuidance", () => {
+    const app = source("http/app.ts");
+    const start = app.indexOf('app.post("/v1/tasks/:id/guidance"');
+    expect(start).toBeGreaterThan(-1);
+    const handler = app.slice(start, app.indexOf("\n  });\n", start));
+    expect(handler).toContain("calls.addGuidance(");
+    expect(linesContaining(handler, forbidden)).toEqual([]);
+  });
+});

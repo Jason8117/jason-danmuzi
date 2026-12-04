@@ -23,6 +23,7 @@ import {
   ApprovalParams,
   ApprovePlanBody,
   CreateTaskBody,
+  GuidanceBody,
   IntakeBody,
   LookupBody,
   RescheduleBody,
@@ -223,6 +224,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       "next_actions",
       // SPEC-INTENT-001 REQ-023: /v1/intake answers intent, and takes history, pending and tasks.
       "intent",
+      // SPEC-SRV-002 REQ-023: POST /v1/tasks/:id/guidance, and /v1/intake's inCall card and call_guidance/call_hangup.
+      "call_guidance",
       ...(deps.lookup ? ["lookup"] : []),
       ...(deps.placeJudge ? ["place_relevance"] : []),
       ...(deps.schedulerEnabled ? ["scheduled_calls"] : []),
@@ -375,6 +378,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         comment,
       }),
     );
+  });
+
+  // SPEC-SRV-002 REQ-001: the note goes to the live call only; this handler never approves, creates or hangs up.
+  app.post("/v1/tasks/:id/guidance", async (request) => {
+    const { id } = TaskParams.parse(request.params);
+    const { text } = GuidanceBody.parse(request.body ?? {});
+    const { task, guidance } = calls.addGuidance(id, text);
+    return { ...publicTask(task), guidance };
   });
 
   app.delete("/v1/tasks/:id", async (request, reply) => {

@@ -43,7 +43,15 @@ import {
 } from "../domain/types.js";
 import type { EventBus } from "../events/eventBus.js";
 import { logger as defaultLogger, type Logger } from "../logger.js";
-import type { ApprovalToolDetails, CallProvider, CallSession, EndOptions } from "../providers/types.js";
+import { GUIDANCE_PER_SESSION } from "../domain/guidance.js";
+import type {
+  ApprovalToolDetails,
+  CallProvider,
+  CallSession,
+  EndOptions,
+  GuidanceDelivery,
+  GuidanceNote,
+} from "../providers/types.js";
 import type { TaskStore } from "../store/taskStore.js";
 
 export class ServiceError extends Error {
@@ -81,6 +89,18 @@ interface RunningSession {
   controller: AbortController;
   durationTimer: NodeJS.Timeout;
   ending: boolean;
+  /** SPEC-SRV-002 REQ-002: the provider's note listener; absent means notes are dropped. */
+  guidance?: (note: GuidanceNote) => GuidanceDelivery;
+  /** Notes accepted this session (OD-5 (A)); memory only, never stored. */
+  guidanceCount: number;
+}
+
+/** SPEC-SRV-002 REQ-001: what POST /v1/tasks/:id/guidance answers besides the task. */
+export interface GuidanceResult {
+  id: string;
+  text: string;
+  delivery: Exclude<GuidanceDelivery, "dropped">;
+  at: string;
 }
 
 const now = () => new Date().toISOString();
@@ -110,6 +130,8 @@ const INTAKE_RULES = new HeuristicBrain();
 const RECOVERY_DEADLINE_MS = 10_000;
 /** Prefix of the transcript line that records a user's approval comment (SPEC-APPROVAL-001 OD-3). */
 const GUIDANCE_PREFIX: Record<Language, string> = { ko: "사용자 안내:", en: "User guidance:" };
+/** Prefix of the transcript line that records a requester's note during the call (SPEC-SRV-002 REQ-002). */
+const NOTE_PREFIX: Record<Language, string> = { ko: "요청자 지시:", en: "Requester note:" };
 
 /** What one schedule check did; logged by the runner as `{taskId, event, lateMs, code?}` only. */
 export interface ScheduleOutcome {
@@ -627,6 +649,41 @@ export class CallService {
     return this.get(taskId);
   }
 
+  /**
+   * SPEC-SRV-002 REQ-001..003: passes the requester's note to the live call. Check order: 404 -> 409 not_in_call ->
+   * 400 empty after masking -> 429 guidance_limit -> provider (dropped -> 409 not_deliverable). Never approves,
+   * creates, cancels or hangs up; nothing about the note is logged and the count lives in session memory only.
+   */
+  // @MX:ANCHOR: [AUTO] The only path from the user's words to a live call outside the approval tool.
+  // @MX:REASON: REQ-003 structure test keeps approvals, task creation and hang-up out of this method.
+  // @MX:SPEC: SPEC-SRV-002
+  addGuidance(taskId: string, rawText: string): { task: CallTask; guidance: GuidanceResult } {
+    const task = this.get(taskId);
+    const running = this.sessions.get(taskId);
+    if (task.status !== "in_progress" || !running || running.ending) {
+      throw new ServiceError(409, "not_in_call", "The call is not in progress");
+    }
+    const text = sanitizeApprovalComment(rawText);
+    if (text === undefined) throw new ServiceError(400, "invalid_request", "text is empty");
+    if (running.guidanceCount >= GUIDANCE_PER_SESSION) {
+      throw new ServiceError(429, "guidance_limit", "No more notes for this call");
+    }
+    const note: GuidanceNote = { id: randomUUID(), text };
+    const delivery: GuidanceDelivery = running.guidance ? running.guidance(note) : "dropped";
+    this.log.info({ op: "guidance", taskId, chars: [...text].length, delivery }, "Call guidance");
+    if (delivery === "dropped") {
+      throw new ServiceError(409, "not_deliverable", "The call cannot take notes now");
+    }
+    running.guidanceCount += 1;
+    const at = now();
+    const current = this.store.get(taskId);
+    if (current && isActiveCall(current.status)) {
+      current.transcript.push({ id: randomUUID(), speaker: "system", text: `${NOTE_PREFIX[current.language]} ${text}`, at });
+      this.persist(current);
+    }
+    return { task: this.get(taskId), guidance: { id: note.id, text, delivery, at } };
+  }
+
   delete(id: string): void {
     const task = this.get(id);
     if (!isTerminal(task.status) && task.status !== "awaiting_approval") {
@@ -793,7 +850,7 @@ export class CallService {
       void this.provider.hangup(taskId);
       this.endSession(taskId, {});
     }, this.options.maxCallDurationMs);
-    this.sessions.set(taskId, { controller, durationTimer, ending: false });
+    this.sessions.set(taskId, { controller, durationTimer, ending: false, guidanceCount: 0 });
 
     const updateActive = (fn: (task: CallTask) => void) => {
       const task = this.store.get(taskId);
@@ -828,6 +885,14 @@ export class CallService {
         }),
       requestApproval: (question: string, details?: ApprovalToolDetails) =>
         this.requestApproval(taskId, question, controller.signal, details),
+      onGuidance: (listener: (note: GuidanceNote) => GuidanceDelivery) => {
+        const running = this.sessions.get(taskId);
+        if (!running) return () => {};
+        running.guidance = listener;
+        return () => {
+          if (running.guidance === listener) delete running.guidance;
+        };
+      },
       recordProviderCallId: (providerCallId: string) =>
         updateActive((task) => {
           if (!providerCallId || task.providerCallId === providerCallId) return;

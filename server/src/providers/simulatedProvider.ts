@@ -15,6 +15,7 @@ const LINES = {
     acknowledge: "네, 알겠습니다.",
     closing: "말씀해 주신 내용 잘 전달하겠습니다. 감사합니다, 좋은 하루 보내세요.",
     bye: "네, 감사합니다.",
+    noted: "알겠습니다. 말씀하신 내용을 전할게요.",
   },
   en: {
     greeting: (name: string) => `Hello, ${name}. How can I help?`,
@@ -25,6 +26,7 @@ const LINES = {
     acknowledge: "Okay, understood.",
     closing: "I'll pass that along. Thank you, have a great day.",
     bye: "Thank you, bye.",
+    noted: "Okay, I'll pass that along.",
   },
 } as const;
 
@@ -75,6 +77,14 @@ export class SimulatedCallProvider implements CallProvider {
       return;
     }
     session.markConnected();
+
+    // SPEC-SRV-002 REQ-002: practice calls take notes and answer with one agent line, after the service's note line.
+    session.onGuidance(() => {
+      void pause(300)
+        .then(() => session.appendTranscript("agent", lines.noted))
+        .catch(() => {});
+      return "sent";
+    });
 
     await pause(800);
     session.appendTranscript("callee", lines.greeting(task.targetName));

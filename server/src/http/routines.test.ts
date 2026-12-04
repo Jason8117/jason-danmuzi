@@ -323,7 +323,7 @@ describe("/v1/routines (SPEC-ROUTINE-001 design.md D1)", () => {
       realCalls: false,
       intakeRoute: [],
       mode: "practice",
-      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions", "intent"],
+      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions", "intent", "call_guidance"],
     });
     expect(a.snapshot).toEqual(["tasks", "type"]);
 
