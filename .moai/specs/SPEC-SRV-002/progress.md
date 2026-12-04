@@ -169,6 +169,18 @@ dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버�
 - 앱 최소 고침(pre-commit `dart analyze` 관문 때문): `assistant_screen.dart` `_approvalSentence`를 `deviceApprovalCommandFor`로 바꾸고(나머지 문장은 조건 칸 — REQ-010 대체 경로와 같음), `app/test/support/fakes.dart` `decide(via:)`·`decisionVias`, `calls_repository.dart` 다시 내보내기. 거절 낱말의 앱 위젯 시험은 M4에서 AI 경로로 바꾼다.
 - AC: 005, 008a~e·g·h(표), 009(표), 012a·b(core 몫) 충족.
 
+### M4 앱 통화 중·승인 중 — 완료
+
+- RED: `app/test/approval_reply_test.dart`(13건)·`app/test/in_call_guidance_test.dart`(7건)를 먼저 써서 실패를 본 뒤 구현.
+- 승인 카드(`assistant_screen.dart` `_approvalSentence` → `_readApprovalSentence`): `deviceApprovalCommandFor`(정해진 승인 말·정확한 취소·끊기)는 그대로 기기에서, 그 밖은 `approval_reply`가 있으면 `pending.card: approval` + 승인 내용을 실은 `pending.call`로 해석 → 답이 온 때의 값(머리·조건 칸·관문·보내는 중)으로 `approvalReplyActionFor`. 승인·거절은 `ChatApprovalLink.decideByAi` → `approval_card.dart` `decideByAi`(조건 칸 값 없이 `via: ApprovalVia.ai`) → `calls_controller.decide(via:)`. 버튼 길 `_decide`는 그대로(`via` 없음). 기다리는 동안 두 번째 문장은 "앞 문장을 확인하고 있어요" + 되돌림. 서버에 보낸 문장·"확인하고 있어요"·`reply`·관문 문장은 화면 메모리 노트(`_CallNote`)에만(저장 0, `history` 0). AI가 조건 칸에 옮긴 승인 ID는 `_aiConditionApprovals`에 남아 그 승인에서 AI 결정을 막음. 해석 실패·`heuristic`·`fallback`·`approval_reply` 없는 서버 → 조건 칸(REQ-010).
+- 통화 중: `_intakeContext`가 `pendingFor`로 `pending.card`(카드 없으면 `inCall`)와 `pending.call`을 실음. `routeFor(inCall:, emptySentence:)` 새 갈래 `CallGuidanceRoute`·`CallChoiceRoute`·`CallHangupRoute`·`NothingRoute` — 이 갈래는 `_closeForNewRequest`를 부르지 않아 부탁 카드·멈춘 카운트다운이 남음. 노트 "통화에 이렇게 전할까요? “…”" + [통화에 전하기]·[새 부탁으로](`AskChip.guidance`·`newRequest`). [통화에 전하기] → `shell/request_intake.dart` `requestGuidance`(기능 간 import 금지라 shell 다리) → `sent`면 저장되는 정해진 문장 "통화에 전했어요", `queued`면 메모리 "통화가 연결되면 전할게요", 409·429·네트워크 → `in_call_chips.dart` `guidanceFailure` 문장(네트워크만 칩 유지). [새 부탁으로] → `pending.call` 없이 다시 해석. 끊기 → 안내 한 줄.
+- `chatCommandFor(serverAnswersApproval:)`: 새 서버는 카드 없는 "승인해"를 해석으로 보냄(AC-012b 위젯 시험).
+- 화면: 노트는 슬롯 카드 위에 그리고, 슬롯 카드는 `GlobalKey`로 감싸 노트가 생기거나 사라져도 승인 카드 상태(조건 칸 글)가 유지된다(처음 `Column`으로 늘 감쌌다가 작은 화면 배치 시험 4건이 깨져 바꿈).
+- 바뀐 기존 시험: `chat_approval_test.dart` AC-005 동의 낱말·물음표 행과 AC-006 "거절" 행을 옛 서버 대체 경로(조건 칸)로 바꿈 — 거절 낱말은 이제 AI(`approval_reply`) 또는 [거절] 버튼(design §6 "옛 서버에서 줄어드는 것"), `ApprovalCalls`에 `features`·`pumpWithApproval(kind:, amountWon:)`. `architecture_test.dart` 글 규칙 금지 목록에 `in_call_chips.dart`. `fakes.dart`에 `guidance` 가짜.
+- `kolbi_core` `chat_context.dart`: 앱 구조 시험(글 규칙 금지)이 `.contains(`를 막아 `Set.lookup`으로 바꿈.
+- 확인: `app` `flutter test` 844 통과, `packages/kolbi_core` 525 통과, `flutter analyze` 기준선 info 1개 그대로.
+- AC: 005~011, 012b 충족(위젯 시험·저장소 기록 검사).
+
 ### 다음 할 일
 
-- M4 앱 통화 중·승인 중(`assistant_screen.dart` 갈래, `in_call_chips.dart`, `intent_router.dart` 새 intent, AI 결정 `via: "ai"` 길, 저장 규칙 위젯 시험).
+- M5 서버 첨부(`POST /v1/attachments/read`, `domain/attachments.ts`, `VisionService`·`VisionModel`, `visionRouteSpecs`, `attachmentNotes`·`attachmentPhones`·`fromAttachment`·`phoneSource: attachment`, 첨부 허용 표, 연습 가짜, 평가 `vision`·`intent` 첨부 행).

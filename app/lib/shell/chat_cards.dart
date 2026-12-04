@@ -181,6 +181,10 @@ class ChatApprovalLink {
   /// Like [거절]; true when the answer was accepted.
   Future<bool> reject() async => await _target?.decide(false) ?? false;
 
+  /// SPEC-SRV-002 REQ-008: approve or reject as read by the AI — `via: "ai"`, never the condition field.
+  Future<bool> decideByAi(bool approve) async =>
+      await _target?.decideByAi(approve) ?? false;
+
   /// Adds [text] to the condition field like a quick reply; false when the field is full (OD-7).
   bool appendCondition(String text) => _target?.appendCondition(text) ?? false;
 }
@@ -191,6 +195,7 @@ abstract interface class ChatApprovalTarget {
   bool get busy;
   String get condition;
   Future<bool> decide(bool approve);
+  Future<bool> decideByAi(bool approve);
   bool appendCondition(String text);
 }
 

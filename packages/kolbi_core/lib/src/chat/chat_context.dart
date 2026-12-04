@@ -42,7 +42,7 @@ CallTask? liveChatCall(Iterable<CallTask> tasks, Set<String> chatTaskIds) {
   CallTask? live;
   for (final task in tasks) {
     if (task.status != TaskStatus.inProgress ||
-        !chatTaskIds.contains(task.id)) {
+        chatTaskIds.lookup(task.id) == null) {
       continue;
     }
     final at = task.connectedAt ?? task.updatedAt;

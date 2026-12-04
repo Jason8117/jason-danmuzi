@@ -36,6 +36,7 @@ import 'contacts/contacts_port.dart';
 import 'chat_thread.dart';
 import 'chat_welcome.dart';
 import 'clarify_chips.dart';
+import 'in_call_chips.dart';
 import 'intent_router.dart';
 import 'lookup_answer_block.dart';
 import 'conversation.dart';
@@ -74,6 +75,29 @@ class _IntentSlot {
   final String? sentence;
   final bool working;
   final bool stop;
+}
+
+/// SPEC-SRV-002: one screen-memory note above the slot card — the approval-card and in-call lines (REQ-011:
+/// never stored and never in the intake history).
+class _CallNote {
+  const _CallNote({
+    this.user,
+    this.text,
+    this.chips = const [],
+    this.working = false,
+    this.sentence,
+    this.taskId,
+  });
+
+  /// The user's sentence shown as a bubble that is not stored (REQ-011).
+  final String? user;
+  final String? text;
+  final List<AskChip> chips;
+  final bool working;
+
+  /// What [통화에 전하기] sends and [새 부탁으로] interprets again, and the live call it is for.
+  final String? sentence;
+  final String? taskId;
 }
 
 class AssistantScreen extends ConsumerStatefulWidget {
@@ -231,6 +255,28 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
 
   /// SPEC-INTENT-001: the ask-back, working or failure line with its chips (screen memory only, REQ-024).
   _IntentSlot? _intentSlot;
+
+  /// SPEC-SRV-002: the approval-card and in-call note (screen memory only).
+  _CallNote? _note;
+
+  /// Keeps the slot card's state when the note above it comes or goes.
+  final _slotCardKey = GlobalKey(debugLabel: 'chat-slot-card');
+
+  /// SPEC-SRV-002 REQ-007: the approval a sentence is being read for; a second sentence waits meanwhile.
+  String? _approvalAsking;
+
+  /// SPEC-SRV-002 REQ-008: approvals whose condition field the AI filled; they never take an AI decision.
+  final _aiConditionApprovals = <String>{};
+
+  void _setNote(_CallNote? note) {
+    if (!mounted) return;
+    setState(() => _note = note);
+  }
+
+  /// Puts [text] back into the input unless the user typed something new.
+  void _restoreInput(String text) {
+    if (mounted && _input.text.trim().isEmpty) _fill(text);
+  }
 
   /// The ask-back question still open; the next intake gets it as the last assistant line (AC-004b).
   String? _askedBack;
@@ -525,7 +571,23 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     final chat = _chat;
     final sameAsSeen = _seenApprovalSet && _seenApprovalId == head.approval.id;
     String? restore;
-    switch (deviceApprovalCommandFor(text)) {
+    // SPEC-SRV-002 REQ-007: while the previous sentence is read, nothing else is handled.
+    if (_approvalAsking != null) {
+      _setNote(_CallNote(text: ApprovalReplyText.stillChecking, working: true));
+      _clearInput();
+      _finish(spoken: spoken, restore: text);
+      return;
+    }
+    final command = deviceApprovalCommandFor(text);
+    // SPEC-SRV-002 REQ-007 (3): a new server reads every other sentence; nothing is stored or sent yet.
+    if (command == null &&
+        (currentServerInfo(ref)?.has('approval_reply') ?? false)) {
+      _clearInput();
+      _finish(spoken: spoken);
+      unawaited(_readApprovalSentence(text, head));
+      return;
+    }
+    switch (command) {
       case DeviceApprovalCommand.approve:
         chat.said(text, spoken: spoken);
         final gate = spokenApproveGate(
@@ -551,7 +613,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       case DeviceApprovalCommand.cancelAskBack ||
           DeviceApprovalCommand.hangUpAsk:
         chat.said(text, spoken: spoken);
-        chat.say(deviceApprovalCommandFor(text)!.text!);
+        chat.say(command!.text!);
       case null:
         if (_approvalLink.busy) {
           chat.say(SpokenApproveGate.busy.text!);
@@ -565,6 +627,177 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     }
     _clearInput();
     _finish(spoken: spoken, restore: restore);
+  }
+
+  // @MX:WARN: [AUTO] An approval answer read by the server AI may approve or reject a live call's question.
+  // @MX:REASON: SPEC-SRV-002 REQ-008 — only approvalReplyActionFor decides, from the values when the answer
+  // arrives (head, condition field, gate); an AI decision never carries the condition field (via: "ai").
+  /// SPEC-SRV-002 REQ-007 (3): the sentence goes to `/v1/intake` with the approval card; the answer goes through
+  /// the gate table. The sentence and every line here stay in screen memory (REQ-011).
+  Future<void> _readApprovalSentence(
+    String text,
+    ChatApprovalItem head, {
+    bool fromAttachment = false,
+    Map<String, Object?> extra = const {},
+  }) async {
+    final sentFor = head.approval.id;
+    _approvalAsking = sentFor;
+    _setNote(
+      _CallNote(
+        user: text.trim().isEmpty ? null : text,
+        text: ApprovalReplyText.checking,
+        working: true,
+      ),
+    );
+    final tasks = ref.read(taskListProvider).value ?? const <CallTask>[];
+    final choice = pendingFor(
+      approvalHead: head,
+      requestCard: PendingCardKind.none,
+      tasks: tasks,
+      chatTaskIds: chatTaskIdsOf(ref.read(conversationProvider).entries),
+      callGuidanceEnabled:
+          currentServerInfo(ref)?.has('call_guidance') ?? false,
+    );
+    final outcome = await requestIntakeResult(
+      ref,
+      text,
+      context: {
+        ...intakeContextFor(
+          entries: ref.read(conversationProvider).entries,
+          pendingCard: choice.card,
+          tasks: tasks,
+          call: choice.call,
+        ),
+        ...extra,
+      },
+    );
+    if (!mounted) return;
+    _approvalAsking = null;
+    final queue = ref.read(chatApprovalQueueProvider);
+    final current = queue.firstOrNull;
+    final result = outcome.result;
+    final user = text.trim().isEmpty ? null : text;
+    if (result == null ||
+        !result.hasIntent ||
+        result.intentSource != IntentSource.llm) {
+      // REQ-010: without the AI the sentence goes to the condition field, as before.
+      if (current?.approval.id != sentFor || _approvalLink.busy) {
+        _setNote(
+          current != null && current.approval.id != sentFor
+              ? const _CallNote(text: ApprovalReplyText.headChanged)
+              : null,
+        );
+        return;
+      }
+      if (fromAttachment) {
+        _setNote(const _CallNote(text: ApprovalReplyText.useButtons));
+        return;
+      }
+      _toConditionField(text, approvalId: sentFor, byAi: false);
+      return;
+    }
+    final kind = current?.approval.kind;
+    final action = approvalReplyActionFor(
+      intent: result.intent,
+      decision: result.approvalDecision,
+      confidence: result.intentConfidence,
+      sentence: text,
+      kind: kind,
+      amountWon: current?.approval.amountWon,
+      sentForApprovalId: sentFor,
+      headApprovalId: current?.approval.id,
+      gate: spokenApproveGate(
+        queueLength: queue.length,
+        settled: _settledApprovalId == current?.approval.id,
+        sameAsSeen: true,
+        busy: _approvalLink.busy,
+        kind: kind,
+      ),
+      busy: false,
+      condition: _approvalLink.condition,
+      aiConditionUsed: _aiConditionApprovals.contains(sentFor),
+      fromAttachment: fromAttachment,
+      pressedSince: _approvalLink.busy,
+      reply: result.reply,
+    );
+    switch (action) {
+      case ApprovalReplyApprove():
+        _setNote(_CallNote(user: user));
+        _spokenEcho = (
+          approvalId: sentFor,
+          text:
+              '말로 승인했어요: ${current!.targetName} — ${current.approval.question}',
+        );
+        if (!await _approvalLink.decideByAi(true)) _spokenEcho = null;
+      case ApprovalReplyReject():
+        _setNote(_CallNote(user: user));
+        await _approvalLink.decideByAi(false);
+      case ApprovalReplyCondition():
+        _toConditionField(text, approvalId: sentFor, byAi: true);
+      case ApprovalReplySay(text: final answer, :final restore):
+        _setNote(_CallNote(user: user, text: answer));
+        if (restore) _restoreInput(text);
+      case ApprovalReplyDrop(text: final answer):
+        _setNote(answer == null ? null : _CallNote(text: answer));
+    }
+  }
+
+  /// The sentence at the end of the slot card's condition field; [byAi] marks the approval (REQ-008).
+  void _toConditionField(
+    String text, {
+    required String approvalId,
+    required bool byAi,
+  }) {
+    if (_approvalLink.busy) {
+      _setNote(_CallNote(user: text, text: SpokenApproveGate.busy.text));
+      _restoreInput(text);
+    } else if (_approvalLink.appendCondition(text)) {
+      if (byAi) _aiConditionApprovals.add(approvalId);
+      _setNote(_CallNote(user: text, text: '조건 칸에 옮겼어요. [승인]이나 [거절]을 눌러 주세요'));
+    } else {
+      _setNote(_CallNote(user: text, text: '조건 칸이 가득 찼어요'));
+      _restoreInput(text);
+    }
+  }
+
+  /// SPEC-SRV-002 REQ-006: a chip under the in-call note.
+  Future<void> _onNoteChip(AskChip chip) async {
+    final note = _note;
+    final sentence = note?.sentence;
+    if (note == null || sentence == null) return;
+    switch (chip.kind) {
+      case AskChipKind.guidance:
+        final taskId = note.taskId;
+        if (taskId == null) return;
+        _setNote(const _CallNote(text: '통화에 전하는 중이에요', working: true));
+        try {
+          final delivery = await requestGuidance(ref, taskId, sentence);
+          if (!mounted) return;
+          if (delivery == GuidanceDelivery.sent) {
+            _setNote(null);
+            _chat.say(guidanceSentText);
+          } else {
+            _setNote(const _CallNote(text: guidanceQueuedText));
+          }
+        } catch (error) {
+          final failure = guidanceFailure(error);
+          _setNote(
+            _CallNote(
+              text: failure.text,
+              chips: failure.retry
+                  ? const [AskChip.guidance(), AskChip.newRequest()]
+                  : const [],
+              sentence: sentence,
+              taskId: taskId,
+            ),
+          );
+        }
+      case AskChipKind.newRequest:
+        _setNote(null);
+        await _intake(sentence, spoken: false, withCall: false);
+      default:
+        return;
+    }
   }
 
   /// REQ-022: each new assistant line and summary once, and each new pending card's header once.
@@ -734,6 +967,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     final chat = _chat;
     final state = ref.read(conversationProvider);
     final seen = _seenGeneration;
+    if (_note != null) _setNote(null);
     chat.said(text, spoken: spoken);
     // REQ-004 / REQ-010: while a request is interpreted, a second sentence (a dictation that ends now)
     // changes nothing; it goes back into the input, as while a call is being placed. What the user typed
@@ -762,6 +996,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
             ),
       // SPEC-CHAT-002 REQ-009: "끊어" is answered by whether a chat task is on a call.
       liveCall: ref.read(chatLiveCallProvider),
+      // SPEC-SRV-002 REQ-012: a new server answers "승인해" with no approval card itself.
+      serverAnswersApproval:
+          currentServerInfo(ref)?.has('approval_reply') ?? false,
     );
     switch (command) {
       case ChatAsk(:final reason, text: final answer):
@@ -826,10 +1063,13 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   }
 
   /// SPEC-INTENT-001 REQ-001: the conversation before this sentence, the card in the slot and the open tasks.
+  ///
+  /// SPEC-SRV-002 REQ-005: with [withCall], a live chat call goes along as `pending.call` (and no card is inCall).
   Map<String, Object?> _intakeContext(
     ConversationState before,
-    String? askedBack,
-  ) {
+    String? askedBack, {
+    bool withCall = true,
+  }) {
     final pending = before.pending;
     final kind = _routineForm != null
         ? PendingCardKind.reminderForm
@@ -850,15 +1090,27 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
           text: askedBack,
         ),
     ];
+    final tasks = ref.read(taskListProvider).value ?? const <CallTask>[];
+    final choice = withCall
+        ? pendingFor(
+            approvalHead: null,
+            requestCard: kind,
+            tasks: tasks,
+            chatTaskIds: chatTaskIdsOf(ref.read(conversationProvider).entries),
+            callGuidanceEnabled:
+                currentServerInfo(ref)?.has('call_guidance') ?? false,
+          )
+        : IntakePendingChoice(kind);
     return intakeContextFor(
       entries: entries,
-      pendingCard: kind,
+      pendingCard: choice.card,
       placeNames: [
         if (pending is PlacesPrompt)
           for (final c in _handle?.candidates ?? const <ChatCandidate>[])
             c.name,
       ],
-      tasks: ref.read(taskListProvider).value ?? const [],
+      tasks: tasks,
+      call: choice.call,
     );
   }
 
@@ -868,18 +1120,22 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     required bool spoken,
     ConversationState? before,
     String? askedBack,
+    bool withCall = true,
   }) async {
     final chat = _chat;
     setState(() => _sending = true);
     chat.working();
-    final outcome = await requestIntakeResult(
-      ref,
-      text,
-      context: _intakeContext(
-        before ?? ref.read(conversationProvider),
-        askedBack,
-      ),
+    final context = _intakeContext(
+      before ?? ref.read(conversationProvider),
+      askedBack,
+      withCall: withCall,
     );
+    // SPEC-SRV-002 REQ-006: the live call the sentence went with, if any.
+    final callTaskId = switch (context['pending']) {
+      {'call': {'taskId': final String id}} => id,
+      _ => null,
+    };
+    final outcome = await requestIntakeResult(ref, text, context: context);
     final result = outcome.result;
     // SPEC-AUTOPILOT-001 REQ-004: only a heuristic draft depends on the server kind, so only then wait
     // (at most 2 s) for `/v1/config`; unknown reads as "not a practice server".
@@ -923,6 +1179,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         auto: auto,
         server: server,
         targetAware: targetAware,
+        callTaskId: callTaskId,
       );
       return;
     }
@@ -945,13 +1202,47 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     required bool auto,
     required ServerInfo? server,
     required bool targetAware,
+    String? callTaskId,
   }) async {
     final chat = _chat;
     final info = server ?? currentServerInfo(ref);
-    final route = routeFor(result, lookupEnabled: info?.has('lookup') ?? false);
+    final route = routeFor(
+      result,
+      lookupEnabled: info?.has('lookup') ?? false,
+      inCall: callTaskId != null,
+      emptySentence: text.trim().isEmpty,
+    );
     final pendingKind = ref.read(conversationProvider).pending?.promptKind;
-    if (route is! CardActionRoute) _closeForNewRequest();
+    // SPEC-SRV-002 REQ-006 (audit 2 N5): the call-side answers leave the request card (and a paused countdown).
+    final callSide =
+        route is CallGuidanceRoute ||
+        route is CallChoiceRoute ||
+        route is CallHangupRoute ||
+        route is NothingRoute;
+    if (route is! CardActionRoute && !callSide) _closeForNewRequest();
     switch (route) {
+      case CallGuidanceRoute():
+        _setNote(
+          _CallNote(
+            text: guidanceAskText(text),
+            chips: const [AskChip.guidance(), AskChip.newRequest()],
+            sentence: text,
+            taskId: callTaskId,
+          ),
+        );
+      case CallChoiceRoute():
+        _setNote(
+          _CallNote(
+            text: guidanceChoiceText,
+            chips: const [AskChip.guidance(), AskChip.newRequest()],
+            sentence: text,
+            taskId: callTaskId,
+          ),
+        );
+      case CallHangupRoute():
+        chat.say(callHangupText);
+      case NothingRoute():
+        break;
       case CallRoute(:final allowAuto, :final candidateIndex):
         if (candidateIndex != null) {
           if (_answerCandidate(candidateIndex) case final candidate?) {
@@ -1039,6 +1330,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         if (slot.sentence case final sentence?) {
           await _intake(sentence, spoken: false);
         }
+      // SPEC-SRV-002: these chips live on the in-call note only (_onNoteChip).
+      case AskChipKind.guidance || AskChipKind.newRequest:
+        return;
     }
   }
 
@@ -1927,6 +2221,33 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         ),
         _ => registry.pending(context, view, callbacks),
       };
+    }
+    // SPEC-SRV-002: the approval-card and in-call note sits above whatever holds the slot. The card keeps one
+    // global key, so a note coming or going moves it without rebuilding it (its condition field stays).
+    if (card != null) card = KeyedSubtree(key: _slotCardKey, child: card);
+    if (_note case final note?) {
+      final slotCard = card;
+      card = Column(
+        key: const Key('chat-call-note'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (note.user case final user?)
+            Align(
+              alignment: Alignment.centerRight,
+              child: KolbiChatBubble.user(user),
+            ),
+          if (note.text case final text?)
+            ChatIntentLine(
+              key: const Key('chat-call-note-line'),
+              text: text,
+              chips: note.chips,
+              onChip: _onNoteChip,
+              working: note.working,
+            ),
+          ?slotCard,
+        ],
+      );
     }
     return ChatThread(
       state: chat,

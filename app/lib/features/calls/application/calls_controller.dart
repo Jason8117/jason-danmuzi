@@ -103,8 +103,9 @@ class CallsController extends AsyncNotifier<Map<String, CallTask>> {
     String approvalId, {
     required bool approve,
     String? comment,
+    ApprovalVia? via,
   }) async =>
-      _upsert(await _repo.decide(taskId, approvalId, approve: approve, comment: comment));
+      _upsert(await _repo.decide(taskId, approvalId, approve: approve, comment: comment, via: via));
 
   Future<void> delete(String id) async {
     await _repo.delete(id);

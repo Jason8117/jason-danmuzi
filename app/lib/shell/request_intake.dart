@@ -51,6 +51,15 @@ Future<IntakeOutcome> requestIntakeResult(
   }
 }
 
+/// SPEC-SRV-002 REQ-001/006: [통화에 전하기] through the call feature's repository; errors are thrown as they come
+/// (the screen picks the sentence by the error code).
+Future<GuidanceDelivery> requestGuidance(
+  WidgetRef ref,
+  String taskId,
+  String text,
+) async =>
+    (await ref.read(callsRepositoryProvider).guidance(taskId, text)).delivery;
+
 /// SPEC-INTENT-001 REQ-012, REQ-016: how a lookup ended.
 sealed class LookupOutcome {
   const LookupOutcome();

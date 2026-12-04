@@ -148,6 +148,26 @@ class FakeCallsRepository extends CallsRepository {
     return intakeResult ?? IntakeResult(draft: PlanDraft.blank(text));
   }
 
+  /// SPEC-SRV-002: every note sent to a live call (task ID, text), in order.
+  final guidanceCalls = <(String, String)>[];
+
+  /// What `guidance` answers; `sent` when unset.
+  GuidanceDelivery guidanceDelivery = GuidanceDelivery.sent;
+
+  /// When set, `guidance` throws this.
+  Object? guidanceError;
+
+  @override
+  Future<GuidanceResult> guidance(String taskId, String text) async {
+    callLog.add('guidance');
+    guidanceCalls.add((taskId, text));
+    if (guidanceError case final error?) throw error;
+    return GuidanceResult(
+      CallTask.fromJson(taskJson(id: taskId, status: 'in_progress')),
+      guidanceDelivery,
+    );
+  }
+
   /// SPEC-INTENT-001: every lookup (query and kind), in order.
   final lookupCalls = <(String, LookupKind)>[];
 

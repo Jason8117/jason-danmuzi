@@ -41,6 +41,12 @@ class AskChip {
   /// REQ-022: the AI did not answer — send the same sentence again.
   const AskChip.retry() : kind = AskChipKind.retry, label = null;
 
+  /// SPEC-SRV-002 REQ-006: send the sentence, as typed, to the live call (OD-13 (A): always this one press).
+  const AskChip.guidance() : kind = AskChipKind.guidance, label = null;
+
+  /// SPEC-SRV-002 REQ-006: interpret the same sentence again without the live call.
+  const AskChip.newRequest() : kind = AskChipKind.newRequest, label = null;
+
   final AskChipKind kind;
   final String? label;
 
@@ -50,6 +56,8 @@ class AskChip {
     AskChipKind.search => '검색으로 알아보기',
     AskChipKind.entrust => '전화로 맡기기',
     AskChipKind.retry => '다시 시도',
+    AskChipKind.guidance => '통화에 전하기',
+    AskChipKind.newRequest => '새 부탁으로',
   };
 
   @override
@@ -63,7 +71,7 @@ class AskChip {
   String toString() => 'AskChip($text)';
 }
 
-enum AskChipKind { text, call, search, entrust, retry }
+enum AskChipKind { text, call, search, entrust, retry, guidance, newRequest }
 
 @immutable
 sealed class IntentRoute {
@@ -108,6 +116,26 @@ final class TaskRoute extends IntentRoute {
   const TaskRoute(this.taskId, this.button);
   final String? taskId;
   final String button;
+}
+
+/// SPEC-SRV-002 REQ-006: "통화에 이렇게 전할까요?" with [통화에 전하기]·[새 부탁으로]; nothing is sent yet.
+final class CallGuidanceRoute extends IntentRoute {
+  const CallGuidanceRoute();
+}
+
+/// SPEC-SRV-002 REQ-006: the user wants to hang up; the app only points at [통화 끊기].
+final class CallHangupRoute extends IntentRoute {
+  const CallHangupRoute();
+}
+
+/// SPEC-SRV-002 REQ-006 / REQ-010: unclear (or no AI) while a call is live: the same two chips.
+final class CallChoiceRoute extends IntentRoute {
+  const CallChoiceRoute();
+}
+
+/// SPEC-SRV-002 REQ-006: an empty sentence (attachment only) never shows guidance chips.
+final class NothingRoute extends IntentRoute {
+  const NothingRoute();
 }
 
 /// REQ-008.
@@ -156,7 +184,29 @@ AskRoute _ask(Clarify? clarify, {required bool lookupEnabled}) => AskRoute(
 // @MX:REASON: Only CallRoute may lead to the confirm card or a countdown (REQ-003, REQ-011); every other route
 // shows a line, chips, a form or an answer, and the thresholds live only here (OD-7).
 // @MX:SPEC: SPEC-INTENT-001 REQ-003
-IntentRoute routeFor(IntakeResult r, {required bool lookupEnabled}) {
+///
+/// [inCall] (SPEC-SRV-002 REQ-006): the request carried `pending.call`. [emptySentence]: nothing was typed.
+IntentRoute routeFor(
+  IntakeResult r, {
+  required bool lookupEnabled,
+  bool inCall = false,
+  bool emptySentence = false,
+}) {
+  if (inCall) {
+    final callSide = switch (r.intent) {
+      _ when r.intentSource != IntentSource.llm => const CallChoiceRoute(),
+      ChatIntent.callGuidance => const CallGuidanceRoute(),
+      ChatIntent.callHangup => const CallHangupRoute(),
+      ChatIntent.unclear => const CallChoiceRoute(),
+      _ => null,
+    };
+    if (callSide != null) {
+      // Audit 3 P6: an empty sentence has nothing to tell the call.
+      return emptySentence && callSide is! CallHangupRoute
+          ? const NothingRoute()
+          : callSide;
+    }
+  }
   if (r.intentSource != IntentSource.llm) {
     return r.intent == ChatIntent.call
         ? CallRoute(allowAuto: false, candidateIndex: r.candidateIndex)

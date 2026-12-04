@@ -609,6 +609,8 @@ void main() {
       'lib/features/assistant/clarify_chips.dart',
       'lib/features/assistant/lookup_answer_block.dart',
       '../packages/kolbi_core/lib/src/chat/chat_context.dart',
+      // SPEC-SRV-002: the in-call sentences carry no text rules either.
+      'lib/features/assistant/in_call_chips.dart',
     ]) {
       final code = File(path)
           .readAsLinesSync()
