@@ -1,6 +1,6 @@
 # SPEC-SRV-002 조사 기록
 
-판 0.1.0(2026-12-04). base `ced279f`(main, INTENT-001 PR #16 병합). 코드 주장은 이 작업 트리에서 grep·읽기로 확인했다. 웹 문서는 2026-12-04에 공식 페이지를 직접 읽었다(옛 주소는 새 주소로 넘어감, 아래는 넘어간 뒤 주소).
+판 0.1.1(2026-12-04, 계획 감사 1차 반영). base `ced279f`(main, INTENT-001 PR #16 병합). 코드 주장은 이 작업 트리에서 grep·읽기로 확인했다. 웹 문서는 2026-12-04에 공식 페이지를 직접 읽었다(옛 주소는 새 주소로 넘어감, 아래는 넘어간 뒤 주소).
 
 ## R1. 코드에서 확인한 지금 상태
 
@@ -16,9 +16,20 @@
 
 - 업무 상태: `scheduled`·`planning`·`awaiting_approval`·`dialing`·`ringing`·`in_progress`·`summarizing`·`completed`·`failed`·`canceled`(`server/src/domain/types.ts:5-16`). 말하는 이: `agent`·`callee`·`system`(`:18`).
 - `CallSession`(`server/src/providers/types.ts`)에는 통화 글 더하기·승인 요청·끝내기만 있고 통화 중 사용자 입력 길은 없다.
-- Realtime 다리(`server/src/providers/realtimeBridge.ts`): `:89` 지시문을 다리마다 한 번 만듦, `:176-196` 열릴 때 `session.update`(지시문·도구) + `response.create`, `:124-127` 도구 답은 `conversation.item.create`(`function_call_output`) + `response.create`. 다시 연결(`REALTIME_CONNECT_RETRIES = 2`) 때 같은 지시문을 다시 씀. 실제 통화 제공자 KAT는 이 다리를 씀(`server/src/providers/kat/katProvider.ts:410`). 가짜 제공자는 `simulatedProvider.ts`.
+- Realtime 다리(`server/src/providers/realtimeBridge.ts`): `:89` 지시문을 다리마다 한 번 만듦, `:176-196` 열릴 때 `session.update`(지시문·도구) + `response.create`, `:124-127` 도구 답은 `conversation.item.create`(`function_call_output`) + `response.create`. 다시 연결(`REALTIME_CONNECT_RETRIES = 2`)은 **처음 열리기 전에만** 한다: `close`·`error` 처리기가 `if (!opened) maybeRetryOrFail(...)`(`:258`, `:268`)이고 `maybeRetryOrFail`(`:271-285`)이 다시 연결한다. 한 번 열린 뒤 닫히면 다시 연결하지 않고, 그 뒤 `sendAi`(`:98-100`)는 소켓이 열려 있지 않으면 조용히 버린다(0.1.0의 "다시 연결 중" 서술은 틀렸음, 감사 m1). 실제 통화 제공자 KAT는 이 다리를 씀(`server/src/providers/kat/katProvider.ts:410`). 가짜 제공자는 `simulatedProvider.ts`.
 - 통화 모델 기본 `OPENAI_REALTIME_MODEL = "gpt-realtime"`(`server/src/config.ts:35`).
 - 승인 조건 가리기 `sanitizeApprovalComment`(`server/src/domain/approvalComment.ts:19`): 13자리 이상 숫자 묶음 가림, 하이픈 전화번호 꼴은 남김.
+
+### R1.2a 번호 출처와 자동 진행(감사 C1·M1)
+
+- 서버 `IntakeResult.phoneSource: "text" | "history" | null`(`server/src/domain/types.ts:250`), 결정은 글 속 번호 → 이름이 있으면 지난 통화 기록(`server/src/services/callService.ts:510-515`).
+- 앱 `PhoneSource { text, history, previousCall, search }`(`packages/kolbi_core/lib/src/models/intake_models.dart:9-21`), 읽기는 `PhoneSource.values.where(...).firstOrNull`(`:213-215`)이라 모르는 값은 null.
+- `autoDialReady`(`packages/kolbi_core/lib/src/autopilot/autopilot.dart:71-88`)는 AI 해석(또는 연습 서버의 규칙 해석)이고 번호 출처가 `text`·`history`일 때만 참. 화면은 그때 카운트다운을 연다(`app/lib/features/assistant/assistant_screen.dart:1229` 근처), 번호가 없으면 장소 후보 카드를 `autoPick: callStartMode == auto`로 연다(`:1250` 근처, `place_candidates_card.dart:137-170`).
+- 그래서 첨부에서 읽은 가게 이름이 지난 통화 기록과 맞거나 장소 자동 고르기가 되면, 번호 출처 표지만으로는 자동 진행을 막지 못한다 → REQ-021의 화면 상태 관문.
+
+### R1.2b 모델 라우터(감사 M2)
+
+- `ModelRouter.run(task, { system, user, maxTokens }, schema)`은 단계의 `TextModel.completeJson`만 부른다(`server/src/brain/models/router.ts:29-55`). `TASK_TIMEOUTS: Record<ModelTask, …>`(`routes.ts:7`). `lookup`은 `MODEL_TASKS`에 정리 단계로 들어 있고 검색은 `LookupService`(`server/src/brain/models/lookupService.ts:58`)가 자기 예산으로 따로 돈다. 비전은 이 선례대로 `VisionService`로 따로 둔다(design §4.2).
 
 ### R1.3 해석(INTENT-001 결과)
 
@@ -31,7 +42,9 @@
 
 - 기기 저장만: `app/lib/core/chat/attachment_files.dart`("Nothing here reaches the server"), 규칙 `packages/kolbi_core/lib/src/chat/chat_attachments.dart`(보내기 10개·200MB, 폴더 500MB, 그림 확장자에 heic·heif·bmp 포함).
 - 안내 문구 `kAttachmentNotice = 'AI는 아직 첨부를 읽지 못해요'`(`packages/kolbi_ui/lib/src/widgets/chat_attachments.dart:11`).
-- 앱 의존에 이미 `image_picker 1.2.4`, `file_picker 13.4.1`, `path_provider 2.1.6`이 있다(`app/pubspec.yaml`). 새 의존 없이 고를 때 줄이기를 쓸 수 있다(R7-4 확인 필요).
+- 앱 의존에 이미 `image_picker 1.2.4`, `file_picker 13.4.1`, `path_provider 2.1.6`이 있다(`app/pubspec.yaml`). 사진첩·카메라는 고를 때 이미 `maxWidth: 2048`·`maxHeight: 2048`·`imageQuality: 85`로 줄인다(`app/lib/features/assistant/attachments/attachment_picker.dart:109-136`). 파일 선택기로 고른 그림은 줄이지 않는다.
+- 기기 저장 가리기 `maskForStorage`는 전화번호 꼴을 남긴다(`packages/kolbi_core/lib/src/chat/chat_retention.dart:76-78`, `isPhoneToken`). 그래서 `attachmentReading` 저장 때 번호를 따로 가린다(REQ-019).
+- "내 정보" 화면: `app/lib/features/me/me_screen.dart`.
 - 서버 본문 한도 64KB(`server/src/http/app.ts:155`). 서버 의존: fastify 5, zod 4, ws(`server/package.json`). 업로드용 multipart 의존은 없다 — base64 JSON이면 새 의존이 필요 없다.
 
 ### R1.5 모델 계층
@@ -121,9 +134,9 @@
 1. Realtime `conversation.item.create`가 응답을 저절로 만드는지, 말 도중 `system` 항목의 반영(R2.1). 가짜 소켓 시험은 이벤트 꼴만 보므로 실제 동작은 소유자 KAT 통화 확인(plan §D.1).
 2. Chat Completions의 그림 데이터 URL 꼴(R2.2). 안 되면 `vision`만 Responses API.
 3. Gemini `generateContent` 인라인 그림·PDF 꼴과 PDF 한도(R2.3, OD-10).
-4. `image_picker`가 `maxWidth`·`imageQuality`를 줄 때 iOS HEIC를 JPEG로 바꾸는지, 웹·데스크톱 동작, `file_picker`로 고른 HEIC의 처리.
+4. (줄이기 자체는 코드에 이미 있음, R1.4.) 남은 확인: `image_picker`가 줄인 결과를 iOS에서 JPEG로 내는지(HEIC가 그대로 오면 그 항목은 "이 형식은 아직 읽지 못해요"). 계획은 앞 바이트 판정으로 거르므로 답이 어느 쪽이든 안전하다. run 중 실기기에서 보고 progress에 적는다.
 5. Fastify 5의 경로별 `bodyLimit` 옵션(전역 64KB를 이 경로만 넘김).
-6. `sanitizeApprovalComment`가 하이픈 있는 주민번호 꼴(`900101-1234567`)을 가리는지(하이픈 전화번호 꼴 예외와 겹치는지).
-7. 제공자들의 API 입력 보관 정책(악용 감시 보관 기간 등). 동의 문구의 "우리 서버에는 남기지 않아요"는 우리 서버만 말한다.
-8. `gpt-4.1-mini`·`gpt-realtime`의 종료 예정(INTENT-001 sync에서 `gpt-4.1-mini`가 Deprecated 표시로 적힘). `vision` 기본 경로가 종료되면 `AI_ROUTE_VISION`을 바꾼다.
+6. **답함(감사 m8)**: `DIGIT_CHAIN = /\d(?:[ -]?\d)*/g`(`approvalComment.ts:9`)가 하이픈을 이어 `900101-1234567`을 한 묶음으로 잡고, `PHONE_TOKEN = /^0\d{1,2}-\d{3,4}-\d{4}$/`(`:11`)은 0으로 시작하고 하이픈이 둘이어야 하므로 이 토큰은 예외가 아니다. 숫자 13자리라 가려진다. 시험 한 줄(AC-001b)로만 고정한다.
+7. 제공자들의 API 입력 보관 정책(악용 감시 보관 기간 등). 동의 문구의 "우리 서버에는 남기지 않아요"는 우리 서버만 말한다. plan §A.3-6에서 확인한다.
+8. `gpt-4.1-mini`·`gpt-realtime`의 종료 예정(INTENT-001 sync에서 `gpt-4.1-mini`가 Deprecated 표시로 적힘). plan §A.3-7에서 확인하고, 대체 후보는 `anthropic:claude-haiku-4-5-20251001`(R2.4의 비전·PDF 지원 모델 목록에 있음).
 9. 그림 한 장(2048px, `detail: high`)의 실제 토큰·비용 — 소유자 `--live --task vision` 사용량으로 재어 progress에 적음.

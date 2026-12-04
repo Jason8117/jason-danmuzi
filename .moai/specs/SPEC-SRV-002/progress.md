@@ -4,8 +4,8 @@
 
 ```yaml
 plan_status: audit-ready
-plan_audit: 대기(plan-auditor 1회차 전)
-spec_version: "0.1.0"
+plan_audit: review-1 FAIL 0.78 (MP-S1) → 0.1.1 전부 반영, 2회차 대기
+spec_version: "0.1.1"
 plan_complete_at: 2026-12-04
 base_sha: ced279f   # main, INTENT-001 PR #16 병합
 branch: feat/SPEC-SRV-002
@@ -14,20 +14,22 @@ tier: L
 artifacts: [spec.md, plan.md, acceptance.md, design.md, research.md, progress.md]
 req_count: 25   # Tier L 상한과 같음
 ac_count: 25    # AC 번호 = REQ 번호. 연습 서버·웹 검토는 plan §D, 소유자 확인은 plan §D.1(번호 없음)
-milestones: 6   # M1 서버 지시, M2 서버 문장 종류, M3 서버 첨부, M4 kolbi_core, M5 앱 통화·승인, M6 앱 첨부·마무리
+milestones: 6   # M1 서버 지시, M2 서버 문장 종류, M3 core 통화·승인, M4 앱 통화·승인, M5 서버 첨부, M6 core·앱 첨부·마무리 (OD-15: M5·M6은 SRV-003으로 떼어 낼 수 있음)
 planned_files:  # 예상, run에서 확정
-  server_new: 8 + 평가 자료 3
-  server_changed: 19
+  server_new: 10 + 평가 자료 3
+  server_changed: 18
   core_new: 6
-  core_changed: 8
+  core_changed: 9
   app_new: 7
   app_changed: 9
-server_change: additive (/v1/intake 선택 필드·intent 셋·attachmentNotes, POST /v1/tasks/:id/guidance, POST /v1/attachments/read, 모델 작업 vision, features call_guidance·attachment_read)
+  tests_changed: 10
+server_change: additive (/v1/intake 선택 필드·intent 셋·attachmentNotes·fromAttachment, phoneSource attachment, POST /v1/tasks/:id/guidance, POST /v1/attachments/read, VisionService(ModelRouter 밖), features call_guidance·approval_reply·attachment_read)
 new_dependency: none
-open_decisions: 12   # OD-1~OD-12, 모두 권장 (A), 소유자 결정 대기
+open_decisions: 15   # OD-1~OD-15, 모두 권장 (A), 소유자 결정 대기
 run_blockers:
   - OD-1 결정(API 꼴) — run 전 필수
-  - OD-3 결정(AI 승인·거절이 단추를 누를 수 있나) — run 전 필수
+  - OD-3 결정(AI 승인·거절이 단추를 누를 수 있나, 0.1.1에서 좁힘) — run 전 필수
+  - OD-13 결정(AI가 지시로 판단한 문장을 확인 없이 전하나) — run 전 필수
 merge_gate: 소유자 --live --task intent·vision 통과와 실제 통화 지시 한 번(plan §D.1). 오케스트레이터·run 에이전트는 키·실제 통화를 다루지 않음
 dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버만, 8787 건드리지 않음, 병합 때 소유자 tsx watch 재시작
 ```
@@ -40,3 +42,33 @@ dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버�
 ## 소유자 결정 기록
 
 (결정 대기 — 결정되면 spec §5 아래에 §5.1 표를 더하고 여기 날짜와 함께 적는다.)
+
+## 계획 감사 1회차 반영(0.1.1, 2026-12-04)
+
+보고서 `.moai/reports/plan-audit/SPEC-SRV-002-audit-1.md`(FAIL 0.78, MP-S1, 기본 체크아웃 쪽, 읽기만). REQ 번호를 다시 매겼다(25 그대로, 옛 REQ-005는 REQ-004에 합침, 옛 REQ-025는 REQ-023에 합침, C1·M5·M6에 REQ-021·011·005 신설).
+
+| 지적 | 반영 |
+|---|---|
+| C1 첨부 글이 자동 진행까지 감 | REQ-021: 첨부에서 시작한 해석은 번호 출처와 상관없이 확인 카드만(자동 진행·장소 자동 고르기 없음), 판단은 앱 화면 상태(서버 응답을 믿지 않음) + 요청 `fromAttachment`, 서버는 빈 글 첨부 요청의 `call` 등을 `unclear`로, 지시문 규칙. AC-021a~d(글 없는 전단지 + 자동 모드 + 지난 통화 번호 → 카운트다운 0), 평가 "첨부 전화 오판", 앱 시험 `attachment_call_gate_test.dart` |
+| M1 `targetPhoneSource` 중복 | 새 필드를 없애고 `phoneSource`에 `attachment`, 순서는 OD-14 (A) text → history → attachment, 옛 앱은 null로 읽음(REQ-020, AC-020b·c, research R1.2a) |
+| M2 라우터가 그림을 못 실음 | `VisionService`를 `ModelRouter` 밖에(lookup 선례), `router.ts`·`MODEL_TASKS`·`TASK_TIMEOUTS`는 그대로, `routes.ts`에 `visionRouteSpecs`, 평가는 따로 가는 갈래(REQ-015, design §4.2, AC-015c, plan §B.1·B.2) |
+| M3 AI만으로 지시가 상대에게 감 | OD-13 신설(run 전 필수), 권장 (A) 늘 [통화에 전하기] 한 번 누름, 선택지별 장단점. REQ-006을 그 기준으로, 평가에 혼잣말·제3자·감정 행과 "지시 오판" |
+| M4 상대 쪽 승인 질문·`personal_info` | REQ-004: 승인 질문 글을 "신뢰하지 않는 자료" 칸으로 나누고 지시문에 분류를 바꾸지 못한다고 적음. OD-3 (A)를 좁힘: `amountWon`이 있거나 `personal_info`면 버튼, 선택지 (C) `booking_confirm`만 더함. REQ-008·AC-008a, 상대 유도 질문 평가 행, `reply` 화면 가리기(REQ-009) |
+| M5 저장 규칙 | REQ-011: CHAT-002 REQ-007·014와 맞춤(서버로 보낸 승인 중 문장은 저장 안 함, 요약 넷만, 되읽기·`reply`·처리 줄은 메모리, "통화에 전했어요"만 저장), 해석 제공자로 가는 승인 내용은 가리고 저장·기록 안 함. spec §7에 CHAT-002 REQ-006·007·014 행. AC-011 저장소 기록 검사 |
+| M6 카드 차례 | REQ-005: 승인 > 부탁 카드 > 통화 중, 부탁 카드여도 통화 중이면 `pending.call`을 함께 싣고 `call_guidance` 허용(REQ-004 허용 표), AC-005 표 시험 |
+| m1 다시 연결 서술 | REQ-002·design §2.2·research R1.2를 코드에 맞춤(처음 열리기 전만), 열린 뒤 끊김은 `dropped` → 409 `not_deliverable`, 응답 `delivery: sent | queued`, 앱 문구 둘 |
+| m2 AC-001c 판정 불가 | 지시 수는 세션 메모리, 세션 없음 409를 AC-001a에, AC-001c는 저장소에 쓰지 않음을 검사 |
+| m3 `auto` | REQ-023: 조립된 제공자가 `kat`이면 막음(`LOOKUP_PRACTICE_FAKE`와 같은 자리), AC-023b에 `auto` 행 |
+| m4 줄이기 이미 있음 | REQ-018 "고를 때 줄인 그대로, 형식·크기 검사", research R1.4·R7-4 고침, plan §B.6에서 picker 뺌 |
+| m5 PDF+그림, GIF | REQ-013: 그림 0~4 + PDF 0~1 함께 허용, GIF는 블록 단위 걷기(design §4.1), AC-013a·b 행 |
+| m6 회귀 시험 | plan §B.7에 `places.test.ts:291`·`srvIntake.test.ts:321·326`·`routines.test.ts:326`·`app.test.ts`·`chat_attachment_test.dart`·`chat_chrome_test.dart`·`app/test/chat_approval_test.dart`, 앱 시험 경로를 평평한 관례로 |
+| m7 내 정보 경로 | `app/lib/features/me/me_screen.dart`(REQ-017, plan §B.6) |
+| m8 R7-6 | 답함(research R7-6), 시험 한 줄 |
+| m9 오류 코드 | `invalid_request` |
+| m10 `features` | `approval_reply`를 따로(REQ-023) |
+| m11 요약 속 번호 저장 | REQ-019: 저장 요약의 전화번호 꼴을 `[전화번호]`로, AC-019 |
+| m12 grep | 넷 다, 파일 `chat_approval.dart`로 한정(plan §D, AC-012a) |
+| m13 R7-7·8 | plan §A.3-6·7, 대체 모델 후보 |
+| m14 지시 틀 | `buildAgentInstructions`, 요청자 글은 JSON 문자열(REQ-003, design §2.2·2.3, AC-003) |
+| m15 범위 크기 | OD-15, 마일스톤 차례를 통화·승인 → 첨부로 바꿔 떼어 낼 자리 |
+| m16 기다리는 동안 두 번째 문장 | REQ-007·AC-007c "앞 문장을 확인하고 있어요" + 되돌림 |
