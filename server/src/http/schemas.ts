@@ -88,11 +88,18 @@ export const ApprovalDecisionBody = z
     decision: z.enum(["approve", "reject"]),
     /** Optional user guidance; empty/whitespace becomes undefined. */
     comment: z.string().optional(),
+    /** SPEC-SRV-002 REQ-008: who decided; old apps send none. */
+    via: z.enum(["button", "spoken", "ai"]).optional(),
   })
   .superRefine((body, ctx) => {
     if (body.comment === undefined) return;
     const trimmed = body.comment.trim();
     if (!trimmed) return;
+    // SPEC-SRV-002 REQ-008 / OD-3 (A): a decision made by AI never carries the user's words to the other party.
+    if (body.via === "ai") {
+      ctx.addIssue({ code: "custom", path: ["comment"], message: "comment is not allowed with via ai" });
+      return;
+    }
     if ([...trimmed].length > MAX_APPROVAL_COMMENT_CHARS) {
       ctx.addIssue({
         code: "custom",

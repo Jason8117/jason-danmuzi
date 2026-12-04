@@ -226,6 +226,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       "intent",
       // SPEC-SRV-002 REQ-023: POST /v1/tasks/:id/guidance, and /v1/intake's inCall card and call_guidance/call_hangup.
       "call_guidance",
+      // SPEC-SRV-002 REQ-023: /v1/intake's approval card (approval_reply), and approval decisions take via.
+      "approval_reply",
       ...(deps.lookup ? ["lookup"] : []),
       ...(deps.placeJudge ? ["place_relevance"] : []),
       ...(deps.schedulerEnabled ? ["scheduled_calls"] : []),

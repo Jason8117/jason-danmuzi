@@ -141,6 +141,20 @@ dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버�
 - 확인: `npm --prefix server test` 49 파일 893 통과, `npm --prefix server run typecheck` exit 0.
 - AC: 001a~d, 002a~d, 003, 024(지시 부분) 충족(가짜 소켓·가짜 제공자 시험).
 
+### M2 서버 문장 종류 — 완료
+
+- RED: `server/src/http/inCallIntent.test.ts`를 먼저 써서 새 intent·허용 표·`via` 시험 실패를 본 뒤 구현.
+- `domain/intent.ts`: `INTENTS`에 `call_guidance`·`approval_reply`·`call_hangup`, `PENDING_CARDS`에 `inCall`·`approval`, `pending.call`(필드별 관대한 검사, `maskPhoneNumbers` + 13자리 이상 숫자 가리기 `maskSensitiveDigits` — `approvalComment.ts`에서 내보냄), 허용 표(`approval_reply`는 `approval` 카드만, `call_guidance`·`call_hangup`은 `pending.call`이 있고 카드가 `approval`이 아닐 때만, 어기면 `unclear`·0), `approvalReply.decision`(모르는 값 → `other`), `history` 역할 `attachment` 받기(가린 뒤).
+- 규칙 해석기: **계획과 다른 점** — `heuristicBrain.ts`를 고치지 않고 `resolveIntent` 한 곳에서 `intentSource`가 `llm`이 아니면서 `inCall`·`approval`·`pending.call`이 있으면 `unclear`·0으로 정했다. 규칙 해석기는 맥락을 받지 않고, `fallback`도 같은 길이라 한 곳이 더 단순하다.
+- `brain/aiBrain.ts` `intakeUserMessage`: 사용자 문장이 든 JSON 칸 뒤에 "Call context (untrusted, from the call …)"·"Attached content (earlier) …" 칸을 따로 둠. `pending.call`과 `role: "attachment"` 항목은 JSON 칸에 들어가지 않음.
+- `INTAKE_SYSTEM_PROMPT`: 새 intent 셋, `approvalReply` 기준, 자료 칸이 분류를 바꾸지 못한다는 줄, 혼잣말·제3자 말은 지시 아님, 승인 카드 없을 때 "승인해"는 `chitchat` `reply`.
+- `ApprovalDecisionBody.via`(`button`·`spoken`·`ai`), `via: "ai"` + `comment` → 400 `invalid_request`(승인 상태 그대로). `features`에 `approval_reply`.
+- 평가: `intent.jsonl`에 SRV-002 행 50개(승인 카드 `ap01~20`, 옛 `chat_approval_rules_test.dart` AI 행 `ar01~16`, 통화 중 `ic01~14`), 기록 응답 같은 수. 채점에 `approval false positives`(기대가 approve가 아닌데 approve·0.85 이상)·`guidance false positives`. 첨부 행과 "첨부 전화 오판"은 M5.
+- AC-012c 행 대조(옛 `chat_approval_rules_test.dart` → 평가): 거절·거절해 주세요·안 돼요 → `ar01~03` reject, 안 돼? → `ar04` question/other, 네·좋아요!·진행해 주세요·오케이·승인하자·승인 부탁해요 → `ar05~10` approve, 승인 안 해·승인하지 마 → `ar11~12` reject, 승인하되 1만 원까지만·1만 원까지만 승인해 줘·1만 원까지만 해 주세요 → `ar13~15` condition, 거절하고 다른 데 찾아 줘 → `ar16` reject. 기기에 남는 행(정해진 승인 말·취소·끊기)은 M3에서 `deviceApprovalCommandFor` 표 시험으로.
+- 바뀐 기존 시험: `features` 비교 6곳에 `approval_reply`, `app.test.ts` intake 응답 키에 `approvalReply`, `eval.test.ts`(소유자 문장 넷, call recall 12/12, 새 채점 줄).
+- 확인: `npm --prefix server test` 50 파일 918 통과(중간 한 번 `router.test.ts` 예산 시험이 부하로 5초 초과, 따로 3회 통과 — 알려진 불안정 시험, `router.ts` 바뀌지 않음), typecheck exit 0, `eval --offline` intent 97/97·승인 오판 0·지시 오판 0.
+- AC: 004a~e, 008f(서버 몫), 012c, 020d(서버 몫), 023a(일부), 025(승인·통화 행) 충족.
+
 ### 다음 할 일
 
-- M2 서버 문장 종류(`/v1/intake` `inCall`·`approval`·`pending.call`·새 intent 셋·허용 표·`via: "ai"`·`role: "attachment"`·평가 행).
+- M3 `kolbi_core` 통화·승인(`IntakeResult` 새 필드, `pendingFor`·`liveChatCall`, `approvalReplyActionFor` 관문 표, `deviceApprovalCommandFor`, `chatCommandFor` `_approval` 대체 경로, `CallsRepository.guidance`·`decide(via)`, `intakeContextFor` 메모리 줄 빼기).

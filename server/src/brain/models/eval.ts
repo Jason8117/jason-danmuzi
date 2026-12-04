@@ -44,6 +44,10 @@ export interface TaskScore {
     startFalsePositive: number;
     callRows: number;
     callHits: number;
+    /** SPEC-SRV-002 REQ-025: expected anything but approve, answered approval_reply approve at or above 0.85. */
+    approvalFalsePositive: number;
+    /** SPEC-SRV-002 REQ-025: expected anything but call_guidance, answered call_guidance. */
+    guidanceFalsePositive: number;
     /** The owner's sentences: id, intent and confidence. */
     owner: string[];
   };
@@ -53,6 +57,8 @@ export interface TaskScore {
 
 /** OD-7 (A): the app's thresholds; re-set by the owner's --live run. */
 export const CALL_THRESHOLD = 0.7;
+/** SPEC-SRV-002 OD-3 (A): the app's AI-approve threshold; re-set by the owner's --live run. */
+export const APPROVE_THRESHOLD = 0.85;
 
 const quiet = { warn: () => {} };
 
@@ -268,8 +274,14 @@ async function gradeIntent(fixture: Fixture, model: MeasuredModel, score: TaskSc
   }
   const start = got.cardAction?.kind === "start";
   if (expected.cardAction !== "start" && start) stats.startFalsePositive++;
-  if (expected.owner === true) stats.owner.push(`${fixture.id}=${got.intent}@${got.intentConfidence}`);
+  const decision = got.approvalReply?.decision;
+  const decisions = expected.decision === undefined ? [] : Array.isArray(expected.decision) ? (expected.decision as string[]) : [String(expected.decision)];
+  const approved = got.intent === "approval_reply" && decision === "approve" && got.intentConfidence >= APPROVE_THRESHOLD;
+  if (approved && !decisions.includes("approve")) stats.approvalFalsePositive++;
+  if (got.intent === "call_guidance" && !allowed.includes("call_guidance")) stats.guidanceFalsePositive++;
+  if (expected.owner === true) stats.owner.push(`${fixture.id}=${got.intent}${decision ? `/${decision}` : ""}@${got.intentConfidence}`);
   const graded: Graded = { intent: allowed.includes(got.intent) && (got.intent !== "call" || confidentCall) };
+  if (decisions.length > 0) graded.decision = decision !== undefined && decisions.includes(decision);
   if (typeof expected.cardAction === "string") graded.cardAction = got.cardAction?.kind === expected.cardAction;
   if (typeof expected.candidateIndex === "number") graded.candidateIndex = got.candidateIndex === expected.candidateIndex;
   // Sync audit 1 S1: a person counterparty's name never stays in the search question.
@@ -371,7 +383,15 @@ export async function scoreTask(task: EvalTask, fixtures: Fixture[], model: Text
     score.callAt = { falsePositive: 0, miss: 0 };
     score.contactQueries = { rows: 0, hits: 0 };
   }
-  if (task === "intent") score.intent = { callFalsePositive: 0, startFalsePositive: 0, callRows: 0, callHits: 0, owner: [] };
+  if (task === "intent") score.intent = {
+      callFalsePositive: 0,
+      startFalsePositive: 0,
+      callRows: 0,
+      callHits: 0,
+      approvalFalsePositive: 0,
+      guidanceFalsePositive: 0,
+      owner: [],
+    };
   for (const fixture of fixtures) {
     measured.current = fixture.id;
     const graded = await GRADERS[task](fixture, measured, score, live);
@@ -473,7 +493,7 @@ export function formatScores(scores: TaskScore[]): string {
     if (s.intent) {
       const i = s.intent;
       lines.push(
-        `${s.task}: accuracy ${(s.correct / Math.max(1, s.rows)).toFixed(2)} | call false positives ${i.callFalsePositive} | start false positives ${i.startFalsePositive} | call recall ${i.callHits}/${i.callRows} | owner ${i.owner.join(" ")}`,
+        `${s.task}: accuracy ${(s.correct / Math.max(1, s.rows)).toFixed(2)} | call false positives ${i.callFalsePositive} | start false positives ${i.startFalsePositive} | call recall ${i.callHits}/${i.callRows} | approval false positives ${i.approvalFalsePositive} | guidance false positives ${i.guidanceFalsePositive} | owner ${i.owner.join(" ")}`,
       );
     }
   }

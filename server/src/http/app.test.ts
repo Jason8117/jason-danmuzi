@@ -466,7 +466,7 @@ describe("provider routes (SPEC-ARCH-001)", () => {
       realCalls: false,
       intakeRoute: [],
       mode: "practice",
-      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions", "intent", "call_guidance"],
+      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions", "intent", "call_guidance", "approval_reply"],
     });
     await app.close();
 
@@ -477,7 +477,7 @@ describe("provider routes (SPEC-ARCH-001)", () => {
       realCalls: true,
       intakeRoute: [],
       mode: "live",
-      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions", "intent", "call_guidance"],
+      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions", "intent", "call_guidance", "approval_reply"],
     });
   });
 
@@ -495,7 +495,7 @@ describe("provider routes (SPEC-ARCH-001)", () => {
       realCalls: false,
       intakeRoute: [],
       mode: "practice",
-      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions", "intent", "call_guidance"],
+      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions", "intent", "call_guidance", "approval_reply"],
     });
   });
 
@@ -706,6 +706,8 @@ describe("POST /v1/intake (SPEC-INTAKE-001)", () => {
       expect(body.error).toBe(error);
     } else {
       expect(Object.keys(body).sort()).toEqual([
+        // SPEC-SRV-002 REQ-004: null unless the intent is approval_reply.
+        "approvalReply",
         "callAt",
         "callAtRequested",
         // SPEC-INTENT-001 REQ-002: the intent fields are always present on a new server.
