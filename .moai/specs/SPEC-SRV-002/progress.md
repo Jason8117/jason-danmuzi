@@ -4,8 +4,8 @@
 
 ```yaml
 plan_status: audit-ready
-plan_audit: review-1 FAIL 0.78 (MP-S1) → 0.1.1 전부 반영, 2회차 대기
-spec_version: "0.1.1"
+plan_audit: review-1 FAIL 0.78 (MP-S1) → 0.1.1; review-2 FAIL 0.846 (MP-S3) → 0.1.2 전부 반영, 3회차(마지막) 대기
+spec_version: "0.1.2"
 plan_complete_at: 2026-12-04
 base_sha: ced279f   # main, INTENT-001 PR #16 병합
 branch: feat/SPEC-SRV-002
@@ -17,19 +17,20 @@ ac_count: 25    # AC 번호 = REQ 번호. 연습 서버·웹 검토는 plan §D,
 milestones: 6   # M1 서버 지시, M2 서버 문장 종류, M3 core 통화·승인, M4 앱 통화·승인, M5 서버 첨부, M6 core·앱 첨부·마무리 (OD-15: M5·M6은 SRV-003으로 떼어 낼 수 있음)
 planned_files:  # 예상, run에서 확정
   server_new: 10 + 평가 자료 3
-  server_changed: 18
+  server_changed: 19
   core_new: 6
   core_changed: 9
   app_new: 7
-  app_changed: 9
+  app_changed: 11
   tests_changed: 10
 server_change: additive (/v1/intake 선택 필드·intent 셋·attachmentNotes·fromAttachment, phoneSource attachment, POST /v1/tasks/:id/guidance, POST /v1/attachments/read, VisionService(ModelRouter 밖), features call_guidance·approval_reply·attachment_read)
 new_dependency: none
-open_decisions: 15   # OD-1~OD-15, 모두 권장 (A), 소유자 결정 대기
+open_decisions: 16   # OD-1~OD-16, 모두 권장 (A), 소유자 결정 대기
 run_blockers:
   - OD-1 결정(API 꼴) — run 전 필수
   - OD-3 결정(AI 승인·거절이 단추를 누를 수 있나, 0.1.1에서 좁힘) — run 전 필수
   - OD-13 결정(AI가 지시로 판단한 문장을 확인 없이 전하나) — run 전 필수
+  - OD-16 결정(첨부 흐름은 언제까지인가) — run 전 필수
 merge_gate: 소유자 --live --task intent·vision 통과와 실제 통화 지시 한 번(plan §D.1). 오케스트레이터·run 에이전트는 키·실제 통화를 다루지 않음
 dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버만, 8787 건드리지 않음, 병합 때 소유자 tsx watch 재시작
 ```
@@ -72,3 +73,21 @@ dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버�
 | m14 지시 틀 | `buildAgentInstructions`, 요청자 글은 JSON 문자열(REQ-003, design §2.2·2.3, AC-003) |
 | m15 범위 크기 | OD-15, 마일스톤 차례를 통화·승인 → 첨부로 바꿔 떼어 낼 자리 |
 | m16 기다리는 동안 두 번째 문장 | REQ-007·AC-007c "앞 문장을 확인하고 있어요" + 되돌림 |
+
+## 계획 감사 2회차 반영(0.1.2, 2026-12-04)
+
+보고서 `.moai/reports/plan-audit/SPEC-SRV-002-audit-2.md`(FAIL 0.846, MP-S3, 기본 체크아웃 쪽, 읽기만). REQ 25·AC 25 번호는 그대로, AC 하위 행을 더했다.
+
+| 지적 | 반영 |
+|---|---|
+| N3 AI `condition` + `approve`/`reject`로 글이 상대에게 감(MP-S3) | REQ-008: 조건 칸이 비어 있지 않거나 이 승인 ID에서 AI가 `condition`으로 옮긴 적이 있으면(`aiConditionUsed`, 칸을 비워도 유지) AI 판단으로 승인·거절을 보내지 않고 "조건을 붙여 보내려면 [승인]이나 [거절]을 눌러 주세요". AI 판단으로 보내는 결정은 `comment` 없이 `via: "ai"`, 서버는 `via: "ai"` + `comment`를 400으로 거절(design §2.4, 앱·서버 양쪽). OD-3 (A)에 넣고 run 전 필수 유지, (D) "AI 결정이 조건 칸 값을 함께 보냄"을 버리는 선택지로. AC-008e·f, 평가에 조건으로 옮겨질 혼잣말 행, 위험 I-12 |
+| N4 막는 목록이라 `kind` 없음 통과 | 허용 목록: `kind`가 `booking_confirm` 또는 금액 없는 `other`일 때만(null·모르는 종류는 버튼). REQ-008·design §5.3·OD-3. AC-008a `kind` 없음 행, AC-008d 대조 조건 |
+| N1 첨부 관문이 `_callFlow`에만 | REQ-021: 관문을 `_route` 전체로 — 첨부 흐름 동안 `card_action` `start`·`pick`은 적용하지 않고 한 줄 안내(확인 카드 카운트다운·멈춘 카운트다운 다시 세기 막음), 첨부 흐름이 연 장소 카드의 손 고르기는 자동 모드여도 확인 카드(`PlaceSearchStart` 표지, `scheduled`와 같은 방식). 서버는 `fromAttachment`면 글이 있어도 `card_action` `start`·`pick`을 `unclear`(design §3.3 넷째 행). AC-021d 고침, e·f·g 신설, 평가 행 |
+| N2 "[첨부]" 줄이 울타리 없이 다음 해석으로 | REQ-020: "[첨부]" 줄은 `role: "attachment"`로 보내고 서버가 "Attached content (earlier)" 신뢰하지 않는 칸에(design §3.2). REQ-011·design §5.3: 메모리 전용 줄은 `history`에서 뺌. OD-16(run 전 필수) 신설, 권장 (A) 첨부 흐름 동안의 `call`은 확인 카드만, 흐름이 닫힌 뒤 새 부탁은 평소대로(design §5.5 `attachmentFlow` 켜고 끄는 조건). AC-011d·020d·021h, 평가 행("고마워"·"응"), 위험 I-11 |
+| N5 통화 쪽 결과가 부탁 카드를 닫음 | REQ-006: `call_guidance`·`call_hangup`·두 칩은 카드를 닫지 않고 멈춘 카운트다운은 멈춘 채(design §5.2 카드 닫기 문단), AC-006e |
+| N6 [다시 시도]가 첨부 맥락을 잃음 | REQ-022: 같은 `attachmentNotes`·`attachmentPhones`·`fromAttachment: true`로 해석만 다시(design §5.5), AC-022 행 |
+| N7 `resolveRouteSpecs` 재사용 서술 | design §4.2: `parseRouteValue`(`routes.ts:32`)와 `withoutGemini`(`:24`)를 직접 씀 |
+| N8 OD-15 (B) 옮길 목록 | plan §A.2에 REQ-023·024·025의 첨부 몫(AC 하위 행 단위), OD, design 절까지 적음 |
+| N9 `queued` 뒤 첫 연결 실패 | design §2.2에 한 줄(큐 비움, 통화 글 줄 없음, 업무 실패 이유로 보임) |
+| N10 plan §B.2 셈 | 한 줄에 한 파일로 나눠 19, §B.6은 `place_candidates_card.dart`·`chat_cards.dart`를 더해 11, 합계 고침 |
+| 6절 4 제안(M2의 `fromAttachment` 갈래) | plan §A M2 행에 "`fromAttachment` 갈래는 M5"를 적음 |
