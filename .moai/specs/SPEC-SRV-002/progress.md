@@ -155,6 +155,20 @@ dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버�
 - 확인: `npm --prefix server test` 50 파일 918 통과(중간 한 번 `router.test.ts` 예산 시험이 부하로 5초 초과, 따로 3회 통과 — 알려진 불안정 시험, `router.ts` 바뀌지 않음), typecheck exit 0, `eval --offline` intent 97/97·승인 오판 0·지시 오판 0.
 - AC: 004a~e, 008f(서버 몫), 012c, 020d(서버 몫), 023a(일부), 025(승인·통화 행) 충족.
 
+### M3 `kolbi_core` 통화·승인 — 완료
+
+- §A.3-9 grep 확정: `chatApprovalCommandFor`·`ChatApprovalCommand` 하위 타입 사용처는 `app/lib/features/assistant/assistant_screen.dart:528-563`(`_approvalSentence`)과 core 시험 둘(`chat_approval_rules_test.dart`·`chat_rules_frozen_test.dart`)뿐. `ChatAskReason.approval`은 `chat_commands.dart`와 frozen 시험.
+- RED: `chat_approval_rules_test.dart`의 명령 표를 `deviceApprovalCommandFor` 표로 먼저 바꾸고(컴파일 실패 확인), `chat_approval_reply_test.dart`·`pending_for_test.dart`를 쓴 뒤 구현.
+- `chat_approval.dart`: `_reject`·`_agree`·`_hangUp`·`_approveHedges`·`_digit`·`_maxCommandLength`와 `ChatApprovalCommand` 하위 타입 여섯을 지우고 `DeviceApprovalCommand { approve, cancelAskBack, hangUpAsk }` + `deviceApprovalCommandFor`(정해진 승인 말 — 물음표 없을 때만, 정확한 취소 9·끊기 3은 `exactChatCommandFor` 재사용). AC-012a grep 0줄.
+- `chat_approval_reply.dart`(새): `approvalReplyActionFor` — 머리 바뀜·사라짐·단추 누름 → 버림, 첨부 해석 → 버튼 안내, 끊기 → 안내, 다른 intent·`other` → "승인 요청에 먼저 답해 주세요"+되돌림, `approve`(빈 문장 → 버튼 안내, 돈 종류·금액 → 돈 문장, `personal_info` → 개인 정보 문장, 조건 칸·`aiConditionUsed` → 조건 안내, 허용 종류 아님·0.85 미만·물음표 → "승인하려면 카드의 [승인]을 눌러 주세요", 관문 문장, 보내는 중), `reject`(0.8, 같은 조건 칸 규칙), `condition` → 조건 칸, `question` → `reply`를 `maskCardNumbersForDisplay`. 표 시험 53행 + 전체 대조 시험(AC-008d).
+- `chat_context.dart`: `PendingCardKind.inCall`·`approval`, `IntakePendingChoice`, `liveChatCall`(늦게 연결된 것), `pendingFor`(승인 > 부탁 카드 > 통화 중, `pending.call`은 `call_guidance`가 있을 때만; 승인 카드는 늘 그 승인 내용을 실음), `intakeContextFor(call:)`. 메모리 전용 줄은 `intakeContextFor`가 저장된 `UserSaid`·`AssistantSaid`만 보므로 앱이 화면 메모리에만 두면 빠진다(M4에서 위젯 시험으로 확인).
+- `chat_commands.dart`: `chatCommandFor(serverAnswersApproval:)`, 대체 경로 함수 `fallbackApprovalNotice`.
+- `intake_models.dart`: `ChatIntent.callGuidance`·`approvalReply`·`callHangup`, `ApprovalReplyDecision`, `IntakeResult.approvalDecision`.
+- `calls_repository.dart`: `guidance(taskId, text)` → `GuidanceResult(task, GuidanceDelivery)`, `decide(via:)`(`ApprovalVia.ai`면 `comment`를 싣지 않음).
+- 확인: `packages/kolbi_core` `flutter test` 525 통과, `dart analyze` 문제 없음.
+- 앱 최소 고침(pre-commit `dart analyze` 관문 때문): `assistant_screen.dart` `_approvalSentence`를 `deviceApprovalCommandFor`로 바꾸고(나머지 문장은 조건 칸 — REQ-010 대체 경로와 같음), `app/test/support/fakes.dart` `decide(via:)`·`decisionVias`, `calls_repository.dart` 다시 내보내기. 거절 낱말의 앱 위젯 시험은 M4에서 AI 경로로 바꾼다.
+- AC: 005, 008a~e·g·h(표), 009(표), 012a·b(core 몫) 충족.
+
 ### 다음 할 일
 
-- M3 `kolbi_core` 통화·승인(`IntakeResult` 새 필드, `pendingFor`·`liveChatCall`, `approvalReplyActionFor` 관문 표, `deviceApprovalCommandFor`, `chatCommandFor` `_approval` 대체 경로, `CallsRepository.guidance`·`decide(via)`, `intakeContextFor` 메모리 줄 빼기).
+- M4 앱 통화 중·승인 중(`assistant_screen.dart` 갈래, `in_call_chips.dart`, `intent_router.dart` 새 intent, AI 결정 `via: "ai"` 길, 저장 규칙 위젯 시험).

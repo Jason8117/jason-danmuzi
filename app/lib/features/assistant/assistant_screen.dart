@@ -525,8 +525,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     final chat = _chat;
     final sameAsSeen = _seenApprovalSet && _seenApprovalId == head.approval.id;
     String? restore;
-    switch (chatApprovalCommandFor(text)) {
-      case ApprovalApprove():
+    switch (deviceApprovalCommandFor(text)) {
+      case DeviceApprovalCommand.approve:
         chat.said(text, spoken: spoken);
         final gate = spokenApproveGate(
           queueLength: queueLength,
@@ -548,19 +548,11 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         } else {
           chat.say(gate.text!);
         }
-      case ApprovalReject():
+      case DeviceApprovalCommand.cancelAskBack ||
+          DeviceApprovalCommand.hangUpAsk:
         chat.said(text, spoken: spoken);
-        if (_approvalLink.busy) {
-          chat.say(SpokenApproveGate.busy.text!);
-        } else {
-          unawaited(_approvalLink.reject());
-        }
-      case ApprovalNeedsButton(text: final answer) ||
-          ApprovalAskBack(text: final answer) ||
-          ApprovalHangUpAsk(text: final answer):
-        chat.said(text, spoken: spoken);
-        chat.say(answer);
-      case NotApprovalCommand():
+        chat.say(deviceApprovalCommandFor(text)!.text!);
+      case null:
         if (_approvalLink.busy) {
           chat.say(SpokenApproveGate.busy.text!);
           restore = text;

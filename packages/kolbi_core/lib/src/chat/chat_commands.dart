@@ -132,10 +132,14 @@ ChatAsk _wrongCard(ChatPromptKind kind, {bool scheduleMode = false}) => ChatAsk(
 /// What [sentence] means for [prompt] (null: no pending card). Pure; never reaches the server.
 ///
 /// [liveCall] (SPEC-CHAT-002 REQ-009): whether a chat task is on a call; it only picks the "끊어" answer.
+///
+/// [serverAnswersApproval] (SPEC-SRV-002 REQ-012): the server lists `approval_reply`, so "승인해" with no approval
+/// card goes to `/v1/intake` (a `chitchat` reply); without it the device keeps its notice as the fallback.
 ChatCommand chatCommandFor(
   String sentence,
   ChatPrompt? prompt, {
   bool liveCall = false,
+  bool serverAnswersApproval = false,
 }) {
   // REQ-004: while the create request is out, nothing is a command or a new request.
   if (prompt != null && prompt.sending) {
@@ -146,9 +150,9 @@ ChatCommand chatCommandFor(
   final short = _squash(sentence).length <= _maxCommandLength;
 
   if (short) {
-    // OD-1 (A): the approval notice stays here with chatApprovalCommandFor until SRV-002.
-    if (any(_approval)) {
-      return const ChatAsk(ChatAskReason.approval, '지금 기다리는 승인 요청이 없어요');
+    // SPEC-SRV-002 REQ-012: only the fallback path (old server) answers this on the device.
+    if (!serverAnswersApproval) {
+      if (fallbackApprovalNotice(sentence) case final notice?) return notice;
     }
     if (any(_hangUp)) {
       return ChatAsk(
@@ -176,6 +180,14 @@ ChatCommand chatCommandFor(
           : _wrongCard(kind, scheduleMode: prompt.scheduleMode),
     _ => const NotACommand(),
   };
+}
+
+/// SPEC-SRV-002 REQ-010/012: the device's "no approval waiting" answer, kept for old servers and network errors.
+ChatAsk? fallbackApprovalNotice(String sentence) {
+  if (_squash(sentence).length > _maxCommandLength) return null;
+  return _forms(sentence).any(_approval.contains)
+      ? const ChatAsk(ChatAskReason.approval, '지금 기다리는 승인 요청이 없어요')
+      : null;
 }
 
 /// SPEC-INTENT-001 REQ-006: the only commands the device still decides on its own.

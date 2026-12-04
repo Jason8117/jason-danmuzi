@@ -79,10 +79,21 @@ void main() {
         reason: word,
       );
     }
+    // SPEC-SRV-002 REQ-012: the approval notice is the fallback path's only (old server, network error).
     for (final word in ['승인', '승인해', '거절', '거절해']) {
       expect(
         chatCommandFor(word, null),
         isA<ChatAsk>().having((a) => a.reason, 'r', ChatAskReason.approval),
+        reason: word,
+      );
+      expect(
+        fallbackApprovalNotice(word),
+        isA<ChatAsk>().having((a) => a.reason, 'r', ChatAskReason.approval),
+        reason: word,
+      );
+      expect(
+        chatCommandFor(word, null, serverAnswersApproval: true),
+        isA<NotACommand>(),
         reason: word,
       );
     }
@@ -120,11 +131,7 @@ void main() {
         isA<NotACommand>(),
         reason: sentence,
       );
-      expect(
-        chatApprovalCommandFor(sentence),
-        isA<NotApprovalCommand>(),
-        reason: sentence,
-      );
+      expect(deviceApprovalCommandFor(sentence), isNull, reason: sentence);
     }
   });
 

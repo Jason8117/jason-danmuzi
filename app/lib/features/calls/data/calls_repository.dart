@@ -3,7 +3,8 @@ import 'package:kolbi_core/kolbi_core.dart';
 
 import '../../../core/config/app_settings.dart';
 
-export 'package:kolbi_core/kolbi_core.dart' show CallsEvent, TasksSnapshot, TaskUpdated, TaskDeleted, CallsRepository;
+export 'package:kolbi_core/kolbi_core.dart'
+    show CallsEvent, TasksSnapshot, TaskUpdated, TaskDeleted, CallsRepository, ApprovalVia, GuidanceDelivery, GuidanceResult;
 
 final apiClientProvider = Provider<ApiClient>((ref) {
   final settings = ref.watch(settingsProvider);

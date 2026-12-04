@@ -1,5 +1,8 @@
+import 'package:meta/meta.dart';
+
 import '../models/call_models.dart';
 import '../models/intake_models.dart';
+import 'chat_approval.dart' show ChatApprovalItem;
 import 'chat_entries.dart';
 import 'chat_retention.dart' show maskForStorage;
 
@@ -15,6 +18,90 @@ enum PendingCardKind {
   nameForm,
   reminderForm,
   none,
+
+  /// SPEC-SRV-002 REQ-005: no card, but a chat call is live.
+  inCall,
+
+  /// SPEC-SRV-002 REQ-005: an in-call approval card holds the slot.
+  approval,
+}
+
+/// SPEC-SRV-002 REQ-005: the `pending.card` for a sentence and, when a chat call is live, its `pending.call`.
+@immutable
+class IntakePendingChoice {
+  const IntakePendingChoice(this.card, {this.call});
+
+  final PendingCardKind card;
+
+  /// The `pending.call` map, or null when no live call goes with the sentence.
+  final Map<String, Object?>? call;
+}
+
+/// SPEC-SRV-002 design.md §5.1: the chat task on a call now; with two, the one whose call connected last.
+CallTask? liveChatCall(Iterable<CallTask> tasks, Set<String> chatTaskIds) {
+  CallTask? live;
+  for (final task in tasks) {
+    if (task.status != TaskStatus.inProgress ||
+        !chatTaskIds.contains(task.id)) {
+      continue;
+    }
+    final at = task.connectedAt ?? task.updatedAt;
+    final best = live?.connectedAt ?? live?.updatedAt;
+    if (live == null || at.isAfter(best!)) live = task;
+  }
+  return live;
+}
+
+Map<String, Object?> _callOf(
+  String taskId,
+  String targetName, [
+  ApprovalRequest? approval,
+]) => {
+  'taskId': taskId,
+  'targetName': targetName,
+  if (approval != null)
+    'approval': {
+      'question': approval.question,
+      'kind': approval.kind?.wire ?? '',
+      if (approval.amountWon case final won?) 'amountWon': won,
+      'options': approval.options,
+    },
+};
+
+// @MX:ANCHOR: [AUTO] The fixed order of which card a sentence is about (approval > request card > live call).
+// @MX:REASON: REQ-005; the server allows call_guidance only with pending.call and approval_reply only on the
+// approval card, so this choice decides what the AI may answer at all.
+// @MX:SPEC: SPEC-SRV-002 REQ-005
+/// The `pending` for the next intake: the approval card first, then the request card ([requestCard], already
+/// mapped by the screen; [PendingCardKind.none] when none), then a live chat call. `pending.call` goes along only
+/// when [callGuidanceEnabled] (the server lists `call_guidance`).
+IntakePendingChoice pendingFor({
+  required ChatApprovalItem? approvalHead,
+  required PendingCardKind requestCard,
+  required Iterable<CallTask> tasks,
+  required Set<String> chatTaskIds,
+  required bool callGuidanceEnabled,
+}) {
+  if (approvalHead != null) {
+    // The approval's own call always goes along: the AI reads the reply against this question (REQ-004).
+    return IntakePendingChoice(
+      PendingCardKind.approval,
+      call: _callOf(
+        approvalHead.taskId,
+        approvalHead.targetName,
+        approvalHead.approval,
+      ),
+    );
+  }
+  final live = callGuidanceEnabled ? liveChatCall(tasks, chatTaskIds) : null;
+  final call = live == null ? null : _callOf(live.id, live.targetName);
+  if (requestCard != PendingCardKind.none) {
+    return IntakePendingChoice(requestCard, call: call);
+  }
+  return IntakePendingChoice(
+    live == null ? PendingCardKind.none : PendingCardKind.inCall,
+    call: call,
+  );
 }
 
 const _historyItems = 6;
@@ -48,6 +135,7 @@ Map<String, Object?> intakeContextFor({
   required PendingCardKind pendingCard,
   List<String> placeNames = const [],
   List<CallTask> tasks = const [],
+  Map<String, Object?>? call,
 }) {
   final bubbles = [
     for (final entry in entries)
@@ -71,6 +159,8 @@ Map<String, Object?> intakeContextFor({
         for (final n in placeNames.take(_listItems)) maskForStorage(n),
       ],
       'lookupCandidates': lookupCandidatesFrom(entries),
+      // SPEC-SRV-002 REQ-004: untrusted call text; the server masks it and keeps nothing.
+      if (call != null) 'call': call,
     },
     if (open.isNotEmpty)
       'tasks': [

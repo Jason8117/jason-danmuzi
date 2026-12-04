@@ -1,7 +1,7 @@
 import 'package:meta/meta.dart';
 
 import '../models/call_models.dart';
-import 'chat_commands.dart' show chatCancelWords, chatPoliteTails;
+import 'chat_commands.dart' show ExactCommand, exactChatCommandFor;
 
 // SPEC-CHAT-002 design.md §2.1, §3.3, §5: in-call approvals in the conversation. Pure functions only; the
 // screen decides what to draw and sends nothing by itself.
@@ -61,46 +61,22 @@ List<ChatApprovalItem> chatApprovalQueue(
   return items;
 }
 
-/// What a sentence means while an approval card holds the slot (design.md §5).
-@immutable
-sealed class ChatApprovalCommand {
-  const ChatApprovalCommand();
-}
+/// SPEC-SRV-002 REQ-007 (1)(2): the only sentences the device decides while an approval card holds the slot.
+/// Everything else is the server's `approval_reply` (or the condition field when the server cannot answer).
+enum DeviceApprovalCommand {
+  /// The spoken approval rule matched (design.md §5.1); the screen still checks [spokenApproveGate].
+  approve(null),
 
-/// The spoken approval rule matched (row 1); the screen still checks [spokenApproveGate].
-final class ApprovalApprove extends ChatApprovalCommand {
-  const ApprovalApprove();
-}
+  /// An exact cancel command: asked back, never a rejection.
+  cancelAskBack('승인 요청에는 [거절]이나 [승인]으로 답해 주세요'),
 
-/// The card's [거절] (row 3).
-final class ApprovalReject extends ChatApprovalCommand {
-  const ApprovalReject();
-}
+  /// An exact hang-up command (OD-11): never hangs up.
+  hangUpAsk('통화를 끊으려면 [통화 끊기]를 눌러 주세요');
 
-/// Approval-like words that never approve (rows 2, 5, 7).
-final class ApprovalNeedsButton extends ChatApprovalCommand {
-  const ApprovalNeedsButton();
+  const DeviceApprovalCommand(this.text);
 
-  String get text => "승인하려면 '승인'이라고 말하거나 카드의 [승인]을 눌러 주세요";
-}
-
-/// A question-marked rejection or a cancel word (row 4).
-final class ApprovalAskBack extends ChatApprovalCommand {
-  const ApprovalAskBack();
-
-  String get text => '승인 요청에는 [거절]이나 [승인]으로 답해 주세요';
-}
-
-/// "끊어" and the like (row 6, OD-11): never hangs up.
-final class ApprovalHangUpAsk extends ChatApprovalCommand {
-  const ApprovalHangUpAsk();
-
-  String get text => '통화를 끊으려면 [통화 끊기]를 눌러 주세요';
-}
-
-/// Anything else (row 8): it goes to the card's condition field (OD-7).
-final class NotApprovalCommand extends ChatApprovalCommand {
-  const NotApprovalCommand();
+  /// The assistant's sentence; null for [approve].
+  final String? text;
 }
 
 /// design.md §5.1 (OD-1 (C)): body = [prefix] stem [tail], whole match. Changing these lists changes the SPEC.
@@ -114,50 +90,29 @@ final _spokenApprove = RegExp(
   '(?:${kSpokenApproveTails.join('|')})?\$',
 );
 
-const _reject = {'거절', '거절해', '거절할게', '안돼'};
-const _agree = {'진행해', '진행', '좋아', '네', '응', '그래', '오케이', '네네', '응응', '해'};
-const _hangUp = {'끊어', '통화끊어', '전화끊어'};
-const _approveHedges = ['안', '않', '마', '말', '지만', '되', '면', '까지', '만'];
-const _maxCommandLength = 15;
-
 final _questionMark = RegExp('[?？]');
 final _punctuationAndSpace = RegExp(r'[.,!?？~。、！，\s]');
-final _digit = RegExp('[0-9０-９]');
 
-// @MX:ANCHOR: [AUTO] The only interpreter of sentences while an approval card holds the slot.
-// @MX:REASON: Only row 1 can approve money; a question mark, a condition or a negation must never reach it
-// (OD-1 (C), REQ-005); test/chat_approval_rules_test.dart pins the 40-row table of design.md §5.3.
-// @MX:SPEC: SPEC-CHAT-002 REQ-005
-/// What [sentence] means for the approval card in the slot. Pure; never reaches the server.
-ChatApprovalCommand chatApprovalCommandFor(String sentence) {
-  final question = _questionMark.hasMatch(sentence);
+// @MX:ANCHOR: [AUTO] The only sentences decided on the device while an approval card holds the slot.
+// @MX:REASON: Only the spoken approval rule may approve without the server, and only through spokenApproveGate;
+// a question mark never approves (OD-1 (C)). SPEC-SRV-002 REQ-012 removed the reject/agree/hang-up word sets.
+// @MX:SPEC: SPEC-SRV-002 REQ-007
+/// What [sentence] means for the approval card on the device, or null when the server (or the condition field)
+/// decides. Pure; never reaches the server.
+DeviceApprovalCommand? deviceApprovalCommandFor(String sentence) {
+  switch (exactChatCommandFor(sentence)) {
+    case ExactCommand.cancel:
+      return DeviceApprovalCommand.cancelAskBack;
+    case ExactCommand.hangUp:
+      return DeviceApprovalCommand.hangUpAsk;
+    case ExactCommand.call || null:
+      break;
+  }
   final body = sentence.trim().replaceAll(_punctuationAndSpace, '');
-  if (body.isEmpty || body.length > _maxCommandLength) {
-    return const NotApprovalCommand();
+  if (_questionMark.hasMatch(sentence) || !_spokenApprove.hasMatch(body)) {
+    return null;
   }
-  final forms = {
-    body,
-    for (final tail in chatPoliteTails)
-      if (body.length > tail.length && body.endsWith(tail))
-        body.substring(0, body.length - tail.length),
-  };
-  bool any(Set<String> words) => forms.any(words.contains);
-
-  if (_spokenApprove.hasMatch(body)) {
-    return question ? const ApprovalNeedsButton() : const ApprovalApprove();
-  }
-  if (any(_reject)) {
-    return question ? const ApprovalAskBack() : const ApprovalReject();
-  }
-  if (any(chatCancelWords)) return const ApprovalAskBack();
-  if (any(_agree)) return const ApprovalNeedsButton();
-  if (any(_hangUp)) return const ApprovalHangUpAsk();
-  if (body.contains('승인') &&
-      !_digit.hasMatch(body) &&
-      !_approveHedges.any(body.contains)) {
-    return const ApprovalNeedsButton();
-  }
-  return const NotApprovalCommand();
+  return DeviceApprovalCommand.approve;
 }
 
 /// design.md §5.2: whether a matched spoken approval may press [승인], or why not.

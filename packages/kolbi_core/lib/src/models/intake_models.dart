@@ -53,7 +53,16 @@ enum ChatIntent {
   taskEdit,
   cardAction,
   chitchat,
-  unclear;
+  unclear,
+
+  /// SPEC-SRV-002 REQ-004: something to tell the person on the live call (never sent without [통화에 전하기]).
+  callGuidance,
+
+  /// SPEC-SRV-002 REQ-004: the user's answer to the approval card; see [IntakeResult.approvalDecision].
+  approvalReply,
+
+  /// SPEC-SRV-002 REQ-004: the user wants the live call ended (the app only points at [통화 끊기]).
+  callHangup;
 
   static const _wire = {
     'call': call,
@@ -66,6 +75,9 @@ enum ChatIntent {
     'card_action': cardAction,
     'chitchat': chitchat,
     'unclear': unclear,
+    'call_guidance': callGuidance,
+    'approval_reply': approvalReply,
+    'call_hangup': callHangup,
   };
 
   static ChatIntent parse(Object? value) => _wire[value] ?? unclear;
@@ -83,6 +95,20 @@ enum IntentSource {
 
 /// REQ-002: what the server's AI wants done with the card in the "지금 할 일" spot.
 enum CardActionKind { cancel, edit, start, save, pick }
+
+/// SPEC-SRV-002 REQ-004: what the AI read the user's sentence as, for the approval card. Unknown reads as [other].
+enum ApprovalReplyDecision {
+  approve,
+  reject,
+  condition,
+  question,
+  other;
+
+  static ApprovalReplyDecision? parse(Object? json) {
+    if (json is! Map) return null;
+    return values.where((v) => v.name == json['decision']).firstOrNull ?? other;
+  }
+}
 
 /// REQ-002: a card action; [index] only for [CardActionKind.pick].
 @immutable
@@ -196,6 +222,7 @@ class IntakeResult {
     this.cardAction,
     this.taskId,
     this.reply,
+    this.approvalDecision,
   });
 
   factory IntakeResult.fromJson(Map<String, dynamic> json) {
@@ -250,6 +277,7 @@ class IntakeResult {
       cardAction: CardAction.tryParse(json['cardAction']),
       taskId: _string(json['taskId']),
       reply: _string(json['reply']),
+      approvalDecision: ApprovalReplyDecision.parse(json['approvalReply']),
     );
   }
 
@@ -312,6 +340,9 @@ class IntakeResult {
   final CardAction? cardAction;
   final String? taskId;
   final String? reply;
+
+  /// SPEC-SRV-002: with [ChatIntent.approvalReply] only; null otherwise and from older servers.
+  final ApprovalReplyDecision? approvalDecision;
 
   /// The call-time signal: no automatic start of any kind for this request (REQ-012, OD-6 (A)).
   bool get scheduled => callAt != null || callAtRequested;

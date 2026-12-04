@@ -94,6 +94,9 @@ class FakeCallsRepository extends CallsRepository {
 
   List<CallTask> tasks;
   final decisions = <({String approvalId, bool approve, String? comment})>[];
+
+  /// SPEC-SRV-002 REQ-008: the `via` of each decision, in the same order as [decisions].
+  final decisionVias = <ApprovalVia?>[];
   final live = FakeLiveConnection();
   CallTask? nextCreated;
 
@@ -221,17 +224,21 @@ class FakeCallsRepository extends CallsRepository {
     String approvalId, {
     required bool approve,
     String? comment,
+    ApprovalVia? via,
   }) async {
     callLog.add('decide');
     if (decideError case final error?) throw error;
     await hold?.future;
-    decisions.add((approvalId: approvalId, approve: approve, comment: comment));
+    // Like the real repository: an AI decision never carries a comment.
+    final sent = via == ApprovalVia.ai ? null : comment;
+    decisions.add((approvalId: approvalId, approve: approve, comment: sent));
+    decisionVias.add(via);
     return CallTask.fromJson(
       taskJson(
         approvals: [
           approvalJson(
             status: approve ? 'approved' : 'rejected',
-            userComment: comment,
+            userComment: sent,
           ),
         ],
       ),
