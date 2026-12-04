@@ -17,6 +17,7 @@ import {
   stripPhoneNumbers,
 } from "../domain/intake.js";
 import { stripConditionsTail, withinIdempotencyWindow } from "../domain/idempotency.js";
+import { heuristicIntent, resolveIntent, type IntakeContext } from "../domain/intent.js";
 import { checkTargetNumber } from "../domain/phone.js";
 import { usableCallAt } from "../domain/seoulTime.js";
 import { MAX_PENDING_SCHEDULED, dueDecision, validCallAt } from "../domain/schedule.js";
@@ -494,12 +495,12 @@ export class CallService {
   // the name-containment check after it. Both brains and the HTTP route rely on this being the only place.
   // @MX:REASON: REQ-007/REQ-008 put masking and post-processing in one service layer; a second copy would drift.
   // @MX:SPEC: SPEC-INTAKE-001
-  async draftIntake(text: string, language: Language = "ko"): Promise<IntakeResult> {
+  async draftIntake(text: string, language: Language = "ko", intakeContext: IntakeContext = {}): Promise<IntakeResult> {
     this.assertNotShuttingDown();
     const fromText = findPhoneNumberInText(text);
     const masked = maskPhoneNumbers(text);
     const content = this.brain.draftIntake
-      ? await this.brain.draftIntake(masked, language)
+      ? await this.brain.draftIntake(masked, language, intakeContext)
       : await INTAKE_RULES.draftIntake(masked, language);
 
     const cleanName = content.targetName === null ? "" : stripPhoneNumbers(content.targetName);
@@ -553,6 +554,8 @@ export class CallService {
       // REQ-018: phone spans by rule on the original text, plus the model's time and amount mentions.
       entities: entitySpans(text, content.mentions),
       contactQueries: contactQueriesFor(targetKind, content.contactQueries, targetName || null),
+      // SPEC-INTENT-001 REQ-002: a brain without an intent answer (older fakes) reads as the rules path's.
+      ...resolveIntent(content.intent ?? { ...heuristicIntent(masked), intentSource: "heuristic" }, intakeContext),
     };
   }
 

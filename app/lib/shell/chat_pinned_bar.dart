@@ -127,6 +127,18 @@ class _ChatPinnedBarState extends ConsumerState<ChatPinnedBar> {
   }
 }
 
+/// SPEC-INTENT-001 REQ-007: the same list sheet, for a task sentence whose task the server could not name;
+/// a picked row goes to its card.
+Future<void> openTaskListInChat(BuildContext context, WidgetRef ref) async {
+  final picked = await showModalBottomSheet<String>(
+    useRootNavigator: true,
+    context: context,
+    isScrollControlled: true,
+    builder: (context) => const _PinnedSheet(),
+  );
+  if (picked != null && context.mounted) await showTaskInChatFrom(ref, picked);
+}
+
 /// REQ-007: "지금 맡긴 일" by group; a row returns its task ID.
 class _PinnedSheet extends ConsumerWidget {
   const _PinnedSheet();

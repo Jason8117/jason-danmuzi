@@ -308,7 +308,8 @@ describe("OpenAiBrain intake (SPEC-INTAKE-001)", () => {
     stubFetch(async () => completion(JSON.stringify(content)));
     const { brain, log } = setup();
 
-    expect(await brain.draftIntake("아무 글", "ko")).toEqual({ ...expected, source: "llm" });
+    // SPEC-INTENT-001: a model answer without intent fields still carries intentSource llm (domain/intent.ts reads it as unclear).
+    expect(await brain.draftIntake("아무 글", "ko")).toEqual({ ...expected, source: "llm", intent: { intentSource: "llm" } });
     expect(log.warns).toHaveLength(0);
   });
 
@@ -338,7 +339,9 @@ describe("OpenAiBrain intake (SPEC-INTAKE-001)", () => {
 
     const draft = await brain.draftIntake(INTAKE_TEXT, "ko");
 
-    expect(draft).toEqual(await new HeuristicBrain().draftIntake(INTAKE_TEXT, "ko"));
+    // SPEC-INTENT-001 REQ-022: the rules draft, marked as a fallback so the app can say the AI did not answer.
+    const rules = await new HeuristicBrain().draftIntake(INTAKE_TEXT, "ko");
+    expect(draft).toEqual({ ...rules, intent: { ...rules.intent, intentSource: "fallback" } });
     expect(draft.source).toBe("heuristic");
     expect(log.warns).toHaveLength(1);
     expect(log.warns[0]!.obj).toEqual({ op: "intake", reason, ...(status !== undefined && { status }) });
@@ -519,7 +522,7 @@ describe("OpenAiBrain intake placeQuery (SPEC-PLACE-001 0.2.0)", () => {
     const base = { targetName: null, goal: "예약", conditions: [], context: null };
     stubFetch(async () => completion(JSON.stringify({ ...base, placeQuery: "치과" })));
     const first = setup();
-    expect(await first.brain.draftIntake("근처 치과 내일 오전 예약해 줘", "ko")).toEqual({ ...base, placeQuery: "치과", source: "llm" });
+    expect(await first.brain.draftIntake("근처 치과 내일 오전 예약해 줘", "ko")).toEqual({ ...base, placeQuery: "치과", source: "llm", intent: { intentSource: "llm" } });
 
     for (const extra of [{}, { placeQuery: null }, { placeQuery: 7 }, { placeQuery: "가".repeat(101) }]) {
       vi.unstubAllGlobals();

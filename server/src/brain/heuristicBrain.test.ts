@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApprovalRequest, ApprovalStatus, CallTask, TranscriptEntry } from "../domain/types.js";
+import { heuristicIntent } from "../domain/intent.js";
 import { HeuristicBrain } from "./heuristicBrain.js";
 import { maskPhoneNumbers } from "../domain/intake.js";
 
@@ -117,7 +118,9 @@ describe("HeuristicBrain intake (SPEC-INTAKE-001)", () => {
     { text: "라 파스타에   전화해서\n7시", targetName: "라 파스타", goal: "라 파스타에 전화해서 7시" },
   ])("drafts intake content without an LLM: $text", async ({ text, targetName, goal }) => {
     const draft = await new HeuristicBrain().draftIntake(maskPhoneNumbers(text), "ko");
-    expect(draft).toEqual({ targetName, goal, conditions: [], context: null, source: "heuristic" });
+    // SPEC-INTENT-001 REQ-022: the rules path also answers an intent (rule tested in http/intent.test.ts).
+    const intent = { ...heuristicIntent(maskPhoneNumbers(text)), intentSource: "heuristic" };
+    expect(draft).toEqual({ targetName, goal, conditions: [], context: null, source: "heuristic", intent });
   });
 });
 

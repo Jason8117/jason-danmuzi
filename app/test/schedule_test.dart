@@ -472,13 +472,15 @@ void main() {
         );
         expect(find.text('이렇게 예약할게요'), findsOneWidget);
         expect(find.text('이렇게 전화할게요'), findsNothing);
+        // SPEC-INTENT-001 REQ-010: "좋아" is no longer a device filler; it is a new request (the server's intent),
+        // so the card's hint is not said for it.
         await ct.sendText(tester, '좋아');
         expect(
           said(
             tester,
             "예약하려면 [예약하기]를 눌러 주세요. 지금 걸려면 [지금 걸기]를 누르거나 '걸어'라고 말해 주세요",
           ),
-          1,
+          0,
         );
 
         await pumpSchedule(

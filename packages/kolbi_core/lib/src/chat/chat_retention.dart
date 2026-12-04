@@ -1,5 +1,6 @@
 import '../approval_comment.dart' show isPhoneToken, truncateToCodePoints;
 import '../follow_up.dart' show seoulOffset;
+import '../models/lookup_models.dart';
 import 'chat_entries.dart';
 
 // SPEC-CHAT-004 plan.md §A.1, §A.3, §A.4: what a conversation store keeps and for how long. Pure functions;
@@ -124,6 +125,32 @@ StoredChatEntry sanitizeForStorage(StoredChatEntry entry) => switch (entry) {
     createdAt: entry.createdAt,
     routineId: routineId,
     title: _clean(title),
+  ),
+  // SPEC-INTENT-001 REQ-024: every text masked and cut; stored source URLs lose only their utm_ values (OD-9).
+  LookupAnswer(:final result) => LookupAnswer(
+    id: entry.id,
+    createdAt: entry.createdAt,
+    result: result.copyWith(
+      answer: _clean(result.answer),
+      question: result.question == null ? null : _clean(result.question!),
+      candidates: [
+        for (final c in result.candidates)
+          LookupCandidate(
+            name: _clean(c.name),
+            address: c.address == null ? null : _clean(c.address!),
+            phone: c.phone,
+            sourceIds: c.sourceIds,
+          ),
+      ],
+      sources: [
+        for (final s in result.sources)
+          LookupSource(
+            id: s.id,
+            url: withoutTrackingValues(s.url),
+            title: _clean(s.title),
+          ),
+      ],
+    ),
   ),
   // SPEC-CHAT-005 design.md §11.3: the names are masked and cut like any other text.
   UserAttachment(:final items) => UserAttachment(

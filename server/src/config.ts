@@ -1,6 +1,6 @@
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
-import { resolveRouteSpecs } from "./brain/models/routes.js";
+import { parseRouteValue, resolveRouteSpecs, withoutGemini } from "./brain/models/routes.js";
 import { MODEL_TASKS, type ModelTask, type RouteSpec } from "./brain/models/types.js";
 
 const optional = z
@@ -43,12 +43,22 @@ const EnvSchema = z.object({
   AI_ROUTE_SUMMARIZE: optional,
   AI_ROUTE_ENTITIES: optional,
   AI_ROUTE_RELEVANCE: optional,
+  /** SPEC-INTENT-001 REQ-014: the lookup route; unset means openai:gpt-5-nano (OD-6 (A)); gemini steps are dropped (OD-10). */
+  AI_ROUTE_LOOKUP: optional,
   /** Whole-task budget per task in ms (design.md §1.3 defaults). */
   AI_TIMEOUT_INTAKE_MS: z.coerce.number().int().positive().optional(),
   AI_TIMEOUT_PLAN_MS: z.coerce.number().int().positive().optional(),
   AI_TIMEOUT_SUMMARIZE_MS: z.coerce.number().int().positive().optional(),
   AI_TIMEOUT_ENTITIES_MS: z.coerce.number().int().positive().optional(),
   AI_TIMEOUT_RELEVANCE_MS: z.coerce.number().int().positive().optional(),
+  AI_TIMEOUT_LOOKUP_MS: z.coerce.number().int().positive().optional(),
+  /** SPEC-INTENT-001 REQ-021 (OD-6 (A)): lookups started per Seoul day, server-wide. */
+  LOOKUP_DAILY_LIMIT: z.coerce.number().int().positive().default(200),
+  /** Practice servers only (plan §D web review): a fixed fake lookup answer without any AI key. */
+  LOOKUP_PRACTICE_FAKE: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
   KAT_API_KEY: optional,
   KAT_GROUP_ID: optional,
   KAT_FROM_NUMBER: optional,
@@ -81,6 +91,8 @@ export type AppConfig = z.infer<typeof EnvSchema> & {
   llm: "openai" | "heuristic";
   /** Each task's providers in order, without the ones that have no key (SPEC-SRV-001 REQ-001). */
   aiRoutes: Record<ModelTask, RouteSpec[]>;
+  /** OD-10 (A): Gemini steps removed from AI_ROUTE_LOOKUP (a count only, for the start warning). */
+  lookupGeminiDropped: number;
   /** AI_TIMEOUT_<TASK>_MS values that were set. */
   aiTimeouts: Partial<Record<ModelTask, number>>;
   /** The routines file actually used; computed once here, never again elsewhere (SPEC-ROUTINE-001 design.md D2). */
@@ -112,6 +124,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error("API_TOKEN is required when real phone calls are enabled");
   }
 
+  // SPEC-INTENT-001 plan §D: the fake lookup answer is for practice servers; a real-call server never shows it.
+  if (provider === "kat" && parsed.LOOKUP_PRACTICE_FAKE) {
+    throw new Error("LOOKUP_PRACTICE_FAKE is only allowed with simulated calls");
+  }
+
   // Two stores writing one file (and one .tmp) would lose task history; the message carries no path.
   const routinesFile = parsed.ROUTINES_FILE ?? join(dirname(parsed.DATA_FILE), "routines.json");
   if (resolve(routinesFile) === resolve(parsed.DATA_FILE)) {
@@ -137,5 +154,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     llm: aiRoutes.intake.length > 0 ? "openai" : "heuristic",
     aiRoutes,
     aiTimeouts,
+    lookupGeminiDropped: parsed.AI_ROUTE_LOOKUP ? withoutGemini(parseRouteValue("AI_ROUTE_LOOKUP", parsed.AI_ROUTE_LOOKUP)).dropped : 0,
   };
 }

@@ -247,20 +247,20 @@ void main() {
     const hint =
         "예약하려면 [예약하기]를 눌러 주세요. 지금 걸려면 [지금 걸기]를 누르거나 '걸어'라고 말해 주세요";
 
-    test('a filler names the schedule buttons; "예약해" is not a command', () {
+    // SPEC-INTENT-001 REQ-010: fillers ("네") are no longer device commands; they go to the server's intent, so the
+    // card's hint is no longer said for them. "예약해" stays a request and "걸어" the start command.
+    test('a filler goes to the server; "예약해" is not a command', () {
       const prompt = ChatPrompt(kind: ChatPromptKind.confirm, scheduleMode: true);
-      expect(chatCommandFor('네', prompt), isA<ChatAsk>().having((a) => a.text, 'text', hint));
+      expect(hint, contains('[예약하기]'));
+      expect(chatCommandFor('네', prompt), isA<NotACommand>());
       expect(chatCommandFor('예약해', prompt), isA<NotACommand>());
       // "걸어" is today's start command, the same as [지금 걸기].
       expect(chatCommandFor('걸어', prompt), isA<ChatStart>());
     });
 
-    test('the call-now card keeps its hint', () {
+    test('the call-now card: a filler goes to the server too', () {
       const prompt = ChatPrompt(kind: ChatPromptKind.confirm);
-      expect(
-        chatCommandFor('네', prompt),
-        isA<ChatAsk>().having((a) => a.text, 'text', "시작하려면 [이대로 시작]을 누르거나 '걸어'라고 말해 주세요"),
-      );
+      expect(chatCommandFor('네', prompt), isA<NotACommand>());
     });
   });
 

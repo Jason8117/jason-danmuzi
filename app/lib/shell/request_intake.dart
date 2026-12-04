@@ -29,12 +29,17 @@ typedef IntakeOutcome = ({IntakeResult? result, String? error});
 /// conversation can say the error as an assistant line (SPEC-CHAT-001 REQ-006). A server without the endpoint
 /// gets a blank draft with nothing missing (REQ-022). The whole result is returned because `missing` decides
 /// whether place selection opens (SPEC-PLACE-001 REQ-009).
-Future<IntakeOutcome> requestIntakeResult(WidgetRef ref, String text) async {
+/// SPEC-INTENT-001 REQ-001: [context] is [intakeContextFor]'s `history`, `pending` and `tasks`.
+Future<IntakeOutcome> requestIntakeResult(
+  WidgetRef ref,
+  String text, {
+  Map<String, Object?> context = const {},
+}) async {
   try {
     // The input has no language picker; the plan card can switch the call language.
     final result = await ref
         .read(callsRepositoryProvider)
-        .intake(text, CallLanguage.ko);
+        .intake(text, CallLanguage.ko, context: context);
     return (result: result, error: null);
   } on ApiException catch (error) {
     if (error.statusCode == 404) {
@@ -43,5 +48,47 @@ Future<IntakeOutcome> requestIntakeResult(WidgetRef ref, String text) async {
     return (result: null, error: describeError(error));
   } catch (error) {
     return (result: null, error: describeError(error));
+  }
+}
+
+/// SPEC-INTENT-001 REQ-012, REQ-016: how a lookup ended.
+sealed class LookupOutcome {
+  const LookupOutcome();
+}
+
+final class LookupAnswered extends LookupOutcome {
+  const LookupAnswered(this.result);
+  final LookupResult result;
+}
+
+/// The server could not answer (503, a timeout, the network); [stopped] when the user pressed [그만 찾기].
+final class LookupNotAnswered extends LookupOutcome {
+  const LookupNotAnswered({this.stopped = false});
+  final bool stopped;
+}
+
+/// `POST /v1/lookup` through the call feature's repository (features never import each other).
+Future<LookupOutcome> requestLookup(
+  WidgetRef ref,
+  String query,
+  LookupKind kind, {
+  Future<void>? abortTrigger,
+  List<String> personNames = const [],
+}) async {
+  try {
+    return LookupAnswered(
+      await ref
+          .read(callsRepositoryProvider)
+          .lookup(
+            query,
+            kind,
+            abortTrigger: abortTrigger,
+            personNames: personNames,
+          ),
+    );
+  } on ApiException catch (error) {
+    return LookupNotAnswered(stopped: error.code == 'aborted');
+  } catch (_) {
+    return const LookupNotAnswered();
   }
 }

@@ -9,6 +9,7 @@ import type {
   PlaceJudgeInput,
   PlaceRelevance,
 } from "../domain/types.js";
+import type { IntakeContext } from "../domain/intent.js";
 
 /** Pre-call planning and post-call summarization. The live conversation itself is the provider's job. */
 export interface CallBrain {
@@ -17,10 +18,11 @@ export interface CallBrain {
   createPlan(input: CallTaskInput): Promise<CallPlan>;
   summarize(task: CallTask): Promise<CallOutcome>;
   /**
-   * Interprets a one-line request whose number-shaped text is already masked (SPEC-INTAKE-001 REQ-008).
+   * Interprets a one-line request whose number-shaped text is already masked (SPEC-INTAKE-001 REQ-008). `context`
+   * (SPEC-INTENT-001 REQ-001) is already masked too and goes only to this call.
    * Optional so brains that predate intake keep compiling; the service then uses the deterministic rules.
    */
-  draftIntake?(maskedText: string, language: Language): Promise<IntakeContent>;
+  draftIntake?(maskedText: string, language: Language, context?: IntakeContext): Promise<IntakeContent>;
   /**
    * SPEC-SRV-001 REQ-019: spans for every non-system transcript line of a finished call, by entry id.
    * Absent (or answering undefined) when no entities route is configured.

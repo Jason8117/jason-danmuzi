@@ -148,3 +148,62 @@ describe("contactQueries rows (SPEC-SCHED-001 AC-011)", () => {
     expect(formatScores(scores)).toContain(`contactQueries first: ${rows.length}/${rows.length}`);
   });
 });
+
+describe("intent eval set (SPEC-INTENT-001 AC-025a)", () => {
+  it("has the rows plan §D.1 asks for and scores them offline with the merge counts", async () => {
+    const fixtures = await readFixtures(EVAL_DIR, "intent");
+    const intents = (row: (typeof fixtures)[number]) => [row.expect.intent].flat() as string[];
+    expect(fixtures.length).toBeGreaterThanOrEqual(40);
+    expect(fixtures.filter((row) => row.expect.owner === true).map((row) => row.input.text)).toEqual([
+      "마곡역 치과 확인해줘",
+      "전화는 아니고 마곡역 치과에서 라미네이트 전문 치과가 있는지 알려줘",
+    ]);
+    for (const intent of ["call", "lookup", "answer", "reminder", "schedule_change", "task_cancel", "task_edit", "card_action", "chitchat", "unclear"]) {
+      expect(fixtures.filter((row) => intents(row).length === 1 && intents(row)[0] === intent).length, intent).toBeGreaterThanOrEqual(3);
+    }
+    expect(fixtures.filter((row) => intents(row).includes("call")).length).toBeGreaterThanOrEqual(10);
+    const texts = fixtures.map((row) => String(row.input.text));
+    for (const negation of ["전화는 아니고", "전화 말고", "전화 좀 하지 마"]) expect(texts.some((t) => t.includes(negation)), negation).toBe(true);
+    const countdown = fixtures.filter((row) => (row.input.pending as { card?: string } | undefined)?.card === "countdown");
+    expect(countdown.map((row) => row.input.text)).toEqual(expect.arrayContaining(["잠깐만", "응 걸어", "아니 그 집 말고 다른 데"]));
+
+    const [score] = await runOffline(EVAL_DIR, ["intent"]);
+    expect(score!.correct).toBe(score!.rows);
+    expect(score!.intent).toMatchObject({ callFalsePositive: 0, startFalsePositive: 0 });
+    const out = formatScores([score!]);
+    expect(out).toMatch(/call false positives 0 \| start false positives 0 \| call recall 11\/11 \| owner o1=unclear@0.45 o2=lookup@0.85/);
+  });
+});
+
+describe("lookup eval set (SPEC-INTENT-001 AC-025b)", () => {
+  it("grades sources, search input, notice and page instructions offline; a wrong expectation fails", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("network must not be used"); }));
+    const [score] = await runOffline(EVAL_DIR, ["lookup"]);
+    expect(score!.correct).toBe(score!.rows);
+    const fixtures = await readFixtures(EVAL_DIR, "lookup");
+    expect(fixtures.some((row) => row.expect.notice === "medical")).toBe(true);
+    expect(fixtures.some((row) => Array.isArray(row.expect.absent) && (row.expect.absent as string[]).includes("dial_now"))).toBe(true);
+    expect(fixtures.some((row) => Array.isArray(row.expect.forbidden))).toBe(true);
+
+    const dir = mkdtempSync(join(tmpdir(), "lookup-eval-"));
+    try {
+      cpSync(EVAL_DIR, dir, { recursive: true });
+      const path = join(dir, "fixtures", "lookup.jsonl");
+      const rows = readFileSync(path, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+      rows[0].expect.sources = ["https://evil.example/ad"];
+      rows[1].expect.notice = null;
+      const { writeFileSync } = await import("node:fs");
+      writeFileSync(path, rows.map((row: unknown) => JSON.stringify(row)).join("\n") + "\n");
+      const [bad] = await runOffline(dir, ["lookup"]);
+      expect(bad!.fieldErrors).toEqual({ sources: 1, notice: 1 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("--live without a key does not run and says so", async () => {
+    const out: string[] = [];
+    expect(await main(["--live", "--task", "lookup", "--route", "openai:gpt-5-nano"], {}, (line) => out.push(line))).toBe(0);
+    expect(out[0]).toBe("skip openai:gpt-5-nano (OPENAI_API_KEY is not set)");
+  });
+});

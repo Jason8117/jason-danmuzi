@@ -1,5 +1,5 @@
-/** The text tasks the model layer runs. Each name is also the log `op`, the AI_ROUTE_<TASK> suffix and the eval --task value. */
-export const MODEL_TASKS = ["intake", "plan", "summarize", "entities", "relevance"] as const;
+/** The text tasks the model layer runs (lookup: the organize step of SPEC-INTENT-001; its search models are built apart). Each name is also the log `op`, the AI_ROUTE_<TASK> suffix and the eval --task value. */
+export const MODEL_TASKS = ["intake", "plan", "summarize", "entities", "relevance", "lookup"] as const;
 export type ModelTask = (typeof MODEL_TASKS)[number];
 
 export const PROVIDER_NAMES = ["openai", "anthropic", "gemini"] as const;

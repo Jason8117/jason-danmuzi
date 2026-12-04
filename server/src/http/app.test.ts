@@ -466,7 +466,7 @@ describe("provider routes (SPEC-ARCH-001)", () => {
       realCalls: false,
       intakeRoute: [],
       mode: "practice",
-      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions"],
+      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions", "intent"],
     });
     await app.close();
 
@@ -477,7 +477,7 @@ describe("provider routes (SPEC-ARCH-001)", () => {
       realCalls: true,
       intakeRoute: [],
       mode: "live",
-      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions"],
+      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions", "intent"],
     });
   });
 
@@ -495,7 +495,7 @@ describe("provider routes (SPEC-ARCH-001)", () => {
       realCalls: false,
       intakeRoute: [],
       mode: "practice",
-      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions"],
+      features: ["idempotency", "task_conditions", "intake_target", "approval_details", "failure_code", "busy_times", "next_actions", "intent"],
     });
   });
 
@@ -708,17 +708,29 @@ describe("POST /v1/intake (SPEC-INTAKE-001)", () => {
       expect(Object.keys(body).sort()).toEqual([
         "callAt",
         "callAtRequested",
+        // SPEC-INTENT-001 REQ-002: the intent fields are always present on a new server.
+        "candidateIndex",
+        "cardAction",
+        "clarify",
         "contactQueries",
         "draft",
         "entities",
+        "intent",
+        "intentConfidence",
+        "intentSource",
+        "lookupQuery",
+        "lookupQueryDropped",
         "missing",
         "nearby",
         "numberIssue",
         "phoneSource",
         "placeQuery",
         "placeQuerySource",
+        "reminder",
+        "reply",
         "source",
         "targetKind",
+        "taskId",
       ]);
       expect(Object.keys(body.draft).sort()).toEqual(["conditions", "context", "goal", "language", "phoneNumber", "targetName"]);
       const { language, targetName, phoneNumber, missing, ...top } = fields!;

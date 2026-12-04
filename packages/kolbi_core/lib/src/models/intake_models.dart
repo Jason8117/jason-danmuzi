@@ -3,6 +3,7 @@ import 'package:meta/meta.dart';
 import '../chat/chat_entities.dart';
 import 'call_models.dart';
 import 'entity_json.dart';
+import 'routine_models.dart';
 
 /// Where the draft's number came from. Shown on the plan card so the user can judge it (SPEC-INTAKE-001 REQ-019).
 enum PhoneSource {
@@ -40,6 +41,84 @@ String? _string(Object? value) => value is String ? value : null;
 List<String> _strings(Object? value) => value is List
     ? value.whereType<String>().toList(growable: false)
     : const [];
+
+/// SPEC-INTENT-001 REQ-002: what the user wants, as the server's AI read it. Unknown values read as [unclear].
+enum ChatIntent {
+  call,
+  lookup,
+  answer,
+  reminder,
+  scheduleChange,
+  taskCancel,
+  taskEdit,
+  cardAction,
+  chitchat,
+  unclear;
+
+  static const _wire = {
+    'call': call,
+    'lookup': lookup,
+    'answer': answer,
+    'reminder': reminder,
+    'schedule_change': scheduleChange,
+    'task_cancel': taskCancel,
+    'task_edit': taskEdit,
+    'card_action': cardAction,
+    'chitchat': chitchat,
+    'unclear': unclear,
+  };
+
+  static ChatIntent parse(Object? value) => _wire[value] ?? unclear;
+}
+
+/// REQ-022: who decided. Unknown values read as [heuristic], the less trusted one.
+enum IntentSource {
+  llm,
+  heuristic,
+  fallback;
+
+  static IntentSource parse(Object? value) =>
+      values.where((v) => v.name == value).firstOrNull ?? heuristic;
+}
+
+/// REQ-002: what the server's AI wants done with the card in the "지금 할 일" spot.
+enum CardActionKind { cancel, edit, start, save, pick }
+
+/// REQ-002: a card action; [index] only for [CardActionKind.pick].
+@immutable
+class CardAction {
+  const CardAction(this.kind, {this.index});
+  final CardActionKind kind;
+  final int? index;
+
+  static CardAction? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final kind = CardActionKind.values
+        .where((k) => k.name == json['kind'])
+        .firstOrNull;
+    if (kind == null) return null;
+    if (kind != CardActionKind.pick) return CardAction(kind);
+    final index = json['index'];
+    return index is int && index >= 0 ? CardAction(kind, index: index) : null;
+  }
+}
+
+/// REQ-004: the question to ask back and up to three choices.
+@immutable
+class Clarify {
+  const Clarify(this.question, this.choices);
+  final String question;
+  final List<String> choices;
+
+  static Clarify? tryParse(Object? json) {
+    if (json is! Map || json['question'] is! String) return null;
+    final question = (json['question'] as String).trim();
+    if (question.isEmpty) return null;
+    return Clarify(question, _strings(json['choices']).take(3).toList());
+  }
+}
+
+int? _index(Object? value) => value is int && value >= 0 ? value : null;
 
 /// The plan-card draft: what `POST /v1/intake` proposed, before the user edits it.
 @immutable
@@ -105,6 +184,18 @@ class IntakeResult {
     this.callAtRequested = false,
     this.entities = const [],
     this.contactQueries,
+    this.hasIntent = false,
+    this.intent = ChatIntent.unclear,
+    this.intentConfidence = 0,
+    this.intentSource = IntentSource.heuristic,
+    this.clarify,
+    this.lookupQuery,
+    this.lookupQueryDropped,
+    this.candidateIndex,
+    this.reminder,
+    this.cardAction,
+    this.taskId,
+    this.reply,
   });
 
   factory IntakeResult.fromJson(Map<String, dynamic> json) {
@@ -142,7 +233,33 @@ class IntakeResult {
               growable: false,
             )
           : null,
+      hasIntent: json.containsKey('intent'),
+      intent: ChatIntent.parse(json['intent']),
+      intentConfidence: switch (json['intentConfidence']) {
+        final num n when n >= 0 && n <= 1 => n.toDouble(),
+        _ => 0,
+      },
+      intentSource: IntentSource.parse(json['intentSource']),
+      clarify: Clarify.tryParse(json['clarify']),
+      lookupQuery: _string(json['lookupQuery']),
+      lookupQueryDropped: json['lookupQueryDropped'] == 'person_name'
+          ? 'person_name'
+          : null,
+      candidateIndex: _index(json['candidateIndex']),
+      reminder: _reminder(json['reminder']),
+      cardAction: CardAction.tryParse(json['cardAction']),
+      taskId: _string(json['taskId']),
+      reply: _string(json['reply']),
     );
+  }
+
+  static RoutineDraft? _reminder(Object? json) {
+    if (json is! Map || json['title'] is! String) return null;
+    final schedule = RoutineSchedule.tryFromJson(json['schedule']);
+    final title = (json['title'] as String).trim();
+    return schedule == null || title.isEmpty
+        ? null
+        : RoutineDraft(title: title, schedule: schedule);
   }
 
   final PlanDraft draft;
@@ -172,6 +289,29 @@ class IntakeResult {
   /// SPEC-SCHED-001 REQ-011/020: names to search in the contacts; null when the server sent no such key (older
   /// server: the app then searches for the target name).
   final List<String>? contactQueries;
+
+  /// SPEC-INTENT-001: the response carried `intent` (a new server). Old servers use the fallback path (REQ-009).
+  final bool hasIntent;
+  final ChatIntent intent;
+
+  /// 0..1; 0 for anything unreadable.
+  final double intentConfidence;
+  final IntentSource intentSource;
+  final Clarify? clarify;
+
+  /// The stand-alone search question (REQ-002); null means "send the sentence as typed" (REQ-012, REQ-017).
+  final String? lookupQuery;
+
+  /// Sync audit 1 S1: `person_name` when the server dropped the query for a person's name; the app then asks
+  /// again and never sends the sentence instead.
+  final String? lookupQueryDropped;
+
+  /// With [ChatIntent.call]: which answer-block candidate the user means (REQ-002, AC-015b).
+  final int? candidateIndex;
+  final RoutineDraft? reminder;
+  final CardAction? cardAction;
+  final String? taskId;
+  final String? reply;
 
   /// The call-time signal: no automatic start of any kind for this request (REQ-012, OD-6 (A)).
   bool get scheduled => callAt != null || callAtRequested;

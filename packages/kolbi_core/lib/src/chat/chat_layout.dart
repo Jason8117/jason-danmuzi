@@ -66,13 +66,15 @@ ChatSide _sideOf(StoredChatEntry entry) => switch (entry) {
   AssistantSaid() => ChatSide.left,
   Summary(template: SummaryKind.started) => ChatSide.left,
   Summary() => ChatSide.center,
-  ChatTaskStatus() || ChatRoutine() => ChatSide.left,
+  // SPEC-INTENT-001 REQ-024: the answer block is an assistant card, like a result block.
+  ChatTaskStatus() || ChatRoutine() || LookupAnswer() => ChatSide.left,
 };
 
-/// Bubbles group; task cards, routine cards and centre summaries never do.
+/// Bubbles group; task cards, routine cards, answer blocks and centre summaries never do.
 bool _isBubble(StoredChatEntry entry) =>
     entry is! ChatTaskStatus &&
     entry is! ChatRoutine &&
+    entry is! LookupAnswer &&
     _sideOf(entry) != ChatSide.center;
 
 const _groupGap = Duration(seconds: 60);

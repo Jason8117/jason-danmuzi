@@ -45,40 +45,120 @@ void main() {
       (3, countdown(), '취소하고 다른 데 예약해 줘', 'none'),
       (4, confirm, '걸어 줘', 'start'),
       (5, countdown(), '지금 걸어', 'start'),
-      (6, confirm, '수정할래요', 'edit'),
-      (7, places(three), '두 번째 거', 'pick:2'),
-      (8, places(three), '2번으로', 'pick:2'),
-      (9, places(three), '다섯 번째', 'ask:outOfRange'),
-      (10, places(three), '마지막 거', 'pick:3'),
-      (11, places([c('라 파스타 강남점'), c('라 파스타 역삼점')]), '라 파스타로', 'ask:ambiguous'),
-      (12, places([c('라 파스타 강남점'), c('라 파스타 역삼점')]), '라파스타 강남점으로', 'pick:1'),
+      (
+        6,
+        confirm,
+        '수정할래요',
+        'none',
+      ), // INTENT-001 REQ-010: was 'edit', now the server's intent
+      (
+        7,
+        places(three),
+        '두 번째 거',
+        'none',
+      ), // INTENT-001 REQ-010: was 'pick:2', now the server's intent
+      (
+        8,
+        places(three),
+        '2번으로',
+        'none',
+      ), // INTENT-001 REQ-010: was 'pick:2', now the server's intent
+      (
+        9,
+        places(three),
+        '다섯 번째',
+        'none',
+      ), // INTENT-001 REQ-010: was 'ask:outOfRange', now the server's intent
+      (
+        10,
+        places(three),
+        '마지막 거',
+        'none',
+      ), // INTENT-001 REQ-010: was 'pick:3', now the server's intent
+      (
+        11,
+        places([c('라 파스타 강남점'), c('라 파스타 역삼점')]),
+        '라 파스타로',
+        'none',
+      ), // INTENT-001 REQ-010: was 'ask:ambiguous', now the server's intent
+      (
+        12,
+        places([c('라 파스타 강남점'), c('라 파스타 역삼점')]),
+        '라파스타 강남점으로',
+        'none',
+      ), // INTENT-001 REQ-010: was 'pick:1', now the server's intent
       (
         13,
         places([c('라 파스타'), c('파스타 하우스', callable: false), c('봉골레 키친')]),
         '두 번째',
-        'ask:notCallable',
-      ),
+        'none',
+      ), // INTENT-001 REQ-010: was 'ask:notCallable', now the server's intent
       (14, null, '취소', 'ask:nothingPending'),
       (15, confirm, '승인', 'ask:approval'),
-      (16, countdown(), '확인했어요', 'ask:trustNotice'),
-      (17, profile, '저장', 'save'),
+      (
+        16,
+        countdown(),
+        '확인했어요',
+        'none',
+      ), // INTENT-001 REQ-010: was 'ask:trustNotice', now the server's intent
+      (
+        17,
+        profile,
+        '저장',
+        'none',
+      ), // INTENT-001 REQ-010: was 'save', now the server's intent
       (18, confirm, '내일 7시로 바꿔 줘', 'none'),
-      (19, places(three), '첫째', 'pick:1'),
-      (20, confirm, '네 걸어', 'start'),
-      (21, confirm, '2번', 'ask:wrongCard'),
+      (
+        19,
+        places(three),
+        '첫째',
+        'none',
+      ), // INTENT-001 REQ-010: was 'pick:1', now the server's intent
+      (
+        20,
+        confirm,
+        '네 걸어',
+        'none',
+      ), // INTENT-001 REQ-010: was 'start', now the server's intent
+      (
+        21,
+        confirm,
+        '2번',
+        'none',
+      ), // INTENT-001 REQ-010: was 'ask:wrongCard', now the server's intent
       (22, places(three), '걸어', 'ask:wrongCard'),
-      (23, countdown(), '저장', 'ask:wrongCard'),
-      (24, null, '2번', 'ask:nothingPending'),
-      (25, countdown(), '좋아', 'ask:filler'),
-      (26, confirm, '오케이', 'ask:filler'),
+      (
+        23,
+        countdown(),
+        '저장',
+        'none',
+      ), // INTENT-001 REQ-010: was 'ask:wrongCard', now the server's intent
+      (24, null, '2번', 'none'), // INTENT-001 REQ-010: was 'ask:nothingPending', now the server's intent
+      (
+        25,
+        countdown(),
+        '좋아',
+        'none',
+      ), // INTENT-001 REQ-010: was 'ask:filler', now the server's intent
+      (
+        26,
+        confirm,
+        '오케이',
+        'none',
+      ), // INTENT-001 REQ-010: was 'ask:filler', now the server's intent
       (
         27,
         places([c('스타벅스 강남역삼거리점'), c('투썸플레이스 강남점')]),
         '스타벅스 강남역삼거리점으로',
-        'pick:1',
-      ),
+        'none',
+      ), // INTENT-001 REQ-010: was 'pick:1', now the server's intent
       (28, countdown(), '취 소 해 줘', 'cancel'),
-      (29, places(three, generation: 2, seen: 1), '두 번째', 'ask:listChanged'),
+      (
+        29,
+        places(three, generation: 2, seen: 1),
+        '두 번째',
+        'none',
+      ), // INTENT-001 REQ-010: was 'ask:listChanged', now the server's intent
       (30, countdown(sending: true), '취소', 'ask:sending'),
       // run-phase additions: boundaries, tails, cards, unrelated sentences.
       (31, countdown(), '그만해요', 'cancel'),
@@ -86,38 +166,148 @@ void main() {
       (33, confirm, '하지 마!', 'cancel'),
       (34, profile, '취소', 'cancel'),
       (35, places(three), '그만', 'cancel'),
-      (36, confirm, '고쳐 줘', 'edit'),
-      (37, places(three), '수정', 'ask:wrongCard'),
+      (
+        36,
+        confirm,
+        '고쳐 줘',
+        'none',
+      ), // INTENT-001 REQ-010: was 'edit', now the server's intent
+      (
+        37,
+        places(three),
+        '수정',
+        'none',
+      ), // INTENT-001 REQ-010: was 'ask:wrongCard', now the server's intent
       (38, profile, '걸어', 'ask:wrongCard'),
-      (39, profile, '2번', 'ask:wrongCard'),
-      (40, confirm, '저장해', 'ask:wrongCard'),
-      (41, profile, '계속해 주세요', 'save'),
-      (42, countdown(), '전화해 줘', 'start'),
-      (43, countdown(), '시작해요~', 'start'),
-      (44, confirm, '이대로 해', 'start'),
-      (45, places(three), '첫 번째 곳', 'pick:1'),
-      (46, places(three), '3번 집', 'pick:3'),
-      (47, places(three), '세 번째로', 'pick:3'),
-      (48, places(three), '9번', 'ask:outOfRange'),
-      (49, places(null), '두 번째', 'ask:noResults'),
-      (50, places(three), '봉골레 키친으로', 'pick:3'),
-      (51, places(three), '봉골레 키친에 걸어', 'pick:3'),
-      (52, places(three), '파스타', 'ask:ambiguous'),
+      (
+        39,
+        profile,
+        '2번',
+        'none',
+      ), // INTENT-001 REQ-010: was 'ask:wrongCard', now the server's intent
+      (
+        40,
+        confirm,
+        '저장해',
+        'none',
+      ), // INTENT-001 REQ-010: was 'ask:wrongCard', now the server's intent
+      (
+        41,
+        profile,
+        '계속해 주세요',
+        'none',
+      ), // INTENT-001 REQ-010: was 'save', now the server's intent
+      (
+        42,
+        countdown(),
+        '전화해 줘',
+        'none',
+      ), // INTENT-001 REQ-010: was 'start', now the server's intent
+      (
+        43,
+        countdown(),
+        '시작해요~',
+        'none',
+      ), // INTENT-001 REQ-010: was 'start', now the server's intent
+      (
+        44,
+        confirm,
+        '이대로 해',
+        'none',
+      ), // INTENT-001 REQ-010: was 'start', now the server's intent
+      (
+        45,
+        places(three),
+        '첫 번째 곳',
+        'none',
+      ), // INTENT-001 REQ-010: was 'pick:1', now the server's intent
+      (
+        46,
+        places(three),
+        '3번 집',
+        'none',
+      ), // INTENT-001 REQ-010: was 'pick:3', now the server's intent
+      (
+        47,
+        places(three),
+        '세 번째로',
+        'none',
+      ), // INTENT-001 REQ-010: was 'pick:3', now the server's intent
+      (
+        48,
+        places(three),
+        '9번',
+        'none',
+      ), // INTENT-001 REQ-010: was 'ask:outOfRange', now the server's intent
+      (
+        49,
+        places(null),
+        '두 번째',
+        'none',
+      ), // INTENT-001 REQ-010: was 'ask:noResults', now the server's intent
+      (
+        50,
+        places(three),
+        '봉골레 키친으로',
+        'none',
+      ), // INTENT-001 REQ-010: was 'pick:3', now the server's intent
+      (
+        51,
+        places(three),
+        '봉골레 키친에 걸어',
+        'none',
+      ), // INTENT-001 REQ-010: was 'pick:3', now the server's intent
+      (
+        52,
+        places(three),
+        '파스타',
+        'none',
+      ), // INTENT-001 REQ-010: was 'ask:ambiguous', now the server's intent
       (53, places(three), '라 파스타 금요일 7시 2명 예약해 줘', 'none'),
       (54, null, '라 파스타 금요일 7시 예약해 줘', 'none'),
-      (55, null, '좋아', 'ask:nothingPending'),
+      (55, null, '좋아', 'none'), // INTENT-001 REQ-010: was 'ask:nothingPending', now the server's intent
       (56, null, '승인해', 'ask:approval'),
-      (57, null, '확인했어요', 'ask:trustNotice'),
+      (
+        57,
+        null,
+        '확인했어요',
+        'none',
+      ), // INTENT-001 REQ-010: was 'ask:trustNotice', now the server's intent
       (58, countdown(), '거절', 'ask:approval'),
-      (59, confirm, '확인', 'ask:trustNotice'),
-      (60, countdown(), '네네', 'ask:filler'),
+      (
+        59,
+        confirm,
+        '확인',
+        'none',
+      ), // INTENT-001 REQ-010: was 'ask:trustNotice', now the server's intent
+      (
+        60,
+        countdown(),
+        '네네',
+        'none',
+      ), // INTENT-001 REQ-010: was 'ask:filler', now the server's intent
       // 15 characters without spaces is still a command candidate; 16 is a request.
       (61, countdown(), '취소취소취소취소취소취소취소취', 'none'),
       (62, countdown(), '취소 하고 다른 곳으로 바꿔 줘요', 'none'),
       (63, countdown(sending: true), '다른 데도 알아봐 줘', 'ask:sending'),
-      (64, places(three, generation: 3, seen: 3), '2번', 'pick:2'),
-      (65, places(three, generation: 2, seen: 1), '라 파스타로', 'ask:listChanged'),
-      (66, places(const []), '1번', 'ask:outOfRange'),
+      (
+        64,
+        places(three, generation: 3, seen: 3),
+        '2번',
+        'none',
+      ), // INTENT-001 REQ-010: was 'pick:2', now the server's intent
+      (
+        65,
+        places(three, generation: 2, seen: 1),
+        '라 파스타로',
+        'none',
+      ), // INTENT-001 REQ-010: was 'ask:listChanged', now the server's intent
+      (
+        66,
+        places(const []),
+        '1번',
+        'none',
+      ), // INTENT-001 REQ-010: was 'ask:outOfRange', now the server's intent
       (67, countdown(), '멈춰', 'cancel'),
       (68, confirm, '됐어요', 'cancel'),
     ];
@@ -133,44 +323,22 @@ void main() {
     );
 
     test('every ask carries one sentence for the assistant', () {
-      final ask = chatCommandFor('다섯 번째', places(three)) as ChatAsk;
-      expect(ask.text, '후보는 3곳이에요. 몇 번째인지 다시 말해 주세요');
       expect(
         (chatCommandFor('승인', confirm) as ChatAsk).text,
         '지금 기다리는 승인 요청이 없어요',
-      );
-      expect(
-        (chatCommandFor('확인했어요', countdown()) as ChatAsk).text,
-        '안내 창의 [확인했어요]를 눌러 주세요',
       );
       expect(
         (chatCommandFor('취소', null) as ChatAsk).text,
         '지금 기다리는 일이 없어요. 새 부탁을 말씀해 주세요',
       );
       expect(
-        (chatCommandFor('좋아', countdown()) as ChatAsk).text,
-        "걸려면 [지금 걸기]를 누르거나 '걸어'라고 말해 주세요",
-      );
-      expect(
         (chatCommandFor('아무거나', countdown(sending: true)) as ChatAsk).text,
         '전화를 거는 중이에요. 끝나면 다시 말씀해 주세요',
       );
+      // SPEC-INTENT-001 REQ-010: the place and wrong-card asks went with their words; "걸어" on a place card
+      // keeps the wrong-card line.
       expect(
-        (chatCommandFor(
-          '라 파스타로',
-          places([c('라 파스타 강남점'), c('라 파스타 역삼점')]),
-        ) as ChatAsk).text,
-        '이름이 같은 곳이 여러 곳이에요. 번호로 말해 주세요',
-      );
-      expect(
-        (chatCommandFor(
-          '두 번째',
-          places(three, generation: 2, seen: 1),
-        ) as ChatAsk).text,
-        '목록이 바뀌었어요. 다시 골라 주세요',
-      );
-      expect(
-        (chatCommandFor('2번', confirm) as ChatAsk).text,
+        (chatCommandFor('걸어', places(three)) as ChatAsk).text,
         startsWith('지금은 그렇게 할 수 없어요. '),
       );
     });

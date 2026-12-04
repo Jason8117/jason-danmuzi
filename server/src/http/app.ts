@@ -7,6 +7,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { ZodError } from "zod";
 import type { AppConfig } from "../config.js";
 import { isValidIdempotencyKey, requestFingerprint } from "../domain/idempotency.js";
+import { parseIntakeContext } from "../domain/intent.js";
 import { InvalidTransitionError } from "../domain/stateMachine.js";
 import type { CallTask, PlaceJudgeInput, PlaceRelevance } from "../domain/types.js";
 import type { EventBus } from "../events/eventBus.js";
@@ -16,12 +17,14 @@ import type { ProviderRoutes } from "../providers/types.js";
 import type { RoutineService } from "../routines/routineService.js";
 import { RoutineError } from "../routines/types.js";
 import { type CallService, ServiceError } from "../services/callService.js";
+import { LookupFailed, type LookupService } from "../brain/models/lookupService.js";
 import {
   ApprovalDecisionBody,
   ApprovalParams,
   ApprovePlanBody,
   CreateTaskBody,
   IntakeBody,
+  LookupBody,
   RescheduleBody,
   PlaceSearchBody,
   RoutineInputBody,
@@ -50,6 +53,8 @@ export interface AppDeps {
   entitiesEnabled?: boolean;
   /** SPEC-SCHED-001 REQ-010: SCHEDULER_ENABLED; only then does /v1/config list scheduled_calls. */
   schedulerEnabled?: boolean;
+  /** SPEC-INTENT-001: the lookup service; absent means /v1/config has no "lookup" and the route answers 503. */
+  lookup?: LookupService;
   /** `{ stream }` keeps the production log settings and only redirects the output (tests capture it). */
   logger?: boolean | { stream: NodeJS.WritableStream };
 }
@@ -216,6 +221,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       "busy_times",
       // SPEC-CHAT-003 REQ-020: summaries may carry outcome.nextActions.
       "next_actions",
+      // SPEC-INTENT-001 REQ-023: /v1/intake answers intent, and takes history, pending and tasks.
+      "intent",
+      ...(deps.lookup ? ["lookup"] : []),
       ...(deps.placeJudge ? ["place_relevance"] : []),
       ...(deps.schedulerEnabled ? ["scheduled_calls"] : []),
     ],
@@ -260,7 +268,32 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Interpretation, masking and number rules live in CallService; this route only validates and delegates.
   app.post("/v1/intake", async (request) => {
     const { text, language } = IntakeBody.parse(request.body);
-    return calls.draftIntake(text, language);
+    // SPEC-INTENT-001 REQ-001: optional context; a field with the wrong shape is left out, never a 400.
+    return calls.draftIntake(text, language, parseIntakeContext(request.body));
+  });
+
+  // SPEC-INTENT-001 REQ-012..021: nothing about the query or the answer is stored or logged here.
+  app.post("/v1/lookup", async (request, reply) => {
+    reply.header("cache-control", "no-store");
+    if (!deps.lookup) {
+      return reply.status(503).send({ error: "lookup_unavailable", message: "Lookup is not available" });
+    }
+    const body = LookupBody.parse(request.body);
+    // design.md §3.2-2b: the response side's close before it finished writing means the client went away
+    // (app timeout or [그만 찾기]); the request side's close fires after the body is read and cannot tell.
+    const gone = new AbortController();
+    const onClose = () => {
+      if (!reply.raw.writableFinished) gone.abort();
+    };
+    reply.raw.once("close", onClose);
+    try {
+      return await deps.lookup.lookup(body, gone.signal);
+    } catch (error) {
+      if (error instanceof LookupFailed) {
+        return reply.status(503).send({ error: "lookup_failed", message: "Lookup failed" });
+      }
+      throw error;
+    }
   });
 
   // Results are passed through and never kept: no store, cache, event or log (SPEC-PLACE-001 REQ-004).

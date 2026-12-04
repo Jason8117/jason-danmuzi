@@ -5,6 +5,7 @@ import 'package:callmate/core/network/live_channel.dart';
 import 'package:callmate/features/calls/data/calls_repository.dart';
 import 'package:callmate/features/calls/domain/call_models.dart';
 import 'package:callmate/features/calls/domain/intake_models.dart';
+import 'package:kolbi_core/kolbi_core.dart' show LookupKind, LookupResult;
 
 Map<String, dynamic> taskJson({
   String id = 'task-1',
@@ -127,13 +128,58 @@ class FakeCallsRepository extends CallsRepository {
   /// When set, `intake` throws this after recording the text.
   Object? intakeError;
 
+  /// SPEC-INTENT-001: the context each `intake` received (history, pending, tasks).
+  final intakeContexts = <Map<String, Object?>>[];
+
   @override
-  Future<IntakeResult> intake(String text, CallLanguage language) async {
+  Future<IntakeResult> intake(
+    String text,
+    CallLanguage language, {
+    Map<String, Object?> context = const {},
+  }) async {
     callLog.add('intake');
     intakeCalls.add(text);
+    intakeContexts.add(context);
     if (intakeError case final error?) throw error;
     await intakeHold?.future;
     return intakeResult ?? IntakeResult(draft: PlanDraft.blank(text));
+  }
+
+  /// SPEC-INTENT-001: every lookup (query and kind), in order.
+  final lookupCalls = <(String, LookupKind)>[];
+
+  /// What `lookup` answers; an empty answer when unset.
+  LookupResult? lookupResult;
+
+  /// When set, `lookup` throws this.
+  Object? lookupError;
+
+  /// When set, `lookup` waits for it; the abort trigger ends the wait as `aborted`.
+  Completer<void>? lookupHold;
+
+  /// Sync audit 1 S1: the person names each lookup carried.
+  final lookupPersonNames = <List<String>>[];
+
+  @override
+  Future<LookupResult> lookup(
+    String query,
+    LookupKind kind, {
+    Future<void>? abortTrigger,
+    List<String> personNames = const [],
+  }) async {
+    callLog.add('lookup');
+    lookupCalls.add((query, kind));
+    lookupPersonNames.add(personNames);
+    if (lookupHold case final hold?) {
+      var aborted = false;
+      await Future.any([
+        hold.future,
+        if (abortTrigger != null) abortTrigger.then((_) => aborted = true),
+      ]);
+      if (aborted) throw const ApiException('aborted', 'Request aborted');
+    }
+    if (lookupError case final error?) throw error;
+    return lookupResult ?? const LookupResult();
   }
 
   /// When set, `list` throws this (SPEC-UX-001 AC-008 (4)).
