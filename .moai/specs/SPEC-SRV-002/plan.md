@@ -1,6 +1,6 @@
 # SPEC-SRV-002 실행 계획
 
-판 0.1.2(2026-12-04, 계획 감사 2차 반영). 근거는 `spec.md`, 설계는 `design.md`, 조사는 `research.md`.
+판 0.1.3(2026-12-04, 계획 감사 3차 반영). 근거는 `spec.md`, 설계는 `design.md`, 조사는 `research.md`.
 
 ## §A 마일스톤
 
@@ -10,10 +10,10 @@
 |---|---|---|---|
 | M1 | 서버 통화 중 지시: `POST /v1/tasks/:id/guidance`(상태·세션·한도(메모리)·가리기·오류 코드), `CallSession.onGuidance`와 전달 상태, Realtime 다리의 큐·`sent`·`dropped`, `GUIDANCE_FRAME`·JSON 문자열·`buildAgentInstructions` 한 줄, 가짜 제공자, 구조 시험, `features` `call_guidance` | 001~003, 023(일부), 024(지시) | 서버 시험 통과(가짜 Realtime 소켓 이벤트 시험 포함) |
 | M2 | 서버 문장 종류: `pending.card` `inCall`·`approval`, `pending.call` 가리기와 "신뢰하지 않는 자료" 칸, 새 `intent` 셋과 허용 표, `approvalReply`·`reply`, 지시문, 규칙 해석기 `unclear`, 카드 없는 "승인해" 지시, `features` `approval_reply`, 평가 `intent` 승인·통화 행, 승인 결정 본문 `via`와 `via: "ai"` + `comment` 거절(REQ-008 서버 몫), `history` 역할 `attachment` 받기와 "Attached content (earlier)" 칸. `fromAttachment` 갈래(허용 표 셋째·넷째 행, 규칙 해석기)는 필드가 생기는 M5에서 넣는다 | 004, 012(서버), 023(일부), 025(intent 승인·통화 행) | 서버 시험, `npm --prefix server run eval -- --offline --task intent` 통과 |
-| M3 | `kolbi_core` 통화·승인: `IntakeResult` 새 필드, `pendingFor`·`liveChatCall`, `approvalReplyActionFor` 관문 표(40행 이상), `deviceApprovalCommandFor`와 `chat_approval.dart` 줄이기, `chatCommandFor` `_approval`을 대체 경로로, `CallsRepository.guidance`, 바뀌는 시험 정리, 관문 표에 허용 종류·조건 칸·`aiConditionUsed`, `CallsRepository.decide`의 `via`, 메모리 전용 줄을 `history`에서 빼는 `intakeContextFor` | 005·007~010·012 | `kolbi_core` 시험 통과 |
+| M3 | `kolbi_core` 통화·승인: `IntakeResult` 새 필드, `pendingFor`·`liveChatCall`, `approvalReplyActionFor` 관문 표(40행 이상), `deviceApprovalCommandFor`와 `chat_approval.dart` 줄이기, `chatCommandFor` `_approval`을 대체 경로로, `CallsRepository.guidance`, 바뀌는 시험 정리, 관문 표에 허용 종류·조건 칸(답이 도착한 때의 값)·`aiConditionUsed`·빈 문장·`fromAttachment`, `CallsRepository.decide`의 `via`, 메모리 전용 줄을 `history`에서 빼는 `intakeContextFor` | 005·007~010·012 | `kolbi_core` 시험 통과 |
 | M4 | 앱 통화 중·승인 중: 대화 화면 갈래(`pending` 차례, 지시 칩과 전달, 끊기 안내, 승인 중 관문 표·기다리는 줄·두 번째 문장·머리 비교, 대체 경로), 저장 규칙, 실패 문장, 통화 쪽 결과가 부탁 카드를 닫지 않음, AI 결정은 `comment` 없이 `via: "ai"`(`chat_cards.dart` `ChatApprovalLink`) | 005~011 | 앱 위젯 시험 통과(저장소 기록 검사 포함) |
 | M5 | 서버 첨부: `POST /v1/attachments/read`(경로 본문 18MB, 형식·크기·GIF 블록 판정), `VisionService`·`VisionModel`(OpenAI·Anthropic, Gemini는 OD-10)·`visionRouteSpecs`, 결과 다듬기, 하루 한도, 끊김, 로그, `/v1/intake` `attachmentNotes`·`attachmentPhones`·`fromAttachment`·`phoneSource: attachment`와 번호 순서·첨부 허용 표, `features` `attachment_read`, 연습 가짜(조립된 제공자 기준), 평가 `vision`과 `intent` 첨부 행 | 013~016, 020·021(서버), 023, 024, 025 | 서버 시험, `--offline --task intent`·`--task vision` 통과 |
-| M6 | `kolbi_core`·앱 첨부와 마무리: `PhoneSource.attachment`, `AttachmentReading` 저장(번호 가림), `readAttachments`(45초·끊기), 동의 시트와 `me_screen.dart` 줄, 형식·크기 먼저 보기와 이유 줄, 읽는 중 줄·[그만 읽기], 읽은 내용 블록, 해석 넘기기, 첨부 해석 관문(확인 카드만), 안내 문구, 12 §1.2·11 문서 갱신 목록(sync 몫), 연습 서버 + 웹 검토, 첨부 흐름 상태(OD-16)와 `_route` 전체 관문(`CallRoute`·`CardActionRoute`), 첨부 장소 카드 손 고르기 → 확인 카드, `role: "attachment"` 줄, 첨부 [다시 시도] | 017~022, 전체 회귀 | §D 완료 확인 전부 |
+| M6 | `kolbi_core`·앱 첨부와 마무리: `PhoneSource.attachment`, `AttachmentReading` 저장(번호 가림), `readAttachments`(45초·끊기), 동의 시트와 `me_screen.dart` 줄, 형식·크기 먼저 보기와 이유 줄, 읽는 중 줄·[그만 읽기], 읽은 내용 블록, 해석 넘기기, 첨부 해석 관문(확인 카드만), 안내 문구, 12 §1.2·11 문서 갱신 목록(sync 몫), 연습 서버 + 웹 검토, 저장된 기록에서 계산하는 `attachmentFlowFor`(OD-16, 다시 켜도 같음)와 `_callFlow` 안 한 곳의 관문(ask 칩·알아보기 실패 칩 포함) + `CardActionRoute` 막기, 첨부 장소 카드 손 고르기 → 확인 카드, 전체 목록 → 계획 카드의 첨부 줄, 승인 카드가 있을 때 첨부 보내기 차례(첨부 해석 한 번, 버튼 안내만), `role: "attachment"` 줄, 첨부 [다시 시도] | 017~022, 전체 회귀 | §D 완료 확인 전부 |
 
 ### §A.1 서버 확인 방법(에픽 D-11)
 
@@ -23,7 +23,7 @@
 
 ### §A.2 결정 기본값
 
-열린 결정 15개(spec §5)는 소유자 결정 대기다. 다르게 정해지기 전까지 모두 (A)로 둔다.
+열린 결정 16개(spec §5)는 소유자 결정 대기다. 다르게 정해지기 전까지 모두 (A)로 둔다.
 
 - **OD-1·OD-3·OD-13·OD-16은 run 시작 전 결정 필수**(progress의 blocker). OD-16이 (B)면 `attachmentFlow`는 첨부 읽기 직후 해석 하나에서만 켜고, (C)면 "[첨부]" 줄이 `history`에 있는 동안 켠다. OD-1이 (B)면 M2의 `/v1/intake` 더하기 대신 `turn` 경로를 만들고 M1과 합친다. OD-3이 (B)면 관문 표의 `approve`·`reject` 행은 안내만, (C)면 `approve`는 `booking_confirm`만. OD-13이 (B)면 `call_guidance` 0.9 이상에 3초 [취소] 띠(타이머 위젯 하나 더함), (C)면 0.7 이상 바로 보냄.
 - OD-4 (A): `response.create`를 보내지 않음.
@@ -69,7 +69,7 @@
 - `server/src/brain/prompts.ts` — `GUIDANCE_FRAME`, `buildAgentInstructions` 한 줄, 해석 지시문 더하기, `VISION_SYSTEM_PROMPT`
 - `server/src/brain/aiBrain.ts` — `IntakeSchema` 더하기, 입력 칸 나누기
 - `server/src/brain/heuristicBrain.ts` — `unclear` 갈래
-- `server/src/brain/models/routes.ts` — `visionRouteSpecs`(`TASK_TIMEOUTS`·`MODEL_TASKS`는 그대로)
+- `server/src/brain/models/routes.ts` — `visionRouteSpecs`(`withoutGemini` + 키 없는 제공자 빼기, `TASK_TIMEOUTS`·`MODEL_TASKS`는 그대로)
 - `server/src/brain/models/eval.ts` — `vision` 갈래, `intent` 새 채점
 - `server/src/brain/models/evalCli.ts` — `vision` 실행 갈래
 - `server/src/config.ts` — `AI_ROUTE_VISION`, `ATTACHMENT_DAILY_LIMIT`, `ATTACHMENT_PRACTICE_FAKE`(조립된 제공자 기준 막기)
@@ -89,7 +89,7 @@
 
 - `lib/src/chat/chat_approval.dart` — `deviceApprovalCommandFor`로 줄이기
 - `lib/src/chat/chat_commands.dart` — `_approval` 갈래를 대체 경로 함수로
-- `lib/src/chat/chat_context.dart` — `pendingFor`·`liveChatCall`, 첨부 칸
+- `lib/src/chat/chat_context.dart` — `pendingFor`·`liveChatCall`, 첨부 칸, `attachmentFlowFor`(저장된 기록에서 계산)
 - `lib/src/chat/chat_entries.dart` — `AttachmentReading`
 - `lib/src/chat/chat_retention.dart` — 번호 가림 함수 연결
 - `lib/src/models/intake_models.dart` — `PhoneSource.attachment`, 새 필드
@@ -104,15 +104,19 @@
 - `app/lib/features/assistant/in_call_chips.dart`
 - 시험: `app/test/in_call_guidance_test.dart`, `app/test/approval_reply_test.dart`, `app/test/attachment_read_test.dart`, `app/test/attachment_call_gate_test.dart`(글 없는 전단지 + 자동 모드 + 지난 통화 번호 → 카운트다운 없음)
 
-### §B.6 앱 — 고치는 파일 (예상 11)
+### §B.6 앱 — 고치는 파일 (예상 15)
 
-- `app/lib/features/assistant/assistant_screen.dart` — `pending` 차례, 통화 중·승인 중 갈래, 첨부 흐름과 첨부 해석 관문
+- `app/lib/features/assistant/assistant_screen.dart` — `pending` 차례, 통화 중·승인 중 갈래, `_callFlow` 안의 첨부 흐름 관문(모든 호출 길), 승인 카드가 있을 때 `_send`의 첨부 차례
 - `app/lib/features/assistant/intent_router.dart` — 새 `intent` 셋
 - `app/lib/features/assistant/conversation.dart` — 메모리 전용 사용자 줄
 - `app/lib/core/chat/attachment_files.dart` — 보낼 바이트 읽기
 - `app/lib/shell/request_intake.dart` — 다리 함수
 - `app/lib/features/calls/presentation/chat/confirm_card.dart` — 첨부 표시 줄 둘
-- `app/lib/features/calls/presentation/chat/place_candidates_card.dart` — 첨부 표지가 있으면 손 고르기도 확인 카드로
+- `app/lib/features/places/chat/place_candidates_card.dart` — 첨부 표지가 있으면 손 고르기도 확인 카드로, [전체 목록]에 표지를 넘김
+- `app/lib/features/places/place_search_screen.dart` — 목록에서 고르기·"번호 직접 입력"이 표지를 계획 카드로 넘김
+- `app/lib/features/calls/presentation/plan_card_screen.dart`(와 `app/lib/shell/app_router.dart`의 `extra` 검사) — 첨부 표시 줄
+- `app/lib/features/calls/presentation/widgets/approval_card.dart` — `_decide`(`:146-160`)는 버튼 길로 그대로 두고, AI 결정용 메서드(조건 칸 값 없이 `via: "ai"`)를 더함
+- `app/lib/features/calls/application/calls_controller.dart` — `decide`(`:101-107`)에 선택 인자 `via`
 - `app/lib/shell/chat_cards.dart` — `ChatApprovalLink`의 AI 결정 길(`comment` 없음, `via: "ai"`)
 - `app/lib/features/assistant/chat_thread.dart` — 블록 그리기
 - `app/lib/features/me/me_screen.dart` — 동의 줄
@@ -127,7 +131,7 @@
 - `server/src/http/app.test.ts`, `places.test.ts:291`, `srvIntake.test.ts:321·326`, `routines.test.ts:326` — `features` 목록 통째 비교
 - `app/test/architecture_test.dart` — 새 파일 `RegExp(` 금지 목록(INTENT-001 N2 방식)
 
-합계 예상: 서버 새 13 + 고침 19, kolbi_core 새 6 + 고침 9, 앱 새 7 + 고침 11, 바뀌는 시험 10(시험·평가 자료 포함, `.moai` 제외). 새 의존 없음.
+합계 예상: 서버 새 13 + 고침 19, kolbi_core 새 6 + 고침 9, 앱 새 7 + 고침 15, 바뀌는 시험 10(시험·평가 자료 포함, `.moai` 제외). 새 의존 없음.
 
 ## §C TDD 차례(마일스톤 안)
 

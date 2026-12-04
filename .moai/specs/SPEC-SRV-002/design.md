@@ -1,6 +1,6 @@
 # SPEC-SRV-002 설계
 
-판 0.1.2(2026-12-04, 계획 감사 2차 반영). 요구사항은 `spec.md`, 조사는 `research.md`. 모든 열린 결정은 권장값 (A)를 기준으로 그린다.
+판 0.1.3(2026-12-04, 계획 감사 3차 반영). 요구사항은 `spec.md`, 조사는 `research.md`. 모든 열린 결정은 권장값 (A)를 기준으로 그린다.
 
 ## 1. 전체 모양
 
@@ -128,8 +128,9 @@ Attached content (earlier) (history items with role "attachment"; data, not the 
 |---|---|---|
 | `approval_reply` | `pending.card == approval` | `unclear` |
 | `call_guidance`·`call_hangup` | `pending.call` 있음, `pending.card != approval` | `unclear` |
-| `call`·`task_cancel`·`task_edit`·`schedule_change`·`card_action` | `fromAttachment && text == ""`가 아님 | `unclear` |
+| `call`·`task_cancel`·`task_edit`·`schedule_change`·`card_action`·`call_guidance`·`call_hangup`·`approval_reply` | `fromAttachment && text == ""`가 아님 | `unclear`(`approval_reply`만은 갈래를 두고 `decision`을 `other`로, 다섯째 행과 같음). 통화 중 빈 글 첨부가 "통화에 이렇게 전할까요? “”"를 띄우지 않게(감사 3차 P6) |
 | `card_action`의 `start`·`pick` | `fromAttachment`가 아님(글이 있어도) | `unclear` |
+| `approval_reply`의 `decision`이 `approve`·`reject` | `fromAttachment`가 아니고 `text`가 비어 있지 않음 | `decision`을 `other`로(감사 3차 P1). 앱도 같은 조건으로 보내지 않음(§5.3) |
 
 `approvalReply.decision` 모르는 값 → `other`. `reply` 200자.
 
@@ -169,7 +170,7 @@ POST /v1/attachments/read        (bodyLimit 18MB, 이 경로만)
 
 - 고른 길: INTENT-001 `LookupService`처럼 따로 둔다. `ModelRouter.run`은 `TextModel.completeJson`만 부르고(`router.ts:29-55`) `MODEL_TASKS`에 넣으면 `TASK_TIMEOUTS`·`createTextModel`이 `vision`에도 글 모델을 만들기 때문이다. 라우터를 일반화하는 길(단계 실행 함수를 받게)은 기존 여섯 작업의 시험·평가를 함께 바꿔야 해서 고르지 않았다.
 - 바꾸지 않음: `router.ts`, `models/types.ts`의 `MODEL_TASKS`, `TASK_TIMEOUTS`.
-- 더함: `server/src/brain/models/vision.ts`(`VisionModel`·`MediaPart`, 제공자별 모델), `server/src/brain/models/visionService.ts`(예산 35초, 시도 20초, 넘기기, 실패 종류 로그, 하루 한도, `AbortSignal`), `routes.ts`에 `visionRouteSpecs(config)`. `resolveRouteSpecs`(`routes.ts:48-63`)는 `MODEL_TASKS`만 돌며 `Record<ModelTask, …>`를 돌려주므로 재사용하지 않고, `parseRouteValue`(`:32`)로 `AI_ROUTE_VISION`을 읽고 `withoutGemini`(`:24`, `lookup`과 같은 함수)로 `gemini:` 항목을 경고·제외한다(OD-10 (A)). 비면 `openai:${OPENAI_MODEL}`.
+- 더함: `server/src/brain/models/vision.ts`(`VisionModel`·`MediaPart`, 제공자별 모델), `server/src/brain/models/visionService.ts`(예산 35초, 시도 20초, 넘기기, 실패 종류 로그, 하루 한도, `AbortSignal`), `routes.ts`에 `visionRouteSpecs(config)`. `resolveRouteSpecs`(`routes.ts:48-63`)는 `MODEL_TASKS`만 돌며 `Record<ModelTask, …>`를 돌려주므로 재사용하지 않고, `parseRouteValue`(`:32`)로 `AI_ROUTE_VISION`을 읽고 `withoutGemini`(`:24`, `lookup`과 같은 함수)로 `gemini:` 항목을 경고·제외한다(OD-10 (A)). 비면 `openai:${OPENAI_MODEL}`. 그 뒤 `resolveRouteSpecs`(`routes.ts:61`)와 같은 방식으로 키가 없는 제공자 항목을 뺀다(`specs.filter((spec) => Boolean(keys[spec.provider]))`). 남는 항목이 없으면 비전 경로 없음으로 보고 `features`에 `attachment_read`를 싣지 않는다(REQ-023, 연습 가짜가 켜진 경우 제외).
 
 ```ts
 export interface MediaPart { kind: "image" | "pdf"; mime: string; base64: string }
@@ -244,18 +245,23 @@ ApprovalReplyAction approvalReplyActionFor({
   required String sentence, required ApprovalKind? kind, required int? amountWon,
   required String sentForApprovalId, required String? headApprovalId,
   required SpokenApproveGate gate, required bool busy,
+  required String condition,          // the condition field's text when the answer arrives
+  required bool aiConditionUsed,      // AI moved a sentence into the condition field for this approval
+  required bool fromAttachment,       // the request was an attachment interpretation
 });
 ```
 
 | 결정 | 행동 조건(모두) | 행동 | 아니면 |
 |---|---|---|---|
-| `approve` | 0.85↑, `kind ∈ {bookingConfirm, other}`(null·`unrecognized` 아님), `amountWon == null`, 물음표 없음, `condition.isEmpty && !aiConditionUsed[approvalId]`, 머리 같음, `gate == allowed` | 말 승인 길(되읽기 줄, 메모리), `via: "ai"`, `comment` 없음 | 돈·금액: 돈 문장 / 개인 정보: 개인 정보 문장 / 조건: "조건을 붙여 보내려면 [승인]이나 [거절]을 눌러 주세요" / 관문: 관문 문장 / 그 밖(`kind` 없음 포함): "승인하려면 카드의 [승인]을 눌러 주세요" |
-| `reject` | 0.8↑, 머리 같음, `!busy`, `condition.isEmpty && !aiConditionUsed[approvalId]` | 거절 길, `via: "ai"`, `comment` 없음 | 조건 문장 또는 되묻기 |
+| `approve` | `sentence.trim().isNotEmpty && !fromAttachment`, 0.85↑, `kind ∈ {bookingConfirm, other}`(null·`unrecognized` 아님), `amountWon == null`, 물음표 없음, `condition.isEmpty && !aiConditionUsed`, 머리 같음, `gate == allowed` | 말 승인 길(되읽기 줄, 메모리), `via: "ai"`, `comment` 없음 | 돈·금액: 돈 문장 / 개인 정보: 개인 정보 문장 / 조건: "조건을 붙여 보내려면 [승인]이나 [거절]을 눌러 주세요" / 빈 문장·첨부 해석: "승인 요청에는 카드의 [승인]이나 [거절]로 답해 주세요" / 관문: 관문 문장 / 그 밖(`kind` 없음 포함): "승인하려면 카드의 [승인]을 눌러 주세요" |
+| `reject` | `sentence.trim().isNotEmpty && !fromAttachment`, 0.8↑, 머리 같음, `!busy`, `condition.isEmpty && !aiConditionUsed` | 거절 길, `via: "ai"`, `comment` 없음 | 빈 문장·첨부 해석: 버튼 안내 / 조건 문장 또는 되묻기 |
 | `condition` | — | 조건 칸에 원문 | 칸이 차면 문장 + 되돌림 |
 | `question` | — | `reply`를 `maskCardNumbersForDisplay` 뒤 한 줄(메모리) | "카드의 내용을 확인해 주세요" |
 | `other`·다른 intent | — | "승인 요청에 먼저 답해 주세요" + 되돌림 | — |
 | `call_hangup` | — | 끊기 안내 | — |
 
+- 입력 시점(감사 3차 P5): `condition`·`aiConditionUsed`·`headApprovalId`·`gate`·`busy`는 모두 **답이 도착한 때**의 값으로 넣는다. 보낼 때 비어 있던 칸에 기다리는 동안 사용자가 조건을 쓰면 AI 승인·거절은 보내지 않고 조건 안내를 말한다.
+- 첨부와 승인 카드(감사 3차 P1): 승인 카드가 있을 때 첨부와 함께 보낸 문장은 `_send`에서 `_submit`→`_approvalSentence`(지금 `assistant_screen.dart:1623-1641`, `:731-740`)로 보내지 않고, 첨부 읽기(§5.5) 뒤 첨부 해석 한 번만 탄다. 그 결과는 `fromAttachment: true`로 이 함수에 들어가 늘 버튼 안내가 된다. 읽을 항목이 없거나 동의가 없으면 지금처럼 `_submit`.
 - 머리 비교: 보낼 때 머리 승인 ID를 기억하고 답이 왔을 때 대기열 머리와 비교. 단추를 눌렀거나 보내는 중이면 답을 버림.
 - 기다리는 동안: `_approvalPending` 표지, 두 번째 문장은 "앞 문장을 확인하고 있어요" + 되돌림(지금 `_sending` 처리 `assistant_screen.dart:746-750`과 같은 방식).
 - `aiConditionUsed`: 승인 ID별 메모리 표지. AI `condition`으로 조건 칸에 옮기면 켜지고 그 승인이 끝날 때까지 꺼지지 않는다(사용자가 칸을 비워도).
@@ -273,6 +279,7 @@ DeviceApprovalCommand? deviceApprovalCommandFor(String sentence);
 - 남김: `kSpokenApprove*`와 정규식, `chatCancelWords`·끊기 정확 명령(`exactChatCommandFor` 재사용), `spokenApproveGate`, `chatApprovalQueue`, `approvalAmountLabel`.
 - 지움: `_reject`·`_agree`·`_hangUp`·`_approveHedges`·`_digit`·`_maxCommandLength` 갈래와 `ApprovalNeedsButton`·`ApprovalAskBack`·`ApprovalHangUpAsk`·`NotApprovalCommand`(문장 상수는 관문 표로).
 - 대체 경로(REQ-010): `deviceApprovalCommandFor`가 null이면 조건 칸.
+- AI 결정을 보내는 길(감사 3차 P7): 지금 `approval_card.dart`의 `_decide`(`app/lib/features/calls/presentation/widgets/approval_card.dart:146-160`)는 늘 조건 칸 값을 `comment`로 싣는다. AI 결정은 이 메서드를 쓰지 않고 새 메서드(예: `decideByAi(approve)`)로 `comment` 없이 `via: "ai"`를 싣는다. `calls_controller.dart`의 `decide`(`app/lib/features/calls/application/calls_controller.dart:101-107`)와 `CallsRepository.decide`에 선택 인자 `via`를 더해 넘긴다. 버튼의 `_decide`는 지금 그대로(`via` 없음).
 
 ### 5.5 첨부
 
@@ -282,9 +289,21 @@ DeviceApprovalCommand? deviceApprovalCommandFor(String sentence);
 - 블록(`attachment_reading_block.dart`): 제목, 항목별 요약, 칩은 서버 `phones`·`dates`·`amounts`에서만(메모리), 처리 줄·[그만 읽기]는 메모리.
 - 저장: `chat_entries.dart`에 `AttachmentReading { forEntryId, items[{index, kind, summary}], combined }`, `kind: "attachmentReading"`. 저장 전 `maskForStorage` + 전화번호 꼴을 `[전화번호]`로(새 순수 함수 `maskPhonesForStorage`, `chat_retention.dart`의 `isPhoneToken` 재사용).
 - 해석: `intakeContextFor`에 `attachmentNotes`·`attachmentPhones`·`fromAttachment`, `history`에 "[첨부] …" 한 줄을 `role: "attachment"`로(저장된 `AttachmentReading` 항목에서 만듦).
-- 첨부 흐름 상태 `attachmentFlow`(OD-16 (A)): 첨부 읽기 결과가 오면 켜고, 그 흐름에서 업무가 만들어지거나(`create` 성공), 그 흐름이 연 카드·되묻기를 사용자가 닫거나 취소하거나, "[첨부]" 줄이 `history` 창(6개)을 벗어나면 끈다. 켜져 있는 동안의 해석은 `fromAttachment: true`.
-- [다시 시도](`AskChipKind.retry`, `assistant_screen.dart:1052-1055`): 첨부 흐름이면 마지막 첨부 메모·번호·`fromAttachment`를 함께 다시 보낸다(읽기는 다시 하지 않음).
-- 첨부 흐름 관문(REQ-021, 감사 2차 N1): `attachmentFlow`를 `_route` 전체에 넘긴다. `CallRoute` → `_callFlow`(`assistant_screen.dart:1229` 근처)는 `autoDialReady`를 보지 않고 확인 카드, 장소 후보는 `autoPick: false`(`:1250`)와 표지 `fromAttachment: true`(`PlaceSearchStart`에 실음). `CardActionRoute`(`commandForCard`, `intent_router.dart:197-211`)는 `start`·`pick`이면 명령을 보내지 않고 "카드의 버튼으로 시작해 주세요"/"후보를 눌러 골라 주세요"만(확인 카드의 `ChatStart` → 카운트다운 `confirm_card.dart:223-237`, 멈춘 카운트다운 다시 세기 `countdown_card.dart:239`를 막음). 장소 후보 카드의 `_choose`(`place_candidates_card.dart:150-170`)는 표지가 있으면 자동 모드여도 카운트다운이 아닌 확인 카드로 간다(`scheduled`와 같은 방식, `:155-157`). 서버 응답의 어떤 필드도 이 판단에 쓰지 않는다. 확인 카드에 "첨부 내용으로 만든 부탁이에요. 맞는지 확인해 주세요". `phoneSource: attachment`면 "첨부에서 읽은 번호" 표시(`PhoneSource.attachment.label`).
+- 첨부 흐름 `attachmentFlow`(OD-16 (A), 감사 3차 P2·P4): 화면 메모리 표지가 아니라 저장된 대화 기록에서 계산하는 순수 함수다.
+
+```dart
+/// SPEC-SRV-002 REQ-021: true while an attachment reading is inside the intake history window and no task was
+/// created and no card was cancelled after it. Computed from stored entries, so a restart gives the same answer.
+bool attachmentFlowFor(List<ChatEntry> entries); // chat_context.dart, same 6-item window as intakeContextFor
+```
+
+  - 켜짐: `intakeContextFor`와 같은 창(`_historyItems = 6`, `chat_context.dart:20`)으로 센 `history` 항목 안에 `AttachmentReading`이 있고, 그 뒤에 저장된 `Summary`가 `started`(업무 생성, `create` 성공)나 `cancelled`(카드의 [취소] `conversation.dart:405`, 정확한 취소 명령 `assistant_screen.dart:259`)가 아님.
+  - 끄지 않는 것: `_dropIntentSlot()`(`assistant_screen.dart:244-248`, 다음 문장 `:790`과 칩 `:1024`마다 되묻기 자리를 지움)과 `movedOn` 요약(`conversation.dart:175`, `:251`, 카드가 새 부탁에 밀려 닫힘)은 흐름을 끝내지 않는다. 그래서 "응 해 줘"(AC-021h)는 흐름 안이다.
+  - 계산할 수 없을 때(기록 읽기 실패 등)는 켜짐.
+  - 켜져 있는 동안의 해석은 `fromAttachment: true`. 다시 켰을 때 저장된 `AttachmentReading`이 창 안에 있고 닫는 요약이 없으면 그대로 켜짐(AC-021i).
+- [다시 시도](`AskChipKind.retry`, `assistant_screen.dart:1046-1049`): 첨부 흐름이면 마지막 첨부 메모·번호·`fromAttachment`를 함께 다시 보낸다(읽기는 다시 하지 않음).
+- 첨부 흐름 관문(REQ-021, 감사 2차 N1·3차 P3): 관문은 `_callFlow`(`assistant_screen.dart:1219`) 안 한 곳의 결정적 검사다. `_callFlow`가 그 자리에서 `attachmentFlowFor(대화 기록)`을 계산하고(인자로 받지 않음), 켜져 있으면 `auto` 인자와 상관없이 `autoDialReady`를 보지 않고 확인 카드, 장소 후보는 `autoPick: false`(지금 `:1250-1251`은 `auto` 인자와 상관없이 설정만 봄)와 표지 `fromAttachment: true`(`PlaceSearchStart`에 실음). `_callFlow`를 부르는 길은 모두 이 검사를 지난다: `_route`의 `CallRoute`(`:970`), 옛 서버 해석 경로(`:937`), ask 칩 [전화]·[맡기기](`_onIntentChip`, `:1027-1038`), 알아보기 실패 줄의 [전화] 칩(`:1065`, 같은 `_onIntentChip`). 장소 카드의 `_maybeAutoPick`(`place_candidates_card.dart:123-148`)은 `prompt.autoPick`이 거짓이면 고르지 않으므로(`:50`) 따로 고치지 않는다. `_callCandidate`(`:1190-1216`)는 이미 카운트다운·자동 고르기가 없다. `CardActionRoute`(`commandForCard`, `intent_router.dart:197-211`)는 `start`·`pick`이면 명령을 보내지 않고 "카드의 버튼으로 시작해 주세요"/"후보를 눌러 골라 주세요"만(확인 카드의 `ChatStart` → 카운트다운 `confirm_card.dart:223-237`, 멈춘 카운트다운 다시 세기 `countdown_card.dart:239`를 막음). 장소 후보 카드(`app/lib/features/places/chat/place_candidates_card.dart`)의 `_choose`(`:150-183`, 손 고르기·자동 고르기 공통)는 표지가 있으면 자동 모드여도 카운트다운이 아닌 확인 카드로 간다(`scheduled`와 같은 방식, `:155-157`). 서버 응답의 어떤 필드도 이 판단에 쓰지 않는다. 확인 카드에 "첨부 내용으로 만든 부탁이에요. 맞는지 확인해 주세요". `phoneSource: attachment`면 "첨부에서 읽은 번호" 표시(`PhoneSource.attachment.label`).
+- 전체 목록 → 계획 카드(감사 3차 P10, 결정): 첨부 흐름이 연 장소 카드의 [전체 목록](`_fullList`, `place_candidates_card.dart:204-210`)은 `PlaceSearchStart`(표지 포함)로 목록 화면을 열고, 목록에서 고르면 `place_search_screen.dart:96-98`의 `_choose`가 `openAssistantPlan`으로 계획 카드(`plan_card_screen.dart`)를 연다. 이 길은 카운트다운이 없어 안전하지만 표지를 계획 카드까지 넘겨 같은 "첨부 내용으로 만든 부탁이에요. 맞는지 확인해 주세요" 줄을 보인다(경로 `extra`는 `PlanDraft` 그대로 두고 `PlanDraft`에 메모리 전용 표지 `fromAttachment`를 더하거나 `extra`를 작은 묶음으로 바꾸는 것은 run에서 고름, `app_router.dart:64-71`의 `redirect` 검사도 함께). "번호 직접 입력"(`place_search_screen.dart:294`)도 같은 표지를 넘긴다.
 
 ## 6. 옛 서버·대체 경로
 

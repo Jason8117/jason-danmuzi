@@ -4,8 +4,8 @@
 
 ```yaml
 plan_status: audit-ready
-plan_audit: review-1 FAIL 0.78 (MP-S1) → 0.1.1; review-2 FAIL 0.846 (MP-S3) → 0.1.2 전부 반영, 3회차(마지막) 대기
-spec_version: "0.1.2"
+plan_audit: review-1 FAIL 0.78 (MP-S1) → 0.1.1; review-2 FAIL 0.846 (MP-S3) → 0.1.2; review-3(마지막) 조건부 PASS 0.857 → 0.1.3에서 run blocker P1~P3와 Minor P4~P10 전부 반영(재감사 없음, 오케스트레이터 대조 뒤 run)
+spec_version: "0.1.3"
 plan_complete_at: 2026-12-04
 base_sha: ced279f   # main, INTENT-001 PR #16 병합
 branch: feat/SPEC-SRV-002
@@ -21,7 +21,7 @@ planned_files:  # 예상, run에서 확정
   core_new: 6
   core_changed: 9
   app_new: 7
-  app_changed: 11
+  app_changed: 15
   tests_changed: 10
 server_change: additive (/v1/intake 선택 필드·intent 셋·attachmentNotes·fromAttachment, phoneSource attachment, POST /v1/tasks/:id/guidance, POST /v1/attachments/read, VisionService(ModelRouter 밖), features call_guidance·approval_reply·attachment_read)
 new_dependency: none
@@ -91,3 +91,20 @@ dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버�
 | N9 `queued` 뒤 첫 연결 실패 | design §2.2에 한 줄(큐 비움, 통화 글 줄 없음, 업무 실패 이유로 보임) |
 | N10 plan §B.2 셈 | 한 줄에 한 파일로 나눠 19, §B.6은 `place_candidates_card.dart`·`chat_cards.dart`를 더해 11, 합계 고침 |
 | 6절 4 제안(M2의 `fromAttachment` 갈래) | plan §A M2 행에 "`fromAttachment` 갈래는 M5"를 적음 |
+
+## 계획 감사 3회차 반영(0.1.3, 2026-12-04)
+
+보고서 `.moai/reports/plan-audit/SPEC-SRV-002-audit-3.md`(조건부 PASS 0.857, 마지막 회차, 기본 체크아웃 쪽, 읽기만). REQ 25·AC 25 번호는 그대로, AC 하위 행을 더했다. 인용 코드는 이 작업 트리(HEAD `706b412`)에서 직접 열어 확인했다. 새 OD는 없고 OD-16 (A)의 종료 조건 문장을 고쳤다(P2·P4). P10은 OD로 올리지 않고 결정으로 적었다.
+
+| 지적 | 반영 |
+|---|---|
+| P1 승인 카드 + 첨부로 동의 문장 없이 AI 승인·거절 | REQ-008: AI `approve`·`reject`는 사용자 문장이 비어 있지 않고 첨부 해석이 아닐 때만, 아니면 "승인 요청에는 카드의 [승인]이나 [거절]로 답해 주세요". REQ-004·design §3.3 다섯째 행: 서버가 `fromAttachment`이거나 글이 빈 `approval_reply`의 `decision`을 `other`로(앱·서버 양쪽). REQ-007 끝 문장·REQ-019·design §5.3: 승인 카드가 있을 때 첨부와 함께 보낸 문장은 (1)(2)(3)을 타지 않고 첨부 읽기 → 첨부 해석 한 번, 결과는 버튼 안내만(되돌림 없음). AC-004f, AC-008g |
+| P2 다시 켜면 `attachmentFlow`가 꺼짐 | REQ-021·design §5.5: `attachmentFlowFor(entries)`를 저장된 기록에서 계산(창 6개 안의 `AttachmentReading`, 그 뒤 `started`·`cancelled` 요약 없음), 화면 메모리 표지 없음, 계산할 수 없으면 켜짐. OD-16 (A) 문장 고침. AC-021i |
+| P3 ask 칩이 `_route`를 거치지 않음 | REQ-021·design §5.5: 관문을 `_callFlow`(`assistant_screen.dart:1219`) 안 한 곳의 결정적 검사로, 그 자리에서 계산(인자 아님). 호출 길 `:937`·`:970`·`_onIntentChip` `:1027-1038`·알아보기 실패 칩 `:1065` 모두 지남. 장소 카드 `autoPick`은 `_callFlow`가 거짓으로 넘김. AC-021j |
+| P4 "되묻기를 닫음" 정의 | OD-16 (A)·design §5.5: 되묻기는 종료 조건이 아님, `_dropIntentSlot`·`movedOn`은 흐름을 끝내지 않음, 종료는 `started`·`cancelled` 요약과 창 벗어남뿐. AC-021k(`create` 성공 뒤, 창 6개 벗어난 뒤 → 평소대로) |
+| P5 관문 함수 시그니처 | design §5.3: `approvalReplyActionFor`에 `condition`·`aiConditionUsed`·`fromAttachment` 인자, 모든 입력은 답이 도착한 때의 값. REQ-008 문장. AC-008h |
+| P6 통화 중 빈 글 첨부의 `call_guidance` | design §3.3 셋째 행에 `call_guidance`·`call_hangup`·`approval_reply`(이것만 `decision`을 `other`로), REQ-004. REQ-006: 앱은 빈 문장의 `call_guidance`에 칩을 띄우지 않음. AC-004f, AC-006f |
+| P7 인용·파일 목록 | plan §B.6 경로를 `app/lib/features/places/chat/place_candidates_card.dart`로, design 다시 시도 인용을 `:1046-1049`로(직접 확인), plan §B.6에 `approval_card.dart`(`_decide` `:146-160`이 조건 칸 값을 실음 → AI용 메서드 더함)·`calls_controller.dart`(`decide` `:101-107`에 `via`) 추가, design §5.4에 AI 결정 길 |
+| P8 `visionRouteSpecs` 키 없는 제공자 | design §4.2: `routes.ts:61`과 같은 `keys` 거르기, 남는 항목이 없으면 `attachment_read` 없음. AC-015b |
+| P9 낡은 수 | plan §A.2 "열린 결정 16개". research.md 머리 0.1.1은 내용 변경이 없어 둠 |
+| P10 전체 목록 → 계획 카드의 첨부 줄 | 결정: 보임. REQ-021, design §5.5(표지를 `place_search_screen.dart`·`plan_card_screen.dart`까지 넘김), plan §B.6에 두 파일 추가(앱 고침 11 → 15), AC-021l |

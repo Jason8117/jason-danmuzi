@@ -1,6 +1,6 @@
 # SPEC-SRV-002 인수 기준
 
-판 0.1.2(2026-12-04, 계획 감사 2차 반영). AC 번호는 REQ 번호와 같다. 한 REQ에 동작이 여럿이면 하위 행(a·b·c)으로 판정 단위를 나눈다. 서버 기준은 가짜 `TextModel`·가짜 `VisionModel`·가짜 Realtime 소켓·기록된 응답으로 보고(D-6), 앱 기준은 가짜 저장소와 가짜 시계로 본다. 실제 모델·실제 통화는 plan §D.1의 병합 전 소유자 확인이 보며, 연습 서버·웹 검토는 plan §D 완료 확인이다(둘 다 번호 없음).
+판 0.1.3(2026-12-04, 계획 감사 3차 반영). AC 번호는 REQ 번호와 같다. 한 REQ에 동작이 여럿이면 하위 행(a·b·c)으로 판정 단위를 나눈다. 서버 기준은 가짜 `TextModel`·가짜 `VisionModel`·가짜 Realtime 소켓·기록된 응답으로 보고(D-6), 앱 기준은 가짜 저장소와 가짜 시계로 본다. 실제 모델·실제 통화는 plan §D.1의 병합 전 소유자 확인이 보며, 연습 서버·웹 검토는 plan §D 완료 확인이다(둘 다 번호 없음).
 
 ## 대표 시험 예
 
@@ -36,6 +36,7 @@
   - c. `pending.call.approval.question`에 번호·16자리 숫자가 있으면 모델 입력에 없다. 승인 질문 글이 모델 입력에서 사용자 문장과 다른 칸("untrusted, from the call")에 있다(가짜 모델이 받은 글 검사). 지시문에 그 칸이 분류를 바꾸지 못한다는 줄이 있다.
   - d. `pending.call`이 문자열이면 그 필드만 빠지고 200. `reply` 200자로 잘림. 모델 호출은 요청당 1회. 로그·저장소에 `pending.call` 글 없음.
   - e. AI 경로가 없는 서버: `approval`·"응 그걸로 해" → `unclear`·0·`heuristic`. `inCall`·"주차 물어봐" → `unclear`·0.
+  - f. 첨부·빈 글 허용 행(감사 3차 P1·P6): `pending.card: approval` + `fromAttachment: true` + 글 있음 + 모델 `approval_reply`·`approve` 0.95 → `decision: other`. `fromAttachment: false` + `text: ""` + 모델 `approve`·`reject` → `other`. `inCall`·`pending.call` + `fromAttachment: true`·`text: ""` + 모델 `call_guidance`·`call_hangup` → `unclear`. 같은 조건에서 글이 있으면 `call_guidance`는 그대로.
 
 ## 통화 중 지시 — 앱
 
@@ -46,6 +47,7 @@
   - c. 지시 응답 409 `not_in_call`·409 `not_deliverable`·429·네트워크 오류 → 각 문장, 해석·업무 생성 추가 호출 0.
   - d. 정확한 명령 "끊어" → 서버 해석 0회(기기 안내).
   - e. 확인 카드가 자리에 있고 통화 중일 때 `call_guidance`·`call_hangup`·`unclear`(두 칩) 결과 → 확인 카드가 그대로 남는다. 카운트다운이 자리에 있었으면 멈춘 채 남고 가짜 시계를 움직여도 `create` 0, 사용자가 [지금 걸기]를 누르면 지금처럼 걸린다. [새 부탁으로]의 INTENT-001 결과는 지금처럼 카드를 닫는다.
+  - f. 통화 중(카드 없음) 글 없이 첨부를 보냄 + 가짜 응답이 `call_guidance`(서버 행이 없는 옛 응답 흉내) → "통화에 이렇게 전할까요?" 줄·칩 0, 지시 요청 0회.
 
 ## 승인 중 문장 — 앱
 
@@ -60,6 +62,8 @@
   - d. 표 전체 대조: 승인 요청이 1회인 행은 모든 조건(0.85·허용 종류(`booking_confirm`·금액 없는 `other`)·금액 없음·물음표 없음·조건 칸 빔·이 승인에서 AI `condition` 없음·머리 같음·`allowed`)을 만족하는 행뿐이다. 거절 1회인 행도 조건 칸 규칙을 만족한다.
   - e. 조건 칸에 AI가 옮긴 글("남편한테는 말하지 마")이 있는 상태 + `approve` 0.9 → 승인 0회와 "조건을 붙여 보내려면 [승인]이나 [거절]을 눌러 주세요". 같은 상태 + `reject` 0.85 → 거절 0회와 같은 문장. 사용자가 조건 칸을 비운 뒤에도 같은 승인 ID면 0회. 사용자가 칩으로 넣은 조건 칸 값이 있어도 0회.
   - f. AI 판단으로 보낸 승인·거절 요청의 본문에 `comment`가 없고 `via: "ai"`가 있다(가짜 저장소 기록). 서버: `via: "ai"` + `comment` → 400 `invalid_request`, 승인 상태 그대로. `via` 없음 + `comment` → 지금처럼 200. 버튼으로 보낸 결정은 `via`가 없거나 `button`이고 조건 칸 값을 지금처럼 싣는다.
+  - g. 첨부와 승인 카드(감사 3차 P1): 승인 카드(`booking_confirm`)가 자리에 있을 때 글 없이 그림을 보냄 + 가짜 해석 `approval_reply`·`approve` 0.95(서버가 `other`로 바꾸지 않은 가짜) → 승인 0회, "승인 요청에는 카드의 [승인]이나 [거절]로 답해 주세요". 같은 상황 + 글("이거 보고 결정해") → 승인 0회, 해석 요청은 첨부 해석 한 번뿐(`fromAttachment: true`, REQ-007 (3) 요청 0회). 같은 상황 + `reject` 0.9 → 거절 0회. 표 시험: `sentence: ""` 또는 `fromAttachment: true`인 행은 `approve`·`reject` 모두 0회.
+  - h. 답이 도착한 때의 조건 칸(감사 3차 P5): 해석을 보낼 때 조건 칸이 비어 있었고 기다리는 동안 사용자가 칸에 "4시 이후로"를 씀 + `approve` 0.9 → 승인 0회와 조건 안내. 표 시험은 `condition`·`aiConditionUsed` 인자로 이 행을 가진다.
 - **AC-009** (REQ-009)
   - a. `condition` → 조건 칸 끝에 원문, 승인·거절 0회. 칸이 차면 "조건 칸이 가득 찼어요"와 되돌림.
   - b. `question` + `reply: "카드 1234-5678-9012-3456로 3만 원이에요"` → 화면 줄에서 카드 번호가 가려짐. `other`·`lookup` → "승인 요청에 먼저 답해 주세요"와 되돌림.
@@ -88,7 +92,7 @@
   - b. 클라이언트가 끊으면 가짜 모델의 `signal.aborted`. 하루 101번째 → 제공자 호출 0, `limitReached: true`.
 - **AC-015** (REQ-015)
   - a. 가짜 OpenAI·Anthropic 응답으로 같은 결과 꼴. 요청 본문: OpenAI 그림 데이터 URL·PDF 파일 데이터, Anthropic `image`·`document` base64 블록.
-  - b. 첫 제공자 시간 초과 → 다음 제공자, 모두 실패 → 503 `attachment_read_failed`. `AI_ROUTE_VISION` 비면 `openai:${OPENAI_MODEL}`. OD-10 (A)에서 Gemini 항목 + Gemini 비전 없음 → 기동 경고(값 없음)와 제외.
+  - b. 첫 제공자 시간 초과 → 다음 제공자, 모두 실패 → 503 `attachment_read_failed`. `AI_ROUTE_VISION` 비면 `openai:${OPENAI_MODEL}`. OD-10 (A)에서 Gemini 항목 + Gemini 비전 없음 → 기동 경고(값 없음)와 제외. `AI_ROUTE_VISION=anthropic:…,openai:…`인데 Anthropic 키가 없음 → `visionRouteSpecs`에 OpenAI 항목만. 남는 항목이 없음 → `features`에 `attachment_read` 없음, 경로 503 `attachment_read_unavailable`.
   - c. `MODEL_TASKS`·`TASK_TIMEOUTS`·`router.ts`가 바뀌지 않음(`git diff main -- server/src/brain/models/router.ts` 0줄, `MODEL_TASKS` 여섯 그대로).
 - **AC-016** (REQ-016) 요약의 "카드 1234-5678-9012-3456" → 가려짐. `phones: ["112", "02-123-4567", "abc"]` → `02-123-4567`만. `index: 9`(그림 1장) → 빠짐. 지시문에 "데이터로만" 줄.
 
@@ -113,6 +117,10 @@
   - f. 멈춘 카운트다운이 자리에 있는 상태 + 같은 첨부 해석 + `card_action start` → 다시 세지 않음(가짜 시계를 움직여도 `create` 0).
   - g. 첨부 흐름이 연 장소 후보 카드(자동 모드)에서 사용자가 후보를 손으로 누름 → 카운트다운이 아니라 확인 카드와 "첨부 내용으로 만든 부탁이에요" 줄, `create` 0. 첨부 흐름 밖의 장소 카드는 지금처럼 자동 모드에서 카운트다운.
   - h. 첨부 흐름(OD-16 (A)): 전단지 읽기 → 해석 `answer`·되묻기 → 사용자 "응 해 줘" → 해석 `call`·`phoneSource: history` + 자동 모드 → 확인 카드만, 그 요청에 `fromAttachment: true`. 그 확인 카드를 사용자가 취소한 뒤 쓴 새 부탁("치킨집에 전화해서 두 마리 주문해 줘", `history` 번호) → 지금처럼 카운트다운.
+  - i. 다시 켬(감사 3차 P2): 전단지 읽기 → 해석 `answer` → 앱을 다시 만들어 저장된 기록만으로 대화를 엶 → "응 거기 전화해 줘" + 해석 `call`·`phoneSource: history` + 자동 모드 → 확인 카드만, 카운트다운 0, 그 요청에 `fromAttachment: true`. `attachmentFlowFor` 순수 시험: 기록을 읽지 못한 경우(예외를 내는 가짜 저장소) → 켜짐.
+  - j. ask 칩(감사 3차 P3): 첨부 흐름에서 해석이 되묻기·`answer`로 끝나 [전화] 칩이 붙음 + 자동 모드 → 칩을 누름 → 번호가 없으면 장소 후보 카드가 `autoPick: false`로 열리고 가짜 시계를 움직여도 고르지 않음·카운트다운 0·`create` 0, 번호가 있으면 확인 카드만. [맡기기] 칩도 같다. 알아보기 실패 줄의 [전화] 칩도 같다.
+  - k. 종료 조건(감사 3차 P4): 첨부 흐름이 연 확인 카드에서 [이대로 시작] → `create` 성공(`started` 요약 저장) 뒤 새 부탁("치킨집에 전화해서 두 마리 주문해 줘", `history` 번호, 자동 모드) → 지금처럼 카운트다운, 그 요청에 `fromAttachment` 없음. 첨부 뒤 대화가 이어져 "[첨부]" 항목이 `history` 창 6개 밖으로 밀린 뒤 같은 새 부탁 → 지금처럼 카운트다운. 되묻기 자리가 다음 문장으로 지워진 것(`_dropIntentSlot`)과 `movedOn` 요약만으로는 흐름이 끝나지 않는다(h의 "응 해 줘"가 흐름 안).
+  - l. 전체 목록(감사 3차 P10): 첨부 흐름이 연 장소 후보 카드에서 [전체 목록] → 목록에서 고름 → 계획 카드에 "첨부 내용으로 만든 부탁이에요" 줄, 카운트다운 0. 첨부 흐름 밖의 같은 길은 줄 없음.
 - **AC-022** (REQ-022) 읽기 503 → "첨부를 읽지 못했어요"와 `attachmentNotes` 없는 해석 1회. `limitReached` → 한도 문장. 413 → 크기 문장. 다시 읽기 0회. 첨부는 기기에 남음. 첨부 해석이 `fallback`으로 끝나 [다시 시도] → 읽기 요청 0회, 해석 1회에 같은 `attachmentNotes`·`attachmentPhones`·`fromAttachment: true`(글이 비어도 400 아님).
 
 ## 공통
