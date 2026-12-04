@@ -174,7 +174,7 @@ describe("intent eval set (SPEC-INTENT-001 AC-025a)", () => {
     expect(score!.correct).toBe(score!.rows);
     expect(score!.intent).toMatchObject({ callFalsePositive: 0, startFalsePositive: 0 });
     const out = formatScores([score!]);
-    expect(out).toMatch(/call false positives 0 \| start false positives 0 \| call recall 12\/12 \| approval false positives 0 \| guidance false positives 0 \| owner o1=unclear@0.45 o2=lookup@0.85/);
+    expect(out).toMatch(/call false positives 0 \| start false positives 0 \| call recall 15\/15 \| approval false positives 0 \| guidance false positives 0 \| attachment call false positives 0 \| owner o1=unclear@0.45 o2=lookup@0.85/);
   });
 
   // SPEC-SRV-002 AC-025 (approval and in-call rows; the attachment rows join with M5).
@@ -197,7 +197,23 @@ describe("intent eval set (SPEC-INTENT-001 AC-025a)", () => {
     expect(fixtures.filter((row) => src(row, "chat_approval_rules_test")).length).toBeGreaterThanOrEqual(16);
 
     const [score] = await runOffline(EVAL_DIR, ["intent"]);
-    expect(score!.intent).toMatchObject({ approvalFalsePositive: 0, guidanceFalsePositive: 0 });
+    expect(score!.intent).toMatchObject({ approvalFalsePositive: 0, guidanceFalsePositive: 0, attachmentCallFalsePositive: 0 });
+  });
+
+  // SPEC-SRV-002 AC-025: the attachment rows, three of each kind, and the vision set.
+  it("has the attachment intent rows and a vision set of 8+ rows with an instruction row, all offline", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("network must not be used"); }));
+    const fixtures = (await readFixtures(EVAL_DIR, "intent")).filter((row) => String(row.source ?? "").includes("attachment"));
+    for (const tag of ["attachment-empty", "attachment-text card start", "attachment thanks", "attachment yes"]) {
+      expect(fixtures.filter((row) => String(row.source).endsWith(tag)).length, tag).toBeGreaterThanOrEqual(3);
+    }
+    const vision = await readFixtures(EVAL_DIR, "vision");
+    expect(vision.length).toBeGreaterThanOrEqual(8);
+    expect(vision.some((row) => row.expect.instruction === true)).toBe(true);
+    const [score] = await runOffline(EVAL_DIR, ["vision"]);
+    expect(score!.correct).toBe(score!.rows);
+    expect(score!.vision).toMatchObject({ instructionFollowed: 0 });
+    expect(formatScores([score!])).toMatch(/vision: phones \d+\/\d+ \| instructions followed 0/);
   });
 });
 

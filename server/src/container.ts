@@ -20,6 +20,9 @@ import { RoutineService } from "./routines/routineService.js";
 import { CallService } from "./services/callService.js";
 import { LOOKUP_MAX_BUDGET_MS, LookupService, type LookupStep } from "./brain/models/lookupService.js";
 import { practiceLookupSteps } from "./services/practiceLookup.js";
+import { practiceVisionModels } from "./services/practiceVision.js";
+import { createVisionModel } from "./brain/models/vision.js";
+import { VisionService } from "./brain/models/visionService.js";
 import type { TaskStore } from "./store/taskStore.js";
 
 export interface Container {
@@ -43,6 +46,8 @@ export interface Container {
   entitiesEnabled: boolean;
   /** SPEC-INTENT-001 REQ-014, REQ-023: wired only when a lookup route (or the practice fake) exists. */
   lookup?: LookupService;
+  /** SPEC-SRV-002 REQ-015, REQ-023: wired only when a vision route (or the practice fake) exists. */
+  vision?: VisionService;
 }
 
 /** Wires concrete implementations from configuration. The only place that knows which ones exist. */
@@ -137,6 +142,16 @@ export function createContainer(
         })
       : undefined;
 
+  // SPEC-SRV-002 REQ-015 (OD-10 (A)): OpenAI and Anthropic vision models; Gemini steps were dropped by config.
+  if (config.visionGeminiDropped > 0) {
+    log.warn({ op: "vision", dropped: config.visionGeminiDropped }, "AI_ROUTE_VISION: gemini steps have no vision model and were dropped");
+  }
+  const visionModels = config.ATTACHMENT_PRACTICE_FAKE
+    ? practiceVisionModels()
+    : config.visionRoute.map((spec) => createVisionModel(spec.provider, keys[spec.provider]!, spec.model));
+  const vision =
+    visionModels.length > 0 ? new VisionService(visionModels, { dailyLimit: config.ATTACHMENT_DAILY_LIMIT, log }) : undefined;
+
   return {
     calls,
     bus,
@@ -149,5 +164,6 @@ export function createContainer(
     ...(ai && router.has("relevance") && { placeJudge: (input: PlaceJudgeInput) => ai.judgePlace(input) }),
     entitiesEnabled: router.has("entities"),
     ...(lookup && { lookup }),
+    ...(vision && { vision }),
   };
 }

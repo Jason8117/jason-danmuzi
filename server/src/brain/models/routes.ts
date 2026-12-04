@@ -105,3 +105,21 @@ export function buildRoutes(
   }
   return routes;
 }
+
+/**
+ * SPEC-SRV-002 REQ-015 (design.md §4.2): AI_ROUTE_VISION, or `openai:${defaultModel}`; Gemini steps dropped (OD-10 (A),
+ * research R8 R7-3) and steps without a key left out, like resolveRouteSpecs. Empty means no vision route.
+ */
+export function visionRouteSpecs(
+  raw: string | undefined,
+  defaultModel: string,
+  keys: ProviderKeys,
+): { specs: (RouteSpec & { provider: "openai" | "anthropic" })[]; geminiDropped: number } {
+  const value = raw?.trim();
+  const parsed = value ? parseRouteValue("AI_ROUTE_VISION", value) : [{ provider: "openai" as const, model: defaultModel }];
+  const { specs, dropped } = withoutGemini(parsed);
+  return {
+    specs: specs.filter((spec) => Boolean(keys[spec.provider])) as (RouteSpec & { provider: "openai" | "anthropic" })[],
+    geminiDropped: dropped,
+  };
+}

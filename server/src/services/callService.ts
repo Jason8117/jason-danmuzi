@@ -526,15 +526,26 @@ export class CallService {
       : await INTAKE_RULES.draftIntake(masked, language);
 
     const cleanName = content.targetName === null ? "" : stripPhoneNumbers(content.targetName);
-    const mentioned = cleanName !== "" && normalizeName(text).includes(normalizeName(cleanName));
+    // SPEC-SRV-002 REQ-020: a name may also come from what was read from the user's attachment (never invented).
+    const named = intakeContext.attachmentNotes ? `${text}\n${intakeContext.attachmentNotes}` : text;
+    const mentioned = cleanName !== "" && normalizeName(named).includes(normalizeName(cleanName));
     const history = answeredHistory(this.store.list());
-    const targetName = mentioned ? cleanName : findKnownName(history, text);
+    const targetName = mentioned ? cleanName : findKnownName(history, named);
 
     let phoneNumber = fromText.phoneNumber;
     let phoneSource: IntakeResult["phoneSource"] = phoneNumber ? "text" : null;
     if (!phoneNumber && !fromText.numberIssue && targetName) {
       phoneNumber = findHistoryNumber(history, targetName);
       if (phoneNumber) phoneSource = "history";
+    }
+    // SPEC-SRV-002 REQ-020 (OD-14 (A)): last, and only when exactly one number was read; checked again here.
+    const attached = intakeContext.attachmentPhones ?? [];
+    if (!phoneNumber && !fromText.numberIssue && attached.length === 1) {
+      const check = checkTargetNumber(attached[0]!);
+      if (check.kind === "ok") {
+        phoneNumber = check.e164;
+        phoneSource = "attachment";
+      }
     }
 
     const goal = stripPhoneNumbers(content.goal);

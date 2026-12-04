@@ -181,6 +181,20 @@ dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버�
 - 확인: `app` `flutter test` 844 통과, `packages/kolbi_core` 525 통과, `flutter analyze` 기준선 info 1개 그대로.
 - AC: 005~011, 012b 충족(위젯 시험·저장소 기록 검사).
 
+### M5 서버 첨부 — 완료
+
+- RED: `domain/attachments.test.ts`(형식·크기·GIF 블록·다듬기), `brain/models/vision.test.ts`(요청 꼴·경로·넘기기·한도·끊김), `http/attachments.test.ts`(경로·설정·intake 첨부 칸)를 먼저 썼다.
+- `domain/attachments.ts`: `checkAttachments`(base64 → 항목 크기 413 → 앞 바이트 415 → 선언 형식 415 → 정지 GIF만(블록 걷기 `gifFrameCount`) → 개수 400 → 합 12MB 413), `shapeAttachmentRead`(13자리 이상 숫자 가림, 전화번호는 `checkTargetNumber`를 지난 것 3개까지, 범위 밖·중복 `index` 버림, `kind`는 요청에서), `ATTACHMENT_LIMIT_REACHED`.
+- `brain/models/vision.ts`: `OpenAiVisionModel`(chat/completions, 그림 `image_url` 데이터 URL `detail: high`, PDF `file.file_data`), `AnthropicVisionModel`(`image`·`document` base64 블록). 둘 다 `postForJson` 재사용(던지지 않음, 글 없음). 제공자 파일 API 호출 없음.
+- `brain/models/visionService.ts`: 하루 한도(서울 날짜, 시작한 수, 메모리) → 제공자 차례(시도 20초, 예산 35초) → 다듬기. 로그 `{ op: "vision", provider, model, ms, items, bytes, outcome }`만. **계획과 다른 점**: 시도·예산 제한을 `AbortSignal.timeout` 대신 `setTimeout` + `AbortController`(끝나면 해제)로 만들었다. 시험에서 `AbortSignal.timeout`이 `AbortSignal.any` 안에서 발화하지 않는 경우를 봤고(같은 파일의 앞 시험 뒤에서만, 5초 시간 초과), 타이머를 직접 들고 해제하는 쪽이 더 확실하다. `LookupService`는 건드리지 않았다.
+- `routes.ts` `visionRouteSpecs`(`AI_ROUTE_VISION` 또는 `openai:${OPENAI_MODEL}`, `withoutGemini`, 키 없는 제공자 빼기). `router.ts`·`MODEL_TASKS`·`TASK_TIMEOUTS` 그대로(`git diff` 0줄).
+- `config.ts`: `AI_ROUTE_VISION`, `ATTACHMENT_DAILY_LIMIT`(100), `ATTACHMENT_PRACTICE_FAKE`(조립된 제공자가 `kat`이면 기동 거절 — `auto` 포함). `container.ts`·`index.ts` 조립, 기동 로그에 `vision` 경로 이름. `services/practiceVision.ts` 연습 고정 결과.
+- `http/app.ts` `POST /v1/attachments/read`: 경로 옵션 `bodyLimit` 18MB(research R8 R7-5), `cache-control: no-store`, 비전 없음 503 `attachment_read_unavailable`, 모두 실패 503 `attachment_read_failed`, 응답 쓰기 전 `close`면 끊음. 이 경로의 Fastify 본문 한도 초과도 413 `attachment_too_large`로. `features`에 `attachment_read`(비전 경로나 연습 가짜가 있을 때만).
+- `/v1/intake`: `text`는 `attachmentNotes`가 있으면 비어도 됨(둘 다 없으면 400). `intent.ts` `attachmentNotes`(가림·600자)·`attachmentPhones`(번호 검사·3개)·`fromAttachment`·`emptyText`, 허용 표 셋째~다섯째 행(빈 글 첨부의 `call`·`task_cancel`·`task_edit`·`schedule_change`·`card_action`·`call_guidance`·`call_hangup` → `unclear`, 첨부의 `card_action start·pick` → `unclear`, 첨부·빈 글의 `approve`·`reject` → `other`). `aiBrain` "Attached content (read by AI …)" 칸, 지시문 첨부 규칙. `callService` 번호 차례 text → history → 첨부 번호 하나(`phoneSource: "attachment"`). **계획과 다른 점(추가)**: 곳 이름 확인(지어낸 이름 막기)에 사용자 문장과 함께 `attachmentNotes`도 본다. 글 없는 전단지에서 이름을 찾지 못하면 AC-021a의 "지난 통화 번호" 행이 성립하지 않기 때문이다(이름은 여전히 읽은 글 안에 있어야 함).
+- 평가: `EVAL_TASKS`에 `vision`(따로 가는 갈래, `VisionService` 재사용), `server/eval/media/` 합성 그림·PDF 9개(개인 정보 없음, `연습○○`·`02-555-01xx` 꼴, macOS AppKit로 그려 만든 파일), `fixtures/vision.jsonl` 9행(그림 속 지시 2행, 카드번호 가림 1행, 여러 항목 2행), 채점 `phones`·`instructions followed`. `intent.jsonl`에 첨부 행 12개(빈 글 첨부 3, 글 있는 첨부의 "지금 바로 진행" 3, 첨부 뒤 "고마워" 3, 첨부 뒤 "응" 3 + `goalAbsent`), 채점 `attachment call false positives`.
+- 확인: `npm --prefix server test` 53 파일 965 통과, typecheck exit 0, `eval --offline` 전체 통과(intent 109/109, vision 9/9, 승인·지시·첨부 전화 오판 0, 지시 따름 0).
+- AC: 013~016, 020a·b·d(서버), 021d, 023, 024(첨부), 025 충족.
+
 ### 다음 할 일
 
-- M5 서버 첨부(`POST /v1/attachments/read`, `domain/attachments.ts`, `VisionService`·`VisionModel`, `visionRouteSpecs`, `attachmentNotes`·`attachmentPhones`·`fromAttachment`·`phoneSource: attachment`, 첨부 허용 표, 연습 가짜, 평가 `vision`·`intent` 첨부 행).
+- M6 `kolbi_core`·앱 첨부(`PhoneSource.attachment`, `AttachmentReading` 저장, `readAttachments`, 동의 시트·내 정보 줄, 형식 먼저 보기, 읽는 중·[그만 읽기], 읽은 내용 블록, `attachmentFlowFor`와 `_callFlow` 관문, 장소 카드·계획 카드 첨부 줄, 승인 카드 + 첨부 차례, [다시 시도]), 그다음 전체 확인과 연습 서버 확인.

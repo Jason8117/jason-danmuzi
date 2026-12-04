@@ -247,7 +247,8 @@ export type IntakeMissingField = "targetName" | "phoneNumber" | "goal";
 export interface IntakeResult extends IntentFields {
   draft: IntakeDraft;
   missing: IntakeMissingField[];
-  phoneSource: "text" | "history" | null;
+  /** SPEC-SRV-002 REQ-020 (OD-14 (A)): text → history → the one attachment number. */
+  phoneSource: "text" | "history" | "attachment" | null;
   numberIssue: "blocked" | null;
   source: IntakeSource;
   /** Place name or category only, for place search; never stored or logged (SPEC-PLACE-001 REQ-023, REQ-024). */

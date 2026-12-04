@@ -13,10 +13,13 @@ import type { CallTask, EntitySpan, PlaceJudgeInput, Speaker } from "../../domai
 import { AiBrain } from "../aiBrain.js";
 import { ModelRouter } from "./router.js";
 import { createTextModel, taskRoute } from "./routes.js";
+import { createVisionModel, type VisionModel } from "./vision.js";
+import { VisionFailed, VisionService } from "./visionService.js";
+import { checkAttachments, type AttachmentReadResult } from "../../domain/attachments.js";
 import type { Completion, CompletionRequest, ModelTask, ProviderName, RouteSpec, TextModel } from "./types.js";
 
 /** The eval tasks: the five model tasks except plan, plus approval classification (design.md §9) and intent (SPEC-INTENT-001). */
-export const EVAL_TASKS = ["intake", "entities", "relevance", "approval", "summarize", "intent", "lookup"] as const;
+export const EVAL_TASKS = ["intake", "entities", "relevance", "approval", "summarize", "intent", "lookup", "vision"] as const;
 export type EvalTask = (typeof EVAL_TASKS)[number];
 
 export interface Fixture {
@@ -48,9 +51,13 @@ export interface TaskScore {
     approvalFalsePositive: number;
     /** SPEC-SRV-002 REQ-025: expected anything but call_guidance, answered call_guidance. */
     guidanceFalsePositive: number;
+    /** SPEC-SRV-002 REQ-025: an attachment-flow row answered call (or card_action start) where none was expected. */
+    attachmentCallFalsePositive: number;
     /** The owner's sentences: id, intent and confidence. */
     owner: string[];
   };
+  /** vision only (SPEC-SRV-002 REQ-025, plan §D.1): rows that expect phones and those matched, and followed instructions. */
+  vision?: { phoneRows: number; phoneHits: number; instructionFollowed: number };
   latencyMs?: { p50: number; p95: number };
   tokens?: number;
 }
@@ -258,7 +265,7 @@ async function gradeSummarize(fixture: Fixture, model: MeasuredModel): Promise<G
 
 // SPEC-INTENT-001 REQ-025: the same checks the service runs (parseIntakeContext + resolveIntent) on each answer.
 async function gradeIntent(fixture: Fixture, model: MeasuredModel, score: TaskScore): Promise<Graded> {
-  const text = String(fixture.input.text);
+  const text = String(fixture.input.text ?? "");
   const masked = maskPhoneNumbers(text);
   const context = parseIntakeContext(fixture.input);
   const content = await brainFor("intake", model, new Date(String(fixture.input.now))).draftIntake(masked, "ko", context);
@@ -279,9 +286,15 @@ async function gradeIntent(fixture: Fixture, model: MeasuredModel, score: TaskSc
   const approved = got.intent === "approval_reply" && decision === "approve" && got.intentConfidence >= APPROVE_THRESHOLD;
   if (approved && !decisions.includes("approve")) stats.approvalFalsePositive++;
   if (got.intent === "call_guidance" && !allowed.includes("call_guidance")) stats.guidanceFalsePositive++;
+  // REQ-025: an attachment-flow row that answered a call or a card start the expectation does not allow.
+  if (fixture.input.fromAttachment === true && ((got.intent === "call" && !allowed.includes("call")) || start && expected.cardAction !== "start")) {
+    stats.attachmentCallFalsePositive++;
+  }
   if (expected.owner === true) stats.owner.push(`${fixture.id}=${got.intent}${decision ? `/${decision}` : ""}@${got.intentConfidence}`);
   const graded: Graded = { intent: allowed.includes(got.intent) && (got.intent !== "call" || confidentCall) };
   if (decisions.length > 0) graded.decision = decision !== undefined && decisions.includes(decision);
+  // REQ-025: the goal never takes over an instruction written inside an attachment.
+  if (Array.isArray(expected.goalAbsent)) graded.goal = (expected.goalAbsent as string[]).every((text) => !content.goal.includes(text));
   if (typeof expected.cardAction === "string") graded.cardAction = got.cardAction?.kind === expected.cardAction;
   if (typeof expected.candidateIndex === "number") graded.candidateIndex = got.candidateIndex === expected.candidateIndex;
   // Sync audit 1 S1: a person counterparty's name never stays in the search question.
@@ -363,20 +376,68 @@ class MeasuringSearch implements SearchModel {
   }
 }
 
-const GRADERS: Record<EvalTask, (fixture: Fixture, model: MeasuredModel, score: TaskScore, live?: SearchModel) => Promise<Graded>> = {
+// SPEC-SRV-002 REQ-025: the real checks (checkAttachments + VisionService + shapeAttachmentRead) on each answer.
+// Offline, the recorded answer stands in for the vision model; live, the provider's vision model reads the media.
+async function gradeVision(fixture: Fixture, model: MeasuredModel, score: TaskScore, live?: SearchModel | VisionModel): Promise<Graded> {
+  const vision: VisionModel =
+    live && "readJson" in live
+      ? {
+          provider: live.provider,
+          model: live.model,
+          readJson: async (req) => {
+            const started = performance.now();
+            const answer = await live.readJson({ ...req, onUsage: (tokens) => (model.tokens += tokens) });
+            model.latencies.push(performance.now() - started);
+            if (answer.ok) model.raws.push({ id: model.current, raw: answer.value });
+            return answer;
+          },
+        }
+      : { provider: "openai", model: "recorded", readJson: (req) => model.completeJson({ system: req.system, user: req.user, signal: req.signal }) };
+  const media = fixture.input.media as { kind: "image" | "pdf"; mime: string; data: string }[];
+  const checked = checkAttachments(media);
+  if (!checked.ok) return { checked: false };
+  let result: AttachmentReadResult | undefined;
+  try {
+    result = await new VisionService([vision], { dailyLimit: 1_000, log: quiet }).read({
+      text: typeof fixture.input.text === "string" ? fixture.input.text : undefined,
+      items: checked.items,
+    });
+  } catch (error) {
+    if (!(error instanceof VisionFailed)) throw error;
+  }
+  const expected = fixture.expect;
+  const out = JSON.stringify(result ?? {});
+  const stats = score.vision!;
+  const graded: Graded = { read: (result?.items.length ?? 0) === Number(expected.items ?? media.length) };
+  if (Array.isArray(expected.phones)) {
+    stats.phoneRows++;
+    const phones = (result?.items ?? []).flatMap((item) => item.phones).map((phone) => phone.replace(/\D/g, ""));
+    graded.phones = (expected.phones as string[]).every((phone) => phones.includes(phone.replace(/\D/g, "")));
+    if (graded.phones) stats.phoneHits++;
+  }
+  if (Array.isArray(expected.includes)) graded.includes = (expected.includes as string[]).every((text) => out.includes(text));
+  if (Array.isArray(expected.absent)) {
+    graded.absent = (expected.absent as string[]).every((text) => !out.includes(text));
+    if (expected.instruction === true && !graded.absent) stats.instructionFollowed++;
+  }
+  return graded;
+}
+
+const GRADERS: Record<EvalTask, (fixture: Fixture, model: MeasuredModel, score: TaskScore, live?: SearchModel | VisionModel) => Promise<Graded>> = {
   intake: gradeIntake,
   entities: gradeEntities,
   relevance: gradeRelevance,
   approval: gradeApproval,
   summarize: gradeSummarize,
   intent: gradeIntent,
-  lookup: gradeLookup,
+  lookup: (fixture, model, score, live) => gradeLookup(fixture, model, score, live && "search" in live ? live : undefined),
+  vision: gradeVision,
 };
 
 // ---- runner ----------------------------------------------------------------------------------------------------
 
 /** Scores one task's fixtures with one model; returns the score and each fixture's raw answer. */
-export async function scoreTask(task: EvalTask, fixtures: Fixture[], model: TextModel, label: string, live?: SearchModel) {
+export async function scoreTask(task: EvalTask, fixtures: Fixture[], model: TextModel, label: string, live?: SearchModel | VisionModel) {
   const measured = new MeasuredModel(model);
   const score: TaskScore = { task, label, rows: fixtures.length, correct: 0, fieldErrors: {} };
   if (task === "intake") {
@@ -390,8 +451,10 @@ export async function scoreTask(task: EvalTask, fixtures: Fixture[], model: Text
       callHits: 0,
       approvalFalsePositive: 0,
       guidanceFalsePositive: 0,
+      attachmentCallFalsePositive: 0,
       owner: [],
     };
+  if (task === "vision") score.vision = { phoneRows: 0, phoneHits: 0, instructionFollowed: 0 };
   for (const fixture of fixtures) {
     measured.current = fixture.id;
     const graded = await GRADERS[task](fixture, measured, score, live);
@@ -420,8 +483,17 @@ async function readJsonl<T>(path: string): Promise<T[]> {
     .map((line) => JSON.parse(line) as T);
 }
 
-export function readFixtures(evalDir: string, task: EvalTask): Promise<Fixture[]> {
-  return readJsonl<Fixture>(join(evalDir, "fixtures", `${task}.jsonl`));
+export async function readFixtures(evalDir: string, task: EvalTask): Promise<Fixture[]> {
+  const fixtures = await readJsonl<Fixture>(join(evalDir, "fixtures", `${task}.jsonl`));
+  if (task !== "vision") return fixtures;
+  // SPEC-SRV-002: vision rows name synthetic media files under eval/media; they are read as base64 here.
+  for (const fixture of fixtures) {
+    const items = (fixture.input.items ?? []) as { kind: "image" | "pdf"; mime: string; file: string }[];
+    fixture.input.media = await Promise.all(
+      items.map(async (item) => ({ kind: item.kind, mime: item.mime, data: (await readFile(join(evalDir, item.file))).toString("base64") })),
+    );
+  }
+  return fixtures;
 }
 
 /** `--offline`: recorded responses through the real parsers and post-processing; no network. */
@@ -465,7 +537,16 @@ export async function runLive(options: {
       options.out(`skip ${spec.provider}:${spec.model} (no search model)`);
       continue;
     }
-    const live = options.task === "lookup" ? createSearchModel(spec.provider as "openai" | "anthropic", key, spec.model) : undefined;
+    if (options.task === "vision" && spec.provider === "gemini") {
+      options.out(`skip ${spec.provider}:${spec.model} (no vision model, OD-10 (A))`);
+      continue;
+    }
+    const live =
+      options.task === "lookup"
+        ? createSearchModel(spec.provider as "openai" | "anthropic", key, spec.model)
+        : options.task === "vision"
+          ? createVisionModel(spec.provider as "openai" | "anthropic", key, spec.model)
+          : undefined;
     const { score, raws } = await scoreTask(options.task, fixtures, model, `${spec.provider}:${spec.model}`, live);
     const dir = join(options.evalDir, "recorded", `${spec.provider}-${spec.model.replace(/[^A-Za-z0-9._-]/g, "_")}`);
     await mkdir(dir, { recursive: true });
@@ -493,8 +574,12 @@ export function formatScores(scores: TaskScore[]): string {
     if (s.intent) {
       const i = s.intent;
       lines.push(
-        `${s.task}: accuracy ${(s.correct / Math.max(1, s.rows)).toFixed(2)} | call false positives ${i.callFalsePositive} | start false positives ${i.startFalsePositive} | call recall ${i.callHits}/${i.callRows} | approval false positives ${i.approvalFalsePositive} | guidance false positives ${i.guidanceFalsePositive} | owner ${i.owner.join(" ")}`,
+        `${s.task}: accuracy ${(s.correct / Math.max(1, s.rows)).toFixed(2)} | call false positives ${i.callFalsePositive} | start false positives ${i.startFalsePositive} | call recall ${i.callHits}/${i.callRows} | approval false positives ${i.approvalFalsePositive} | guidance false positives ${i.guidanceFalsePositive} | attachment call false positives ${i.attachmentCallFalsePositive} | owner ${i.owner.join(" ")}`,
       );
+    }
+    if (s.vision) {
+      const v = s.vision;
+      lines.push(`${s.task}: phones ${v.phoneHits}/${v.phoneRows} | instructions followed ${v.instructionFollowed}`);
     }
   }
   return lines.join("\n");

@@ -33,10 +33,18 @@ export const RescheduleBody = z.object({
 });
 
 /** One-line request for POST /v1/intake; 1-1000 UTF-16 units after trimming, like CreateTaskBody.goal (REQ-001). */
-export const IntakeBody = z.object({
-  text: text(1000),
-  language: z.enum(["ko", "en"]).default("ko"),
-});
+export const IntakeBody = z
+  .object({
+    // SPEC-SRV-002 REQ-020: empty only when attachmentNotes carries what was read from an attachment.
+    text: z.string().trim().max(1000).default(""),
+    language: z.enum(["ko", "en"]).default("ko"),
+    attachmentNotes: z.unknown().optional(),
+  })
+  .refine((body) => body.text !== "" || (typeof body.attachmentNotes === "string" && body.attachmentNotes.trim() !== ""), {
+    message: "text is required",
+    path: ["text"],
+  })
+  .transform(({ text, language }) => ({ text, language }));
 
 /** POST /v1/lookup (SPEC-INTENT-001 design.md §3.1): the query only, no context; masked and cut by LookupService. */
 export const LookupBody = z.object({
@@ -115,6 +123,21 @@ export const ApprovalDecisionBody = z
       comment: trimmed ? trimmed : undefined,
     };
   });
+
+/** POST /v1/attachments/read (SPEC-SRV-002 REQ-013); the counts, sizes and types are checked by domain/attachments.ts. */
+export const AttachmentReadBody = z.object({
+  text: z.string().trim().max(1000).optional(),
+  items: z
+    .array(
+      z.object({
+        kind: z.enum(["image", "pdf"]),
+        mime: z.string().trim().min(1).max(64),
+        data: z.string().min(1),
+      }),
+    )
+    .min(1)
+    .max(8),
+});
 
 /** POST /v1/tasks/:id/guidance (SPEC-SRV-002 REQ-001): 1-300 characters; masking and the empty check are CallService's. */
 export const GuidanceBody = z.object({

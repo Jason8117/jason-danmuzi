@@ -1,6 +1,6 @@
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
-import { parseRouteValue, resolveRouteSpecs, withoutGemini } from "./brain/models/routes.js";
+import { parseRouteValue, resolveRouteSpecs, visionRouteSpecs, withoutGemini } from "./brain/models/routes.js";
 import { MODEL_TASKS, type ModelTask, type RouteSpec } from "./brain/models/types.js";
 
 const optional = z
@@ -59,6 +59,15 @@ const EnvSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
+  /** SPEC-SRV-002 REQ-015: the attachment-read route; unset means openai:${OPENAI_MODEL}; gemini steps are dropped (OD-10). */
+  AI_ROUTE_VISION: optional,
+  /** SPEC-SRV-002 REQ-014 (OD-9 (A)): attachment reads started per Seoul day, server-wide. */
+  ATTACHMENT_DAILY_LIMIT: z.coerce.number().int().positive().default(100),
+  /** Practice servers only (plan §D web review): a fixed fake attachment reading without any AI key. */
+  ATTACHMENT_PRACTICE_FAKE: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
   KAT_API_KEY: optional,
   KAT_GROUP_ID: optional,
   KAT_FROM_NUMBER: optional,
@@ -93,6 +102,10 @@ export type AppConfig = z.infer<typeof EnvSchema> & {
   aiRoutes: Record<ModelTask, RouteSpec[]>;
   /** OD-10 (A): Gemini steps removed from AI_ROUTE_LOOKUP (a count only, for the start warning). */
   lookupGeminiDropped: number;
+  /** SPEC-SRV-002 REQ-015: the vision route without the providers that have no key (Gemini dropped, OD-10 (A)). */
+  visionRoute: (RouteSpec & { provider: "openai" | "anthropic" })[];
+  /** Gemini steps removed from AI_ROUTE_VISION (a count only, for the start warning). */
+  visionGeminiDropped: number;
   /** AI_TIMEOUT_<TASK>_MS values that were set. */
   aiTimeouts: Partial<Record<ModelTask, number>>;
   /** The routines file actually used; computed once here, never again elsewhere (SPEC-ROUTINE-001 design.md D2). */
@@ -128,6 +141,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (provider === "kat" && parsed.LOOKUP_PRACTICE_FAKE) {
     throw new Error("LOOKUP_PRACTICE_FAKE is only allowed with simulated calls");
   }
+  // SPEC-SRV-002 REQ-023: judged on the assembled provider, so CALL_PROVIDER=auto with full KAT settings is refused too.
+  if (provider === "kat" && parsed.ATTACHMENT_PRACTICE_FAKE) {
+    throw new Error("ATTACHMENT_PRACTICE_FAKE is only allowed with simulated calls");
+  }
 
   // Two stores writing one file (and one .tmp) would lose task history; the message carries no path.
   const routinesFile = parsed.ROUTINES_FILE ?? join(dirname(parsed.DATA_FILE), "routines.json");
@@ -147,8 +164,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (budget !== undefined) aiTimeouts[task] = budget;
   }
 
+  const vision = visionRouteSpecs(parsed.AI_ROUTE_VISION, parsed.OPENAI_MODEL, {
+    openai: parsed.OPENAI_API_KEY,
+    anthropic: parsed.ANTHROPIC_API_KEY,
+    gemini: parsed.GEMINI_API_KEY,
+  });
+
   return {
     ...parsed,
+    visionRoute: vision.specs,
+    visionGeminiDropped: vision.geminiDropped,
     routinesFile,
     provider,
     llm: aiRoutes.intake.length > 0 ? "openai" : "heuristic",
