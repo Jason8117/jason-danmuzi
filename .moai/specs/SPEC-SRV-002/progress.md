@@ -195,6 +195,35 @@ dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버�
 - 확인: `npm --prefix server test` 53 파일 965 통과, typecheck exit 0, `eval --offline` 전체 통과(intent 109/109, vision 9/9, 승인·지시·첨부 전화 오판 0, 지시 따름 0).
 - AC: 013~016, 020a·b·d(서버), 021d, 023, 024(첨부), 025 충족.
 
-### 다음 할 일
+### M6 `kolbi_core`·앱 첨부와 마무리 — 완료
 
-- M6 `kolbi_core`·앱 첨부(`PhoneSource.attachment`, `AttachmentReading` 저장, `readAttachments`, 동의 시트·내 정보 줄, 형식 먼저 보기, 읽는 중·[그만 읽기], 읽은 내용 블록, `attachmentFlowFor`와 `_callFlow` 관문, 장소 카드·계획 카드 첨부 줄, 승인 카드 + 첨부 차례, [다시 시도]), 그다음 전체 확인과 연습 서버 확인.
+- RED: `packages/kolbi_core/test/attachment_readable_test.dart`(형식·계획·저장 가림·`attachmentFlowFor`·`PhoneSource.attachment`), `app/test/attachment_read_test.dart`(동의·읽기·실패·[다시 시도]·관문 a·b·e·g·h·i·j·k)를 먼저 썼다.
+- `kolbi_core`: `PhoneSource.attachment('첨부에서 읽은 번호')`(`autoDialReady`는 `text`·`history`만이라 자동 진행 없음), `AttachmentReading`·`AttachmentReadingItem`(저장 종류 `attachmentReading`, 저장할 때 `maskPhonesForStorage` 뒤 `maskForStorage`), `attachment_readable.dart`(앞 바이트 판정·정지 GIF 블록 걷기·`attachmentReadPlan` 그림 4·PDF 1·합 12MB·`maskPhonesForStorage`), `attachment_read_models.dart`, `CallsRepository.readAttachments`(45초, `abortTrigger`), `intakeContextFor`의 `attachmentNotes`·`attachmentPhones`·`fromAttachment`와 `history`의 `role: "attachment"` "[첨부] …" 줄, `attachmentFlowFor`(같은 6개 창, 그 뒤 `started`·`cancelled` 요약이 없으면 켜짐), `PlanDraft.fromAttachment`(메모리 표지)·`asFromAttachment()`.
+- 앱: `_send` → 기기 저장 → `_readAttachments`(`attachment_read`가 있을 때, 읽을 항목이 있으면 처음 한 번 동의 시트 → 동의 시 "첨부를 읽는 중이에요"+[그만 읽기] → `requestAttachmentRead`(shell 다리) → 성공: `AttachmentReading` 저장·블록(칩은 화면 메모리 `_readings`)·`_attachmentIntake`(승인 카드가 있으면 `_readApprovalSentence(fromAttachment: true)` → 늘 버튼 안내, 없으면 `attachmentNotes`·`fromAttachment`로 해석), 실패·한도·[그만 읽기]: 정해진 한 줄(저장) + 문장은 보통 해석). `_callFlow` 안 한 곳 관문(`_attachmentFlowNow()` — 저장된 기록에서 계산, 예외면 켜짐): 카운트다운 없음, 장소 카드 `autoPick: false`, 확인 카드·장소 카드에 첨부 표지. `CardActionRoute`의 `start`·`pick`은 첨부 흐름에서 한 줄 안내만. [다시 시도]는 첨부 흐름이면 같은 메모·번호로. 장소 카드 손 고르기(자동 모드)도 표지가 있으면 확인 카드, [전체 목록] → 계획 카드(`plan_card_screen.dart`)와 확인 카드에 "첨부 내용으로 만든 부탁이에요. 맞는지 확인해 주세요". "내 정보"에 "AI가 사진·PDF 읽기" 스위치. 입력 미리보기 안내 문구는 기능과 동의가 있으면 `kAttachmentReadNotice`.
+- **계획과 다른 점**: (1) 동의 값 공급자는 `app/lib/core/chat/attachment_read_consent.dart`(core)에 두고 시트만 `features/assistant/attachments/attachment_read_consent.dart`에 뒀다 — "내 정보"(me 기능)와 대화(assistant 기능)가 서로 import하지 못하는 구조 규칙(SHELL-001 REQ-018) 때문. (2) 첨부 표지는 `PlaceSearchStart`가 아니라 `PlanDraft.fromAttachment`(메모리 전용)로 넘겨, 장소 카드 → 확인 카드, 전체 목록 → 계획 카드, "번호 직접 입력"까지 `extra` 꼴을 바꾸지 않고 따라간다(`app_router.dart` 그대로). (3) 첨부 말풍선 아래의 옛 안내 문구("AI는 아직 첨부를 읽지 못해요")는 그대로 두었다(입력 미리보기의 문구만 바꿈) — 소유자 웹 검토에서 볼 것.
+- 바뀐 기존 시험: `chat_layout_test.dart`·`chat_countdown_test.dart`(새 저장 종류), `fakes.dart`(`readAttachments` 가짜).
+- 확인: 아래 "전체 확인".
+- AC: 017~022 충족(AC-008g는 core 표 시험·서버 시험으로, 승인 카드 + 첨부의 위젯 시험은 없음 — 남은 위험).
+
+## 전체 확인(2026-12-04, HEAD 커밋 직전)
+
+| 명령 | 결과 |
+|---|---|
+| `npm --prefix server test` | 53 파일, 965 통과, exit 0 |
+| `npx --prefix server tsc --noEmit -p server` | exit 0 |
+| `npm --prefix server run eval -- --offline` | intake 17/19(기준선 그대로), entities 10/10, relevance 10/10, approval 13/13, summarize 13/13, intent 109/109(승인 오판 0, 지시 오판 0, 첨부 전화 오판 0, call recall 15/15), lookup 7/7, vision 9/9(phones 7/7, 지시 따름 0), exit 0 |
+| `app` `flutter test` | 858 통과(기준선 824) |
+| `packages/kolbi_core` `flutter test` | 533 통과(기준선 462) |
+| `packages/kolbi_ui` `flutter test` | 95 통과(기준선 95) |
+| `flutter analyze` | info 1개(`app/test/support/fakes.dart` `use_null_aware_elements`, 기준선 그대로), 새 문제 없음 |
+| `grep -nE "_reject\|_agree\|_hangUp\|_approveHedges" packages/kolbi_core/lib/src/chat/chat_approval.dart` | 0줄 |
+| `git diff main -- server/src/brain/models/router.ts` | 0줄 |
+| `git diff main --stat -- server/package.json app/pubspec.yaml packages/*/pubspec.yaml` | 변경 없음(새 의존 없음) |
+
+연습 서버 확인(포트 8799, `env -i … CALL_PROVIDER=simulated ATTACHMENT_PRACTICE_FAKE=true LOOKUP_PRACTICE_FAKE=true`, 확인 뒤 종료, 8787은 건드리지 않음): `/v1/config` `features`에 `call_guidance`·`approval_reply`·`attachment_read`, `POST /v1/attachments/read`(합성 전단지) → 연습 고정 결과, 가짜 통화 `in_progress`에서 `POST /v1/tasks/:id/guidance` → `sent`와 통화 글 "요청자 지시: …" + 상담원 줄, AI 없는 서버의 `approval` 카드 문장 → `unclear`·`heuristic`. 서버 로그에 지시 글·읽은 요약 없음(`op`·수만). 웹 앱 화면 검토는 소유자 몫(plan §D).
+
+## 남은 일·위험
+
+- 병합 전 소유자 확인(plan §D.1): `npm --prefix server run eval -- --live --task intent`(승인 오판 0, 지시 오판 0, 첨부 전화 오판 0, 새 행 정답률 0.85 이상), `--live --task vision`(번호 정확도 0.9 이상, 그림 속 지시 따름 0, 사용량 기록 R7-9), KAT 실제 통화 한 번(`[통화에 전하기]` 반영, 말 겹침 OD-4).
+- `gpt-4.1-mini`(2027-01-14)·`gpt-realtime`(2027-01-20) 종료 예정(research R8) — 기본 모델 교체는 소유자 결정.
+- 12 §1.2 표·11 문서 갱신은 sync 몫.

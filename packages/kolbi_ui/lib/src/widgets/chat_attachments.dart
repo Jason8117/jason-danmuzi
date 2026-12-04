@@ -10,6 +10,9 @@ import '../theme/tokens.dart';
 /// The words under a preview strip and an attachment bubble.
 const kAttachmentNotice = 'AI는 아직 첨부를 읽지 못해요';
 
+/// SPEC-SRV-002 REQ-023: the notice when the server reads attachments and the user agreed.
+const kAttachmentReadNotice = '보내면 AI가 사진·PDF를 읽어요';
+
 /// One attachment as drawn: [size] is already a label ("3.4MB"); [bytes] draws an image; [missing] means
 /// the file is not on this device.
 @immutable
@@ -131,10 +134,14 @@ class KolbiAttachmentStrip extends StatelessWidget {
     required this.items,
     required this.onRemove,
     this.tight = false,
+    this.notice = kAttachmentNotice,
   });
 
   final List<KolbiAttachmentView> items;
   final void Function(int index) onRemove;
+
+  /// The line under the strip ([kAttachmentNotice] or, when attachments are read, [kAttachmentReadNotice]).
+  final String notice;
 
   /// Keeps the notice to one line (small screen with the keyboard open).
   final bool tight;
@@ -181,7 +188,7 @@ class KolbiAttachmentStrip extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(bottom: AppSpace.xs),
           child: Text(
-            kAttachmentNotice,
+            notice,
             maxLines: tight ? 1 : null,
             overflow: tight ? TextOverflow.ellipsis : null,
             style: theme.textTheme.labelSmall?.copyWith(

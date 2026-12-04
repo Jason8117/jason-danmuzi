@@ -136,23 +136,23 @@ Map<String, Object?> intakeContextFor({
   List<String> placeNames = const [],
   List<CallTask> tasks = const [],
   Map<String, Object?>? call,
+  String? attachmentNotes,
+  List<String> attachmentPhones = const [],
+  bool fromAttachment = false,
 }) {
-  final bubbles = [
-    for (final entry in entries)
-      if (entry case UserSaid(:final text))
-        {'role': 'user', 'text': _cut(maskForStorage(text), _historyChars)}
-      else if (entry case AssistantSaid(:final text))
-        {
-          'role': 'assistant',
-          'text': _cut(maskForStorage(text), _historyChars),
-        },
-  ];
+  final bubbles = _historyOf(entries);
   final history = bubbles.length > _historyItems
       ? bubbles.sublist(bubbles.length - _historyItems)
       : bubbles;
   final open = tasks.where((t) => !t.status.isTerminal).take(_taskItems);
   return {
     if (history.isNotEmpty) 'history': history,
+    // SPEC-SRV-002 REQ-020/021: what AI read from the attachments (untrusted data for the model), the numbers it
+    // read, and whether this sentence belongs to an attachment flow.
+    if (attachmentNotes != null && attachmentNotes.trim().isNotEmpty)
+      'attachmentNotes': attachmentNotes,
+    if (attachmentPhones.isNotEmpty) 'attachmentPhones': attachmentPhones,
+    if (fromAttachment) 'fromAttachment': true,
     'pending': {
       'card': pendingCard.name,
       'placeNames': [
@@ -182,3 +182,44 @@ List<String> personNamesFor(List<CallTask> tasks) => [
   for (final t in tasks)
     if (!t.status.isTerminal && t.targetKind == TargetKind.person) t.targetName,
 ];
+
+const _attachmentLineChars = 120;
+
+/// SPEC-SRV-002 REQ-020: the `history` line for one stored attachment reading.
+String attachmentHistoryLine(AttachmentReading reading) =>
+    '[첨부] ${_cut(reading.combined, _attachmentLineChars)}';
+
+/// The conversation as `history` items, oldest first: the user's and the assistant's bubbles and (SPEC-SRV-002
+/// REQ-020) one `attachment` item per stored reading. Screen-memory lines are never in [entries].
+List<Map<String, String>> _historyOf(List<ChatEntry> entries) => [
+  for (final entry in entries)
+    if (entry case UserSaid(:final text))
+      {'role': 'user', 'text': _cut(maskForStorage(text), _historyChars)}
+    else if (entry case AssistantSaid(:final text))
+      {'role': 'assistant', 'text': _cut(maskForStorage(text), _historyChars)}
+    else if (entry case AttachmentReading())
+      {'role': 'attachment', 'text': attachmentHistoryLine(entry)},
+];
+
+// @MX:ANCHOR: [AUTO] Whether the next sentence belongs to an attachment flow, from the stored conversation only.
+// @MX:REASON: SPEC-SRV-002 REQ-021 / OD-16 (A): the call gate (_callFlow) reads this, so it must give the same answer
+// after a restart; it ends only with a created task, a cancelled card or the reading leaving the 6-item window.
+// @MX:SPEC: SPEC-SRV-002 REQ-021
+/// True while a stored [AttachmentReading] is inside the intake history window (6 items) and no `started` or
+/// `cancelled` summary was stored after it. Asking back and a card closed for a new request (`movedOn`) do not end it.
+bool attachmentFlowFor(List<ChatEntry> entries) {
+  final items = _historyOf(entries);
+  final window = items.length > _historyItems
+      ? items.sublist(items.length - _historyItems)
+      : items;
+  if (window.every((item) => item['role'] != 'attachment')) return false;
+  for (final entry in entries.reversed) {
+    if (entry is AttachmentReading) return true;
+    if (entry case Summary(
+      template: SummaryKind.started || SummaryKind.cancelled,
+    )) {
+      return false;
+    }
+  }
+  return false;
+}

@@ -35,7 +35,8 @@ bool _isAssistantSide(StoredChatEntry entry) =>
     entry is AssistantSaid ||
     entry is Summary ||
     entry is ChatTaskStatus ||
-    entry is LookupAnswer;
+    entry is LookupAnswer ||
+    entry is AttachmentReading;
 
 /// The words a history entry's [복사] copies; null for entries without words to copy.
 String? _copyText(StoredChatEntry entry) => switch (entry) {
@@ -44,6 +45,8 @@ String? _copyText(StoredChatEntry entry) => switch (entry) {
   Summary(:final text) => text,
   // SPEC-INTENT-001 REQ-024: the answer text of an answer block.
   LookupAnswer(:final result) => result.answer,
+  // SPEC-SRV-002 REQ-019: the stored reading (numbers already masked).
+  AttachmentReading(:final combined) => combined,
   ChatTaskStatus() || UserAttachment() || ChatRoutine() => null,
 };
 
@@ -81,6 +84,7 @@ class ChatThread extends StatefulWidget {
     required this.taskStatus,
     this.routineCard,
     this.lookupAnswer,
+    this.attachmentReading,
     required this.bottom,
     required this.topBar,
     this.belowTopBar,
@@ -105,6 +109,10 @@ class ChatThread extends StatefulWidget {
 
   /// SPEC-INTENT-001 REQ-024: the answer block of a [LookupAnswer] entry; the answer text when not given.
   final Widget Function(BuildContext context, LookupAnswer entry)? lookupAnswer;
+
+  /// SPEC-SRV-002 REQ-019: draws a stored attachment reading; null shows its combined text as a bubble.
+  final Widget Function(BuildContext context, AttachmentReading entry)?
+  attachmentReading;
 
   /// The input area; [tight] when the slot and the input have less than 320 (the field keeps to two lines).
   final Widget Function({required bool tight}) bottom;
@@ -440,6 +448,14 @@ class _ChatThreadState extends State<ChatThread> {
       // SPEC-CHAT-003 REQ-022: the routine card is drawn by the shell registry (routines feature).
       ChatRoutine() =>
         widget.routineCard?.call(context, entry) ?? const SizedBox.shrink(),
+      // SPEC-SRV-002 REQ-019: the "첨부에서 읽은 내용" block, drawn by the screen (chips are its memory).
+      AttachmentReading(:final combined) =>
+        widget.attachmentReading?.call(context, entry) ??
+            KolbiChatBubble.assistant(
+              combined,
+              group: item.group,
+              time: item.time,
+            ),
     };
     return ChatHistoryItem(
       key: ValueKey('chat-entry-${entry.id}'),

@@ -66,6 +66,8 @@ export 'src/chat/chat_context.dart'
         IntakePendingChoice,
         liveChatCall,
         pendingFor,
+        attachmentFlowFor,
+        attachmentHistoryLine,
         intakeContextFor,
         lookupCandidatesFrom,
         personNamesFor;
@@ -100,6 +102,8 @@ export 'src/chat/chat_entries.dart'
         LookupAnswer,
         ChatRoutine,
         UserAttachment,
+        AttachmentReading,
+        AttachmentReadingItem,
         Working,
         ChatPromptKind,
         PendingEntry,
@@ -145,6 +149,17 @@ export 'src/chat/chat_layout.dart'
         chatElapsedLabel,
         chatTaskCardOf,
         failureReasonText;
+export 'src/chat/attachment_readable.dart'
+    show
+        AttachmentSkip,
+        ReadableAttachment,
+        attachmentReadable,
+        attachmentReadPlan,
+        sniffAttachmentMime,
+        gifFrameCountOf,
+        maskPhonesForStorage;
+export 'src/models/attachment_read_models.dart'
+    show AttachmentReadItem, AttachmentReadResult;
 export 'src/chat/chat_retention.dart'
     show
         ChatRetention,

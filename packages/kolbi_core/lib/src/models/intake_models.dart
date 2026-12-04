@@ -14,7 +14,10 @@ enum PhoneSource {
   previousCall('지난번과 같은 번호'),
 
   /// Chosen on place selection. App-side only; the server never sends it (SPEC-PLACE-001 REQ-019).
-  search('검색 결과');
+  search('검색 결과'),
+
+  /// SPEC-SRV-002 REQ-020: the one number read from the user's attachment; never an automatic start.
+  attachment('첨부에서 읽은 번호');
 
   const PhoneSource(this.label);
   final String label;
@@ -160,6 +163,7 @@ class PlanDraft {
     this.numberBlocked = false,
     this.source = IntakeSource.heuristic,
     this.targetKind,
+    this.fromAttachment = false,
   });
 
   /// REQ-022: what an older server (404 on /v1/intake) gets — the request text as the goal and nothing else.
@@ -194,6 +198,25 @@ class PlanDraft {
   /// Who the callee is, carried to the plan card so its call keeps the person/business rules (SPEC-SCHED-001
   /// REQ-012, SPEC-INTG-001 REQ-018: no busy ranges for a person). Null when unknown.
   final TargetKind? targetKind;
+
+  /// SPEC-SRV-002 REQ-021: the request came from an attachment flow — screen memory only, never stored or sent.
+  /// The confirm and plan cards say so, and nothing built from this draft starts by itself.
+  final bool fromAttachment;
+
+  /// This draft marked as coming from an attachment flow.
+  PlanDraft asFromAttachment() => PlanDraft(
+    goal: goal,
+    targetName: targetName,
+    phoneNumber: phoneNumber,
+    conditions: conditions,
+    context: context,
+    language: language,
+    phoneSource: phoneSource,
+    numberBlocked: numberBlocked,
+    source: source,
+    targetKind: targetKind,
+    fromAttachment: true,
+  );
 }
 
 /// A parsed `POST /v1/intake` response. Parsing never throws on unknown or malformed values.

@@ -1,4 +1,5 @@
 import '../approval_comment.dart' show isPhoneToken, truncateToCodePoints;
+import 'attachment_readable.dart' show maskPhonesForStorage;
 import '../follow_up.dart' show seoulOffset;
 import '../models/lookup_models.dart';
 import 'chat_entries.dart';
@@ -152,6 +153,22 @@ StoredChatEntry sanitizeForStorage(StoredChatEntry entry) => switch (entry) {
       ],
     ),
   ),
+  // SPEC-SRV-002 REQ-019: masked and cut like any text, and phone numbers too (the chips are memory only).
+  AttachmentReading(:final forEntryId, :final items, :final combined) =>
+    AttachmentReading(
+      id: entry.id,
+      createdAt: entry.createdAt,
+      forEntryId: forEntryId,
+      items: [
+        for (final i in items)
+          AttachmentReadingItem(
+            index: i.index,
+            kind: i.kind,
+            summary: _clean(maskPhonesForStorage(i.summary)),
+          ),
+      ],
+      combined: _clean(maskPhonesForStorage(combined)),
+    ),
   // SPEC-CHAT-005 design.md §11.3: the names are masked and cut like any other text.
   UserAttachment(:final items) => UserAttachment(
     id: entry.id,

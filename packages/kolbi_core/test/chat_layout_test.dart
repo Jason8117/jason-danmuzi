@@ -46,6 +46,7 @@ List<String> shape(List<ChatThreadItem> items) => [
           UserAttachment() => 'attachment',
           ChatRoutine() => 'routine',
           LookupAnswer() => 'answer',
+          AttachmentReading() => 'reading',
         }}:${group.name}${showTime ? '+time' : ''}',
     },
 ];

@@ -60,6 +60,50 @@ Future<GuidanceDelivery> requestGuidance(
 ) async =>
     (await ref.read(callsRepositoryProvider).guidance(taskId, text)).delivery;
 
+/// SPEC-SRV-002 REQ-018, REQ-022: how an attachment read ended.
+sealed class AttachmentReadOutcome {
+  const AttachmentReadOutcome();
+}
+
+final class AttachmentReadDone extends AttachmentReadOutcome {
+  const AttachmentReadDone(this.result);
+  final AttachmentReadResult result;
+}
+
+/// Why nothing was read: the sentence for the line, and whether the user pressed [그만 읽기].
+final class AttachmentReadNotDone extends AttachmentReadOutcome {
+  const AttachmentReadNotDone(this.text, {this.stopped = false});
+  final String text;
+  final bool stopped;
+}
+
+/// `POST /v1/attachments/read` through the call feature's repository (features never import each other).
+Future<AttachmentReadOutcome> requestAttachmentRead(
+  WidgetRef ref,
+  List<({String kind, String mime, String data})> items, {
+  String? text,
+  Future<void>? abortTrigger,
+  bool Function()? stopped,
+}) async {
+  try {
+    final result = await ref
+        .read(callsRepositoryProvider)
+        .readAttachments(items, text: text, abortTrigger: abortTrigger);
+    return result.limitReached
+        ? const AttachmentReadNotDone('오늘 첨부 읽기 횟수를 다 썼어요')
+        : AttachmentReadDone(result);
+  } catch (error) {
+    if (stopped?.call() ?? false) {
+      return const AttachmentReadNotDone('읽기를 멈췄어요', stopped: true);
+    }
+    return AttachmentReadNotDone(switch (error) {
+      ApiException(statusCode: 413) => '첨부가 너무 커요',
+      ApiException(statusCode: 415) => '이 형식은 아직 읽지 못해요',
+      _ => '첨부를 읽지 못했어요',
+    });
+  }
+}
+
 /// SPEC-INTENT-001 REQ-012, REQ-016: how a lookup ended.
 sealed class LookupOutcome {
   const LookupOutcome();

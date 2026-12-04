@@ -9,6 +9,7 @@ import '../../../core/config/app_settings.dart';
 import '../../../shell/connections.dart' show busyTimesSourceProvider;
 import '../../../shell/chat_tab.dart' show recordTaskInChat;
 import '../../../shell/navigation.dart';
+import 'chat/confirm_card.dart' show attachmentDraftLine;
 import '../../../shell/server_info.dart';
 import '../application/calls_controller.dart';
 import 'chat/chat_call_start.dart'
@@ -200,6 +201,15 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
             AppSpace.xxl,
           ),
           children: [
+            // SPEC-SRV-002 REQ-021: the full list of an attachment flow's place card leads here.
+            if (draft.fromAttachment) ...[
+              Text(
+                attachmentDraftLine,
+                key: const Key('plan-attachment'),
+                style: theme.textTheme.bodyMedium,
+              ),
+              const SizedBox(height: AppSpace.md),
+            ],
             if (_askNumber) ...[
               _phoneField(
                 autofocus: true,

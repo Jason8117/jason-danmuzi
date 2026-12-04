@@ -5,7 +5,8 @@ import 'package:callmate/core/network/live_channel.dart';
 import 'package:callmate/features/calls/data/calls_repository.dart';
 import 'package:callmate/features/calls/domain/call_models.dart';
 import 'package:callmate/features/calls/domain/intake_models.dart';
-import 'package:kolbi_core/kolbi_core.dart' show LookupKind, LookupResult;
+import 'package:kolbi_core/kolbi_core.dart'
+    show AttachmentReadResult, LookupKind, LookupResult;
 
 Map<String, dynamic> taskJson({
   String id = 'task-1',
@@ -166,6 +167,43 @@ class FakeCallsRepository extends CallsRepository {
       CallTask.fromJson(taskJson(id: taskId, status: 'in_progress')),
       guidanceDelivery,
     );
+  }
+
+  /// SPEC-SRV-002: every attachment read (the items' kinds and mimes, and the words), in order.
+  final attachmentReadCalls =
+      <
+        ({List<({String kind, String mime, String data})> items, String? text})
+      >[];
+
+  /// What `readAttachments` answers; an empty reading when unset.
+  AttachmentReadResult? attachmentReadResult;
+
+  /// When set, `readAttachments` throws this.
+  Object? attachmentReadError;
+
+  /// When set, `readAttachments` waits for it; the abort trigger ends the wait as aborted.
+  Completer<void>? attachmentReadHold;
+
+  @override
+  Future<AttachmentReadResult> readAttachments(
+    List<({String kind, String mime, String data})> items, {
+    String? text,
+    Future<void>? abortTrigger,
+  }) async {
+    callLog.add('readAttachments');
+    attachmentReadCalls.add((items: items, text: text));
+    if (attachmentReadError case final error?) throw error;
+    if (attachmentReadHold case final hold?) {
+      final aborted = Completer<void>();
+      unawaited(
+        abortTrigger?.then((_) {
+          if (!aborted.isCompleted) aborted.complete();
+        }),
+      );
+      await Future.any([hold.future, aborted.future]);
+      if (aborted.isCompleted) throw const ApiException('aborted', 'aborted');
+    }
+    return attachmentReadResult ?? const AttachmentReadResult();
   }
 
   /// SPEC-INTENT-001: every lookup (query and kind), in order.

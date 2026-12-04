@@ -1,14 +1,17 @@
+import 'dart:convert';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart' show Uint8List;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/chat/attachment_read_consent.dart';
 import '../../core/chat/chat_delete_dialog.dart';
 import '../../core/chat/conversation_store.dart';
 import '../../core/clock.dart';
@@ -29,6 +32,8 @@ import '../../shell/server_info.dart';
 import 'assistant_controller.dart';
 import '../../core/chat/attachment_files.dart';
 import 'attachments/attachment_picker.dart';
+import 'attachments/attachment_read_consent.dart';
+import 'attachments/attachment_reading_block.dart';
 import 'chat_menus.dart';
 import 'contacts/contact_pick_card.dart';
 import 'contacts/contacts_consent_sheet.dart';
@@ -87,7 +92,11 @@ class _CallNote {
     this.working = false,
     this.sentence,
     this.taskId,
+    this.onStop,
   });
+
+  /// SPEC-SRV-002 REQ-018: [그만 읽기] while attachments are read.
+  final VoidCallback? onStop;
 
   /// The user's sentence shown as a bubble that is not stored (REQ-011).
   final String? user;
@@ -264,6 +273,25 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
 
   /// SPEC-SRV-002 REQ-007: the approval a sentence is being read for; a second sentence waits meanwhile.
   String? _approvalAsking;
+
+  /// SPEC-SRV-002 REQ-019: the server's answer per stored reading (entry ID) — the chips' only source, memory only.
+  final _readings = <String, AttachmentReadResult>{};
+
+  /// SPEC-SRV-002 REQ-022: the last reading's notes and numbers, for [다시 시도] inside the attachment flow.
+  ({String notes, List<String> phones})? _lastAttachment;
+
+  /// [그만 읽기] for the attachment read in flight.
+  Completer<void>? _readStop;
+
+  /// SPEC-SRV-002 REQ-021: the attachment flow, computed from the stored conversation each time (never held in
+  /// memory, so a restart gives the same answer); when it cannot be computed it counts as on (the safe side).
+  bool _attachmentFlowNow() {
+    try {
+      return attachmentFlowFor(ref.read(conversationProvider).entries);
+    } catch (_) {
+      return true;
+    }
+  }
 
   /// SPEC-SRV-002 REQ-008: approvals whose condition field the AI filled; they never take an AI decision.
   final _aiConditionApprovals = <String>{};
@@ -1069,6 +1097,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     ConversationState before,
     String? askedBack, {
     bool withCall = true,
+    String? attachmentNotes,
+    List<String> attachmentPhones = const [],
   }) {
     final pending = before.pending;
     final kind = _routineForm != null
@@ -1111,6 +1141,10 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       ],
       tasks: tasks,
       call: choice.call,
+      // SPEC-SRV-002 REQ-020/021: the reading's notes, and the flow mark from the stored conversation.
+      attachmentNotes: attachmentNotes,
+      attachmentPhones: attachmentPhones,
+      fromAttachment: _attachmentFlowNow(),
     );
   }
 
@@ -1121,6 +1155,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     ConversationState? before,
     String? askedBack,
     bool withCall = true,
+    String? attachmentNotes,
+    List<String> attachmentPhones = const [],
   }) async {
     final chat = _chat;
     setState(() => _sending = true);
@@ -1129,6 +1165,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       before ?? ref.read(conversationProvider),
       askedBack,
       withCall: withCall,
+      attachmentNotes: attachmentNotes,
+      attachmentPhones: attachmentPhones,
     );
     // SPEC-SRV-002 REQ-006: the live call the sentence went with, if any.
     final callTaskId = switch (context['pending']) {
@@ -1271,6 +1309,16 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
             schedule: draft?.schedule,
           ),
         );
+      case CardActionRoute(:final action)
+          when (action.kind == CardActionKind.start ||
+                  action.kind == CardActionKind.pick) &&
+              _attachmentFlowNow():
+        // SPEC-SRV-002 REQ-021 (b): text read from an attachment never starts a card or picks a place.
+        chat.say(
+          action.kind == CardActionKind.start
+              ? '카드의 버튼으로 시작해 주세요'
+              : '후보를 눌러 골라 주세요',
+        );
       case CardActionRoute(:final action):
         // AC-006d: an action for another kind of card changes nothing.
         final command = commandForCard(action, pendingKind);
@@ -1328,7 +1376,14 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         );
       case AskChipKind.retry:
         if (slot.sentence case final sentence?) {
-          await _intake(sentence, spoken: false);
+          // SPEC-SRV-002 REQ-022: inside the attachment flow, the same notes again (nothing is read again).
+          final attached = _attachmentFlowNow() ? _lastAttachment : null;
+          await _intake(
+            sentence,
+            spoken: false,
+            attachmentNotes: attached?.notes,
+            attachmentPhones: attached?.phones ?? const [],
+          );
         }
       // SPEC-SRV-002: these chips live on the in-call note only (_onNoteChip).
       case AskChipKind.guidance || AskChipKind.newRequest:
@@ -1512,6 +1567,44 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     final chat = _chat;
     if (await _targetBranch(text, result, targetAware: targetAware)) return;
     if (!mounted) return;
+    // @MX:ANCHOR: [AUTO] The one attachment-flow gate every path to a countdown or an automatic pick passes.
+    // @MX:REASON: SPEC-SRV-002 REQ-021 — CallRoute, the old-server path, the ask chips [전화]/[맡기기] and the lookup
+    // failure chip all come here; it is computed here from the stored conversation, never passed in or read
+    // from the server answer, so text read from an attachment only ever opens a card the user confirms.
+    // @MX:SPEC: SPEC-SRV-002 REQ-021
+    if (_attachmentFlowNow()) {
+      final draft = result.draft.asFromAttachment();
+      if (placeSearchStartFor(text, result) case final start?) {
+        chat.show(
+          (id, at) => PlacesPrompt(
+            id: id,
+            createdAt: at,
+            start: PlaceSearchStart(
+              draft: draft,
+              requestText: start.requestText,
+              keyword: start.keyword,
+              nearby: start.nearby,
+              keywordFrom: start.keywordFrom,
+              targetKind: start.targetKind,
+              scheduled: start.scheduled,
+              scheduleMode: start.scheduleMode,
+              callAt: start.callAt,
+            ),
+            autoPick: false,
+          ),
+        );
+      } else {
+        chat.show(
+          (id, at) => ConfirmPrompt(
+            id: id,
+            createdAt: at,
+            draft: draft,
+            targetKind: result.targetKind,
+          ),
+        );
+      }
+      return;
+    }
     if (auto && autoDialReady(result, server)) {
       chat.show(
         (id, at) => CountdownPrompt(
@@ -1916,15 +2009,128 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         _picked.clear();
         _attachNotice = null;
       });
+      UserAttachment? entry;
       try {
-        await _chat.addAttachments(picked);
+        entry = await _chat.addAttachments(picked);
       } finally {
         _attaching = false;
       }
       if (!mounted) return;
       setState(() {});
+      // SPEC-SRV-002 REQ-017..019: with consent, the readable ones go to be read; the words then go with them.
+      if (entry != null && await _readAttachments(entry, text)) return;
     }
     if (text.length >= 2 && !_sending) _submit(text);
+  }
+
+  // @MX:WARN: [AUTO] A 45 s request with a stop trigger; its answer may reach the AI provider's view of the call flow.
+  // @MX:REASON: SPEC-SRV-002 REQ-018..022 — [그만 읽기] drops a late answer, a failed read never starts anything, and
+  // the interpretation after it is an attachment flow (confirm card only, REQ-021).
+  /// True when the attachments went to be read (the words were handled here); false leaves today's path.
+  Future<bool> _readAttachments(UserAttachment entry, String text) async {
+    if (!(currentServerInfo(ref)?.has('attachment_read') ?? false)) {
+      return false;
+    }
+    final bytes = <Uint8List>[
+      for (final item in entry.items)
+        item.kind == AttachmentKind.video
+            ? Uint8List(0)
+            : await _files.open(item.file) ?? Uint8List(0),
+    ];
+    final plan = attachmentReadPlan(bytes);
+    if (plan.send.isEmpty) return false;
+    if (ref.read(attachmentReadConsentProvider) ==
+        AttachmentReadConsent.unasked) {
+      if (!mounted) return true;
+      final agreed = await showAttachmentReadConsent(context);
+      await ref.read(attachmentReadConsentProvider.notifier).set(agreed);
+    }
+    if (ref.read(attachmentReadConsentProvider) !=
+        AttachmentReadConsent.agreed) {
+      return false;
+    }
+    if (!mounted) return true;
+    final skippedLine = {
+      for (final reason in plan.skipped.values)
+        reason == AttachmentSkip.type ? '이 형식은 아직 읽지 못해요' : '첨부가 너무 커요',
+    }.join(' · ');
+    final stop = Completer<void>();
+    _readStop = stop;
+    _clearInput();
+    _setNote(
+      _CallNote(
+        text: '첨부를 읽는 중이에요',
+        working: true,
+        onStop: () {
+          if (!stop.isCompleted) stop.complete();
+        },
+      ),
+    );
+    final outcome = await requestAttachmentRead(
+      ref,
+      [
+        for (final i in plan.send)
+          if (attachmentReadable(bytes[i]) case final ReadableAttachment ok)
+            (kind: ok.kind, mime: ok.mime, data: base64Encode(bytes[i])),
+      ],
+      text: text,
+      abortTrigger: stop.future,
+      stopped: () => stop.isCompleted,
+    );
+    if (identical(_readStop, stop)) _readStop = null;
+    if (!mounted) return true;
+    switch (outcome) {
+      case AttachmentReadDone(:final result):
+        _setNote(skippedLine.isEmpty ? null : _CallNote(text: skippedLine));
+        final readingId = _chat.attachmentRead(entry.id, result);
+        _readings[readingId] = result;
+        if (result.combined.trim().isEmpty) {
+          if (text.length >= 2) await _submit(text);
+          return true;
+        }
+        _lastAttachment = (notes: result.combined, phones: result.phones);
+        await _attachmentIntake(text, result);
+      case AttachmentReadNotDone(text: final line):
+        // REQ-022: a fixed line (no content); the attachment stays on the device, the words go the usual way and
+        // nothing is read again.
+        _setNote(null);
+        _chat.say(skippedLine.isEmpty ? line : '$line · $skippedLine');
+        if (text.length >= 2) await _submit(text);
+    }
+    return true;
+  }
+
+  /// SPEC-SRV-002 REQ-019..021: the interpretation after a reading — the same words with the notes, as an
+  /// attachment flow. With an approval card in the slot it answers nothing but the buttons (REQ-007).
+  Future<void> _attachmentIntake(
+    String text,
+    AttachmentReadResult result,
+  ) async {
+    final extra = <String, Object?>{
+      'attachmentNotes': result.combined,
+      if (result.phones.isNotEmpty) 'attachmentPhones': result.phones,
+      'fromAttachment': true,
+    };
+    if (ref.read(chatApprovalQueueProvider).firstOrNull case final head?) {
+      await _readApprovalSentence(
+        text,
+        head,
+        fromAttachment: true,
+        extra: extra,
+      );
+      return;
+    }
+    final state = ref.read(conversationProvider);
+    if (text.isNotEmpty) _chat.said(text, spoken: false);
+    // Like any sentence on a new server: a countdown stops at once and the card stays for the answer.
+    if (state.pending is CountdownPrompt) _handle?.pause();
+    _dropIntentSlot();
+    await _intake(
+      text,
+      spoken: false,
+      attachmentNotes: result.combined,
+      attachmentPhones: result.phones,
+    );
   }
 
   /// SPEC-CHAT-005 REQ-003: the call button opens an empty confirm card; nothing is said or sent.
@@ -2244,6 +2450,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
               chips: note.chips,
               onChip: _onNoteChip,
               working: note.working,
+              stopLabel: note.onStop == null ? null : '그만 읽기',
+              onStop: note.onStop,
             ),
           ?slotCard,
         ],
@@ -2259,6 +2467,11 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       entitiesFor: ref.watch(chatEntitySourceProvider),
       onEntity: _onEntity,
       routineCard: registry.routineCard,
+      attachmentReading: (context, entry) => AttachmentReadingBlock(
+        key: ValueKey('attachment-reading-${entry.id}'),
+        entry: entry,
+        read: _readings[entry.id],
+      ),
       lookupAnswer: (context, entry) => LookupAnswerBlock(
         key: ValueKey('lookup-answer-${entry.id}'),
         result: entry.result,
@@ -2336,6 +2549,13 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
             : KolbiAttachmentStrip(
                 key: const Key('chat-attach-preview'),
                 tight: tight,
+                // SPEC-SRV-002 REQ-023: says the AI reads them only when the server can and the user agreed.
+                notice:
+                    (currentServerInfo(ref)?.has('attachment_read') ?? false) &&
+                        ref.watch(attachmentReadConsentProvider) ==
+                            AttachmentReadConsent.agreed
+                    ? kAttachmentReadNotice
+                    : kAttachmentNotice,
                 items: [
                   for (final p in _picked)
                     KolbiAttachmentView(

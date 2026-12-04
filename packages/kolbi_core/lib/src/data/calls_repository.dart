@@ -3,6 +3,7 @@ import '../network/live_channel.dart';
 import '../models/call_models.dart';
 import '../models/intake_models.dart';
 import '../models/lookup_models.dart';
+import '../models/attachment_read_models.dart';
 import '../format/seoul_time.dart' show seoulIsoOf;
 
 sealed class CallsEvent {
@@ -97,6 +98,30 @@ class CallsRepository {
       },
       const {},
       timeout: lookupTimeout,
+      abortTrigger: abortTrigger,
+    ) as Map).cast<String, Object?>(),
+  );
+
+  /// SPEC-SRV-002 REQ-018: the server's 35 s reading budget plus 10 s.
+  static const attachmentReadTimeout = Duration(seconds: 45);
+
+  /// `POST /v1/attachments/read`. [abortTrigger] is [그만 읽기]: the request is cut and its answer dropped.
+  Future<AttachmentReadResult> readAttachments(
+    List<({String kind, String mime, String data})> items, {
+    String? text,
+    Future<void>? abortTrigger,
+  }) async => AttachmentReadResult.fromJson(
+    (await _api.postWith(
+      '/v1/attachments/read',
+      {
+        if (text != null && text.trim().isNotEmpty) 'text': text.trim(),
+        'items': [
+          for (final i in items)
+            {'kind': i.kind, 'mime': i.mime, 'data': i.data},
+        ],
+      },
+      const {},
+      timeout: attachmentReadTimeout,
       abortTrigger: abortTrigger,
     ) as Map).cast<String, Object?>(),
   );
