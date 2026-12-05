@@ -281,7 +281,7 @@ dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버�
 
 ```yaml
 sync_complete_at: 2026-12-05
-sync_commit_sha: pending-backfill   # 이 sync 커밋 자신의 SHA는 커밋 뒤에만 알 수 있음
+sync_commit_sha: e2fbe95
 sync_status: implemented   # completed는 sync 감사 통과 뒤 오케스트레이터
 sync_audit: pending
 merge_gate: "소유자 --live --task intent·--live --task vision 통과와 KAT 실제 통화 한 번(plan §D.1). 키·실제 통화는 소유자만"
