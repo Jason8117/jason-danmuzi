@@ -99,6 +99,28 @@ describe("VisionService (AC-014 b, AC-015 b)", () => {
     expect(JSON.parse(second.requests[0]!.user).request).not.toContain("010-2222-3333");
   });
 
+  it("an OpenAI model that refuses a PDF (gpt-6-luna lists no PDF input) hands the read to Anthropic", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        urls.push(url);
+        return url.includes("openai.com")
+          ? new Response(JSON.stringify({ error: { message: "unsupported file" } }), { status: 400 })
+          : new Response(JSON.stringify({ content: [{ type: "text", text: JSON.stringify(reading) }] }), { status: 200 });
+      }),
+    );
+    const pdf: CheckedAttachment[] = [{ kind: "pdf", mime: "application/pdf", base64: "BBBB", bytes: 3 }];
+    const service = new VisionService(
+      [new OpenAiVisionModel("sk", "gpt-6-luna"), new AnthropicVisionModel("ak", "claude-haiku-4-5-20251001")],
+      { dailyLimit: 5, log },
+    );
+    const result = await service.read({ items: pdf });
+    expect(urls).toEqual(["https://api.openai.com/v1/chat/completions", "https://api.anthropic.com/v1/messages"]);
+    expect(result.items[0]).toMatchObject({ index: 0, kind: "pdf" });
+    expect(logs).toContainEqual(expect.objectContaining({ op: "vision", provider: "openai", outcome: "failed", reason: "http_status", status: 400 }));
+  });
+
   it("every provider failing is VisionFailed", async () => {
     const service = new VisionService([new FakeVision("openai", "a", { ok: false, reason: "http_status", status: 500 })], { dailyLimit: 5, log });
     await expect(service.read({ items })).rejects.toBeInstanceOf(VisionFailed);

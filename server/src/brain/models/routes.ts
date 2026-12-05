@@ -1,6 +1,7 @@
 import { AnthropicTextModel } from "./anthropicText.js";
 import { GeminiTextModel } from "./geminiText.js";
 import { OpenAiTextModel } from "./openaiText.js";
+import type { ReasoningEffort } from "./reasoning.js";
 import { MODEL_TASKS, PROVIDER_NAMES, type ModelTask, type ProviderName, type RouteSpec, type TaskRoute, type TextModel } from "./types.js";
 
 /** design.md §1.3: per-attempt limits, the whole-task budget, and the single-provider limit (the old behaviour). */
@@ -15,10 +16,11 @@ export const TASK_TIMEOUTS: Record<ModelTask, { first: number; next: number; bud
 };
 
 /**
- * SPEC-INTENT-001 OD-6 (A): the cheapest OpenAI model whose official model page lists Responses `web_search`
- * (research R8.1, 2026-12-03: gpt-5-nano, $0.05/$0.40 per 1M tokens). AI_ROUTE_LOOKUP replaces it.
+ * SPEC-INTENT-001 OD-6 (A): an OpenAI model whose official model page lists Responses `web_search`. gpt-5-nano retires
+ * 2026-12-11; its listed replacement gpt-6-luna lists web_search too (SPEC-SRV-002 research R8, owner decision
+ * 2026-12-05). AI_ROUTE_LOOKUP replaces it.
  */
-export const LOOKUP_DEFAULT_MODEL = "gpt-5-nano";
+export const LOOKUP_DEFAULT_MODEL = "gpt-6-luna";
 
 /** OD-10 (A): Gemini has no search model in this SPEC; such steps are dropped with a start warning. */
 export function withoutGemini(specs: RouteSpec[]): { specs: RouteSpec[]; dropped: number } {
@@ -63,11 +65,12 @@ export function resolveRouteSpecs(
   return routes;
 }
 
-export function createTextModel(spec: RouteSpec, keys: ProviderKeys): TextModel {
+/** `reasoningEffort` reaches OpenAI steps only (OPENAI_REASONING_EFFORT); reasoning.ts decides whether it is sent. */
+export function createTextModel(spec: RouteSpec, keys: ProviderKeys, reasoningEffort?: ReasoningEffort): TextModel {
   const key = keys[spec.provider]!;
   switch (spec.provider) {
     case "openai":
-      return new OpenAiTextModel(key, spec.model);
+      return new OpenAiTextModel(key, spec.model, reasoningEffort);
     case "anthropic":
       return new AnthropicTextModel(key, spec.model);
     case "gemini":
@@ -94,12 +97,13 @@ export function buildRoutes(
   specs: Record<ModelTask, RouteSpec[]>,
   keys: ProviderKeys,
   budgets: Partial<Record<ModelTask, number>> = {},
+  reasoningEffort?: ReasoningEffort,
 ): Record<ModelTask, TaskRoute> {
   const routes = {} as Record<ModelTask, TaskRoute>;
   for (const task of MODEL_TASKS) {
     routes[task] = taskRoute(
       task,
-      specs[task].map((spec) => createTextModel(spec, keys)),
+      specs[task].map((spec) => createTextModel(spec, keys, reasoningEffort)),
       budgets[task],
     );
   }

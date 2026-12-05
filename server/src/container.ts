@@ -66,6 +66,7 @@ export function createContainer(
       config.aiRoutes,
       { openai: config.OPENAI_API_KEY, anthropic: config.ANTHROPIC_API_KEY, gemini: config.GEMINI_API_KEY },
       config.aiTimeouts,
+      config.OPENAI_REASONING_EFFORT,
     ),
     log,
   );
@@ -129,7 +130,12 @@ export function createContainer(
     : config.aiRoutes.lookup.flatMap((spec) =>
         spec.provider === "gemini"
           ? []
-          : [{ search: createSearchModel(spec.provider, keys[spec.provider]!, spec.model), organize: createTextModel(spec, keys) }],
+          : [
+              {
+                search: createSearchModel(spec.provider, keys[spec.provider]!, spec.model, config.OPENAI_REASONING_EFFORT),
+                organize: createTextModel(spec, keys, config.OPENAI_REASONING_EFFORT),
+              },
+            ],
       );
   // Sync audit 1 S3: AI_TIMEOUT_LOOKUP_MS sets the lookup budget, capped at 40 s so the app's 50 s wait (budget + 10 s)
   // always outlasts it.
@@ -148,7 +154,7 @@ export function createContainer(
   }
   const visionModels = config.ATTACHMENT_PRACTICE_FAKE
     ? practiceVisionModels()
-    : config.visionRoute.map((spec) => createVisionModel(spec.provider, keys[spec.provider]!, spec.model));
+    : config.visionRoute.map((spec) => createVisionModel(spec.provider, keys[spec.provider]!, spec.model, config.OPENAI_REASONING_EFFORT));
   const vision =
     visionModels.length > 0 ? new VisionService(visionModels, { dailyLimit: config.ATTACHMENT_DAILY_LIMIT, log }) : undefined;
 

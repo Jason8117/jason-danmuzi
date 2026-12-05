@@ -1,5 +1,6 @@
 import { ANTHROPIC_VERSION } from "./anthropicText.js";
 import { postForJson } from "./openaiText.js";
+import { DEFAULT_REASONING_EFFORT, reasoningEffortFor, type ReasoningEffort } from "./reasoning.js";
 import type { Completion, ProviderName } from "./types.js";
 
 // SPEC-SRV-002 REQ-015 (design.md §4.2): one vision model per provider, outside ModelRouter (the LookupService
@@ -34,7 +35,9 @@ const JSON_ONLY = "\n\nAnswer with exactly one JSON object and nothing else: no 
 
 /**
  * OpenAI chat/completions (research R8 R7-2, 2026-12-04): an image is an `image_url` part with a data URL, a PDF a
- * `file` part with `file_data`. `detail: high` keeps small print on flyers readable.
+ * `file` part with `file_data`. `detail: high` keeps small print on flyers readable. Reasoning models also get
+ * `reasoning_effort`. gpt-6-luna's model page lists text and image input only: a PDF it refuses is a failed step,
+ * and VisionService moves on to the next provider (research R8, model replacement).
  */
 export class OpenAiVisionModel implements VisionModel {
   readonly provider = "openai" as const;
@@ -42,6 +45,7 @@ export class OpenAiVisionModel implements VisionModel {
   constructor(
     private readonly apiKey: string,
     readonly model: string,
+    private readonly reasoningEffort: ReasoningEffort = DEFAULT_REASONING_EFFORT,
   ) {}
 
   readJson(req: VisionRequest): Promise<Completion<unknown>> {
@@ -54,12 +58,14 @@ export class OpenAiVisionModel implements VisionModel {
           : { type: "file", file: { filename: `attachment-${index}.pdf`, file_data: data } },
       );
     });
+    const effort = reasoningEffortFor(this.model, this.reasoningEffort);
     return postForJson(
       "https://api.openai.com/v1/chat/completions",
       { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json" },
       {
         model: this.model,
         response_format: { type: "json_object" },
+        ...(effort && { reasoning_effort: effort }),
         messages: [
           { role: "system", content: req.system },
           { role: "user", content },
@@ -118,6 +124,11 @@ export class AnthropicVisionModel implements VisionModel {
 }
 
 /** OD-10 (A): Gemini is dropped from the vision route (its generateContent inline form was not confirmed, R8). */
-export function createVisionModel(provider: "openai" | "anthropic", apiKey: string, model: string): VisionModel {
-  return provider === "openai" ? new OpenAiVisionModel(apiKey, model) : new AnthropicVisionModel(apiKey, model);
+export function createVisionModel(
+  provider: "openai" | "anthropic",
+  apiKey: string,
+  model: string,
+  reasoningEffort?: ReasoningEffort,
+): VisionModel {
+  return provider === "openai" ? new OpenAiVisionModel(apiKey, model, reasoningEffort) : new AnthropicVisionModel(apiKey, model);
 }

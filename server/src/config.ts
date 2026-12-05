@@ -1,5 +1,6 @@
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
+import { DEFAULT_REASONING_EFFORT, REASONING_EFFORTS } from "./brain/models/reasoning.js";
 import { parseRouteValue, resolveRouteSpecs, visionRouteSpecs, withoutGemini } from "./brain/models/routes.js";
 import { MODEL_TASKS, type ModelTask, type RouteSpec } from "./brain/models/types.js";
 
@@ -31,8 +32,11 @@ const EnvSchema = z.object({
   CALL_PROVIDER: z.enum(["auto", "simulated", "kat"]).default("auto"),
   PUBLIC_BASE_URL: optional,
   OPENAI_API_KEY: optional,
-  OPENAI_MODEL: z.string().default("gpt-4.1-mini"),
-  OPENAI_REALTIME_MODEL: z.string().default("gpt-realtime"),
+  /** gpt-4.1-mini (retires 2027-01-14) and gpt-realtime (2027-01-20) replaced by their listed successors (owner decision 2026-12-05). */
+  OPENAI_MODEL: z.string().default("gpt-6-luna"),
+  OPENAI_REALTIME_MODEL: z.string().default("gpt-realtime-2.1"),
+  /** Reasoning effort for OpenAI reasoning models only (reasoning.ts); empty means the default, anything else must be listed. */
+  OPENAI_REASONING_EFFORT: optional.pipe(z.enum(REASONING_EFFORTS).default(DEFAULT_REASONING_EFFORT)),
   OPENAI_REALTIME_VOICE: z.string().default("marin"),
   /** SPEC-SRV-001: optional text-model providers; names only, never logged or sent anywhere but their own API. */
   ANTHROPIC_API_KEY: optional,
@@ -43,7 +47,7 @@ const EnvSchema = z.object({
   AI_ROUTE_SUMMARIZE: optional,
   AI_ROUTE_ENTITIES: optional,
   AI_ROUTE_RELEVANCE: optional,
-  /** SPEC-INTENT-001 REQ-014: the lookup route; unset means openai:gpt-5-nano (OD-6 (A)); gemini steps are dropped (OD-10). */
+  /** SPEC-INTENT-001 REQ-014: the lookup route; unset means openai:gpt-6-luna (OD-6 (A), LOOKUP_DEFAULT_MODEL); gemini steps are dropped (OD-10). */
   AI_ROUTE_LOOKUP: optional,
   /** Whole-task budget per task in ms (design.md §1.3 defaults). */
   AI_TIMEOUT_INTAKE_MS: z.coerce.number().int().positive().optional(),

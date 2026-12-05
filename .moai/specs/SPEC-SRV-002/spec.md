@@ -1,10 +1,10 @@
 ---
 id: SPEC-SRV-002
 title: "통화 중 지시, 승인 중 문장의 AI 판단, 첨부(사진·PDF) 읽기"
-version: "0.1.4"
+version: "0.1.5"
 status: approved
 created: 2026-12-04
-updated: 2026-12-04
+updated: 2026-12-05
 author: jason
 priority: High
 phase: "v0.14.0 target"
@@ -23,6 +23,7 @@ related_specs: [SPEC-CHAT-002, SPEC-CHAT-005, SPEC-CHAT-004, SPEC-SCHED-001, SPE
 | 버전 | 날짜 | 작성 | 변경 |
 |------|------|------|------|
 | 0.1.3 | 2026-12-04 | jason (manager-spec) | 계획 감사 3차(조건부 PASS 0.857, run 전 필수 P1~P3) 반영. P1: AI 승인·거절은 사용자 문장이 비어 있지 않고 첨부 해석이 아닐 때만(앱 관문 + 서버가 `fromAttachment`이거나 글이 빈 `approval_reply`의 `decision`을 `other`로), 승인 카드가 있을 때 첨부를 보내면 첨부 읽기 → 첨부 해석 한 번만 타고 승인은 버튼 안내만 — REQ-004·007·008. P2: `attachmentFlow`는 화면 메모리 값이 아니라 저장된 대화 기록(`AttachmentReading`과 그 뒤의 정해진 요약 `started`·`cancelled`)에서 계산, 다시 켜도 같음, 계산할 수 없으면 첨부 흐름으로 봄 — REQ-021, OD-16. P3: 첨부 흐름 관문을 `_callFlow` 안 한 곳의 결정적 검사로, ask 칩 [전화]·[맡기기]·알아보기 실패 칩·장소 카드 자동 고르기까지 — REQ-021. P4: 되묻기는 종료 조건이 아님(`_dropIntentSlot`은 흐름을 끝내지 않음) — OD-16. P5: 관문 함수가 답이 도착한 때의 조건 칸 값으로 판정. P6: 통화 중 빈 글 첨부의 `call_guidance`·`call_hangup` → `unclear`, 앱은 빈 문장에 지시 칩을 띄우지 않음 — REQ-004·006. P10: 전체 목록에서 연 계획 카드에도 첨부 표시 줄 — REQ-021. P7~P9: design·plan 인용·파일 목록·수 고침 |
+| 0.1.5 | 2026-12-05 | jason (manager-develop) | 종료 예정 OpenAI 모델 교체(소유자 결정 2026-12-05): 기본 `OPENAI_MODEL`·lookup·비전 `gpt-6-luna`, `OPENAI_REALTIME_MODEL` `gpt-realtime-2.1`, 추론 모델에만 추론 노력(`OPENAI_REASONING_EFFORT`, 기본 `low`), PDF 거절 시 다음 제공자로 넘김 시험 — research R8.1 |
 | 0.1.4 | 2026-12-04 | jason (orchestrator) | 소유자 결정: OD-1~OD-16 모두 (A). OD-3 좁게 허용, OD-13 늘 [통화에 전하기] 한 번 누름, OD-16 업무 생성·취소·창 6개까지(AskUserQuestion 2026-12-04). status approved |
 | 0.1.2 | 2026-12-04 | jason (manager-spec) | 계획 감사 2차(FAIL 0.846, MP-S3) 반영. N3: 조건 칸이 비어 있지 않거나 이 승인에서 AI가 `condition`으로 옮긴 적이 있으면 AI 판단으로 승인·거절을 보내지 않고 버튼 안내만, AI 판단으로 보내는 결정에는 `comment`를 싣지 않음(앱 결정 + 서버 `via: "ai"`이면 `comment` 거절) — REQ-008, OD-3 (A). N4: AI 말 승인은 허용 목록(`kind`가 `booking_confirm` 또는 금액 없는 `other`, null·모르는 종류 아님). N1: 첨부 흐름의 관문을 `_route` 전체로(`card_action` `start`·`pick`도 막음), 서버는 `fromAttachment`면 글이 있어도 `card_action` `start`·`pick`을 `unclear`로, 첨부가 연 장소 카드에서 손으로 고르면 자동 모드여도 확인 카드 — REQ-021. N2: "[첨부]" 줄은 `history` 역할 `attachment`로 보내 신뢰하지 않는 칸에, 메모리 전용 줄은 `history`에서 뺌, 첨부 흐름의 범위를 OD-16(run 전 필수)으로 — REQ-011·020·021. N5: 통화 쪽 결과는 부탁 카드를 닫지 않음(REQ-006). N6: 첨부 해석의 [다시 시도]는 같은 첨부 메모로(REQ-022). N7~N10: design·plan 고침 |
 | 0.1.1 | 2026-12-04 | jason (manager-spec) | 계획 감사 1차(FAIL 0.78, MP-S1) 반영. C1: 첨부에서 시작한 해석은 번호 출처와 상관없이 확인 카드만(앱 화면 상태 표지 + 요청 `fromAttachment`, 지시문 규칙, 평가 행) — REQ-021 신설. M1: 새 필드 대신 `phoneSource`에 `attachment`, 순서 OD-14. M2: 비전은 `ModelRouter` 밖의 `VisionService`(lookup 선례), `router.ts`는 고치지 않음. M3: 지시 자동 전달을 OD-13으로, 권장은 늘 [통화에 전하기] 한 번 누름(run 전 결정). M4: 승인 질문 글은 신뢰하지 않는 자료로 지시문에서 구분, AI 말 승인은 `amountWon`이 있거나 `personal_info`면 막음(OD-3 좁힘). M5: 저장 규칙을 CHAT-002 REQ-007·014와 맞춤(REQ-011). M6: 카드 차례(승인 > 부탁 카드 > 통화 중, REQ-005). Minor 16건: 다시 연결 서술을 코드에 맞추고 열린 뒤 끊김은 409(REQ-001·002), 지시 수는 세션 메모리, `CALL_PROVIDER=auto` 막기, 이미 있는 고를 때 줄이기 반영, PDF+그림 함께 허용과 GIF 블록 단위 판정, 회귀 시험 목록, "내 정보" 경로, R7-6 답함, 오류 코드 `invalid_request`, `features` `approval_reply` 따로, 저장 요약의 번호 가림, grep 넷, R7-7·8을 run 첫 확인에, `buildAgentInstructions`와 JSON 문자열로 감쌈, 범위 나누기 OD-15와 마일스톤 차례 바꿈, 기다리는 동안 두 번째 문장. REQ 번호를 다시 매김(25 그대로) |

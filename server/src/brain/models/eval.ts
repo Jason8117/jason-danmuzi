@@ -12,6 +12,7 @@ import { usableCallAt } from "../../domain/seoulTime.js";
 import type { CallTask, EntitySpan, PlaceJudgeInput, Speaker } from "../../domain/types.js";
 import { AiBrain } from "../aiBrain.js";
 import { ModelRouter } from "./router.js";
+import { parseReasoningEffort } from "./reasoning.js";
 import { createTextModel, taskRoute } from "./routes.js";
 import { createVisionModel, type VisionModel } from "./vision.js";
 import { VisionFailed, VisionService } from "./visionService.js";
@@ -524,6 +525,8 @@ export async function runLive(options: {
   out: (line: string) => void;
 }): Promise<TaskScore[]> {
   const fixtures = await readFixtures(options.evalDir, options.task);
+  // The same OPENAI_REASONING_EFFORT the server reads, so a --live score matches what the server would send.
+  const effort = parseReasoningEffort(options.env.OPENAI_REASONING_EFFORT);
   const scores: TaskScore[] = [];
   for (const spec of options.route) {
     const key = options.env[KEY_NAMES[spec.provider]]?.trim();
@@ -531,7 +534,7 @@ export async function runLive(options: {
       options.out(`skip ${spec.provider}:${spec.model} (${KEY_NAMES[spec.provider]} is not set)`);
       continue;
     }
-    const model = createTextModel(spec, { [spec.provider]: key });
+    const model = createTextModel(spec, { [spec.provider]: key }, effort);
     // SPEC-INTENT-001: lookup rows also need the provider's search model (gemini has none, OD-10 (A)).
     if (options.task === "lookup" && spec.provider === "gemini") {
       options.out(`skip ${spec.provider}:${spec.model} (no search model)`);
@@ -543,9 +546,9 @@ export async function runLive(options: {
     }
     const live =
       options.task === "lookup"
-        ? createSearchModel(spec.provider as "openai" | "anthropic", key, spec.model)
+        ? createSearchModel(spec.provider as "openai" | "anthropic", key, spec.model, effort)
         : options.task === "vision"
-          ? createVisionModel(spec.provider as "openai" | "anthropic", key, spec.model)
+          ? createVisionModel(spec.provider as "openai" | "anthropic", key, spec.model, effort)
           : undefined;
     const { score, raws } = await scoreTask(options.task, fixtures, model, `${spec.provider}:${spec.model}`, live);
     const dir = join(options.evalDir, "recorded", `${spec.provider}-${spec.model.replace(/[^A-Za-z0-9._-]/g, "_")}`);

@@ -188,6 +188,8 @@ export interface VisionModel {
 | Anthropic(`/v1/messages`) | `{ type: "image", source: { type: "base64", media_type, data } }` | `{ type: "document", source: { type: "base64", media_type: "application/pdf", data } }` |
 | Gemini | OD-10: R7-3 확인 뒤 | 같음 |
 
+- 모델 교체(2026-12-05): 기본 `gpt-6-luna`는 모델 페이지에 PDF 입력이 없다. OpenAI 단계가 PDF를 거절하면(4xx) `VisionService`가 다음 제공자(Anthropic)로 넘기며, 이 동작을 시험으로 고정한다(research R8.1).
+
 - 평가: `EVAL_TASKS`에 `vision`을 더하되 `evalCli.ts`는 `vision`을 `VisionService`로 돌린다(`lookup`과 같은 따로 가는 갈래).
 
 ### 4.3 지시문(요지, 영어)

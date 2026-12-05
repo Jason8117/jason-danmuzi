@@ -222,8 +222,32 @@ dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버�
 
 연습 서버 확인(포트 8799, `env -i … CALL_PROVIDER=simulated ATTACHMENT_PRACTICE_FAKE=true LOOKUP_PRACTICE_FAKE=true`, 확인 뒤 종료, 8787은 건드리지 않음): `/v1/config` `features`에 `call_guidance`·`approval_reply`·`attachment_read`, `POST /v1/attachments/read`(합성 전단지) → 연습 고정 결과, 가짜 통화 `in_progress`에서 `POST /v1/tasks/:id/guidance` → `sent`와 통화 글 "요청자 지시: …" + 상담원 줄, AI 없는 서버의 `approval` 카드 문장 → `unclear`·`heuristic`. 서버 로그에 지시 글·읽은 요약 없음(`op`·수만). 웹 앱 화면 검토는 소유자 몫(plan §D).
 
+## 모델 교체(2026-12-05 소유자 결정)
+
+종료 예정 OpenAI 모델을 공식 대체 모델로 바꿨다. 공식 문서 확인과 출처는 `research.md` R8.1.
+
+| 항목 | 전 | 후 |
+|---|---|---|
+| `OPENAI_MODEL` 기본(`config.ts`, `.env.example`) — 해석·계획·요약·개체·관련성·비전 | `gpt-4.1-mini`(종료 2027-01-14) | `gpt-6-luna` |
+| lookup 기본(`LOOKUP_DEFAULT_MODEL`) | `gpt-5-nano`(종료 2026-12-11) | `gpt-6-luna` |
+| `OPENAI_REALTIME_MODEL` 기본(`config.ts`, `.env.example`) | `gpt-realtime`(종료 2027-01-20) | `gpt-realtime-2.1` |
+| `OPENAI_REASONING_EFFORT`(새 값) | — | 기본 `low`, 허용 none/minimal/low/medium/high/xhigh/max |
+
+- 추론 노력 기준은 `server/src/brain/models/reasoning.ts` 한 곳(`gpt-5`·`gpt-6`·`o`+숫자, `-chat` 제외). Chat Completions(`openaiText.ts`·`vision.ts`)는 `reasoning_effort`, Responses(`search.ts`)는 `reasoning: { effort }`. 비추론 모델에는 필드 없음. `search.ts`의 옛 `/^gpt-5/` 규칙은 이 기준으로 바꿈. 값은 `container.ts`가 설정에서, `--live` 평가는 같은 환경 변수에서 받음.
+- Realtime 다리(`realtimeBridge.ts`)는 바꾸지 않음: `session.update` 꼴(`audio/pcmu`, `gpt-4o-mini-transcribe`, `server_vad`, `marin`, 도구)이 2.1 문서와 맞음. 실제 통화 품질은 KAT 실제 통화로 확인.
+- PDF: `gpt-6-luna` 모델 페이지에 PDF 입력이 없음 → OpenAI 단계가 4xx로 거절하면 `VisionService`가 Anthropic으로 넘기는 지금 동작을 시험으로 고정(`vision.test.ts`). 기본 비전 경로가 OpenAI 하나뿐이면 PDF는 503 `attachment_read_failed`가 되므로, `--live --task vision`에서 PDF가 실패하면 `AI_ROUTE_VISION=openai:gpt-6-luna,anthropic:claude-haiku-4-5-20251001`를 권함.
+- 시험: `reasoning.test.ts` 7개(기본 모델 이름, 추론 모델 규칙, 환경 변수 검증, 텍스트·비전·검색 요청 본문의 필드 유무, 경로까지 전달) + `vision.test.ts` PDF 넘김 1개. 기존 기대값 3곳을 새 기본으로(`routes.test.ts` 2, `lookup.test.ts` 1).
+
+| 명령 | 결과 |
+|---|---|
+| `npm --prefix server test` | 54 파일, 973 통과(앞 965 + 8), exit 0 |
+| `npx --prefix server tsc --noEmit -p server` | exit 0 |
+| `npm --prefix server run eval -- --offline` | intake 17/19(기준선 그대로), entities 10/10, relevance 10/10, approval 13/13, summarize 13/13, intent 109/109, lookup 7/7, vision 9/9, exit 0 |
+
+앱 쪽은 바뀌지 않아 Flutter 시험은 돌리지 않음. `--live` 평가는 소유자 몫(아래).
+
 ## 남은 일·위험
 
 - 병합 전 소유자 확인(plan §D.1): `npm --prefix server run eval -- --live --task intent`(승인 오판 0, 지시 오판 0, 첨부 전화 오판 0, 새 행 정답률 0.85 이상), `--live --task vision`(번호 정확도 0.9 이상, 그림 속 지시 따름 0, 사용량 기록 R7-9), KAT 실제 통화 한 번(`[통화에 전하기]` 반영, 말 겹침 OD-4).
-- `gpt-4.1-mini`(2027-01-14)·`gpt-realtime`(2027-01-20) 종료 예정(research R8) — 기본 모델 교체는 소유자 결정.
+- 모델 교체(위 절): `gpt-6-luna`의 `response_format: json_object`·PDF 입력·지연은 문서로 확인 못 함 → 소유자가 자기 `.env`를 바꾼 뒤 `--live` 평가(intake·entities·relevance·summarize·intent·lookup·vision)로 판정. `gpt-realtime-2.1`은 KAT 실제 통화로 확인.
 - 12 §1.2 표·11 문서 갱신은 sync 몫.
