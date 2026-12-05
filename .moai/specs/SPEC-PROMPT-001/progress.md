@@ -130,3 +130,16 @@
 ### 커밋
 
 - M2: (커밋 후 오케스트레이터 보고에 적음)
+
+## M2 끝 live — M2 구조 변경 효과 (2026-12-05, 오케스트레이터)
+
+판 1 = `set8 4bdccc30`, `fixed8 37a4bfdc`, effort low, `openai:gpt-6-luna`. 명령: `npx tsx --env-file=<primary>/server/.env src/brain/models/evalCli.ts --live --task <t> --route openai:gpt-6-luna` (평가 프로세스만 키를 읽음). 출력 `.moai/state/verify/SPEC-PROMPT-001/live/v1-*.txt`, 기록 `server/eval/recorded/openai-gpt-6-luna@4bdccc30-low/`.
+
+| 평가 | 판 1 (M2 끝) | SRV-002 기준(옛 prompts.ts) |
+|---|---|---|
+| intent | 103/109, 정확도 0.94, 전화·start·승인·지시·첨부 전화 오판 모두 0, call recall 14/15, ap01 approve@0.99, ap02 condition@0.99 | 102/109, 0.94, 오판 0 |
+| intake | 18/19 | 15~17/19 |
+| summarize(옛 기대값) | 8/13 | 8/13 |
+| summarize(새 기대값, s01·s09 → partial, 결과 칸만) | 11/13 (s03·s12가 partial로 나옴, 기대 failed) | 10/13(research R3.1 예상) |
+
+구조 변경(파일 분리·고정 안전 블록·S7·S8·데이터 칸 정규화)으로 떨어진 점수는 없다.
