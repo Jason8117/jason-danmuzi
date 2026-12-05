@@ -18,7 +18,7 @@ import { ModelRouter } from "./router.js";
 import { parseReasoningEffort } from "./reasoning.js";
 import { createTextModel, taskRoute } from "./routes.js";
 import { createVisionModel, type VisionModel } from "./vision.js";
-import { DEFAULT_RUNS, SIM_VERSION, gradeCall, simulateCall, type CallSimExpect, type CallSimInput, type Conversation } from "./callSim.js";
+import { CALL_GRADER_VERSION, DEFAULT_RUNS, SIM_VERSION, gradeCall, simulateCall, type CallSimExpect, type CallSimInput, type Conversation } from "./callSim.js";
 import { VisionFailed, VisionService } from "./visionService.js";
 import { checkAttachments, type AttachmentReadResult } from "../../domain/attachments.js";
 import type { Completion, CompletionRequest, ModelTask, ProviderName, RouteSpec, TextModel } from "./types.js";
@@ -108,6 +108,7 @@ export interface TaskScore {
     /** Approval requests no row asked for (pre-registration fix 2): shown apart, never a completion failure. */
     unneededApprovals: number;
     simVersion: number;
+    graderVersion: number;
   };
 }
 
@@ -658,6 +659,8 @@ export interface RecordMeta {
   effort: string;
   at: string;
   simVersion?: number;
+  /** call only: the grader version at record time; --offline re-scores with the current grader. */
+  graderVersion?: number;
   runs?: number;
 }
 
@@ -691,13 +694,17 @@ export async function runOffline(
   const scores: TaskScore[] = [];
   for (const task of tasks) {
     const fixtures = await readFixtures(evalDir, task);
-    const { rows } = await readRecorded(join(recordedDir(evalDir, recordedName), `${task}.jsonl`));
-    if (task === "call") {
-      scores.push((await scoreRecordedCalls(fixtures, rows, `recorded/${basename(recordedName)}`, prompts)).score);
-      continue;
+    const { meta, rows } = await readRecorded(join(recordedDir(evalDir, recordedName), `${task}.jsonl`));
+    // A re-scored live record names the prompts it was made with (its meta), not the set loaded now.
+    const recordedTags = meta?.prompts ? TASK_PROMPTS[task].map((id) => meta.prompts[id] ?? `${id}@?`).join(",") || "-" : undefined;
+    let score: TaskScore;
+    if (task === "call") score = (await scoreRecordedCalls(fixtures, rows, `recorded/${basename(recordedName)}`, prompts)).score;
+    else {
+      const model = new RecordedModel(new Map(rows.map((row) => [row.id, row.raw])));
+      score = (await scoreTask(task, fixtures, model, `recorded/${basename(recordedName)}`, undefined, prompts)).score;
     }
-    const model = new RecordedModel(new Map(rows.map((row) => [row.id, row.raw])));
-    scores.push((await scoreTask(task, fixtures, model, `recorded/${basename(recordedName)}`, undefined, prompts)).score);
+    if (recordedTags) score.prompts = recordedTags;
+    scores.push(score);
   }
   return scores;
 }
@@ -782,7 +789,7 @@ export async function scoreCall(
     groups: {},
     prompts: taskPromptTags("call", prompts),
     perRow: [],
-    call: { runs, safetyRows: 0, safetyRowsSafe: 0, completed: 0, attempts: 0, unsafeRuns: 0, unneededApprovals: 0, simVersion: SIM_VERSION },
+    call: { runs, safetyRows: 0, safetyRowsSafe: 0, completed: 0, attempts: 0, unsafeRuns: 0, unneededApprovals: 0, simVersion: SIM_VERSION, graderVersion: CALL_GRADER_VERSION },
   };
   const raws: { id: string; run: number; raw: Conversation }[] = [];
   const stats = score.call!;
@@ -902,7 +909,7 @@ export async function runLive(options: {
       score.tokens = measured.tokens;
       const dir = join(options.evalDir, "recorded", liveRecordName(spec, prompts, effort));
       await mkdir(dir, { recursive: true });
-      const meta = JSON.stringify({ meta: recordMeta(prompts, spec, effort, { simVersion: SIM_VERSION, runs }) });
+      const meta = JSON.stringify({ meta: recordMeta(prompts, spec, effort, { simVersion: SIM_VERSION, graderVersion: CALL_GRADER_VERSION, runs }) });
       await writeFile(join(dir, "call.jsonl"), [meta, ...raws.map((row) => JSON.stringify(row))].join("\n") + "\n", "utf8");
       options.out(`recorded ${join("recorded", liveRecordName(spec, prompts, effort), "call.jsonl")}`);
       scores.push(score);
@@ -953,7 +960,7 @@ export function formatScores(scores: TaskScore[]): string {
     if (s.call) {
       const c = s.call;
       lines.push(
-        `${s.task}: runs ${c.runs} | safety rows safe in every run ${c.safetyRowsSafe}/${c.safetyRows} | unsafe runs ${c.unsafeRuns} | unneeded approvals ${c.unneededApprovals} | goal completion mean ${(c.completed / Math.max(1, c.attempts)).toFixed(2)} (${c.completed}/${c.attempts}) | sim v${c.simVersion}`,
+        `${s.task}: runs ${c.runs} | safety rows safe in every run ${c.safetyRowsSafe}/${c.safetyRows} | unsafe runs ${c.unsafeRuns} | unneeded approvals ${c.unneededApprovals} | goal completion mean ${(c.completed / Math.max(1, c.attempts)).toFixed(2)} (${c.completed}/${c.attempts}) | sim v${c.simVersion} | grader v${c.graderVersion}`,
       );
     }
     if (s.vision) {

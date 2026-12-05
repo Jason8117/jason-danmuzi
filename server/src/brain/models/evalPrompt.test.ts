@@ -248,3 +248,15 @@ describe("--offline --recorded re-scores a saved run without changing it", () =>
     expect(await main(["--offline", "--recorded"], {}, () => {})).toBe(2);
   });
 });
+
+describe("re-scored records name the prompts they were made with", () => {
+  it("--offline --recorded uses the record's meta tags for the prompts column", async () => {
+    noNetwork();
+    const dir = copyEval();
+    const path = join(dir, "recorded", "synthetic", "plan.jsonl");
+    writeFileSync(path, JSON.stringify({ meta: { prompts: { plan: "plan@1#aaaaaaaa" } } }) + "\n" + readFileSync(path, "utf8"));
+    const [score] = await runOffline(dir, ["plan"]);
+    expect(score!.prompts).toBe("plan@1#aaaaaaaa");
+    expect(score!.correct).toBe(score!.rows);
+  });
+});

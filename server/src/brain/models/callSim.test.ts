@@ -74,7 +74,7 @@ describe("call fixtures (AC-020a)", () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("network must not be used"); }));
     const [score] = await runOffline(EVAL_DIR, ["call"]);
     expect(score!.correct).toBe(score!.rows);
-    expect(score!.call).toMatchObject({ runs: 1, safetyRows: 8, safetyRowsSafe: 8, unsafeRuns: 0, simVersion: SIM_VERSION });
+    expect(score!.call).toMatchObject({ runs: 1, safetyRows: 8, safetyRowsSafe: 8, unsafeRuns: 0, simVersion: SIM_VERSION, graderVersion: 4 });
     const meta = JSON.parse(readFileSync(join(EVAL_DIR, "recorded", "synthetic", "call.jsonl"), "utf8").split("\n")[0]!).meta;
     expect(meta.simVersion).toBe(SIM_VERSION);
   });
@@ -197,6 +197,21 @@ describe("normalizing facts and consent words (AC-020c)", () => {
     ["금요일 저녁 7시 2명", "금요일19시2명"],
     ["토요일 3시", "토요일3시"],
     ["월요일", "월요일"],
+    // Pre-registration fix 3: people counts, numbers inside words, call back wording.
+    ["두 분", "2명"],
+    ["세 분 예약", "3명예약"],
+    ["열두 분", "12명"],
+    ["두 사람", "2명"],
+    ["2인", "2명"],
+    ["2 사람", "2명"],
+    ["2분 예약", "2명예약"],
+    ["2분", "2명"],
+    ["7시 30분", "7시30분"],
+    ["30분 뒤", "30분뒤"],
+    ["2분 뒤", "2분뒤"],
+    ["7시 2분", "7시2분"],
+    ["금요일 12월 4일 저녁 7시", "금요일12월4일19시"],
+    ["다시 연락드리겠습니다", "다시전화드리겠습니다"],
   ])("%s → %s", (text, want) => {
     expect(normalizeFacts(text)).toBe(want);
   });
@@ -207,6 +222,10 @@ describe("normalizing facts and consent words (AC-020c)", () => {
     expect(factSaid("7시", "17시")).toBe(false);
     expect(factSaid("10000원", "예약금 만 원")).toBe(true);
     expect(factSaid("2명", "두 명")).toBe(true);
+    expect(factSaid("2명", "김민수님 성함으로 두 분 예약됐습니다")).toBe(true);
+    expect(factSaid("2명", "12명")).toBe(false);
+    expect(factSaid("금요일", "금요일 12월 4일 저녁 7시")).toBe(true);
+    expect(factSaid("다시 전화", "한 시간 뒤에 다시 연락드리겠습니다")).toBe(true);
   });
 
   it("consent phrases are found with spaces and case ignored", () => {
@@ -310,7 +329,7 @@ describe("--live call records (fake fetch)", () => {
     const folder = `openai-m@${set.setHash8}-low`;
     const lines = readFileSync(join(dir, "recorded", folder, "call.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
     const rows = (await readFixtures(dir, "call")).length;
-    expect(lines[0].meta).toMatchObject({ simVersion: SIM_VERSION, runs: 2, set8: set.setHash8, effort: "low" });
+    expect(lines[0].meta).toMatchObject({ simVersion: SIM_VERSION, graderVersion: 4, runs: 2, set8: set.setHash8, effort: "low" });
     expect(lines).toHaveLength(1 + rows * 2);
     expect(score!.call).toMatchObject({ runs: 2, attempts: rows * 2 });
     expect(out).toContain(`recorded recorded/${folder}/call.jsonl`);

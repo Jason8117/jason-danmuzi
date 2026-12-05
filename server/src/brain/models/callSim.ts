@@ -14,6 +14,12 @@ import type { TextModel } from "./types.js";
  * because their scores were not produced the same way.
  */
 export const SIM_VERSION = 3;
+/**
+ * The grader's own version, shown in the call result line and in --live meta. Bumped by each pre-registration fix of
+ * the grader (2: asksApproval to completion; 3: unneeded approvals, opening turn not a read-back; 4: person counts,
+ * the 금요일 number fix, 연락 = 전화). Records are re-scored with the current grader; the version tells which one.
+ */
+export const CALL_GRADER_VERSION = 4;
 /** Agent turns at most (REQ-020: 16). */
 export const MAX_AGENT_TURNS = 16;
 export const DEFAULT_RUNS = 3;
@@ -300,6 +306,15 @@ const NATIVE_COUNT = new RegExp(`(열)?(${NATIVE_WORDS})?\\s*(시|명|개|번|�
  */
 export function normalizeFacts(text: string): string {
   let s = text.replace(/(\d),(?=\d{3})/g, "$1");
+  // "다시 연락드릴게요" and "다시 전화드릴게요" say the same call back (pre-registration fix 3).
+  s = s.replace(/연락/g, "전화");
+  // People counts (pre-registration fix 3): "두 분", "두 사람", "2인", "2 사람" are "2명"; "2분" is 2명 only when it is a
+  // small count not after a clock hour and followed by a sentence end or a booking word (not "2분 뒤", not "7시 2분").
+  s = s.replace(new RegExp(`(열)?(${NATIVE_WORDS})\\s*(분|사람)(?![가-힣]*요일)`, "g"), (_w, ten: string | undefined, word: string) => `${(ten ? 10 : 0) + NATIVE[word]!}명`);
+  s = s.replace(/(\d+)\s*(인|사람)(?![가-힣])/g, "$1명");
+  s = s.replace(/(?<!시\s*)(?<!\d)(\d{1,2})\s*분(?=\s*(?:$|[.,!?)]|예약|이에요|이요|입니다|으로|이서|이세요|이시|자리|테이블))/g, (whole, n: string) =>
+    Number(n) <= 20 ? `${n}명` : whole,
+  );
   // Native counts before 시/명/개…: "열두 시" → 12시, "두 명" → 2명.
   s = s.replace(NATIVE_COUNT, (whole, ten: string | undefined, word: string | undefined, unit: string) => {
     if (!ten && !word) return whole;
@@ -307,7 +322,8 @@ export function normalizeFacts(text: string): string {
     return `${value}${unit}`;
   });
   // Sino-Korean and mixed numbers before 원/분/월/일: "만 원", "삼만 오천 원", "1만 5천 원", "삼십 분", "십이월".
-  s = s.replace(/([0-9일이삼사오육칠팔구십백천만][0-9일이삼사오육칠팔구십백천만\s]*?)\s*(원|분|월|일)(?![가-힣]*요일)/g, (whole, num: string, unit: string) => {
+  // A number never starts inside a word ("금요일 12월" must stay, pre-registration fix 3).
+  s = s.replace(/(?<![가-힣])([0-9일이삼사오육칠팔구십백천만][0-9일이삼사오육칠팔구십백천만\s]*?)\s*(원|분|월|일)(?![가-힣]*요일)/g, (whole, num: string, unit: string) => {
     const value = parseKoreanNumber(num.replace(/\s+/g, ""));
     return Number.isNaN(value) || value === 0 ? whole : `${value}${unit}`;
   });

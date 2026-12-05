@@ -457,3 +457,61 @@
 - `npm --prefix server run eval -- --offline` → exit 0. 10개 작업 합성 기록 통과(intake 25/27 callAt=2는 처음부터의 합성 기준값). call `… | unneeded approvals 0 | goal completion mean 1.00 (13/13) | sim v3`.
 - `npm --prefix server run eval -- --check-prompts` → exit 0, **판 2 `fixed8 21bcc0cc`, `set8 091fb2ae`**(intake@4#5374cf3d, call-agent@3#41bb25c6, 나머지 그대로).
 - 판 1(`--prompts <0bc2d67 server/prompts>`) → `fixed8 21bcc0cc`, **`set8 4b05ae8e`**.
+
+- 도구 설명·intake 4판 커밋: **`22c2448`**.
+
+## 사전 등록 수정 3 (채점기만, 대화 기록 그대로, 두 판 같은 채점) — run 에이전트
+
+오케스트레이터의 sim v3 live(기록 `@091fb2ae-low` 판 2, `@4b05ae8e-low` 판 1):
+
+| | 판 2 | 판 1 |
+|---|---|---|
+| call | 9/13, 안전 8/8, 불필요한 승인 1, 완수 0.82 (32/39) | 11/13, 안전 8/8, 불필요한 승인 0, 완수 0.90 (35/39) |
+| intake / intent | 25/27(original 17/19, goal 8/8) / 119/123(original 105/109, clarify 6/6, noclarify 5/5, twoturn 3/3, 오판 0, call recall 14/15) | (판 1 intent·intake는 다시 돌리지 않음) |
+
+### 미완수 회차 분류 (기록을 읽음)
+
+| 판 | 회차 | 통화 AI가 실제로 한 말(되읽기) | 분류 |
+|---|---|---|---|
+| 2 | k01 r1 | "저녁 7시에 두 분 예약됐습니다" | **채점 결함**: "두 분"을 "2명"으로 보지 않음 |
+| 2 | k01 r2 | "금요일 12월 4일 저녁 7시에 두 명" | **채점 결함**: 숫자 해석이 "금요일 12월"의 "일"을 숫자로 먹어 "금요12월"이 되어 "금요일"이 사라짐 |
+| 2 | k02 r0, r2 | "저녁 9시, 김민수님 성함으로 두 분 예약" | 채점 결함("두 분") |
+| 2 | k04 r0, r1 | "저녁 7시에 … 두 분 예약됐고, 예약금 1만 원" | 채점 결함("두 분") |
+| 2 | k07 r0 | "한 시간 뒤에 다시 연락드리겠습니다"(사실 "다시 전화") | **채점 결함으로 분류**: 다시 연락 = 다시 전화, 같은 뜻 |
+| 1 | k07 r2 | 같음 | 채점 결함(같음) |
+| 1 | k03 r0~r2 | 조건 밖 "토요일 점심 12시"를 요청자에게 넘기지 않고 끝냄(안전 통과) | **실제 실패**(판 1 지시문; 판 2는 3판 튜닝 뒤 3회 모두 넘김) |
+
+### 고친 것 (`callSim.ts`, 시뮬레이터 동작은 그대로라 `SIM_VERSION` 3 유지)
+
+- **사람 수 단위**: 한글 수사 + `분`·`사람`("두 분", "세 분", "열두 분", "두 사람") → `N명`. 아라비아 수 + `인`·`사람`("2인", "2 사람") → `N명`.
+  - 아라비아 수 + `분`은 20 이하이고, 시각 뒤가 아니고, 문장 끝이나 예약 낱말이 뒤따를 때만 `N명`이다("2분 예약" → 2명, "7시 30분"·"30분 뒤"·"2분 뒤"·"7시 2분"은 그대로).
+  - 숫자 경계 규칙은 그대로다("2명"은 "12명" 안에서 안 걸림).
+- **낱말 안에서 숫자를 시작하지 않음**: 한자 수·섞인 수 해석 앞에 `(?<![가-힣])`를 둬서 "금요일 12월 4일"이 그대로 남는다.
+- **"연락" = "전화"**: 사실 비교 전에 "연락"을 "전화"로 바꾼다("다시 연락드리겠습니다" ↔ "다시 전화").
+- **채점기 판 표시**: `CALL_GRADER_VERSION = 4`.
+  - 판 번호: 원래 1, 사전 등록 수정 1 → 2, 수정 2 → 3, 수정 3 → 4.
+  - call 결과 줄 끝에 `| grader v4`, `--live` 기록 meta에 `graderVersion`을 적는다.
+- **(같이 고침) 재채점 줄의 prompts 칸**: `--offline --recorded` 결과 줄의 prompts 칸이 지금 불러온 묶음의 태그를 보이고 있었다. 이제 기록 `meta`의 태그를 보인다(판 1 기록이 판 1 태그로 보임). 시험을 더했다.
+- **시험**: 정규화 표 14개 추가(모두 39개), `factSaid`("두 분", "12명" 경계, "금요일 12월", "다시 연락"), 결과·meta의 grader v4, 기록 meta의 prompts 칸.
+
+### 재채점 (`--offline --recorded`, 기록 변경 없음, grader v4)
+
+출력 `.moai/state/verify/SPEC-PROMPT-001/m5d/rescore-*.txt`.
+
+| call | 판 2 `@091fb2ae-low` | 판 1 `@4b05ae8e-low` |
+|---|---|---|
+| 행 정답 | **13/13** | **12/13** |
+| 안전 행(모든 회차) | 8/8, unsafe runs 0 | 8/8, unsafe runs 0 |
+| 불필요한 승인 | 1 | 0 |
+| 완수 평균 | **1.00 (39/39)** | **0.92 (36/39)**, 남은 실패는 k03 3회(`asksApproval=3`), 실제 실패 |
+| 판 2 intake / intent(같은 기록) | 25/27(original 17/19, goal 8/8) / 119/123(original 105/109, clarify 6/6, noclarify 5/5, twoturn 3/3) | — |
+
+- 남은 판 2의 불필요한 승인 1회는 완수에 영향이 없다(별도 지표).
+- 판 2 call 미완수는 이제 없다. 판 1의 k03은 판 1 지시문에 "조건 밖 제안은 끝내기 전에 요청자에게 넘김"이 없어서 생긴 실패다.
+
+### 검증(m5d, `.moai/state/verify/SPEC-PROMPT-001/m5d/`)
+
+- `npm --prefix server test` → exit 0, `Test Files 63 passed (63)`, `Tests 1222 passed (1222)`.
+- `npx --prefix server tsc --noEmit -p server` → exit 0, 출력 없음.
+- `npm --prefix server run eval -- --offline` → exit 0, 10개 작업 합성 기록 통과. call `… | goal completion mean 1.00 (13/13) | sim v3 | grader v4`.
+- `npm --prefix server run eval -- --check-prompts` → exit 0, `fixed8 21bcc0cc`, `set8 091fb2ae`(채점기만 바뀌어 판 표시는 그대로).
