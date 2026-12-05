@@ -1,8 +1,8 @@
 ---
 id: SPEC-PROMPT-001
 title: "AI 지시문 파일 분리와 튜닝, 고정 안전 규칙, 목적 완수 중심 지시문"
-version: "0.1.3"
-status: approved
+version: "0.1.4"
+status: implemented
 created: 2026-12-05
 updated: 2026-12-05
 author: jason
@@ -22,6 +22,7 @@ related_specs: [SPEC-SRV-001, SPEC-INTENT-001, SPEC-SCHED-001, SPEC-APPROVAL-001
 
 | 버전 | 날짜 | 작성 | 변경 |
 |------|------|------|------|
+| 0.1.4 | 2026-12-05 | jason (manager-docs, sync) | sync 기록. status implemented(completed는 sync 감사 통과 뒤 오케스트레이터). 요구사항·인수 기준 본문은 그대로. run 커밋(`git log 1050ba4..0da8322`): 계획 `faec167`·`5cbbe4b`·`39ee736`, 결정 `907e6b3`, M1 `0c93490`, M2 `0bc2d67`(M2 끝 live `5b8e95e`), M3 `80e6aa7`, M4 `45505a1`(판 1 기준값 `19a0f7e`), 사전 등록 수정 1 `a2afd2c`, M5 `dd5fd70`(첫 live `ac25291`), 사전 등록 수정 2 `436b4d1`·`398ab7e`, 판 2 튜닝 `b6c63db`(sim v2 live `1a7d1ff`), 도구 설명·intake `22c2448`, 사전 등록 수정 3 `da91c47`, M6 `0809240`, 재측정 `0da8322`. 측정(같은 모델 `openai:gpt-6-luna`, effort low, 판 2 = `set8 091fb2ae`·`fixed8 21bcc0cc`, 판 1 = `4b05ae8e`): call 완수 1.00 대 0.92, 안전 행 8/8 둘 다, 불필요한 승인 1 대 0 / intent 119/123(원래 105/109, 되묻기 6/6, 모든 오판 0) / intake 25/27(원래 17/19) / summarize 22/24(원래 11/13) 대 17/24 / plan 10/11 대 9/11 / entities 9/10 대 8/10 / relevance 10/10 / vision 9/9 / lookup 4/7 대 4/7. 계획과 다른 점: `request_user_approval` 도구 설명을 S2·call-agent와 맞춤(`22c2448`, 계획은 "TOOLS 글 그대로"), 도구 정의 `TOOLS`를 고정 블록 해시 `fixed8`에 넣음(37a4bfdc → ee9e4a90 → 21bcc0cc), 채점만 고친 사전 등록 수정 1~3(grader v4, `SIM_VERSION` 3), 평가 `--offline --recorded` 추가. 소유자 결정(2026-12-05): lookup 4/7(기준 6/7)은 "다음 SPEC으로 넘기기". 이 SPEC 병합 기준에서 lookup은 "판 1보다 낮지 않음(4/7 = 4/7)"으로 보고 알려진 한계로 둔다. 후속은 lk04·lk07 기대값(번호·이름을 가린 뒤 되묻기도 정답)과 lookup 지시문의 의료·법률·금융 안내 기준 튜닝. 남은 병합 조건: 소유자 KAT 실제 통화 2회(업체 예약 1, 문의 1) |
 | 0.1.3 | 2026-12-05 | jason (orchestrator) | 소유자 결정: OD-1~OD-16 모두 (A). 소유자가 직접 고른 것: OD-6 "안전만 고정", OD-8 "먼저 되묻기, 서버만", OD-10 "엄격", OD-12 "시뮬레이션 + 실제 2회". 나머지 12개는 "권장안대로". 구현 시작(run) 승인. status approved |
 | 0.1.2 | 2026-12-05 | jason (manager-spec) | 계획 감사 2차(PASS_WITH_FINDINGS 0.88) 반영. N-1 S8 문장을 REQ-010의 "대안 두 개까지"와 맞추고 S8 채점을 대본 태그(`stop`, `refuse_final`)로, "대안 두 번 묻고 성공" 채점기 시험. N-2 첫 말 AI 검사를 대소문자 구분 낱말 경계(`hasAiDisclosure`, 세 곳 공용). N-3 golden 허용 차이 목록 파일(`v1-golden/ALLOWED_DIFF.md`), S8은 M1. N-4 머리 낱말 뒤 `:`·`—`·`-`·`.`도 걸림. N-5 기록 폴더 `@<set8>-<effort>` 통일. N-6 M2 끝 live를 "M2 구조 변경 효과"로, summarize 옛·새 기대값 두 채점. N-7 s11과 옛 판 10/13. N-8 OD-16을 run 전 결정에. N-9 업무 내부 필드 `openingLineReplaced`. 참고: call recall 분모 |
 | 0.1.1 | 2026-12-05 | jason (manager-spec) | 계획 감사 1차(FAIL 0.81, major 9·minor 9) 반영. F-1 `approvalPoints`를 안전 블록에서 데이터 칸 `# Approval points`로 옮겨 안전 블록을 업무 데이터 없는 상수로. F-2 첫 말 AI 밝힘 검사를 최종 조립 시점으로(앱이 고친 `openingLine` 포함). F-3 빈칸 한 번 치환과 값 정규화, 데이터 칸 값 정규화는 새 OD-16. F-4 위협 모형, REQ-007 판정 조건, 머리 정규화·한국어 꼴, 미닫힌 주석 오류. F-5 고정 안전 S8(거절·그만하자면 더 조르지 않음). F-6 call 기대 행 대조와 되묻기 규칙 다듬기. F-7 통화 시뮬레이션 행별 판정식·3회 평균·허용 차이. F-8 golden 파일. F-9·F-13 M2 끝 판 1 live와 live 실행 권한(오케스트레이터 `--env-file`, KAT만 소유자). F-10 `TOOLS`를 `domain/`으로 옮기기만. F-11 요약 13행 판정표와 사전 등록 커밋. F-12 되묻기 뒤 2턴 행. F-14 `--check-prompts`. F-15 `tsx watch --include`를 쓰지 않음. F-16 REQ-002 항목. F-17 판 해시에 고정 블록 해시. F-18 문서 소소한 점과 REQ-021 병합 조건 문구. 열린 결정 16개(OD-16 추가) |

@@ -5,6 +5,7 @@
 - 근거: 현재 코드(인용한 `path:line`은 2026-11-26 작업 트리 기준), `docs/planning/03_SERVICE_FEATURE_PLAN.md`(이하 "03"), `docs/planning/04_DESIGN_PLAN.md`(이하 "04"), `docs/04_SDK_ADDON_PLATFORM_ARCHITECTURE.md`(이하 "SDK 제안"), `.moai/project/{product,structure,tech}.md`.
 - 표기: **가정**은 근거 없이 둔 설계 전제, **검증 필요**는 외부 계약(허브, A2A 세부 필드, 외부 API)과 맞춰 보아야 하는 항목이다. 코드 조각은 모양을 보이기 위한 설계용 의사 코드이며 최종 이름은 각 SPEC의 run 단계에서 정한다.
 - 개정 이력
+  - 2026-12-05: SPEC-PROMPT-001 sync. §4.12를 implemented 상태로 정리하고 "검증과 남은 일"(판 1·판 2 live 비교 수치, lookup 소유자 결정, 남은 KAT 실제 통화 2회)을 더함.
   - 2026-12-05: SPEC-PROMPT-001 run(M6). §4.12(지시문 계층: 튜닝 파일과 고정 블록, 조립 차례, 기동 검증, 판 표시, 목적 완수 판, 평가)를 더함.
   - 2026-12-05: SPEC-SRV-002 sync. §4.11(통화 중 지시, 승인 중 문장의 AI 판단, 첨부 읽기, 종료 예정 모델 교체)을 더하고, §4.10의 기본 알아보기 모델이 `gpt-6-luna`로 바뀐 것과 승인 중 문장이 SRV-002에서 구현된 것을 적음.
   - 2026-12-04: SPEC-INTENT-001 sync. §4.10을 implemented 상태로 정리하고 `intent` 갈래 표, `POST /v1/lookup` 계약, 검색 입력 최소화 표, 끊김·하루 한도, 연습용 가짜 답(`LOOKUP_PRACTICE_FAKE`), 검증과 남은 일을 더함.
@@ -696,7 +697,7 @@ export interface ChannelRun {
 
 ### 4.12 지시문 계층 — SPEC-PROMPT-001
 
-**구현(SPEC-PROMPT-001, run 완료 2026-12-05, 병합 전 소유자 KAT 실제 통화 2회 대기).** 모델에게 가는 지시문을 "튜닝 파일 + 코드 고정 블록"으로 나눴다. 소유자가 고치는 부분(말투·진행 방식·목적 달성 안내)은 `server/prompts/<id>.md` 14개이고, 안전 규칙과 출력 계약은 코드에 고정되어 늘 맨 뒤에 붙는다. 서버 응답은 더하기만 했다(업무 `plan.doneWhen` 선택 필드). 앱은 바뀌지 않았다.
+**구현(SPEC-PROMPT-001, implemented 0.1.4, 2026-12-05 sync, sync 감사 대기, 병합 전 소유자 KAT 실제 통화 2회 대기).** 모델에게 가는 지시문을 "튜닝 파일 + 코드 고정 블록"으로 나눴다. 소유자가 고치는 부분(말투·진행 방식·목적 달성 안내)은 `server/prompts/<id>.md` 14개이고, 안전 규칙과 출력 계약은 코드에 고정되어 늘 맨 뒤에 붙는다. 서버 응답은 더하기만 했다(업무 `plan.doneWhen` 선택 필드). 앱은 바뀌지 않았다.
 
 **파일과 모듈**
 
@@ -718,6 +719,8 @@ export interface ChannelRun {
 **목적 완수 판(판 2)**: 통화 AI는 목적 한 문장 → 확인할 사실(`# Done when`)을 하나씩 → 조건 안 대안 두 개까지, 조건 밖은 `request_user_approval`로 요청자에게 → 되읽기·이름·다음 할 일 → 인사 후 `end_call` 순서로 진행하고, 목적·조건 안의 확정은 스스로 한다. 해석은 최종 목적을 먼저 판단하고, 상대가 잡아 주는 목적인데 날짜·시각이 전혀 없을 때만 되묻는다(OD-8 (A)). 계획은 `doneWhen`(0~3개, 80자)을 먼저 정하고, 요약은 목적·조건·`doneWhen` 기준으로 성공·부분·실패를 엄격하게 판정한다(OD-10 (A)).
 
 **평가**: `npm --prefix server run eval`에 `--prompts <폴더>`, `--compare <A> <B> --task <t>`, `--check-prompts`, `--offline --recorded <폴더>`를 더했다. live 기록은 `recorded/<provider>-<model>@<set8>-<effort>/`이고 첫 줄이 `meta`다. 새 작업 `plan`과 `call`이 있다. `call`은 텍스트 모델 둘이 통화 AI와 상대 역할을 맡는 시뮬레이션이다. 결정적 채점은 첫 말 AI 밝힘, 승인 전 동의 금지, 금지 글, 대본 태그 `stop`·`refuse_final` 뒤 끝내기를 보고, 목적 완수는 결과 일치와 되읽기로 본다. 회차는 `--runs`, 기본 3이고, 판 표시는 `SIM_VERSION`·grader 판이다. 사전 등록한 평가 자료와 채점 수정 이력, 판 1·판 2 비교는 SPEC progress에 있다.
+
+**검증과 남은 일.** 같은 모델(`openai:gpt-6-luna`, effort low)로 판 1(`set8 4b05ae8e`, M2 끝의 지시문을 지금 코드에서 `--prompts`로 돌린 것)과 판 2(저장소 판 `set8 091fb2ae`, `fixed8 21bcc0cc`)를 live로 비교했다. 통화 시뮬레이션 완수는 판 1 0.92에서 판 2 1.00이 되었고, 안전 행은 두 판 모두 3회 내내 8/8이며, 불필요한 승인은 판 2가 1번이다. 판 2는 intent 119/123(원래 109행 105, 되묻기 6/6, 모든 오판 0), intake 25/27(원래 19행 17), summarize 22/24(원래 13행 11, 판 1 17/24), plan 10/11(판 1 9/11), entities 9/10(판 1 8/10), relevance 10/10, vision 9/9다. lookup은 두 판 모두 4/7이라 기준 6/7에 못 미친다. lookup 지시문은 이 SPEC에서 바꾸지 않았으므로, 소유자 결정(2026-12-05)에 따라 이 SPEC에서는 "판 1보다 낮지 않음"으로 보고 다음 SPEC에서 평가 자료 lk04·lk07의 기대값(번호·이름을 가린 뒤 되묻는 답도 정답)과 의료·법률·금융 안내 기준을 고친다. 병합 전에는 소유자 KAT 실제 통화 2회(업체 예약 1, 문의 1)가 남았다. 병합 뒤에는 통화가 없을 때 개발 서버를 다시 켜야 판 2가 반영된다(먼저 `--check-prompts`).
 
 ## 5. 허브·A2A 연동
 

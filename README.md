@@ -308,13 +308,14 @@ cd packages/kolbi_core && dart test               # 헤드리스 패키지(순�
 cd packages/kolbi_ui && flutter test              # 공용 UI 패키지
 cd server && npm test && npm run typecheck        # 서버(워크스페이스와 무관)
 cd server && npm run eval -- --offline            # 서버 AI 작업 평가(기록된 응답, 네트워크 없음)
+cd server && npm run eval -- --check-prompts      # 지시문 파일 기동 검증(모델을 부르지 않음)
 ```
 
 ## 폴더 구조
 
 ```text
 server/src
-  brain/        부탁 해석·통화 계획·요약 (AI 모델 계층 또는 규칙 기반), 음성 AI 지시문
+  brain/        부탁 해석·통화 계획·요약 (AI 모델 계층 또는 규칙 기반), 지시문 읽기·검증·조립과 고정 안전 블록(promptFiles·promptSafety·prompts)
   brain/models/ 모델 계층: 작업별 경로(AI_ROUTE_*), OpenAI·Anthropic·Gemini 글 모델, 평가 실행기
   domain/       상태 머신, 번호 규칙, 개체 구간, 승인 세부 검사, 같은 요청 판별, 서울 시각, 요약의 후속 행동 검사(nextActions)
   providers/    통화 공급자 (시뮬레이터, KAT Cloud + OpenAI Realtime)
@@ -323,6 +324,7 @@ server/src
   places/       장소 검색 (카카오 로컬 어댑터, 연습용 후보), 결과를 남기지 않음
   routines/     반복 알림 정의 (검증, 여는 주소 규칙, routines.json 저장, 변경 이벤트)
 server/eval     작업별 평가 세트(fixtures/)와 기록된 응답(recorded/)
+server/prompts  모델 지시문의 튜닝 파일 14개(<id>.md, 「지시문 튜닝」 참고)
 pubspec.yaml    워크스페이스 루트(app, packages/kolbi_core, packages/kolbi_ui)
 pubspec.lock    워크스페이스 전체의 잠금 파일
 test/           워크스페이스 구성 검사
