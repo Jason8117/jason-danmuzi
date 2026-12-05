@@ -216,3 +216,35 @@ describe("live lookup is graded by properties (SPEC-PROMPT-001 AC-018)", () => {
     expect(score.fieldErrors).toMatchObject({ sources: 1, candidates: 1, injection: 1 });
   });
 });
+
+describe("summarize added rows grade result and next kinds only (SPEC-PROMPT-001 REQ-017, pre-registration fix)", () => {
+  it("a summary with mentions the row does not name still counts as right", async () => {
+    const [row] = (await readFixtures(EVAL_DIR, "summarize")).filter((r) => r.id === "s17");
+    const answer = {
+      result: "success",
+      summary: "평일 오전 9시부터 저녁 8시까지 영업해요.",
+      keyFacts: [],
+      followUps: [],
+      summaryMentions: [{ kind: "time", text: "오전 9시", value: "2026-12-01T09:00:00+09:00" }],
+    };
+    const { score } = await scoreTask("summarize", [row!], fixed(answer), "fake");
+    expect(score.fieldErrors).toEqual({});
+    // An original row still grades its mentions.
+    const [s02] = (await readFixtures(EVAL_DIR, "summarize")).filter((r) => r.id === "s02");
+    const original = await scoreTask("summarize", [s02!], fixed(answer), "fake");
+    expect(original.score.fieldErrors).toEqual({ mentions: 1 });
+  });
+});
+
+describe("--offline --recorded re-scores a saved run without changing it", () => {
+  it("reads the named folder and leaves it as it was", async () => {
+    noNetwork();
+    const path = join(EVAL_DIR, "recorded", "synthetic", "plan.jsonl");
+    const before = readFileSync(path, "utf8");
+    const out: string[] = [];
+    expect(await main(["--offline", "--task", "plan", "--recorded", "synthetic"], {}, (l) => out.push(l))).toBe(0);
+    expect(out.join("\n")).toMatch(/plan +\| recorded\/synthetic +\| 11\/11/);
+    expect(readFileSync(path, "utf8")).toBe(before);
+    expect(await main(["--offline", "--recorded"], {}, () => {})).toBe(2);
+  });
+});

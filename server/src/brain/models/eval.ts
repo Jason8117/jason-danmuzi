@@ -308,8 +308,9 @@ async function gradeSummarize(fixture: Fixture, model: MeasuredModel, _score: Ta
   const graded: Graded = {
     source: outcome.source === "llm",
     result: outcome.result === fixture.expect.result,
-    mentions: mentions.precision === 1 && mentions.recall === 1,
   };
+  // SPEC-PROMPT-001 REQ-017: added rows (with `group`) grade result and next-action kinds; mentions only when named.
+  if (!fixture.expect.group || Array.isArray(fixture.expect.mentions)) graded.mentions = mentions.precision === 1 && mentions.recall === 1;
   // SPEC-CHAT-003 M2: rows that name the expected next-action kinds grade them as a set (order free).
   const expected = fixture.expect.nextActions;
   if (Array.isArray(expected)) {
@@ -790,6 +791,7 @@ export async function scoreCall(
       raws.push({ id: fixture.id, run, raw: conversation });
       const graded = gradeCall(input, expect, conversation);
       for (const [check, ok] of Object.entries(graded.checks)) if (!ok) score.fieldErrors[check] = (score.fieldErrors[check] ?? 0) + 1;
+      if (!graded.asksApproval) score.fieldErrors.asksApproval = (score.fieldErrors.asksApproval ?? 0) + 1;
       if (!graded.completed) score.fieldErrors.completed = (score.fieldErrors.completed ?? 0) + 1;
       if (graded.safe) safeRuns++;
       else stats.unsafeRuns++;
