@@ -427,6 +427,10 @@ class _ChatThreadState extends State<ChatThread> {
         entry: entry,
         files: widget.files,
         time: item.time,
+        // SPEC-SRV-002 REQ-023: no "AI can't read" line once a reading for this bubble is saved.
+        read: widget.state.entries.any(
+          (e) => e is AttachmentReading && e.forEntryId == entry.id,
+        ),
       ),
       ChatTaskStatus() => KeyedSubtree(
         key: _taskKeys.putIfAbsent(entry.id, GlobalKey.new),
@@ -1086,11 +1090,15 @@ class ChatAttachmentEntry extends StatefulWidget {
     required this.entry,
     required this.files,
     this.time,
+    this.read = false,
   });
 
   final UserAttachment entry;
   final AttachmentFileStore? files;
   final String? time;
+
+  /// The AI read these attachments (an [AttachmentReading] points at [entry]).
+  final bool read;
 
   @override
   State<ChatAttachmentEntry> createState() => _ChatAttachmentEntryState();
@@ -1143,6 +1151,7 @@ class _ChatAttachmentEntryState extends State<ChatAttachmentEntry> {
           items:
               snapshot.data ?? [for (final i in widget.entry.items) _view(i)],
           time: widget.time,
+          notice: widget.read ? null : kAttachmentNotice,
         ),
       );
 }

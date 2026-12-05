@@ -452,7 +452,7 @@ SPEC-CHAT-005 추가분(대화 화면 디자인):
 | `UserAttachment` | kolbi_core `chat/chat_entries.dart` | 저장 종류 `userAttachment`(스키마 1, 항목마다 `kind`·`name`·`size`·`mime`·`file`만). 어긋난 값이면 그 항목을 버림 |
 | `KolbiChatTopBar`, `KolbiCoveredListView`, `KolbiTypingDots`, `KolbiCallWave`, `KolbiJumpButton` | kolbi_ui `widgets/chat_chrome.dart` | 떠 있는 위 막대(높이 56, 고대비면 흐림 없음), 막대 밑 기록을 의미 구역에서 뺀 목록, 점 세 개, 통화 파형, "새 메시지 N" 단추 |
 | `KolbiLinkedText(text, entities:, onTap:)` | kolbi_ui `widgets/chat_text.dart` | 주어진 구간을 칩 글자로(점선 밑줄, 누를 곳 48, 칩마다 자기 의미 노드) |
-| `KolbiAttachmentView`, `KolbiAttachmentTile`, `KolbiAttachmentStrip`, `KolbiAttachmentBubble`, `kAttachmentNotice` | kolbi_ui `widgets/chat_attachments.dart` | 첨부 타일·미리보기 줄·첨부 말풍선, "AI는 아직 첨부를 읽지 못해요" |
+| `KolbiAttachmentView`, `KolbiAttachmentTile`, `KolbiAttachmentStrip`, `KolbiAttachmentBubble`, `kAttachmentNotice` | kolbi_ui `widgets/chat_attachments.dart` | 첨부 타일·미리보기 줄·첨부 말풍선, "AI는 아직 첨부를 읽지 못해요"(말풍선 `notice: null`이면 숨김, SRV-002) |
 | `KolbiChatBubble`(묶음 모양·시각·`entities`), `TranscriptView(lineBuilder:)` | kolbi_ui `widgets/chat_bubble.dart`, `transcript_view.dart` | 기존 생성자 그대로 선택 인자만 더함 |
 | `ChatTaskActions`, `chatEntitySourceProvider`, `chatTaskListProvider` | 앱 `shell/chat_cards.dart` | 업무 카드 손잡이, 칩 구간 원천(SPEC-SRV-001부터 서버 구간, 처음엔 빈 목록이었음), 비서가 읽는 업무 목록(연결 시트의 위치 읽기 `ChatLocationPort`는 SPEC-INTG-001 sync 감사 1차 뒤 지움) |
 | `AttachmentFileStore`(`MemoryAttachmentFileStore`·`DeviceAttachmentFileStore`), `attachmentFileStoreProvider` | 앱 `core/chat/attachment_files.dart` | 첨부 파일 저장소(기기: 앱 캐시 `chat_attachments/`, 웹·데스크톱·시험: 메모리) |

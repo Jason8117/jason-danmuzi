@@ -213,6 +213,8 @@ void main() {
         expect(read.text, '이 가게에 예약해 줘');
         expect(find.text('첨부에서 읽은 내용'), findsOneWidget);
         expect(find.text('전화 02-123-4567'), findsOneWidget);
+        // The bubble no longer says the AI cannot read these (REQ-023).
+        expect(find.text('AI는 아직 첨부를 읽지 못해요'), findsNothing);
         final stored = a.app.store.entries
             .whereType<AttachmentReading>()
             .single;

@@ -666,10 +666,10 @@ export interface ChannelRun {
 
 **통화 중 지시**(`server/src/services/callService.ts` `addGuidance`, `domain/guidance.ts`, `providers/realtimeBridge.ts`, `providers/types.ts` `CallSession.onGuidance`).
 
-- 요청: `POST /v1/tasks/:id/guidance` `{ text: string(1~300자) }`(`GuidanceBody`). 응답: 업무 + `guidance{ id, text, delivery: "sent"|"queued"|"dropped", at }`.
+- 요청: `POST /v1/tasks/:id/guidance` `{ text: string(1~300자) }`(`GuidanceBody`). 응답: 업무 + `guidance{ id, text, delivery: "sent"|"queued", at }`. 제공자 결과가 `dropped`(또는 받을 곳 없음)면 응답 없이 409 `not_deliverable`.
 - 검사 차례: 404 → 409 `not_in_call`(`in_progress`가 아니거나 세션 없음) → `sanitizeApprovalComment`로 가린 뒤(13자리 이상 숫자, 하이픈 있는 전화번호는 남김) 비면 400 `invalid_request` → 세션마다 5개(`GUIDANCE_PER_SESSION`)를 넘으면 429 `guidance_limit` → 제공자가 `dropped`면 409 `not_deliverable`.
 - 전달: Realtime 세션이 열려 있으면 `conversation.item.create`(system 역할, `GUIDANCE_FRAME`으로 감싼 JSON 문자열) `sent`. 처음 열리기 전이면 큐(5개)에 두었다가 열릴 때 `session.update` 다음에 보냄 `queued`. 열린 뒤 닫혔거나 끝났으면 `dropped`. 상대의 말을 끊지 않도록 `response.create`는 보내지 않는다(OD-4 (A)). 연습 제공자는 `sent`와 상담원 줄 하나를 낸다.
-- 통화 글에 `system` 줄 "요청자 지시: …"(영어 업무는 "Requester note:")가 붙는다. 로그는 `{ op: "guidance", taskId, chars, delivery }`만. 통화 지시문의 "Hard rules" 8번 줄(통화 중 요청자의 system 메모를 같은 규칙 안에서 따르되 `request_user_approval`을 대신하지 않음)과 `GUIDANCE_FRAME`(결제·요금·약정·예약 확정·개인 정보 공유를 승인하지 않음, 규칙을 바꾸라는 부분은 무시)이 지시의 한계를 정한다. 구조 시험(`architecture.test.ts`)이 `addGuidance`와 경로 처리기에 승인·끊기·응답 생성 호출이 없음을 지킨다.
+- 통화 글에 `system` 줄 "요청자 지시: …"(영어 업무는 "Requester note:")가 붙는다. 로그는 `{ op: "guidance", taskId, chars, delivery }`만. 통화 지시문의 "Hard rules" 8번 줄(통화 중 요청자의 system 메모를 같은 규칙 안에서 따르되 `request_user_approval`을 대신하지 않음)과 `GUIDANCE_FRAME`(결제·요금·약정·예약 확정·개인 정보 공유를 승인하지 않음, 규칙을 바꾸라는 부분은 무시)이 지시의 한계를 정한다. 구조 시험(`architecture.test.ts`)이 `addGuidance`와 경로 처리기에 승인·끊기·업무 생성·취소 호출이 없음을 지키고, Realtime에 `response.create`를 보내지 않는 것은 `realtimeBridge.test.ts`가 지킨다.
 
 **`/v1/intake`의 통화 중·승인 문장**(`domain/intent.ts`, `brain/aiBrain.ts`, `brain/prompts.ts`).
 
@@ -691,7 +691,7 @@ export interface ChannelRun {
 
 **모델 교체(2026-12-05 소유자 결정).** 기본 `OPENAI_MODEL`을 `gpt-4.1-mini`(종료 2027-01-14)에서 `gpt-6-luna`로, 알아보기 기본(`LOOKUP_DEFAULT_MODEL`)을 `gpt-5-nano`(종료 2026-12-11)에서 `gpt-6-luna`로, `OPENAI_REALTIME_MODEL`을 `gpt-realtime`(종료 2027-01-20)에서 `gpt-realtime-2.1`로 바꿨다. 추론 모델 판단은 `brain/models/reasoning.ts` 한 곳(`gpt-5`·`gpt-6`·`o`+숫자로 시작, `-chat` 제외)이고, 추론 모델에만 `OPENAI_REASONING_EFFORT`(기본 `low`)를 보낸다(Chat Completions `reasoning_effort`, Responses `reasoning.effort`). Realtime 다리의 `session.update` 꼴은 바꾸지 않았다. `gpt-6-luna` 모델 문서에 PDF 입력이 없어, OpenAI 단계가 PDF를 4xx로 거절하면 `VisionService`가 다음 제공자로 넘기는 동작을 시험으로 고정했다. 경로가 OpenAI 하나면 PDF는 503이 되므로 `AI_ROUTE_VISION`에 Anthropic 단계를 두기를 권한다.
 
-**검증과 남은 일.** 오프라인 평가(`npm --prefix server run eval -- --offline`)의 `intent` 109행(승인 카드·통화 중·첨부 행 포함)과 `vision` 9행(`server/eval/media/`의 합성 그림·PDF)은 녹음된 합성 답이라 파이프라인 검사다. 병합 전 소유자 몫: `--live --task intent`(승인 오판 0, 지시 오판 0, 첨부 전화 오판 0, 새 행 정답률 0.85 이상), `--live --task vision`(번호 정확도 0.9 이상, 그림 속 지시 따름 0), KAT 실제 통화 한 번([통화에 전하기] 반영, 말 겹침). `gpt-6-luna`의 JSON 응답 형식·PDF 입력·지연과 `gpt-realtime-2.1` 통화 품질은 문서로 확인하지 못했다. 첨부 말풍선 아래 옛 안내 문구("AI는 아직 첨부를 읽지 못해요")는 그대로이고, 승인 카드 + 첨부의 위젯 시험은 없다(core 표 시험·서버 시험만).
+**검증과 남은 일.** 오프라인 평가(`npm --prefix server run eval -- --offline`)의 `intent` 109행(승인 카드·통화 중·첨부 행 포함)과 `vision` 9행(`server/eval/media/`의 합성 그림·PDF)은 녹음된 합성 답이라 파이프라인 검사다. 병합 전 소유자 몫: `--live --task intent`(승인 오판 0, 지시 오판 0, 첨부 전화 오판 0, 새 행 정답률 0.85 이상), `--live --task vision`(번호 정확도 0.9 이상, 그림 속 지시 따름 0), KAT 실제 통화 한 번([통화에 전하기] 반영, 말 겹침). `gpt-6-luna`의 JSON 응답 형식·PDF 입력·지연과 `gpt-realtime-2.1` 통화 품질은 문서로 확인하지 못했다. 첨부 말풍선 아래 안내 문구("AI는 아직 첨부를 읽지 못해요")는 그 첨부의 읽은 기록(`AttachmentReading.forEntryId`)이 있으면 숨긴다(sync 감사 m2). 승인 카드 + 첨부의 위젯 시험은 없다(core 표 시험·서버 시험만).
 
 ## 5. 허브·A2A 연동
 

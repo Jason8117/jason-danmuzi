@@ -508,6 +508,31 @@ void main() {
         handle.dispose();
       },
     );
+
+    testWidgets('the bubble without a notice once the AI read it', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpFrame(
+        tester,
+        const KolbiAttachmentBubble(
+          notice: null,
+          items: [
+            KolbiAttachmentView(
+              kind: AttachmentKind.file,
+              name: '견적서.pdf',
+              size: '3.4MB',
+            ),
+          ],
+        ),
+      );
+      expect(find.text(kAttachmentNotice), findsNothing);
+      expect(
+        find.bySemanticsLabel(RegExp(r'^첨부 1개: 견적서.pdf 3.4MB$')),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
   });
 
   // SPEC-SRV-001 review (owner web check 2026-12-02): on the periwinkle user bubble the number was drawn in the
