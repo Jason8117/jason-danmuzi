@@ -14,7 +14,10 @@ enum PhoneSource {
   previousCall('지난번과 같은 번호'),
 
   /// Chosen on place selection. App-side only; the server never sends it (SPEC-PLACE-001 REQ-019).
-  search('검색 결과');
+  search('검색 결과'),
+
+  /// SPEC-SRV-002 REQ-020: the one number read from the user's attachment; never an automatic start.
+  attachment('첨부에서 읽은 번호');
 
   const PhoneSource(this.label);
   final String label;
@@ -53,7 +56,16 @@ enum ChatIntent {
   taskEdit,
   cardAction,
   chitchat,
-  unclear;
+  unclear,
+
+  /// SPEC-SRV-002 REQ-004: something to tell the person on the live call (never sent without [통화에 전하기]).
+  callGuidance,
+
+  /// SPEC-SRV-002 REQ-004: the user's answer to the approval card; see [IntakeResult.approvalDecision].
+  approvalReply,
+
+  /// SPEC-SRV-002 REQ-004: the user wants the live call ended (the app only points at [통화 끊기]).
+  callHangup;
 
   static const _wire = {
     'call': call,
@@ -66,6 +78,9 @@ enum ChatIntent {
     'card_action': cardAction,
     'chitchat': chitchat,
     'unclear': unclear,
+    'call_guidance': callGuidance,
+    'approval_reply': approvalReply,
+    'call_hangup': callHangup,
   };
 
   static ChatIntent parse(Object? value) => _wire[value] ?? unclear;
@@ -83,6 +98,20 @@ enum IntentSource {
 
 /// REQ-002: what the server's AI wants done with the card in the "지금 할 일" spot.
 enum CardActionKind { cancel, edit, start, save, pick }
+
+/// SPEC-SRV-002 REQ-004: what the AI read the user's sentence as, for the approval card. Unknown reads as [other].
+enum ApprovalReplyDecision {
+  approve,
+  reject,
+  condition,
+  question,
+  other;
+
+  static ApprovalReplyDecision? parse(Object? json) {
+    if (json is! Map) return null;
+    return values.where((v) => v.name == json['decision']).firstOrNull ?? other;
+  }
+}
 
 /// REQ-002: a card action; [index] only for [CardActionKind.pick].
 @immutable
@@ -134,6 +163,7 @@ class PlanDraft {
     this.numberBlocked = false,
     this.source = IntakeSource.heuristic,
     this.targetKind,
+    this.fromAttachment = false,
   });
 
   /// REQ-022: what an older server (404 on /v1/intake) gets — the request text as the goal and nothing else.
@@ -168,6 +198,25 @@ class PlanDraft {
   /// Who the callee is, carried to the plan card so its call keeps the person/business rules (SPEC-SCHED-001
   /// REQ-012, SPEC-INTG-001 REQ-018: no busy ranges for a person). Null when unknown.
   final TargetKind? targetKind;
+
+  /// SPEC-SRV-002 REQ-021: the request came from an attachment flow — screen memory only, never stored or sent.
+  /// The confirm and plan cards say so, and nothing built from this draft starts by itself.
+  final bool fromAttachment;
+
+  /// This draft marked as coming from an attachment flow.
+  PlanDraft asFromAttachment() => PlanDraft(
+    goal: goal,
+    targetName: targetName,
+    phoneNumber: phoneNumber,
+    conditions: conditions,
+    context: context,
+    language: language,
+    phoneSource: phoneSource,
+    numberBlocked: numberBlocked,
+    source: source,
+    targetKind: targetKind,
+    fromAttachment: true,
+  );
 }
 
 /// A parsed `POST /v1/intake` response. Parsing never throws on unknown or malformed values.
@@ -196,6 +245,7 @@ class IntakeResult {
     this.cardAction,
     this.taskId,
     this.reply,
+    this.approvalDecision,
   });
 
   factory IntakeResult.fromJson(Map<String, dynamic> json) {
@@ -250,6 +300,7 @@ class IntakeResult {
       cardAction: CardAction.tryParse(json['cardAction']),
       taskId: _string(json['taskId']),
       reply: _string(json['reply']),
+      approvalDecision: ApprovalReplyDecision.parse(json['approvalReply']),
     );
   }
 
@@ -312,6 +363,9 @@ class IntakeResult {
   final CardAction? cardAction;
   final String? taskId;
   final String? reply;
+
+  /// SPEC-SRV-002: with [ChatIntent.approvalReply] only; null otherwise and from older servers.
+  final ApprovalReplyDecision? approvalDecision;
 
   /// The call-time signal: no automatic start of any kind for this request (REQ-012, OD-6 (A)).
   bool get scheduled => callAt != null || callAtRequested;

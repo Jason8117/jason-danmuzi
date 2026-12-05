@@ -43,15 +43,6 @@ CallTask task(
 String describeQueue(List<ChatApprovalItem> queue) =>
     queue.map((i) => '${i.taskId}/${i.approval.id}').join(',');
 
-String describeCommand(ChatApprovalCommand c) => switch (c) {
-  ApprovalApprove() => 'approve',
-  ApprovalReject() => 'reject',
-  ApprovalNeedsButton() => 'button',
-  ApprovalAskBack() => 'askBack',
-  ApprovalHangUpAsk() => 'hangUp',
-  NotApprovalCommand() => 'other',
-};
-
 void main() {
   group('chatApprovalQueue (AC-001)', () {
     test(
@@ -173,13 +164,10 @@ void main() {
     });
   });
 
-  group('chatApprovalCommandFor (design.md §5.3, approval card shown)', () {
+  // SPEC-SRV-002 REQ-012 / AC-012a: the device keeps only the spoken approval rule, exact cancel and exact hang-up.
+  // The other rows of the old 40-row table moved to server/eval/fixtures/intent.jsonl (ar01..ar16, progress.md).
+  group('deviceApprovalCommandFor (SPEC-SRV-002 AC-012a)', () {
     const rows = <(String, String)>[
-      ('거절', 'reject'),
-      ('거절해 주세요', 'reject'),
-      ('안 돼요', 'reject'),
-      ('안 돼?', 'askBack'),
-      ('거절？', 'askBack'),
       ('승인', 'approve'),
       ('승인!', 'approve'),
       ('승인해 줘', 'approve'),
@@ -195,81 +183,70 @@ void main() {
       ('그래 승인', 'approve'),
       ('오케이 승인', 'approve'),
       ('응 승인', 'approve'),
-      ('승인?', 'button'),
-      ('승인?!', 'button'),
-      ('승인？', 'button'),
-      ('좋아, 승인해 줘?', 'button'),
-      ('네', 'button'),
-      ('좋아요!', 'button'),
-      ('진행해 주세요', 'button'),
-      ('오케이', 'button'),
-      ('승인하자', 'button'),
-      ('승인 부탁해요', 'button'),
-      ('승인 승인', 'button'),
-      ('승인해 줘요', 'button'),
-      ('승인 안 해', 'other'),
-      ('승인하지 마', 'other'),
-      ('승인하되 1만 원까지만', 'other'),
-      ('1만 원까지만 승인해 줘', 'other'),
-      ('취소', 'askBack'),
+      ('승인?', 'server'),
+      ('승인？', 'server'),
+      ('좋아, 승인해 줘?', 'server'),
+      ('승?인', 'server'),
+      ('취소', 'cancel'),
+      ('그만', 'cancel'),
+      ('취소해 주세요', 'cancel'),
       ('끊어', 'hangUp'),
-      ('1만 원까지만 해 주세요', 'other'),
-      ('거절하고 다른 데 찾아 줘', 'other'),
+      ('통화 끊어', 'hangUp'),
+      ('전화 끊어 줘', 'hangUp'),
+      // Everything the old word sets decided now goes to the server (or the condition field).
+      ('거절', 'server'),
+      ('거절해', 'server'),
+      ('안 돼요', 'server'),
+      ('네', 'server'),
+      ('좋아요!', 'server'),
+      ('진행해 주세요', 'server'),
+      ('승인하자', 'server'),
+      ('승인 안 해', 'server'),
+      ('1만 원까지만 승인해 줘', 'server'),
+      ('응 그걸로 해', 'server'),
+      ('아니 다른 시간', 'server'),
+      ('걸어', 'server'),
+      ('승인승인승인승인승인승인승인승인', 'server'),
     ];
+    String describe(DeviceApprovalCommand? c) => switch (c) {
+      DeviceApprovalCommand.approve => 'approve',
+      DeviceApprovalCommand.cancelAskBack => 'cancel',
+      DeviceApprovalCommand.hangUpAsk => 'hangUp',
+      null => 'server',
+    };
     for (final (sentence, expected) in rows) {
-      test('"$sentence" → $expected', () {
-        expect(describeCommand(chatApprovalCommandFor(sentence)), expected);
+      test('"$sentence" -> $expected', () {
+        expect(describe(deviceApprovalCommandFor(sentence)), expected);
       });
     }
 
-    test('the table has the 40 "approval card shown" rows', () {
-      expect(rows.length, 40);
-    });
-
-    test('more spoken forms (AC-005, AC-006, AC-009)', () {
-      for (final s in ['승인해 줘', '좋아, 승인해 줘', '응 승인']) {
+    test('every cancel word and hang-up command is decided on the device', () {
+      for (final word in [
+        '취소',
+        '취소해',
+        '그만',
+        '그만해',
+        '안할래',
+        '안걸래',
+        '됐어',
+        '하지마',
+        '멈춰',
+      ]) {
         expect(
-          describeCommand(chatApprovalCommandFor(s)),
-          'approve',
-          reason: s,
+          deviceApprovalCommandFor(word),
+          DeviceApprovalCommand.cancelAskBack,
+          reason: word,
         );
       }
-      for (final s in ['좋아', '진행해', '그래', '응', '승인하자']) {
-        expect(describeCommand(chatApprovalCommandFor(s)), 'button', reason: s);
-      }
-      for (final s in ['그만', '안 돼?']) {
-        expect(
-          describeCommand(chatApprovalCommandFor(s)),
-          'askBack',
-          reason: s,
-        );
-      }
-      for (final s in ['통화 끊어', '전화 끊어 줘']) {
-        expect(describeCommand(chatApprovalCommandFor(s)), 'hangUp', reason: s);
-      }
-      expect(describeCommand(chatApprovalCommandFor('거절해')), 'reject');
-      // A question mark anywhere never approves.
-      expect(describeCommand(chatApprovalCommandFor('승?인')), isNot('approve'));
-      // Longer than 15 characters without spaces: the condition field.
-      expect(
-        describeCommand(chatApprovalCommandFor('승인승인승인승인승인승인승인승인')),
-        'other',
-      );
     });
 
-    test('every non-approve answer carries its sentence', () {
+    test('the device sentences', () {
+      expect(DeviceApprovalCommand.approve.text, isNull);
       expect(
-        (chatApprovalCommandFor('네') as ApprovalNeedsButton).text,
-        "승인하려면 '승인'이라고 말하거나 카드의 [승인]을 눌러 주세요",
-      );
-      expect(
-        (chatApprovalCommandFor('취소') as ApprovalAskBack).text,
+        DeviceApprovalCommand.cancelAskBack.text,
         '승인 요청에는 [거절]이나 [승인]으로 답해 주세요',
       );
-      expect(
-        (chatApprovalCommandFor('끊어') as ApprovalHangUpAsk).text,
-        '통화를 끊으려면 [통화 끊기]를 눌러 주세요',
-      );
+      expect(DeviceApprovalCommand.hangUpAsk.text, '통화를 끊으려면 [통화 끊기]를 눌러 주세요');
     });
   });
 

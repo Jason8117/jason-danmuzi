@@ -5,7 +5,8 @@ import 'package:callmate/core/network/live_channel.dart';
 import 'package:callmate/features/calls/data/calls_repository.dart';
 import 'package:callmate/features/calls/domain/call_models.dart';
 import 'package:callmate/features/calls/domain/intake_models.dart';
-import 'package:kolbi_core/kolbi_core.dart' show LookupKind, LookupResult;
+import 'package:kolbi_core/kolbi_core.dart'
+    show AttachmentReadResult, LookupKind, LookupResult;
 
 Map<String, dynamic> taskJson({
   String id = 'task-1',
@@ -94,6 +95,9 @@ class FakeCallsRepository extends CallsRepository {
 
   List<CallTask> tasks;
   final decisions = <({String approvalId, bool approve, String? comment})>[];
+
+  /// SPEC-SRV-002 REQ-008: the `via` of each decision, in the same order as [decisions].
+  final decisionVias = <ApprovalVia?>[];
   final live = FakeLiveConnection();
   CallTask? nextCreated;
 
@@ -143,6 +147,63 @@ class FakeCallsRepository extends CallsRepository {
     if (intakeError case final error?) throw error;
     await intakeHold?.future;
     return intakeResult ?? IntakeResult(draft: PlanDraft.blank(text));
+  }
+
+  /// SPEC-SRV-002: every note sent to a live call (task ID, text), in order.
+  final guidanceCalls = <(String, String)>[];
+
+  /// What `guidance` answers; `sent` when unset.
+  GuidanceDelivery guidanceDelivery = GuidanceDelivery.sent;
+
+  /// When set, `guidance` throws this.
+  Object? guidanceError;
+
+  @override
+  Future<GuidanceResult> guidance(String taskId, String text) async {
+    callLog.add('guidance');
+    guidanceCalls.add((taskId, text));
+    if (guidanceError case final error?) throw error;
+    return GuidanceResult(
+      CallTask.fromJson(taskJson(id: taskId, status: 'in_progress')),
+      guidanceDelivery,
+    );
+  }
+
+  /// SPEC-SRV-002: every attachment read (the items' kinds and mimes, and the words), in order.
+  final attachmentReadCalls =
+      <
+        ({List<({String kind, String mime, String data})> items, String? text})
+      >[];
+
+  /// What `readAttachments` answers; an empty reading when unset.
+  AttachmentReadResult? attachmentReadResult;
+
+  /// When set, `readAttachments` throws this.
+  Object? attachmentReadError;
+
+  /// When set, `readAttachments` waits for it; the abort trigger ends the wait as aborted.
+  Completer<void>? attachmentReadHold;
+
+  @override
+  Future<AttachmentReadResult> readAttachments(
+    List<({String kind, String mime, String data})> items, {
+    String? text,
+    Future<void>? abortTrigger,
+  }) async {
+    callLog.add('readAttachments');
+    attachmentReadCalls.add((items: items, text: text));
+    if (attachmentReadError case final error?) throw error;
+    if (attachmentReadHold case final hold?) {
+      final aborted = Completer<void>();
+      unawaited(
+        abortTrigger?.then((_) {
+          if (!aborted.isCompleted) aborted.complete();
+        }),
+      );
+      await Future.any([hold.future, aborted.future]);
+      if (aborted.isCompleted) throw const ApiException('aborted', 'aborted');
+    }
+    return attachmentReadResult ?? const AttachmentReadResult();
   }
 
   /// SPEC-INTENT-001: every lookup (query and kind), in order.
@@ -221,17 +282,21 @@ class FakeCallsRepository extends CallsRepository {
     String approvalId, {
     required bool approve,
     String? comment,
+    ApprovalVia? via,
   }) async {
     callLog.add('decide');
     if (decideError case final error?) throw error;
     await hold?.future;
-    decisions.add((approvalId: approvalId, approve: approve, comment: comment));
+    // Like the real repository: an AI decision never carries a comment.
+    final sent = via == ApprovalVia.ai ? null : comment;
+    decisions.add((approvalId: approvalId, approve: approve, comment: sent));
+    decisionVias.add(via);
     return CallTask.fromJson(
       taskJson(
         approvals: [
           approvalJson(
             status: approve ? 'approved' : 'rejected',
-            userComment: comment,
+            userComment: sent,
           ),
         ],
       ),

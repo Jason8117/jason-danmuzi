@@ -44,7 +44,6 @@ const named = <String, Object>{
 const confirmMode = <String, Object>{...named, 'callStartMode': 'confirm'};
 const autoMode = <String, Object>{...named, 'callStartMode': 'auto'};
 
-const needButton = "승인하려면 '승인'이라고 말하거나 카드의 [승인]을 눌러 주세요";
 const askBack = '승인 요청에는 [거절]이나 [승인]으로 답해 주세요';
 const movedToField = '조건 칸에 옮겼어요. [승인]이나 [거절]을 눌러 주세요';
 const answeredYes = '승인 요청에 답했어요(승인)';
@@ -59,9 +58,16 @@ const alreadySending = '이미 답을 보내고 있어요';
 class ApprovalCalls extends CountingCallsRepository {
   ApprovalCalls(super.tasks);
 
+  /// SPEC-SRV-002: what `/v1/config` lists; none keeps the old-server behaviour of these tests.
+  Set<String> features = const {};
+
   @override
-  Future<ServerInfo> serverInfo() async =>
-      const ServerInfo(provider: 'kat', realCalls: true, brain: 'openai');
+  Future<ServerInfo> serverInfo() async => ServerInfo(
+    provider: 'kat',
+    realCalls: true,
+    brain: 'openai',
+    features: features,
+  );
 }
 
 class ApprovalApp {
@@ -136,6 +142,7 @@ Future<ApprovalApp> pumpApprovals(
   IntakeResult? intake,
   FakeSpeechRecognizer? speech,
   FakePlacesRepository? places,
+  Set<String> features = const {},
   Size size = const Size(800, 2400),
   double textScale = 1,
   bool open = true,
@@ -149,6 +156,7 @@ Future<ApprovalApp> pumpApprovals(
   SharedPreferences.setMockInitialValues(withChat(chatTasks, base: base));
   final preferences = await SharedPreferences.getInstance();
   final calls = ApprovalCalls(tasks)
+    ..features = features
     ..intakeResult = intake
     ..nextCreated = shellTask('task-9', '라 파스타', status: 'planning');
   final recognizer = speech ?? FakeSpeechRecognizer();
@@ -249,16 +257,25 @@ Future<ApprovalApp> pumpWithApproval(
   String text = question,
   Duration shownFor = const Duration(seconds: 3),
   FakeSpeechRecognizer? speech,
+  Set<String> features = const {},
+  String? kind,
+  int? amountWon,
 }) async {
   final app = await pumpApprovals(
     tester,
     tasks: [shellTask('task-1', '라 파스타')],
     speech: speech,
+    features: features,
   );
   await emit(
     app,
     tester,
-    taskWith('task-1', approvals: [approval(id, text: text)]),
+    taskWith(
+      'task-1',
+      approvals: [
+        {...approval(id, text: text, amountWon: amountWon), 'kind': ?kind},
+      ],
+    ),
   );
   await tester.pump(shownFor);
   return app;
@@ -922,6 +939,8 @@ void main() {
       }
     });
 
+    // SPEC-SRV-002 REQ-010 / REQ-012: a server without approval_reply keeps only the spoken approval rule and the
+    // exact cancel/hang-up commands; every other sentence (agreement words, question marks) goes to the field.
     testWidgets('AC-005: agreement, question marks and "승인하자" never approve', (
       tester,
     ) async {
@@ -939,7 +958,8 @@ void main() {
         await sendText(tester, sentence);
       }
       expect(app.calls.decisions, isEmpty);
-      expect(assistantSaid(tester, needButton), 8);
+      expect(app.calls.intakeCalls, isEmpty);
+      expect(assistantSaid(tester, movedToField), 8);
       expect(find.byKey(approvalCard), findsOneWidget);
       for (final sentence in ['네', '응', '좋아', '승인?']) {
         final speech = FakeSpeechRecognizer(
@@ -950,7 +970,7 @@ void main() {
         final spokenApp = await pumpWithApproval(tester, speech: speech);
         await speak(tester);
         expect(spokenApp.calls.decisions, isEmpty, reason: sentence);
-        expect(assistantSaid(tester, needButton), 1, reason: sentence);
+        expect(conditionText(tester), sentence, reason: sentence);
       }
     });
 
@@ -1170,16 +1190,15 @@ void main() {
       expect(find.textContaining('말로 승인했어요'), findsNothing);
     });
 
+    // SPEC-SRV-002 REQ-010: without approval_reply "거절" is no longer decided on the device; it goes to the field
+    // and the user presses [거절] (design.md §6). Cancel words are still asked back on the device.
     testWidgets('AC-006: "거절" by text and voice; sending; asked back', (
       tester,
     ) async {
       var app = await pumpWithApproval(tester);
-      await tester.enterText(conditionField, '다른 시간도 물어봐 주세요');
-      await tester.pump();
       await sendText(tester, '거절');
-      expect(app.calls.decisions.single.approve, isFalse);
-      expect(app.calls.decisions.single.comment, '다른 시간도 물어봐 주세요');
-      expect(find.text(answeredNo), findsOneWidget);
+      expect(app.calls.decisions, isEmpty);
+      expect(conditionText(tester), '거절');
 
       final speech = FakeSpeechRecognizer(
         sessions: [
@@ -1188,25 +1207,15 @@ void main() {
       );
       app = await pumpWithApproval(tester, speech: speech);
       await speak(tester);
-      expect(app.calls.decisions.single.approve, isFalse);
+      expect(app.calls.decisions, isEmpty);
+      expect(conditionText(tester), '거절해');
 
       app = await pumpWithApproval(tester);
-      final hold = Completer<void>();
-      app.calls.hold = hold;
-      await sendText(tester, '거절');
-      await sendText(tester, '거절');
-      expect(assistantSaid(tester, alreadySending), 1);
-      hold.complete();
-      await tester.pump();
-      await tester.pump();
-      expect(app.calls.decisions, hasLength(1));
-
-      app = await pumpWithApproval(tester);
-      for (final sentence in ['취소', '그만', '안 돼?', '거절？']) {
+      for (final sentence in ['취소', '그만']) {
         await sendText(tester, sentence);
       }
       expect(app.calls.decisions, isEmpty);
-      expect(assistantSaid(tester, askBack), 4);
+      expect(assistantSaid(tester, askBack), 2);
     });
 
     testWidgets(

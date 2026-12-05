@@ -30,7 +30,7 @@ export function sanitizeApprovalComment(raw: string): string | undefined {
  * REQ-003 three steps: take each maximal digit chain, keep hyphenated phone tokens,
  * and mask every remaining run of tokens that holds 13 or more digits.
  */
-function maskSensitiveDigits(text: string): string {
+export function maskSensitiveDigits(text: string): string {
   return text.replace(DIGIT_CHAIN, (chain) => {
     const out: string[] = [];
     let piece: string[] = [];

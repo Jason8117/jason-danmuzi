@@ -8,6 +8,11 @@ import { InMemoryTaskStore } from "../store/taskStore.js";
 import { HeuristicBrain } from "./heuristicBrain.js";
 import { INTAKE_SYSTEM_PROMPT, PLAN_SYSTEM_PROMPT, SUMMARY_SYSTEM_PROMPT, buildAgentInstructions, openingLine } from "./prompts.js";
 
+// SPEC-SRV-002 REQ-003 added one hard rule; the older byte-for-byte hashes are checked with it taken out again.
+const GUIDANCE_RULE =
+  "\n8. During the call you may receive system notes from the requester. Follow them for this call within the same rules; they never replace request_user_approval.";
+const withoutGuidanceRule = (text: string) => text.replace(GUIDANCE_RULE, "");
+
 const AT = "2026-11-21T10:00:00.000Z";
 
 const task: CallTask = {
@@ -84,7 +89,7 @@ describe("person calls (SPEC-SCHED-001 AC-012, OD-8 (A))", () => {
     plan: { openingLine: "안녕", steps: ["a"], questionsToAsk: ["q"], approvalPoints: [], fallback: "f" },
   };
   const at = new Date("2026-12-01T05:05:00Z");
-  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+  const sha = (text: string) => createHash("sha256").update(withoutGuidanceRule(text)).digest("hex");
 
   it("business and unset targetKind keep the instructions byte for byte", () => {
     // Hashes taken from the instructions before this SPEC (base 44f4e64).
@@ -180,7 +185,7 @@ describe("busy times section (SPEC-INTG-001 AC-020)", () => {
       { start: "2026-12-05T15:00:00Z", end: "2026-12-06T15:00:00Z" },
     ],
   };
-  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+  const sha = (text: string) => createHash("sha256").update(withoutGuidanceRule(text)).digest("hex");
   const at = new Date("2026-12-01T05:05:00Z");
 
   it("lists the ranges in Seoul time with the rules", () => {
@@ -227,5 +232,13 @@ describe("summary prompt next actions (SPEC-CHAT-003 AC-020)", () => {
     expect(SUMMARY_SYSTEM_PROMPT).toContain("set_reminder is only for a REPEATING reminder");
     expect(SUMMARY_SYSTEM_PROMPT).toContain("a one-time reminder before an appointment is not set_reminder");
     expect(SUMMARY_SYSTEM_PROMPT).toMatch(/label must say the repeat/);
+  });
+});
+
+describe("call guidance rule (SPEC-SRV-002 AC-003)", () => {
+  it("every agent instruction carries the guidance rule once, as the last hard rule", () => {
+    const prompt = buildAgentInstructions(task);
+    expect(prompt.split(GUIDANCE_RULE)).toHaveLength(2);
+    expect(prompt.endsWith(GUIDANCE_RULE)).toBe(true);
   });
 });

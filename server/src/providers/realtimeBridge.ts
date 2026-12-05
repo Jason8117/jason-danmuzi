@@ -1,4 +1,5 @@
 import WebSocket from "ws";
+import { GUIDANCE_PER_SESSION, guidanceItemText } from "../domain/guidance.js";
 import type { ApprovalDecision } from "../domain/types.js";
 import { parseMediaStreamFrame } from "./kat/schemas.js";
 import { APPROVAL_TOOL_KINDS, ApprovalToolArgs, EndCallToolArgs, parseRealtimeEvent } from "./realtimeEvents.js";
@@ -112,11 +113,40 @@ export function bridgeToRealtime(params: BridgeParams): void {
     }
   };
 
-  session.signal.addEventListener("abort", () => closeAi("session_abort"), { once: true });
+  // SPEC-SRV-002 REQ-002: notes before the first open wait here and go out right after session.update.
+  const queuedNotes: object[] = [];
+  const noteItem = (text: string) => ({
+    type: "conversation.item.create",
+    item: { type: "message", role: "system", content: [{ type: "input_text", text: guidanceItemText(text) }] },
+  });
+  // OD-4 (A): the item only; no response.create, so the agent never talks over the callee.
+  const unsubscribeGuidance = session.onGuidance((note) => {
+    if (session.signal.aborted || failed) return "dropped";
+    if (opened) {
+      // Once open, a closed socket is never reconnected; the note is not silently lost (sendAi would drop it).
+      if (ai?.readyState !== WebSocket.OPEN) return "dropped";
+      sendAi(noteItem(note.text));
+      return "sent";
+    }
+    if (queuedNotes.length >= GUIDANCE_PER_SESSION) return "dropped";
+    queuedNotes.push(noteItem(note.text));
+    return "queued";
+  });
+
+  session.signal.addEventListener(
+    "abort",
+    () => {
+      queuedNotes.length = 0;
+      unsubscribeGuidance();
+      closeAi("session_abort");
+    },
+    { once: true },
+  );
 
   const failAndHangup = (message: string) => {
     if (failed || session.signal.aborted) return;
     failed = true;
+    queuedNotes.length = 0;
     session.appendTranscript("system", message);
     session.end({ error: message, failureCode: "ai_failed" });
     void hangup();
@@ -193,6 +223,7 @@ export function bridgeToRealtime(params: BridgeParams): void {
           tool_choice: "auto",
         },
       });
+      for (const item of queuedNotes.splice(0)) sendAi(item);
       sendAi({ type: "response.create" });
     });
 

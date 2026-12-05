@@ -132,6 +132,11 @@ class _ApprovalCardState extends ConsumerState<ApprovalCard>
   @override
   Future<bool> decide(bool approve) => _decide(approve);
 
+  /// SPEC-SRV-002 REQ-008: a decision the AI read from a sentence. It never carries the condition field
+  /// (`via: "ai"`, no comment); the field keeps its text for the user.
+  @override
+  Future<bool> decideByAi(bool approve) => _decide(approve, byAi: true);
+
   /// The quick-reply rule for a whole sentence: true when it is in the field (added or already there).
   @override
   bool appendCondition(String text) {
@@ -142,13 +147,15 @@ class _ApprovalCardState extends ConsumerState<ApprovalCard>
     return true;
   }
 
-  Future<bool> _decide(bool approve) async {
+  Future<bool> _decide(bool approve, {bool byAi = false}) async {
     if (_busy) return false;
     setState(() => _submittingApprove = approve);
-    final comment = truncateToCodePoints(
-      _commentController.text.trim(),
-      kMaxApprovalCommentCodePoints,
-    );
+    final comment = byAi
+        ? ''
+        : truncateToCodePoints(
+            _commentController.text.trim(),
+            kMaxApprovalCommentCodePoints,
+          );
     final ok = await runWithFeedback(
       context,
       () => ref
@@ -158,6 +165,7 @@ class _ApprovalCardState extends ConsumerState<ApprovalCard>
             widget.approval.id,
             approve: approve,
             comment: comment.isEmpty ? null : comment,
+            via: byAi ? ApprovalVia.ai : null,
           ),
     );
     if (ok) {

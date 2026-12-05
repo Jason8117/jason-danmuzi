@@ -20,6 +20,9 @@ import { RoutineService } from "./routines/routineService.js";
 import { CallService } from "./services/callService.js";
 import { LOOKUP_MAX_BUDGET_MS, LookupService, type LookupStep } from "./brain/models/lookupService.js";
 import { practiceLookupSteps } from "./services/practiceLookup.js";
+import { practiceVisionModels } from "./services/practiceVision.js";
+import { createVisionModel } from "./brain/models/vision.js";
+import { VisionService } from "./brain/models/visionService.js";
 import type { TaskStore } from "./store/taskStore.js";
 
 export interface Container {
@@ -43,6 +46,8 @@ export interface Container {
   entitiesEnabled: boolean;
   /** SPEC-INTENT-001 REQ-014, REQ-023: wired only when a lookup route (or the practice fake) exists. */
   lookup?: LookupService;
+  /** SPEC-SRV-002 REQ-015, REQ-023: wired only when a vision route (or the practice fake) exists. */
+  vision?: VisionService;
 }
 
 /** Wires concrete implementations from configuration. The only place that knows which ones exist. */
@@ -61,6 +66,7 @@ export function createContainer(
       config.aiRoutes,
       { openai: config.OPENAI_API_KEY, anthropic: config.ANTHROPIC_API_KEY, gemini: config.GEMINI_API_KEY },
       config.aiTimeouts,
+      config.OPENAI_REASONING_EFFORT,
     ),
     log,
   );
@@ -124,7 +130,12 @@ export function createContainer(
     : config.aiRoutes.lookup.flatMap((spec) =>
         spec.provider === "gemini"
           ? []
-          : [{ search: createSearchModel(spec.provider, keys[spec.provider]!, spec.model), organize: createTextModel(spec, keys) }],
+          : [
+              {
+                search: createSearchModel(spec.provider, keys[spec.provider]!, spec.model, config.OPENAI_REASONING_EFFORT),
+                organize: createTextModel(spec, keys, config.OPENAI_REASONING_EFFORT),
+              },
+            ],
       );
   // Sync audit 1 S3: AI_TIMEOUT_LOOKUP_MS sets the lookup budget, capped at 40 s so the app's 50 s wait (budget + 10 s)
   // always outlasts it.
@@ -136,6 +147,16 @@ export function createContainer(
           budgetMs: Math.min(config.aiTimeouts.lookup ?? LOOKUP_MAX_BUDGET_MS, LOOKUP_MAX_BUDGET_MS),
         })
       : undefined;
+
+  // SPEC-SRV-002 REQ-015 (OD-10 (A)): OpenAI and Anthropic vision models; Gemini steps were dropped by config.
+  if (config.visionGeminiDropped > 0) {
+    log.warn({ op: "vision", dropped: config.visionGeminiDropped }, "AI_ROUTE_VISION: gemini steps have no vision model and were dropped");
+  }
+  const visionModels = config.ATTACHMENT_PRACTICE_FAKE
+    ? practiceVisionModels()
+    : config.visionRoute.map((spec) => createVisionModel(spec.provider, keys[spec.provider]!, spec.model, config.OPENAI_REASONING_EFFORT));
+  const vision =
+    visionModels.length > 0 ? new VisionService(visionModels, { dailyLimit: config.ATTACHMENT_DAILY_LIMIT, log }) : undefined;
 
   return {
     calls,
@@ -149,5 +170,6 @@ export function createContainer(
     ...(ai && router.has("relevance") && { placeJudge: (input: PlaceJudgeInput) => ai.judgePlace(input) }),
     entitiesEnabled: router.has("entities"),
     ...(lookup && { lookup }),
+    ...(vision && { vision }),
   };
 }

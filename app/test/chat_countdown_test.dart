@@ -115,6 +115,7 @@ class _HostBodyState extends ConsumerState<_HostBody> {
                     UserAttachment() => 'attachment',
                     ChatRoutine(:final title) => 'routine:$title',
                     LookupAnswer(:final result) => 'answer:${result.answer}',
+                    AttachmentReading(:final combined) => 'reading:$combined',
                   }),
               ],
             ),

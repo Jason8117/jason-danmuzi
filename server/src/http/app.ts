@@ -18,11 +18,15 @@ import type { RoutineService } from "../routines/routineService.js";
 import { RoutineError } from "../routines/types.js";
 import { type CallService, ServiceError } from "../services/callService.js";
 import { LookupFailed, type LookupService } from "../brain/models/lookupService.js";
+import { VisionFailed, type VisionService } from "../brain/models/visionService.js";
+import { ATTACHMENT_LIMITS, checkAttachments } from "../domain/attachments.js";
 import {
   ApprovalDecisionBody,
   ApprovalParams,
   ApprovePlanBody,
+  AttachmentReadBody,
   CreateTaskBody,
+  GuidanceBody,
   IntakeBody,
   LookupBody,
   RescheduleBody,
@@ -55,6 +59,8 @@ export interface AppDeps {
   schedulerEnabled?: boolean;
   /** SPEC-INTENT-001: the lookup service; absent means /v1/config has no "lookup" and the route answers 503. */
   lookup?: LookupService;
+  /** SPEC-SRV-002: the attachment reader; absent means no "attachment_read" and the route answers 503. */
+  vision?: VisionService;
   /** `{ stream }` keeps the production log settings and only redirects the output (tests capture it). */
   logger?: boolean | { stream: NodeJS.WritableStream };
 }
@@ -187,6 +193,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       return reply.status(409).send({ error: "invalid_state", message: error.message });
     }
     const status = (error as { statusCode?: number }).statusCode;
+    // SPEC-SRV-002 REQ-013: a body over the attachment route's own limit is "too large", like the item checks.
+    if (status === 413 && pathOf(request.url) === "/v1/attachments/read") {
+      return reply.status(413).send({ error: "attachment_too_large", message: "The attachments are too large" });
+    }
     if (status && status < 500) {
       return reply.status(status).send({ error: "bad_request", message: (error as Error).message });
     }
@@ -223,7 +233,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       "next_actions",
       // SPEC-INTENT-001 REQ-023: /v1/intake answers intent, and takes history, pending and tasks.
       "intent",
+      // SPEC-SRV-002 REQ-023: POST /v1/tasks/:id/guidance, and /v1/intake's inCall card and call_guidance/call_hangup.
+      "call_guidance",
+      // SPEC-SRV-002 REQ-023: /v1/intake's approval card (approval_reply), and approval decisions take via.
+      "approval_reply",
       ...(deps.lookup ? ["lookup"] : []),
+      // SPEC-SRV-002 REQ-023: only with a vision route or the practice fake.
+      ...(deps.vision ? ["attachment_read"] : []),
       ...(deps.placeJudge ? ["place_relevance"] : []),
       ...(deps.schedulerEnabled ? ["scheduled_calls"] : []),
     ],
@@ -291,6 +307,32 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     } catch (error) {
       if (error instanceof LookupFailed) {
         return reply.status(503).send({ error: "lookup_failed", message: "Lookup failed" });
+      }
+      throw error;
+    }
+  });
+
+  // SPEC-SRV-002 REQ-013, REQ-014: only this route takes a large body; the bytes and the reading are never stored,
+  // cached, logged or published, and the provider call stops when the client goes away.
+  app.post("/v1/attachments/read", { bodyLimit: ATTACHMENT_LIMITS.bodyBytes }, async (request, reply) => {
+    reply.header("cache-control", "no-store");
+    if (!deps.vision) {
+      return reply.status(503).send({ error: "attachment_read_unavailable", message: "Attachment reading is not available" });
+    }
+    const body = AttachmentReadBody.parse(request.body);
+    const checked = checkAttachments(body.items);
+    if (!checked.ok) {
+      return reply.status(checked.status).send({ error: checked.error, message: "The attachments cannot be read" });
+    }
+    const gone = new AbortController();
+    reply.raw.once("close", () => {
+      if (!reply.raw.writableFinished) gone.abort();
+    });
+    try {
+      return await deps.vision.read({ text: body.text, items: checked.items }, gone.signal);
+    } catch (error) {
+      if (error instanceof VisionFailed) {
+        return reply.status(503).send({ error: "attachment_read_failed", message: "Attachment reading failed" });
       }
       throw error;
     }
@@ -375,6 +417,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         comment,
       }),
     );
+  });
+
+  // SPEC-SRV-002 REQ-001: the note goes to the live call only; this handler never approves, creates or hangs up.
+  app.post("/v1/tasks/:id/guidance", async (request) => {
+    const { id } = TaskParams.parse(request.params);
+    const { text } = GuidanceBody.parse(request.body ?? {});
+    const { task, guidance } = calls.addGuidance(id, text);
+    return { ...publicTask(task), guidance };
   });
 
   app.delete("/v1/tasks/:id", async (request, reply) => {

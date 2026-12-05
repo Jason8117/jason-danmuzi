@@ -141,10 +141,10 @@ describe("wiring (AC-014a, AC-023)", () => {
   it("a server without keys has intent but no lookup", () => {
     expect(createContainer(loadConfig(base), new InMemoryTaskStore(), { ...quiet, error: () => {} } as never).lookup).toBeUndefined();
   });
-  it("the lookup route defaults to openai:gpt-5-nano and drops gemini with a warning", () => {
+  it("the lookup route defaults to openai:gpt-6-luna and drops gemini with a warning", () => {
     const warns: object[] = [];
     const log = { info: () => {}, warn: (obj: object) => warns.push(obj), error: () => {} } as never;
-    expect(createContainer(loadConfig({ ...base, OPENAI_API_KEY: "sk-x" }), new InMemoryTaskStore(), log).lookup!.describe()).toEqual(["openai:gpt-5-nano"]);
+    expect(createContainer(loadConfig({ ...base, OPENAI_API_KEY: "sk-x" }), new InMemoryTaskStore(), log).lookup!.describe()).toEqual(["openai:gpt-6-luna"]);
     const config = loadConfig({ ...base, OPENAI_API_KEY: "sk-x", GEMINI_API_KEY: "g", ANTHROPIC_API_KEY: "a", AI_ROUTE_LOOKUP: "gemini:z,anthropic:x,openai:y" });
     expect(createContainer(config, new InMemoryTaskStore(), log).lookup!.describe()).toEqual(["anthropic:x", "openai:y"]);
     expect(warns).toContainEqual({ op: "lookup", dropped: 1 });

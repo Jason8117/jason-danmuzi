@@ -54,6 +54,15 @@ export interface EndOptions {
   failureCode?: FailureCode;
 }
 
+/** SPEC-SRV-002 REQ-002: what a provider did with the requester's note. */
+export type GuidanceDelivery = "sent" | "queued" | "dropped";
+
+/** A requester's note during the call, already masked by the service layer. */
+export interface GuidanceNote {
+  id: string;
+  text: string;
+}
+
 /**
  * What a provider can do to a running call. The provider owns audio and
  * dialing; CallService owns state, persistence, approvals and summaries.
@@ -74,6 +83,11 @@ export interface CallSession {
    * timeout, or hang-up. Optional comment is user guidance for the agent.
    */
   requestApproval(question: string, details?: ApprovalToolDetails): Promise<ApprovalDecision>;
+  /**
+   * SPEC-SRV-002 REQ-002: the provider takes the requester's notes during the call and says what it did with each.
+   * Returns an unsubscribe. A session with no listener answers "dropped".
+   */
+  onGuidance(listener: (note: GuidanceNote) => GuidanceDelivery): () => void;
   /** Reports the provider's external call id as soon as it is known, so it survives a restart. */
   recordProviderCallId(providerCallId: string): void;
   end(options?: EndOptions): void;

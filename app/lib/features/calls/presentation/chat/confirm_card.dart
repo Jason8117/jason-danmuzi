@@ -314,6 +314,14 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_draft.fromAttachment) ...[
+            Text(
+              attachmentDraftLine,
+              key: const Key('chat-confirm-attachment'),
+              style: theme.textTheme.bodyMedium,
+            ),
+            const SizedBox(height: AppSpace.sm),
+          ],
           if (_askNumber) ...[
             _phoneField(
               helper: _draft.numberBlocked
@@ -546,3 +554,6 @@ class _Row extends StatelessWidget {
     );
   }
 }
+
+/// SPEC-SRV-002 REQ-021: the line on a card that an attachment flow opened.
+const attachmentDraftLine = '첨부 내용으로 만든 부탁이에요. 맞는지 확인해 주세요';

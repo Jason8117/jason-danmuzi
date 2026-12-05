@@ -10,6 +10,9 @@ import '../theme/tokens.dart';
 /// The words under a preview strip and an attachment bubble.
 const kAttachmentNotice = 'AI는 아직 첨부를 읽지 못해요';
 
+/// SPEC-SRV-002 REQ-023: the notice when the server reads attachments and the user agreed.
+const kAttachmentReadNotice = '보내면 AI가 사진·PDF를 읽어요';
+
 /// One attachment as drawn: [size] is already a label ("3.4MB"); [bytes] draws an image; [missing] means
 /// the file is not on this device.
 @immutable
@@ -111,7 +114,7 @@ class KolbiAttachmentTile extends StatelessWidget {
   }
 }
 
-String _describe(List<KolbiAttachmentView> items) {
+String _describe(List<KolbiAttachmentView> items, String? notice) {
   final photos = items.where((i) => i.kind == AttachmentKind.image).length;
   final videos = items.where((i) => i.kind == AttachmentKind.video).length;
   final parts = [
@@ -120,7 +123,8 @@ String _describe(List<KolbiAttachmentView> items) {
     for (final i in items)
       if (i.kind == AttachmentKind.file) '${i.name} ${i.size}',
   ];
-  return '첨부 ${items.length}개: ${parts.join(', ')}. $kAttachmentNotice';
+  final head = '첨부 ${items.length}개: ${parts.join(', ')}';
+  return notice == null ? head : '$head. $notice';
 }
 
 /// The preview strip: one row that scrolls sideways (its height never grows), each item with a 48x48
@@ -131,10 +135,14 @@ class KolbiAttachmentStrip extends StatelessWidget {
     required this.items,
     required this.onRemove,
     this.tight = false,
+    this.notice = kAttachmentNotice,
   });
 
   final List<KolbiAttachmentView> items;
   final void Function(int index) onRemove;
+
+  /// The line under the strip ([kAttachmentNotice] or, when attachments are read, [kAttachmentReadNotice]).
+  final String notice;
 
   /// Keeps the notice to one line (small screen with the keyboard open).
   final bool tight;
@@ -181,7 +189,7 @@ class KolbiAttachmentStrip extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(bottom: AppSpace.xs),
           child: Text(
-            kAttachmentNotice,
+            notice,
             maxLines: tight ? 1 : null,
             overflow: tight ? TextOverflow.ellipsis : null,
             style: theme.textTheme.labelSmall?.copyWith(
@@ -196,10 +204,18 @@ class KolbiAttachmentStrip extends StatelessWidget {
 
 /// The user's attachment bubble on the right: pictures in a wrap, file rows, then the notice.
 class KolbiAttachmentBubble extends StatelessWidget {
-  const KolbiAttachmentBubble({super.key, required this.items, this.time});
+  const KolbiAttachmentBubble({
+    super.key,
+    required this.items,
+    this.time,
+    this.notice = kAttachmentNotice,
+  });
 
   final List<KolbiAttachmentView> items;
   final String? time;
+
+  /// The line under the bubble; null hides it (SPEC-SRV-002: the AI already read these attachments).
+  final String? notice;
 
   @override
   Widget build(BuildContext context) {
@@ -209,7 +225,7 @@ class KolbiAttachmentBubble extends StatelessWidget {
     );
     final missing = items.any((i) => i.missing);
     return Semantics(
-      label: _describe(items),
+      label: _describe(items, notice),
       container: true,
       child: ExcludeSemantics(
         child: Padding(
@@ -228,10 +244,11 @@ class KolbiAttachmentBubble extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 2),
                   child: Text('파일이 이 기기에 없어요', style: muted),
                 ),
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text(kAttachmentNotice, style: muted),
-              ),
+              if (notice case final notice?)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(notice, style: muted),
+                ),
               if (time case final time?)
                 Padding(
                   padding: const EdgeInsets.only(top: 2),

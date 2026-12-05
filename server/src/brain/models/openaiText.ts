@@ -1,3 +1,4 @@
+import { DEFAULT_REASONING_EFFORT, reasoningEffortFor, type ReasoningEffort } from "./reasoning.js";
 import type { Completion, CompletionRequest, TextModel } from "./types.js";
 
 function isTimeout(error: unknown): boolean {
@@ -58,22 +59,28 @@ export async function postForJson(
   }
 }
 
-/** OpenAI chat/completions with `response_format: json_object` (the request the server has always sent). */
+/**
+ * OpenAI chat/completions with `response_format: json_object` (the request the server has always sent). Reasoning
+ * models also get `reasoning_effort` (reasoning.ts); other models get the same body as before.
+ */
 export class OpenAiTextModel implements TextModel {
   readonly provider = "openai" as const;
 
   constructor(
     private readonly apiKey: string,
     readonly model: string,
+    private readonly reasoningEffort: ReasoningEffort = DEFAULT_REASONING_EFFORT,
   ) {}
 
   completeJson(req: CompletionRequest): Promise<Completion<unknown>> {
+    const effort = reasoningEffortFor(this.model, this.reasoningEffort);
     return postForJson(
       "https://api.openai.com/v1/chat/completions",
       { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json" },
       {
         model: this.model,
         response_format: { type: "json_object" },
+        ...(effort && { reasoning_effort: effort }),
         messages: [
           { role: "system", content: req.system },
           { role: "user", content: req.user },

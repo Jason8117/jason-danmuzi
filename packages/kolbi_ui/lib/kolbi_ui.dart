@@ -33,6 +33,7 @@ export 'src/widgets/briefing_card.dart' show KolbiBriefingCard;
 export 'src/widgets/chat_attachments.dart'
     show
         kAttachmentNotice,
+        kAttachmentReadNotice,
         KolbiAttachmentView,
         KolbiAttachmentTile,
         KolbiAttachmentStrip,

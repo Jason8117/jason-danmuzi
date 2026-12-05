@@ -106,6 +106,23 @@ sealed class StoredChatEntry extends ChatEntry {
           createdAt: at,
           result: LookupResult.fromJson(p),
         );
+      case 'attachmentReading':
+        // SPEC-SRV-002 REQ-019: one bad item drops the whole entry, like an attachment entry.
+        final forEntryId = p['forEntryId'];
+        final combined = p['combined'];
+        final items = p['items'];
+        if (forEntryId is! String || combined is! String || items is! List) {
+          return null;
+        }
+        final read = items.map(AttachmentReadingItem.fromJson).toList();
+        if (read.any((i) => i == null)) return null;
+        return AttachmentReading(
+          id: id,
+          createdAt: at,
+          forEntryId: forEntryId,
+          items: read.cast(),
+          combined: combined,
+        );
       case 'userAttachment':
         // SPEC-CHAT-005 design.md §11.3: one bad item drops the whole entry (audit S11).
         final items = p['items'];
@@ -334,6 +351,69 @@ final class LookupAnswer extends StoredChatEntry {
 
   @override
   Map<String, Object?> get payload => result.toJson();
+}
+
+/// SPEC-SRV-002 REQ-019 (OD-11 (A)): what AI read from the attachments of [forEntryId], stored with numbers masked.
+/// The phone, date and amount chips are screen memory only.
+final class AttachmentReading extends StoredChatEntry {
+  AttachmentReading({
+    required super.id,
+    required super.createdAt,
+    required this.forEntryId,
+    required List<AttachmentReadingItem> items,
+    required this.combined,
+  }) : items = List.unmodifiable(items);
+
+  /// The [UserAttachment] this reading belongs to.
+  final String forEntryId;
+  final List<AttachmentReadingItem> items;
+  final String combined;
+
+  @override
+  String get kind => 'attachmentReading';
+
+  @override
+  Map<String, Object?> get payload => {
+    'forEntryId': forEntryId,
+    'items': [
+      for (final i in items)
+        {'index': i.index, 'kind': i.kind, 'summary': i.summary},
+    ],
+    'combined': combined,
+  };
+}
+
+/// One attachment's summary in an [AttachmentReading].
+@immutable
+class AttachmentReadingItem {
+  const AttachmentReadingItem({
+    required this.index,
+    required this.kind,
+    required this.summary,
+  });
+
+  final int index;
+
+  /// `image` or `pdf`.
+  final String kind;
+  final String summary;
+
+  static AttachmentReadingItem? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final index = json['index'];
+    final kind = json['kind'];
+    final summary = json['summary'];
+    if (index is! int ||
+        (kind != 'image' && kind != 'pdf') ||
+        summary is! String) {
+      return null;
+    }
+    return AttachmentReadingItem(
+      index: index,
+      kind: kind as String,
+      summary: summary,
+    );
+  }
 }
 
 /// "부탁을 살펴보고 있어요" while intake answers; screen only.

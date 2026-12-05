@@ -153,9 +153,11 @@ class _ChatPlacesCardState extends ConsumerState<ChatPlacesCard>
     final draft = _controller.draftFor(place);
     if (draft == null) return;
     // SPEC-SRV-001 REQ-012: with a call time, even a hand-picked place goes to the confirm card.
+    // SPEC-SRV-002 REQ-021 (c): a place card opened by an attachment flow never counts down, even when picked by hand.
     final auto =
         ref.read(settingsProvider).callStartMode == CallStartMode.auto &&
-        !_start.scheduled;
+        !_start.scheduled &&
+        !draft.fromAttachment;
     final start = _start;
     widget.callbacks.resolve(
       summary: SummaryKind.chosePlace,

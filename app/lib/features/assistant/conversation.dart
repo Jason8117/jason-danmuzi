@@ -206,8 +206,10 @@ class ConversationController extends Notifier<ConversationState> {
   // @MX:REASON: SPEC-CHAT-005 design.md §11.5; AC-024 (12) pins each race with a held copy.
   /// SPEC-CHAT-005 REQ-024: [picked] go to this device's attachment folder and one [UserAttachment] entry is
   /// added. Nothing is sent anywhere; the words sent with them take the usual path afterwards.
-  Future<void> addAttachments(List<PickedAttachment> picked) async {
-    if (picked.isEmpty) return;
+  ///
+  /// SPEC-SRV-002: returns the stored entry (null when nothing was stored), so its files can be read.
+  Future<UserAttachment?> addAttachments(List<PickedAttachment> picked) async {
+    if (picked.isEmpty) return null;
     final files = ref.read(attachmentFileStoreProvider);
     final history = ref.read(chatHistoryProvider);
     final generation = history.clearGeneration;
@@ -216,27 +218,52 @@ class ConversationController extends Notifier<ConversationState> {
     files.protect(id);
     final names = await files.save(id, picked);
     await files.discardPicked(picked);
+    UserAttachment? stored;
     if (history.clearGeneration == generation) {
-      _add(
-        UserAttachment(
-          id: id,
-          createdAt: at,
-          items: [
-            for (final (i, p) in picked.indexed)
-              ChatAttachment(
-                kind: p.kind,
-                name: p.name,
-                size: p.size,
-                mime: p.mime,
-                file: names[i],
-              ),
-          ],
-        ),
+      stored = UserAttachment(
+        id: id,
+        createdAt: at,
+        items: [
+          for (final (i, p) in picked.indexed)
+            ChatAttachment(
+              kind: p.kind,
+              name: p.name,
+              size: p.size,
+              mime: p.mime,
+              file: names[i],
+            ),
+        ],
       );
+      _add(stored);
       _emit();
     }
     files.release(id);
     history.sweepFiles();
+    return stored;
+  }
+
+  /// SPEC-SRV-002 REQ-019: what AI read from [forEntryId]'s attachments, stored (the store masks numbers);
+  /// returns the new entry's ID.
+  String attachmentRead(String forEntryId, AttachmentReadResult result) {
+    final id = _newId();
+    _add(
+      AttachmentReading(
+        id: id,
+        createdAt: _now,
+        forEntryId: forEntryId,
+        items: [
+          for (final item in result.items)
+            AttachmentReadingItem(
+              index: item.index,
+              kind: item.kind,
+              summary: item.summary,
+            ),
+        ],
+        combined: result.combined,
+      ),
+    );
+    _emit();
+    return id;
   }
 
   /// SPEC-INTENT-001 REQ-024: a lookup answer block, stored like any assistant line.

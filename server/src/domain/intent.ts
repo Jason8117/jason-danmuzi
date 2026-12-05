@@ -1,4 +1,6 @@
 import { RoutineScheduleBody } from "../routines/schedule.js";
+import { maskSensitiveDigits } from "./approvalComment.js";
+import { checkTargetNumber } from "./phone.js";
 import { maskPhoneNumbers, normalizeName, PHONE_PLACEHOLDER, stripPhoneNumbers } from "./intake.js";
 
 // SPEC-INTENT-001 REQ-001, REQ-002, REQ-017, REQ-022: what the user wants, read by the intake model call. Every field
@@ -15,17 +17,49 @@ export const INTENTS = [
   "card_action",
   "chitchat",
   "unclear",
+  // SPEC-SRV-002 REQ-004: allowed only with the matching card / live call (resolveIntent); old apps never see them.
+  "call_guidance",
+  "approval_reply",
+  "call_hangup",
 ] as const;
 export type Intent = (typeof INTENTS)[number];
 export type IntentSource = "llm" | "heuristic" | "fallback";
 
-export const PENDING_CARDS = ["confirm", "countdown", "placeChoice", "nameForm", "reminderForm", "none"] as const;
+export const PENDING_CARDS = [
+  "confirm",
+  "countdown",
+  "placeChoice",
+  "nameForm",
+  "reminderForm",
+  "none",
+  // SPEC-SRV-002 REQ-004/005: no request card but a call is live; an approval card holds the slot.
+  "inCall",
+  "approval",
+] as const;
+export const APPROVAL_DECISIONS = ["approve", "reject", "condition", "question", "other"] as const;
+export type ApprovalReplyDecision = (typeof APPROVAL_DECISIONS)[number];
+
+/** SPEC-SRV-002 REQ-004: the live call a sentence may be about. Untrusted text from the call; never stored or logged. */
+export interface PendingCall {
+  taskId: string;
+  targetName: string;
+  approval?: { question: string; kind: string; amountWon?: number; options: string[] };
+}
 export const CARD_ACTIONS = ["cancel", "edit", "start", "save", "pick"] as const;
 
 export interface IntakeContext {
-  history?: { role: "user" | "assistant"; text: string }[];
-  pending?: { card: (typeof PENDING_CARDS)[number]; placeNames: string[]; lookupCandidates: string[] };
+  /** SPEC-SRV-002 REQ-020: "attachment" items are AI-read attachment summaries, kept apart from the conversation. */
+  history?: { role: "user" | "assistant" | "attachment"; text: string }[];
+  pending?: { card: (typeof PENDING_CARDS)[number]; placeNames: string[]; lookupCandidates: string[]; call?: PendingCall };
   tasks?: { id: string; name: string; kind: "business" | "person"; status: string; callAt?: string }[];
+  /** SPEC-SRV-002 REQ-020: what AI read from the user's attachments (masked, 600 chars); data, never the request. */
+  attachmentNotes?: string;
+  /** SPEC-SRV-002 REQ-020: numbers read from the attachments that passed the target-number check (3 at most). */
+  attachmentPhones?: string[];
+  /** SPEC-SRV-002 REQ-021: the request belongs to an attachment flow. */
+  fromAttachment?: boolean;
+  /** SPEC-SRV-002 REQ-021: the user typed nothing (only an attachment). */
+  emptyText?: boolean;
 }
 
 export interface IntentFields {
@@ -41,6 +75,8 @@ export interface IntentFields {
   cardAction: { kind: (typeof CARD_ACTIONS)[number]; index?: number } | null;
   taskId: string | null;
   reply: string | null;
+  /** SPEC-SRV-002 REQ-004: with approval_reply only. */
+  approvalReply: { decision: ApprovalReplyDecision } | null;
 }
 
 const HISTORY_ITEMS = 6;
@@ -67,6 +103,40 @@ function names(value: unknown): string[] {
     .map(maskPhoneNumbers);
 }
 
+/** Phone numbers and 13+ digit runs (card, resident numbers) out, before any text may reach the model (SPEC-SRV-002 REQ-004). */
+const maskUntrusted = (text: string) => maskSensitiveDigits(maskPhoneNumbers(text));
+
+const CALL_TEXT_CHARS = 200;
+const ATTACHMENT_NOTES_CHARS = 600;
+const OPTION_CHARS = 60;
+
+/** SPEC-SRV-002 REQ-004: field by field; a bad field is left out and a bad whole is no call at all, never a 400. */
+function pendingCallOf(value: unknown): PendingCall | undefined {
+  if (!isObject(value)) return undefined;
+  const taskId = shortString(value.taskId, 64);
+  if (!taskId) return undefined;
+  const call: PendingCall = { taskId, targetName: maskUntrusted(shortString(value.targetName, NAME_CHARS) ?? "") };
+  const approval = isObject(value.approval) ? value.approval : undefined;
+  const question = approval && shortString(approval.question, CALL_TEXT_CHARS);
+  if (approval && question) {
+    const amount = approval.amountWon;
+    const options = Array.isArray(approval.options)
+      ? approval.options
+          .map((option) => shortString(option, OPTION_CHARS))
+          .filter((option): option is string => option !== undefined)
+          .slice(0, 3)
+          .map(maskUntrusted)
+      : [];
+    call.approval = {
+      question: maskUntrusted(question),
+      kind: shortString(approval.kind, 32) ?? "unknown",
+      ...(Number.isInteger(amount) && (amount as number) >= 0 && { amountWon: amount as number }),
+      options,
+    };
+  }
+  return call;
+}
+
 /**
  * The optional context of POST /v1/intake (REQ-001): a field with the wrong shape is left out, items are checked one
  * by one, and every text is masked like the request itself before it may reach the model.
@@ -80,19 +150,38 @@ export function parseIntakeContext(body: unknown): IntakeContext {
     const items = raw.history
       .slice(-HISTORY_ITEMS)
       .filter(isObject)
-      .filter((item) => (item.role === "user" || item.role === "assistant") && typeof item.text === "string")
-      .map((item) => ({ role: item.role as "user" | "assistant", text: maskPhoneNumbers(cut(String(item.text), HISTORY_CHARS)) }))
+      .filter((item) => (item.role === "user" || item.role === "assistant" || item.role === "attachment") && typeof item.text === "string")
+      .map((item) => ({
+        role: item.role as "user" | "assistant" | "attachment",
+        text: maskUntrusted(cut(String(item.text), HISTORY_CHARS)),
+      }))
       .filter((item) => item.text.trim() !== "");
     if (items.length > 0) context.history = items;
   }
 
   if (isObject(raw.pending) && (PENDING_CARDS as readonly unknown[]).includes(raw.pending.card)) {
+    const call = pendingCallOf(raw.pending.call);
     context.pending = {
       card: raw.pending.card as (typeof PENDING_CARDS)[number],
       placeNames: names(raw.pending.placeNames),
       lookupCandidates: names(raw.pending.lookupCandidates),
+      ...(call && { call }),
     };
   }
+
+  // SPEC-SRV-002 REQ-020: lenient like the rest; masked before it may reach the model.
+  const notes = shortString(raw.attachmentNotes, ATTACHMENT_NOTES_CHARS);
+  if (notes) context.attachmentNotes = maskUntrusted(notes);
+  if (Array.isArray(raw.attachmentPhones)) {
+    const phones = raw.attachmentPhones
+      .filter((phone): phone is string => typeof phone === "string" && phone.trim().length <= 20)
+      .map((phone) => phone.trim())
+      .filter((phone) => checkTargetNumber(phone).kind === "ok")
+      .slice(0, 3);
+    if (phones.length > 0) context.attachmentPhones = phones;
+  }
+  if (raw.fromAttachment === true) context.fromAttachment = true;
+  if (typeof raw.text !== "string" || raw.text.trim() === "") context.emptyText = true;
 
   if (Array.isArray(raw.tasks)) {
     const tasks = raw.tasks
@@ -142,6 +231,7 @@ export interface RawIntent {
   cardAction?: unknown;
   taskId?: unknown;
   reply?: unknown;
+  approvalReply?: unknown;
 }
 
 function clarifyOf(value: unknown): IntentFields["clarify"] {
@@ -207,9 +297,13 @@ function lookupQueryOf(value: unknown, context: IntakeContext): { query: string 
 // @MX:SPEC: SPEC-INTENT-001 REQ-002
 export function resolveIntent(raw: RawIntent, context: IntakeContext): IntentFields {
   const known = (INTENTS as readonly unknown[]).includes(raw.intent);
-  const intent: Intent = known ? (raw.intent as Intent) : "unclear";
+  // SPEC-SRV-002 REQ-004: the allowance table is deterministic; a model answer outside it reads as unclear at 0.
+  const allowed = known && intentAllowed(raw.intent as Intent, raw.cardAction, context);
+  // Without a model the rules never guess a guidance or an approval answer from words (REQ-004 last sentence).
+  const rulesInCall = raw.intentSource !== "llm" && callTurn(context);
+  const intent: Intent = allowed && !rulesInCall ? (raw.intent as Intent) : "unclear";
   const confidence =
-    known && typeof raw.intentConfidence === "number" && raw.intentConfidence >= 0 && raw.intentConfidence <= 1
+    allowed && !rulesInCall && typeof raw.intentConfidence === "number" && raw.intentConfidence >= 0 && raw.intentConfidence <= 1
       ? raw.intentConfidence
       : 0;
 
@@ -240,5 +334,52 @@ export function resolveIntent(raw: RawIntent, context: IntakeContext): IntentFie
     cardAction: intent === "card_action" ? cardActionOf(raw.cardAction) : null,
     taskId,
     reply: reply ? stripPhoneNumbers(reply) || null : null,
+    approvalReply: intent === "approval_reply" ? { decision: decisionFor(raw.approvalReply, context) } : null,
   };
+}
+
+/** SPEC-SRV-002: the sentence is about a live call or an approval card. */
+function callTurn(context: IntakeContext): boolean {
+  const card = context.pending?.card;
+  return card === "inCall" || card === "approval" || context.pending?.call !== undefined;
+}
+
+/** Intents an attachment alone (no typed sentence) must never produce (REQ-021, design.md §3.3 third row). */
+const NOT_FROM_ATTACHMENT_ALONE: readonly Intent[] = [
+  "call",
+  "task_cancel",
+  "task_edit",
+  "schedule_change",
+  "card_action",
+  "call_guidance",
+  "call_hangup",
+];
+
+// @MX:ANCHOR: [AUTO] The deterministic allowance table for every model intent (design.md §3.3).
+// @MX:REASON: SPEC-SRV-002 REQ-004/021: approval and in-call answers only with their card or call, and text read from
+// an attachment never starts, cancels or changes anything by itself; the app gates again on its own state.
+// @MX:SPEC: SPEC-SRV-002 REQ-004
+function intentAllowed(intent: Intent, cardAction: unknown, context: IntakeContext): boolean {
+  const card = context.pending?.card;
+  if (context.fromAttachment) {
+    if (context.emptyText && NOT_FROM_ATTACHMENT_ALONE.includes(intent)) return false;
+    const kind = isObject(cardAction) ? cardAction.kind : undefined;
+    if (intent === "card_action" && (kind === "start" || kind === "pick")) return false;
+  }
+  if (intent === "approval_reply") return card === "approval";
+  if (intent === "call_guidance" || intent === "call_hangup") return context.pending?.call !== undefined && card !== "approval";
+  return true;
+}
+
+/** Audit 3 P1: no approval or rejection without the user's own sentence, and never from an attachment reading. */
+function decisionFor(value: unknown, context: IntakeContext): ApprovalReplyDecision {
+  const decision = decisionOf(value);
+  if ((decision === "approve" || decision === "reject") && (context.fromAttachment || context.emptyText)) return "other";
+  return decision;
+}
+
+/** Unknown or missing decisions read as "other", which never sends anything. */
+function decisionOf(value: unknown): ApprovalReplyDecision {
+  const decision = isObject(value) ? value.decision : value;
+  return (APPROVAL_DECISIONS as readonly unknown[]).includes(decision) ? (decision as ApprovalReplyDecision) : "other";
 }

@@ -3,6 +3,7 @@ import '../network/live_channel.dart';
 import '../models/call_models.dart';
 import '../models/intake_models.dart';
 import '../models/lookup_models.dart';
+import '../models/attachment_read_models.dart';
 import '../format/seoul_time.dart' show seoulIsoOf;
 
 sealed class CallsEvent {
@@ -23,6 +24,19 @@ class TaskDeleted extends CallsEvent {
   const TaskDeleted(this.taskId);
   final String taskId;
 }
+
+/// SPEC-SRV-002 REQ-001: what the server did with a note for the live call.
+enum GuidanceDelivery { sent, queued }
+
+/// SPEC-SRV-002 REQ-001: the task after the note, and how it went.
+class GuidanceResult {
+  const GuidanceResult(this.task, this.delivery);
+  final CallTask task;
+  final GuidanceDelivery delivery;
+}
+
+/// SPEC-SRV-002 REQ-008: who decided an approval. Only [ai] goes without a comment, always.
+enum ApprovalVia { button, spoken, ai }
 
 /// The only place that knows the server's URL layout and wire format.
 class CallsRepository {
@@ -88,6 +102,30 @@ class CallsRepository {
     ) as Map).cast<String, Object?>(),
   );
 
+  /// SPEC-SRV-002 REQ-018: the server's 35 s reading budget plus 10 s.
+  static const attachmentReadTimeout = Duration(seconds: 45);
+
+  /// `POST /v1/attachments/read`. [abortTrigger] is [그만 읽기]: the request is cut and its answer dropped.
+  Future<AttachmentReadResult> readAttachments(
+    List<({String kind, String mime, String data})> items, {
+    String? text,
+    Future<void>? abortTrigger,
+  }) async => AttachmentReadResult.fromJson(
+    (await _api.postWith(
+      '/v1/attachments/read',
+      {
+        if (text != null && text.trim().isNotEmpty) 'text': text.trim(),
+        'items': [
+          for (final i in items)
+            {'kind': i.kind, 'mime': i.mime, 'data': i.data},
+        ],
+      },
+      const {},
+      timeout: attachmentReadTimeout,
+      abortTrigger: abortTrigger,
+    ) as Map).cast<String, Object?>(),
+  );
+
   Future<CallTask> approvePlan(String id, {String? openingLine}) async => _task(
     await _api.post('/v1/tasks/$id/approve-plan', {
       if (openingLine != null) 'plan': {'openingLine': openingLine},
@@ -102,19 +140,35 @@ class CallsRepository {
     await _api.post('/v1/tasks/$id/reschedule', {'callAt': seoulIsoOf(callAt)}),
   );
 
+  /// [via] (SPEC-SRV-002 REQ-008): sent only when given; [ApprovalVia.ai] never carries [comment].
   Future<CallTask> decide(
     String taskId,
     String approvalId, {
     required bool approve,
     String? comment,
+    ApprovalVia? via,
   }) async {
-    final trimmed = comment?.trim();
+    final trimmed = via == ApprovalVia.ai ? null : comment?.trim();
     return _task(
       await _api.post('/v1/tasks/$taskId/approvals/$approvalId', {
         'decision': approve ? 'approve' : 'reject',
         if (trimmed != null && trimmed.isNotEmpty) 'comment': trimmed,
+        if (via != null) 'via': via.name,
       }),
     );
+  }
+
+  /// SPEC-SRV-002 REQ-001/006: the user's sentence, as typed, for the live call. 409 `not_in_call` /
+  /// `not_deliverable`, 429 `guidance_limit` come back as [ApiException].
+  Future<GuidanceResult> guidance(String taskId, String text) async {
+    final json = (await _api.post('/v1/tasks/$taskId/guidance', {
+      'text': text,
+    }) as Map).cast<String, dynamic>();
+    final note = json['guidance'];
+    final delivery = note is Map && note['delivery'] == 'queued'
+        ? GuidanceDelivery.queued
+        : GuidanceDelivery.sent;
+    return GuidanceResult(CallTask.fromJson(json), delivery);
   }
 
   Future<void> delete(String id) => _api.delete('/v1/tasks/$id');

@@ -86,6 +86,7 @@ function fakeSession(taskId = "t-1") {
     requestApproval: vi.fn(),
     end: vi.fn(),
     recordProviderCallId: (id: string) => recorded.push(id),
+    onGuidance: () => () => {},
   } as unknown as CallSession;
   return { session, recorded, controller };
 }

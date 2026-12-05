@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/chat/attachment_read_consent.dart';
 import '../../core/config/app_settings.dart';
 import '../../shell/routes.dart';
 import '../../shell/tab_scaffold.dart';
@@ -68,6 +69,23 @@ class MeScreen extends ConsumerWidget {
                 ),
               ),
             ],
+            // SPEC-SRV-002 REQ-017: the attachment-reading consent can be switched off here.
+            const _GroupTitle('첨부'),
+            AppCard(
+              child: SwitchListTile(
+                key: const Key('me-attachment-read'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('AI가 사진·PDF 읽기'),
+                subtitle: const Text(
+                  '보낸 첨부를 AI 제공자에게 보내 읽어요. 우리 서버에는 남기지 않아요.',
+                ),
+                value:
+                    ref.watch(attachmentReadConsentProvider) ==
+                    AttachmentReadConsent.agreed,
+                onChanged: (on) =>
+                    ref.read(attachmentReadConsentProvider.notifier).set(on),
+              ),
+            ),
           ],
         ),
       ),

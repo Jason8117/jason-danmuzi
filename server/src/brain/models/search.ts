@@ -1,3 +1,4 @@
+import { DEFAULT_REASONING_EFFORT, reasoningEffortFor, type ReasoningEffort } from "./reasoning.js";
 import type { FailureReason, ProviderName } from "./types.js";
 
 // SPEC-INTENT-001 REQ-014 (design.md §4, §6): one web-search call per provider, all with the same result shape
@@ -124,18 +125,20 @@ export function parseAnthropicSearch(body: unknown): SearchResult {
   return text ? { ok: true, text, citations, searchCount } : { ok: false, reason: "empty_content" };
 }
 
-/** `gpt-5` family models need a reasoning effort above minimal for web search (research R8.1). */
-const needsReasoning = (model: string) => /^gpt-5/.test(model);
-
-/** OpenAI Responses API with the `web_search` tool (POST /v1/responses, not the chat/completions call). */
+/**
+ * OpenAI Responses API with the `web_search` tool (POST /v1/responses, not the chat/completions call). Reasoning models
+ * get `reasoning: { effort }` (reasoning.ts); web search needs an effort above minimal (research R8.1).
+ */
 export class OpenAiSearchModel implements SearchModel {
   readonly provider = "openai" as const;
   constructor(
     private readonly apiKey: string,
     readonly model: string,
+    private readonly reasoningEffort: ReasoningEffort = DEFAULT_REASONING_EFFORT,
   ) {}
 
   async search(req: SearchRequest): Promise<SearchResult> {
+    const effort = reasoningEffortFor(this.model, this.reasoningEffort);
     const answer = await postForBody(
       "https://api.openai.com/v1/responses",
       { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json" },
@@ -145,7 +148,7 @@ export class OpenAiSearchModel implements SearchModel {
         input: req.query,
         tools: [{ type: "web_search", user_location: { type: "approximate", ...req.location } }],
         tool_choice: "auto",
-        ...(needsReasoning(this.model) && { reasoning: { effort: "low" } }),
+        ...(effort && { reasoning: { effort } }),
       },
       req.signal,
     );
@@ -196,6 +199,11 @@ export class AnthropicSearchModel implements SearchModel {
   }
 }
 
-export function createSearchModel(provider: "openai" | "anthropic", apiKey: string, model: string): SearchModel {
-  return provider === "openai" ? new OpenAiSearchModel(apiKey, model) : new AnthropicSearchModel(apiKey, model);
+export function createSearchModel(
+  provider: "openai" | "anthropic",
+  apiKey: string,
+  model: string,
+  reasoningEffort?: ReasoningEffort,
+): SearchModel {
+  return provider === "openai" ? new OpenAiSearchModel(apiKey, model, reasoningEffort) : new AnthropicSearchModel(apiKey, model);
 }

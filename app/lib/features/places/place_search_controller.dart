@@ -208,6 +208,8 @@ class PlaceSearchController extends ValueNotifier<PlaceSearchState> {
       language: draft.language,
       phoneSource: PhoneSource.search,
       source: draft.source,
+      // SPEC-SRV-002 REQ-021: a place chosen in an attachment flow keeps the mark (screen memory only).
+      fromAttachment: draft.fromAttachment,
     );
   }
 

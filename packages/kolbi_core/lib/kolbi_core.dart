@@ -25,22 +25,29 @@ export 'src/chat/chat_approval.dart'
     show
         ChatApprovalItem,
         chatApprovalQueue,
-        ChatApprovalCommand,
-        ApprovalApprove,
-        ApprovalReject,
-        ApprovalNeedsButton,
-        ApprovalAskBack,
-        ApprovalHangUpAsk,
-        NotApprovalCommand,
+        DeviceApprovalCommand,
         kSpokenApprovePrefixes,
         kSpokenApproveStems,
         kSpokenApproveTails,
-        chatApprovalCommandFor,
+        deviceApprovalCommandFor,
         SpokenApproveGate,
         spokenApproveGate,
         approvalAmountLabel;
+export 'src/chat/chat_approval_reply.dart'
+    show
+        ApprovalReplyAction,
+        ApprovalReplyApprove,
+        ApprovalReplyReject,
+        ApprovalReplyCondition,
+        ApprovalReplySay,
+        ApprovalReplyDrop,
+        ApprovalReplyText,
+        kAiApproveConfidence,
+        kAiRejectConfidence,
+        approvalReplyActionFor;
 export 'src/chat/chat_commands.dart'
     show
+        fallbackApprovalNotice,
         ChatCommand,
         ChatCancel,
         ChatEdit,
@@ -56,6 +63,11 @@ export 'src/chat/chat_commands.dart'
 export 'src/chat/chat_context.dart'
     show
         PendingCardKind,
+        IntakePendingChoice,
+        liveChatCall,
+        pendingFor,
+        attachmentFlowFor,
+        attachmentHistoryLine,
         intakeContextFor,
         lookupCandidatesFrom,
         personNamesFor;
@@ -90,6 +102,8 @@ export 'src/chat/chat_entries.dart'
         LookupAnswer,
         ChatRoutine,
         UserAttachment,
+        AttachmentReading,
+        AttachmentReadingItem,
         Working,
         ChatPromptKind,
         PendingEntry,
@@ -135,6 +149,17 @@ export 'src/chat/chat_layout.dart'
         chatElapsedLabel,
         chatTaskCardOf,
         failureReasonText;
+export 'src/chat/attachment_readable.dart'
+    show
+        AttachmentSkip,
+        ReadableAttachment,
+        attachmentReadable,
+        attachmentReadPlan,
+        sniffAttachmentMime,
+        gifFrameCountOf,
+        maskPhonesForStorage;
+export 'src/models/attachment_read_models.dart'
+    show AttachmentReadItem, AttachmentReadResult;
 export 'src/chat/chat_retention.dart'
     show
         ChatRetention,
@@ -197,7 +222,15 @@ export 'src/connections/connection.dart'
 export 'src/connections/map_links.dart'
     show MapApp, MapPlatform, webMapLinkFor, mapLinkFor, kakaoPlaceIdFor;
 export 'src/data/calls_repository.dart'
-    show CallsEvent, TasksSnapshot, TaskUpdated, TaskDeleted, CallsRepository;
+    show
+        CallsEvent,
+        TasksSnapshot,
+        TaskUpdated,
+        TaskDeleted,
+        CallsRepository,
+        GuidanceDelivery,
+        GuidanceResult,
+        ApprovalVia;
 export 'src/data/places_repository.dart' show PlacesRepository;
 export 'src/data/routines_repository.dart'
     show RoutinesEvent, RoutineUpdated, RoutineDeleted, RoutinesRepository;
@@ -276,6 +309,7 @@ export 'src/models/intake_models.dart'
         IntentSource,
         CardActionKind,
         CardAction,
+        ApprovalReplyDecision,
         Clarify,
         goalWithConditions;
 export 'src/models/place_models.dart'
