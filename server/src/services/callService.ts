@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { HeuristicBrain } from "../brain/heuristicBrain.js";
 import { bundledPromptSet, type PromptSet } from "../brain/promptFiles.js";
-import { buildAgentInstructions, openingLine } from "../brain/prompts.js";
+import { callPromptTag, composeAgentInstructions, openingLine } from "../brain/prompts.js";
 import type { CallBrain } from "../brain/types.js";
 import { sanitizeApprovalComment } from "../domain/approvalComment.js";
 import { checkApprovalDetails } from "../domain/approvalDetails.js";
@@ -711,6 +711,12 @@ export class CallService {
     this.bus.publish({ type: "task.deleted", taskId: id });
   }
 
+  /** SPEC-PROMPT-001 REQ-005: the tag of the prompt file the brain used, kept on the task (internal field). */
+  private recordPromptTag(task: CallTask, prompt: "plan" | "summary"): void {
+    const tag = this.brain.promptTag?.(prompt);
+    if (tag) task.promptTags = { ...task.promptTags, [prompt]: tag };
+  }
+
   private async plan(id: string, input: CallTaskInput): Promise<void> {
     if (this.store.get(id)?.autoStart) return this.planForAutoStart(id, input);
     let planned: CallTask | undefined;
@@ -719,6 +725,7 @@ export class CallService {
       const task = this.store.get(id);
       if (!task || task.status !== "planning") return;
       task.plan = plan;
+      this.recordPromptTag(task, "plan");
       this.transition(task, "awaiting_approval");
       planned = task;
     } catch (error) {
@@ -785,6 +792,7 @@ export class CallService {
       approvalPoints: plan.approvalPoints,
       fallback: plan.fallback,
     };
+    this.recordPromptTag(task, "plan");
     this.persist(task);
   }
 
@@ -881,8 +889,22 @@ export class CallService {
       agentInstructions: () => {
         // From here on the call uses these instructions; a later AI plan would only make the record disagree.
         this.refinable.delete(taskId);
-        return buildAgentInstructions(this.prompts, this.get(taskId), this.clock());
+        const task = this.get(taskId);
+        const built = composeAgentInstructions(this.prompts, task, this.clock());
+        // SPEC-PROMPT-001 REQ-005/008: the record keeps which files the call used and whether the opening line was
+        // swapped; the stored plan text stays what the user saw. Never the instructions themselves.
+        const stored = this.store.get(taskId);
+        if (stored) {
+          stored.promptTags = { ...stored.promptTags, call: callPromptTag(this.prompts, stored) };
+          if (built.openingLineReplaced) {
+            stored.openingLineReplaced = true;
+            this.log.info({ taskId, openingLineReplaced: true }, "Opening line replaced by the template");
+          }
+          this.persist(stored);
+        }
+        return built.text;
       },
+      promptTag: () => callPromptTag(this.prompts, this.get(taskId)),
       markRinging: () =>
         updateActive((task) => {
           if (task.status === "dialing") this.transition(task, "ringing");
@@ -1020,6 +1042,7 @@ export class CallService {
     if (!hadSpeech) task.failureCode ??= task.connectedAt ? "no_conversation" : "dial_failed";
     try {
       task.outcome = await this.brain.summarize(task);
+      if (task.outcome.source === "llm") this.recordPromptTag(task, "summary");
       // SPEC-CHAT-003 REQ-020: counts per kind only; labels and reminder titles never reach the log.
       const actions = task.outcome.nextActions ?? [];
       if (actions.length > 0) {

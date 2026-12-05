@@ -43,3 +43,11 @@ describe("SCHEDULER_ENABLED (SPEC-SCHED-001 AC-007)", () => {
     expect(message).not.toContain("maybe-71c2");
   });
 });
+
+describe("PROMPTS_DIR (SPEC-PROMPT-001 REQ-003)", () => {
+  it("is optional and trimmed", () => {
+    expect(loadConfig({}).PROMPTS_DIR).toBeUndefined();
+    expect(loadConfig({ PROMPTS_DIR: "  /tmp/prompts  " }).PROMPTS_DIR).toBe("/tmp/prompts");
+    expect(loadConfig({ PROMPTS_DIR: "   " }).PROMPTS_DIR).toBeUndefined();
+  });
+});

@@ -73,6 +73,8 @@ export interface CallSession {
   task(): CallTask;
   /** The live agent's instructions for this task, built by the service layer from the current task. */
   agentInstructions(): string;
+  /** SPEC-PROMPT-001 REQ-005: the prompt tags those instructions use, for the session-open log; never the text. */
+  promptTag?(): string;
   /** Aborted when the user hangs up or the call ends for any reason. */
   readonly signal: AbortSignal;
   markRinging(): void;

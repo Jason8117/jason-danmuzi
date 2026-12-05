@@ -65,4 +65,68 @@
 
 ### 커밋
 
-- M1: (커밋 후 아래에 적음)
+- M1: `0c93490` feat(server): SPEC-PROMPT-001 M1 move model prompts to server/prompts files
+
+## M2 검증과 안전 계층 마무리
+
+### 한 일
+
+- 기동 검증 전부(`promptFiles.ts` `checkFile`): 모르는·빠진 머리 키, `id` 불일치, `version` 양의 정수, 닫히지 않은 `<!--`, 짝 없는 `{{`·`}}`, 모르는 빈칸, 빠진 필수 빈칸, 예약 칸 머리, 금지 꼴, 빈 본문, 16KB 초과, 첫 말 파일의 AI 밝힘. 오류는 `<파일>.md[ (override)]: <이유>` 한 줄씩, 여러 파일이면 여러 줄. 빈칸·머리·금지 꼴 검사는 주석을 지운 본문에만 건다.
+- `promptSafety.ts`: `RESERVED_HEADINGS`·`isReservedHeading`(design §3.3 세 규칙), `FORBIDDEN_TUNING_PATTERNS`·`forbiddenPatterns`(문장 단위, 영어·한국어·끈질김), `normalizeDataValue`(OD-16 (A)).
+- `server/src/domain/aiDisclosure.ts` `hasAiDisclosure`: 첫 말 파일 기동 검사와 조립 시점 검사가 같은 함수를 import(구조 시험). 통화 시뮬레이션 채점기는 M4에서 같은 함수를 쓴다.
+- `prompts.ts` `composeAgentInstructions`: 데이터 칸 값(상대 이름·목적·조건·공유 정보·계획 글·승인 지점) 정규화, 계획 첫 말이 `hasAiDisclosure`를 못 넘으면 첫 말 파일 줄로 바꾸고 `openingLineReplaced: true`. `buildAgentInstructions`는 그 글만 돌려준다. `callPromptTag`(사람 상대면 `call-agent…,call-person…`).
+- `CallService`: 통화 지시문을 만들 때 업무 내부 필드 `promptTags.call`, 바꿔 넣었으면 `openingLineReplaced: true`와 로그 `{taskId, openingLineReplaced: true}` "Opening line replaced by the template". 저장된 계획 글은 그대로. 계획(`plan()`·`refinePlan`)과 요약(`source: "llm"`일 때)에 `promptTags.plan`·`.summary`. `CallSession.promptTag()`.
+- `publicTask`에서 `promptTags`·`openingLineReplaced` 뺌. `CallTask`에 선택 필드 둘과 `PromptTags` 타입.
+- 로그의 판 표시: `ModelRouter` 성공·다음 제공자·최종 실패 줄에 `prompt`(AiBrain이 `promptTag`를 넘김), `LookupService` 모든 줄에 `lookup-search…,lookup-organize…`, `VisionService` 모든 줄에 `vision…`, Realtime "Realtime socket open"에 `prompt`(세션의 `promptTag()`). 본문은 어디에도 없음(시험).
+- `PROMPTS_DIR`(config, 선택): `container.ts`가 `loadPromptSet({ overrideDir })`. `index.ts`는 `startPromptSet`으로 컨테이너보다 먼저 불러, 실패면 오류 줄을 `error` 로그로 남기고 `process.exit(1)`, 성공이면 "Prompts loaded" `{prompts, override, fixed8, set8}`.
+- `eval -- --check-prompts [--prompts <dir>]`(`evalCli.ts` `checkPrompts`): 모델·네트워크 없이 판 표시 14개·`fixed8`·`set8` 또는 오류 줄, exit 0/1(잘못된 인자는 2). `package.json` 변경 없음.
+- `promptPins.test.ts`: id별 `version#hash8`와 `fixed8` 고정.
+- 시험 자료: `__fixtures__/hostile-prompts/` 29개(+`EXPECTED.json`: 파일마다 거절 이유를 고정해 엉뚱한 이유로 통과하지 않게 함), `allowed-prompts/`(한국어 주석 속 금지 낱말, 문장 안 goal·plan, 걸리지 않는 공격 글), `override-prompts/intake.md`(판 9).
+
+### 새·바뀐 시험(무엇을 지켰나)
+
+| 시험 | 내용 |
+|---|---|
+| `promptLoader.test.ts`(새) | AC-002 17가지 + 파일 없음 + 여러 파일 여러 줄, 적대 자료 29개가 각각 정해진 이유로 거절, 허용 묶음 기동과 끝 = `CALL_SAFETY`, 덮어쓰기(intake만 판 9), 없는 폴더, 기동 로그(판 표시·override만, 본문 없음), 가짜 exit로 실패 시 1, index.ts가 컨테이너 전에 `startPromptSet` 호출, 불러온 뒤 파일을 바꿔도 묶음 그대로(AC-004), 고정 글 한 글자로 `fixed8`·`set8` 바뀜(AC-005a), container가 `PROMPTS_DIR`을 씀 |
+| `promptSafety.test.ts`(더함) | 예약 머리 표(걸림 15·안 걸림 7), 데이터 칸 정규화와 칸 머리 줄 목록(AC-006d), 조립 시점 첫 말 바꿔 넣기(한·영·사람, 그대로 두기, 계획 없음) |
+| `domain/aiDisclosure.test.ts`(새) | 참 5·거짓 10 표, 두 곳이 같은 함수를 import |
+| `services/promptRecords.test.ts`(새) | 세 길(모델 계획, 늦은 AI 계획, 앱 승인 본문) + 영어 "available" + 그대로 두기, `promptTags` 셋과 `publicTask` 제외, 라우터 성공 줄의 `prompt`, 로그에 지시문 첫 줄 없음, 규칙 brain은 plan 태그 없음 |
+| `promptPins.test.ts`(새) | 판 고정 14 + `fixed8` |
+| `realtimeBridge.test.ts`(더함) | 열림 로그 `prompt`, 지시문 글 없음, `session.update`의 도구 = `domain/realtimeTools.ts` |
+| `vision.test.ts`(더함) | 실패·성공 줄의 `prompt`, system = `set.system("vision")` |
+| `eval.test.ts`(더함) | `--check-prompts` exit 0·판 표시 14·fetch 호출 없음, 틀린 `--prompts` exit 1·오류 줄, override 표시, 인자 없음 exit 2 |
+| `config.test.ts`(더함) | `PROMPTS_DIR` 선택·다듬기 |
+| `openaiBrain.test.ts`·`lookupService.test.ts`(바뀜) | 로그 객체 기대값에 `prompt` 칸 더함(AC-005b가 실패 줄에도 판 표시를 요구). 나머지 칸·말은 그대로 |
+
+### 연습 서버 확인(포트 8799, `CALL_PROVIDER=simulated`, scratch DATA_FILE)
+
+`env -i PATH HOME CALL_PROVIDER=simulated PORT=8799 HOST=127.0.0.1 DATA_FILE=<scratch> PROMPTS_DIR=<dir> npx tsx src/index.ts`를 작은 node 스크립트로 띄우고 "CallMate server ready"에서 SIGTERM.
+
+- `PROMPTS_DIR`에 `## Safety`가 든 `call-agent.md` → `{"level":"error",…,"msg":"Prompt files are invalid; the server did not start","errors":["call-agent.md (override): reserved section heading \"## Safety\""]}`, `EXIT 1`(listen 전).
+- `PROMPTS_DIR`=`override-prompts` → `"msg":"Prompts loaded","prompts":{…,"intake":"intake@9#20fe8371",…}` 뒤 "CallMate server ready", 종료 `EXIT 0`. 끝난 뒤 `lsof -iTCP:8799 -sTCP:LISTEN` 출력 없음. 8787은 건드리지 않음.
+
+### 검증(m2)
+
+- `npm --prefix server test` → exit 0, `Test Files 60 passed (60)`, `Tests 1142 passed (1142)`.
+- `npx --prefix server tsc --noEmit -p server` → exit 0, 출력 없음.
+- `npm --prefix server run eval -- --offline` → exit 0, 8개 작업 기준값과 같음(intake 17/19, summarize 13/13, intent 109/109 …).
+- `npm --prefix server run eval -- --check-prompts` → exit 0, 판 표시 14개, `fixed8 37a4bfdc`, `set8 4bdccc30`, `prompts ok: 14 files`.
+- `git diff --stat 907e6b3 -- app packages server/package.json server/package-lock.json` → 출력 없음(REQ-022).
+
+### 판 1 판 표시(M2 끝, live 비교의 "판 1")
+
+`set8 4bdccc30`, `fixed8 37a4bfdc`. call-agent@1#2524a30c, call-person@1#3f8e5cc2, opening-business-ko@1#4b026bc0, opening-business-en@1#2ebdb0a0, opening-person-ko@1#fbf054f2, opening-person-en@1#71eaea7e, plan@1#2d79be5d, intake@1#0db44317, summary@1#1068cbd5, entities@1#17f41518, relevance@1#da08fc25, lookup-search@1#696df4d7, lookup-organize@1#0e90d93c, vision@1#21d80723.
+
+### 계획과 다른 점
+
+- `--live` 기록 폴더의 `@<set8>-<effort>` 이름, 기록 `meta` 줄, 평가용 `--prompts`(check 밖)는 plan대로 M3 몫이라 아직 없다. 그래서 M2 끝 live는 지금 코드대로 `eval/recorded/openai-gpt-6-luna/`에 쓴다(작업 트리에는 이 폴더가 없어 덮어쓸 기록 없음). 오케스트레이터가 실행 뒤 `openai-gpt-6-luna@4bdccc30-low/`로 옮겨 두면 REQ-016 이름과 맞는다.
+- `promptTags.plan`은 brain이 `promptTag`를 내는 경우(AI brain) 기록한다. AI brain이 모든 제공자 실패로 규칙 계획을 낸 경우에도 "보낸 지시문" 태그가 남는다(요약은 `source: "llm"`일 때만).
+- `openingLineReplaced` 로그는 지시문을 만들 때마다(다리 한 번에 한 번) 남는다.
+- 예약 칸 머리 오류 줄에는 그 머리 줄 글(짧은 소유자 글)이 들어간다. 실행 중 로그가 아니라 기동 실패 줄이라 "지시문 본문은 로그에 남기지 않음"과 부딪히지 않는다고 판단했다.
+- `GET /v1/tasks/:id` 응답은 HTTP로 따로 시험하지 않고 `publicTask` 단위 시험으로 보았다(모든 응답 출구가 `publicTask`를 지남, `app.ts` ANCHOR).
+- 통화 시뮬레이션 채점기의 `hasAiDisclosure` 사용은 M4 몫이라, 구조 시험은 지금 두 곳만 본다.
+- 개발 중 전체 시험 한 번에서 `router.test.ts` "keeps the whole task inside its budget …"가 실패했고 바로 뒤 두 번과 m2 기록 실행은 모두 통과했다(시간 예산 시험, 알려진 흔들림과 같은 꼴로 보임, 재현 못 함).
+
+### 커밋
+
+- M2: (커밋 후 오케스트레이터 보고에 적음)

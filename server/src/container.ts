@@ -60,7 +60,7 @@ export function createContainer(
   store: TaskStore,
   log: Logger,
   routineStore: RoutineStore = new InMemoryRoutineStore(),
-  prompts: PromptSet = loadPromptSet(),
+  prompts: PromptSet = loadPromptSet({ overrideDir: config.PROMPTS_DIR }),
 ): Container {
   const bus = new EventBus();
 

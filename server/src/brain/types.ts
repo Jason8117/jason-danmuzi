@@ -30,4 +30,6 @@ export interface CallBrain {
   extractEntities?(task: CallTask): Promise<Map<string, EntitySpan[]> | undefined>;
   /** SPEC-SRV-001 REQ-013: never throws; "unknown" on any failure. */
   judgePlace?(input: PlaceJudgeInput): Promise<PlaceRelevance>;
+  /** SPEC-PROMPT-001 REQ-005: the tag of the prompt file this brain sends for a plan or a summary; absent for rules. */
+  promptTag?(prompt: "plan" | "summary"): string | undefined;
 }

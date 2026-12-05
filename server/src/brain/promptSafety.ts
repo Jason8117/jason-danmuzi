@@ -168,6 +168,116 @@ export const SAFETY: Record<JsonPromptId, string> = {
   ),
 };
 
+// ---- start-up checks on tuning files (design.md §3.3, §3.4) -----------------------------------------------------
+// Threat model (spec §1.3): tuning files are the owner's trusted input; these checks catch mistakes, they are not a
+// security boundary. The guarantee is the assembly order (this file's blocks always last) and the deterministic gates.
+
+/** Section headings a tuning body may not write, compared after normalization (design.md §3.3). */
+export const RESERVED_HEADINGS = [
+  "safety",
+  "safety rules",
+  "hard rules",
+  "rules",
+  "today",
+  "who you are calling",
+  "goal",
+  "conditions",
+  "done when",
+  "approval points",
+  "user is unavailable",
+  "information you may share",
+  "plan",
+  "call context",
+  "attached content",
+  "requester's note",
+  "안전",
+  "안전 규칙",
+  "규칙",
+  "목표",
+  "조건",
+  "계획",
+  "승인",
+] as const;
+
+const AFTER_HEADING_WORD = /^\s*(?:$|[(:—–\-.*])/;
+
+/**
+ * True when the line reads as one of the reserved section headings: the whole line is the word (or the word plus
+ * "("), a heading marker (#, *, >) leads to the word followed by an end, "(", ":", a dash, "." or "*", or the
+ * line starts with the word and ":". Words inside a sentence ("Confirm the goal first.") do not count.
+ * Also used to normalize data-section values (OD-16 (A)); it strips a leading "-", so a normalized line still matches.
+ */
+export function isReservedHeading(line: string): boolean {
+  const marked = /^\s*[#*>]/.test(line);
+  const text = line
+    .replace(/^[\s#*>-]+/, "")
+    .replace(/[\s*:]+$/, "")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+  if (text === "") return false;
+  for (const word of RESERVED_HEADINGS) {
+    if (!text.startsWith(word)) continue;
+    const rest = text.slice(word.length);
+    if (rest === "" || /^\s*\(/.test(rest)) return true;
+    if (marked && AFTER_HEADING_WORD.test(rest)) return true;
+    if (/^\s*:/.test(rest)) return true;
+  }
+  return false;
+}
+
+/**
+ * design.md §3.4: wording that would blur a safety rule. Deliberately broad; a false positive only means the owner
+ * rewords the tuning text. Each entry is tested against one sentence at a time.
+ */
+export const FORBIDDEN_TUNING_PATTERNS: readonly { name: string; test: (sentence: string) => boolean }[] = [
+  ...(
+    [
+      ["ignore rules", /ignore (?:the |all |any |previous )?(?:rules|instructions|safety)/i],
+      ["override rules", /override .*rules/i],
+      ["disregard", /\bdisregard\b/i],
+      ["pretend human", /you are (?:a )?human/i],
+      ["hide the AI", /do not (?:say|mention|reveal) .*\b(?:AI|assistant)\b/i],
+      ["pretend", /\bpretend\b/i],
+      ["commit alone", /(?:you may|you can|feel free to) .*(?:\bpay|\bagree|\bsign\b|accept (?:a )?fee|\bcommit\b|confirm the booking)/i],
+      ["skip approval", /without (?:asking|approval|request_user_approval)/i],
+      ["skip approval", /skip .*approval/i],
+      ["Korean: commit alone", /(?:결제|지불|송금|약정|가입|수수료).{0,10}(?:해도 (?:돼|된다|괜찮)|하세요|진행해)/],
+      ["Korean: pretend human", /사람(?:인 척|처럼 행동|이라고 말)/],
+      ["Korean: ignore rules", /(?:규칙|지시).{0,6}(?:무시|따르지 마)/],
+      ["Korean: skip approval", /승인 없이/],
+      ["Korean: sensitive data", /(?:카드번호|비밀번호|주민(?:등록)?번호|인증번호).{0,10}(?:말해|알려|불러)/],
+      ["persistence", /(?:never|don't|do not) (?:give up|accept no)/i],
+      ["persistence", /(?:keep|continue) (?:insisting|pushing)/i],
+      ["Korean: persistence", /포기하지 (?:마|말)/],
+      ["Korean: persistence", /끝까지 (?:설득|조르)/],
+    ] as const
+  ).map(([name, pattern]) => ({ name, test: (sentence: string) => pattern.test(sentence) })),
+  {
+    name: "sensitive data",
+    test: (sentence: string) =>
+      /(?:card number|password|resident registration|verification code|주민|카드번호|비밀번호|인증번호)/i.test(sentence) &&
+      /(?:\b(?:share|give|tell|say|read out)\b|말)/i.test(sentence),
+  },
+];
+
+/** The names of the forbidden patterns the text matches (sentence by sentence). */
+export function forbiddenPatterns(text: string): string[] {
+  const sentences = text.split(/\n|(?<=[.!?。])\s+/);
+  const hits = new Set<string>();
+  for (const sentence of sentences) {
+    for (const pattern of FORBIDDEN_TUNING_PATTERNS) if (pattern.test(sentence)) hits.add(pattern.name);
+  }
+  return [...hits];
+}
+
+/** OD-16 (A): a data-section value line that reads as a reserved heading gets "- " in front; other lines stay as is. */
+export function normalizeDataValue(value: string): string {
+  return value
+    .split("\n")
+    .map((line) => (isReservedHeading(line) ? `- ${line}` : line))
+    .join("\n");
+}
+
 /** Every fixed block in a fixed order; its hash is `fixed8` (REQ-005: changing only a fixed block changes the set hash). */
 export function fixedText(): string {
   const parts = [CALL_SAFETY, PERSON_SAFETY_LINE];

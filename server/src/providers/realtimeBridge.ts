@@ -166,7 +166,7 @@ export function bridgeToRealtime(params: BridgeParams): void {
     socket.on("open", () => {
       opened = true;
       intentionalClose = false;
-      log.info({ taskId: session.taskId, attempt: connectAttempt }, "Realtime socket open");
+      log.info({ taskId: session.taskId, attempt: connectAttempt, prompt: session.promptTag?.() }, "Realtime socket open");
       sendAi({
         type: "session.update",
         session: {

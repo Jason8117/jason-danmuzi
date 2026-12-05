@@ -3,7 +3,8 @@ import { seoulTodayLine } from "../domain/seoulTime.js";
 export { GUIDANCE_FRAME } from "../domain/guidance.js";
 import type { CallTask, CallTaskInput, Language } from "../domain/types.js";
 import { callSafetyBlock, fill, type PromptId, type PromptSet } from "./promptFiles.js";
-import type { JsonPromptId } from "./promptSafety.js";
+import { hasAiDisclosure } from "../domain/aiDisclosure.js";
+import { normalizeDataValue, type JsonPromptId } from "./promptSafety.js";
 
 // SPEC-PROMPT-001 (design.md §3.1): every instruction is ① tuning body → ② data sections (call only) → ③ fixed contract
 // → ④ fixed safety block, the last always a constant from promptSafety.ts.
@@ -52,35 +53,62 @@ Do not confirm a time that overlaps these ranges. Ask for another time. If no no
   ];
 }
 
-/** The call agent's instructions. `now` feeds the Today line (SPEC-SRV-001 REQ-007). */
-export function buildAgentInstructions(set: PromptSet, task: CallTask, now: Date = new Date()): string {
+export interface AgentInstructions {
+  text: string;
+  /** REQ-008: the plan's opening line did not disclose the AI and the opening-* file line was used instead. */
+  openingLineReplaced: boolean;
+}
+
+// @MX:ANCHOR: [AUTO] The one place a live call's instructions are assembled (CallService, tests, eval call simulation).
+// @MX:REASON: SPEC-PROMPT-001 REQ-006/008, OD-16 (A): the safety block is always last, data values cannot fake a
+// section heading, and every path that set the opening line (model plan, late AI plan, app edit) meets the AI check here.
+// @MX:SPEC: SPEC-PROMPT-001
+/** The call agent's instructions and whether the opening line was replaced. `now` feeds the Today line. */
+export function composeAgentInstructions(set: PromptSet, task: CallTask, now: Date = new Date()): AgentInstructions {
   const plan = task.plan;
   const person = task.targetKind === "person";
+  const value = normalizeDataValue;
   const list = (items: string[] | undefined) =>
-    items && items.length ? items.map((s) => `- ${s}`).join("\n") : "- (none)";
+    items && items.length ? items.map((s) => `- ${value(s)}`).join("\n") : "- (none)";
 
   const tuning = [fill(set.get("call-agent"), { requesterName: task.requesterName, languageName: LANGUAGE_NAME[task.language] })];
   if (person) tuning.push(fill(set.get("call-person"), { requesterName: task.requesterName }));
 
-  const information = `${task.context?.trim() || "(only the requester's name)"}${task.callbackNumber ? `\nCallback number: ${task.callbackNumber}` : ""}`;
+  const planned = plan?.openingLine;
+  const openingLineReplaced = planned !== undefined && !hasAiDisclosure(planned);
+  const opening = planned !== undefined && !openingLineReplaced ? value(planned) : openingLine(set, task);
+
+  const information = `${value(task.context?.trim() || "(only the requester's name)")}${task.callbackNumber ? `\nCallback number: ${task.callbackNumber}` : ""}`;
   const data = [
     `# Today\n${seoulTodayLine(now)}`,
-    `# Who you are calling\n${task.targetName}`,
-    `# Goal\n${task.goal}`,
+    `# Who you are calling\n${value(task.targetName)}`,
+    `# Goal\n${value(task.goal)}`,
     ...(task.conditions?.length ? [`# Conditions\n${list(task.conditions)}`] : []),
     `# Approval points\n${list(plan?.approvalPoints)}`,
     ...unavailableSection(task, now),
     `# Information you may share\n${information}`,
     [
       "# Plan",
-      `Opening line: ${plan?.openingLine ?? openingLine(set, task)}`,
+      `Opening line: ${opening}`,
       "Steps:",
       list(plan?.steps),
       "Questions to ask:",
       list(plan?.questionsToAsk),
-      `Fallback if the goal cannot be met: ${plan?.fallback ?? "Collect the reason and any alternative, then end politely."}`,
+      `Fallback if the goal cannot be met: ${plan?.fallback !== undefined ? value(plan.fallback) : "Collect the reason and any alternative, then end politely."}`,
     ].join("\n"),
   ];
 
-  return [...tuning, ...data, callSafetyBlock(person)].join("\n\n");
+  return { text: [...tuning, ...data, callSafetyBlock(person)].join("\n\n"), openingLineReplaced };
+}
+
+/** The call agent's instructions as text (see composeAgentInstructions). */
+export function buildAgentInstructions(set: PromptSet, task: CallTask, now: Date = new Date()): string {
+  return composeAgentInstructions(set, task, now).text;
+}
+
+/** REQ-005: the tags of the files a call's instructions use, e.g. "call-agent@1#…" or "call-agent@1#…,call-person@1#…". */
+export function callPromptTag(set: PromptSet, task: Pick<CallTask, "targetKind">): string {
+  const tags = [set.get("call-agent").tag];
+  if (task.targetKind === "person") tags.push(set.get("call-person").tag);
+  return tags.join(",");
 }

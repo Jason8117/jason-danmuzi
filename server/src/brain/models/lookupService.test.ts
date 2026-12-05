@@ -119,7 +119,7 @@ describe("route and budget (AC-014)", () => {
       { search: second, organize: new FakeOrganize("openai", "y", { ok: true, value: ORGANIZED }) },
     ]).lookup({ query: "q", kind: "lookup" });
     expect(second.requests).toHaveLength(1);
-    expect(logs.find((l) => l.msg === "Lookup search failed")!.obj).toEqual({ op: "lookup", stage: "search", provider: "anthropic", model: "x", reason: "timeout" });
+    expect(logs.find((l) => l.msg === "Lookup search failed")!.obj).toEqual({ op: "lookup", stage: "search", provider: "anthropic", model: "x", reason: "timeout", prompt: expect.stringMatching(/^lookup-search@\d+#[0-9a-f]{8},lookup-organize@\d+#[0-9a-f]{8}$/) });
   });
 
   it("b. a failing organize never repeats the search; when every organize fails the search text is the answer", async () => {

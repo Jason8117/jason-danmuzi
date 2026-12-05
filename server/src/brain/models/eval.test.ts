@@ -249,3 +249,38 @@ describe("lookup eval set (SPEC-INTENT-001 AC-025b)", () => {
     expect(out[0]).toBe("skip openai:gpt-5-nano (OPENAI_API_KEY is not set)");
   });
 });
+
+describe("--check-prompts (SPEC-PROMPT-001 AC-016e)", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("checks the bundled set without any model client: exit 0, 14 tags, fixed8 and set8", async () => {
+    const lines: string[] = [];
+    // No key in the environment and no network: the check must never reach a provider.
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const code = await main(["--check-prompts"], {}, (line) => lines.push(line));
+    expect(code).toBe(0);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+    expect(lines.filter((line) => /^[a-z-]+@\d+#[0-9a-f]{8}$/.test(line))).toHaveLength(14);
+    expect(lines).toContainEqual(expect.stringMatching(/^fixed8 [0-9a-f]{8}$/));
+    expect(lines).toContainEqual(expect.stringMatching(/^set8 [0-9a-f]{8}$/));
+  });
+
+  it("a bad --prompts folder exits 1 with one line per problem; an override is marked", async () => {
+    const bad = mkdtempSync(join(tmpdir(), "check-prompts-"));
+    dirs.push(bad);
+    cpSync(new URL("../__fixtures__/hostile-prompts/unknown-placeholder.md", import.meta.url), join(bad, "call-agent.md"));
+    const lines: string[] = [];
+    expect(await main(["--check-prompts", "--prompts", bad], {}, (line) => lines.push(line))).toBe(1);
+    expect(lines).toEqual(["call-agent.md (override): unknown placeholder {{gaol}}", "prompts invalid"]);
+
+    const good: string[] = [];
+    const overrideDir = fileURLToPath(new URL("../__fixtures__/override-prompts/", import.meta.url));
+    expect(await main(["--check-prompts", "--prompts", overrideDir], {}, (line) => good.push(line))).toBe(0);
+    expect(good).toContainEqual(expect.stringMatching(/^intake@9#[0-9a-f]{8}  \(override\)$/));
+    expect(await main(["--check-prompts", "--prompts"], {}, () => {})).toBe(2);
+  });
+});

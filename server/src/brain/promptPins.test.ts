@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import { PROMPT_IDS, testPromptSet } from "./promptFiles.js";
+
+// SPEC-PROMPT-001 OD-4 (A): when you change a prompt file's body, raise its `version` and update its line here.
+// A body change without a version bump fails this test, so every tag in the logs names one exact text.
+// fixed8 pins the fixed contracts and safety blocks in promptSafety.ts the same way.
+const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
+  "call-agent": "1#2524a30c",
+  "call-person": "1#3f8e5cc2",
+  "opening-business-ko": "1#4b026bc0",
+  "opening-business-en": "1#2ebdb0a0",
+  "opening-person-ko": "1#fbf054f2",
+  "opening-person-en": "1#71eaea7e",
+  plan: "1#2d79be5d",
+  intake: "1#0db44317",
+  summary: "1#1068cbd5",
+  entities: "1#17f41518",
+  relevance: "1#da08fc25",
+  "lookup-search": "1#696df4d7",
+  "lookup-organize": "1#0e90d93c",
+  vision: "1#21d80723",
+};
+const FIXED8 = "37a4bfdc";
+
+describe("prompt file pins (SPEC-PROMPT-001 REQ-005, OD-4 (A))", () => {
+  const set = testPromptSet();
+
+  for (const id of PROMPT_IDS) {
+    it(`${id} is pinned to its version and body hash`, () => {
+      expect(set.get(id).tag).toBe(`${id}@${PINS[id]}`);
+    });
+  }
+
+  it("the fixed blocks are pinned", () => {
+    expect(set.fixed8).toBe(FIXED8);
+  });
+});

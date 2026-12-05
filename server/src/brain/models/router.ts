@@ -28,7 +28,7 @@ export class ModelRouter {
 
   async run<T>(
     task: ModelTask,
-    prompt: { system: string; user: string; maxTokens?: number },
+    prompt: { system: string; user: string; maxTokens?: number; promptTag?: string },
     schema: z.ZodType<T>,
     ctx: { taskId?: string } = {},
   ): Promise<RouteResult<T>> {
@@ -39,6 +39,8 @@ export class ModelRouter {
     const started = this.clock();
     const budget = AbortSignal.timeout(route.budgetMs);
     const taskId = ctx.taskId !== undefined ? { taskId: ctx.taskId } : {};
+    // SPEC-PROMPT-001 REQ-005: which prompt file version this call sent; the tag only, never the text.
+    const tag = prompt.promptTag !== undefined ? { prompt: prompt.promptTag } : {};
     let last: { reason: FailureReason; status?: number } = { reason: "timeout" };
 
     for (let i = 0; i < steps.length; i++) {
@@ -56,7 +58,7 @@ export class ModelRouter {
       if (answer.ok) {
         const checked = schema.safeParse(answer.value);
         if (checked.success) {
-          this.log.info?.({ op: task, provider: step.model.provider, model: step.model.model, ms: this.clock() - started }, "Model call succeeded");
+          this.log.info?.({ op: task, provider: step.model.provider, model: step.model.model, ms: this.clock() - started, ...tag }, "Model call succeeded");
           return { ok: true, value: checked.data, provider: step.model.provider, model: step.model.model };
         }
         last = { reason: "schema_mismatch" };
@@ -66,14 +68,14 @@ export class ModelRouter {
 
       if (i < steps.length - 1) {
         this.log.warn(
-          { op: task, provider: step.model.provider, model: step.model.model, ...last, ...taskId },
+          { op: task, provider: step.model.provider, model: step.model.model, ...last, ...taskId, ...tag },
           "Model call failed, trying next provider",
         );
       }
     }
 
     // The same shape and words as before the model layer existed (SPEC-OUTCOME-001 / SPEC-INTAKE-001 tests).
-    this.log.warn({ op: task, ...last, ...taskId }, "LLM call failed, using heuristic fallback");
+    this.log.warn({ op: task, ...last, ...taskId, ...tag }, "LLM call failed, using heuristic fallback");
     return { ok: false, ...last };
   }
 }

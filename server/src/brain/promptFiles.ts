@@ -1,8 +1,18 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CALL_PERSON_SAFETY, CALL_SAFETY, CONTRACTS, SAFETY, fixedText, type JsonPromptId } from "./promptSafety.js";
+import { hasAiDisclosure } from "../domain/aiDisclosure.js";
+import {
+  CALL_PERSON_SAFETY,
+  CALL_SAFETY,
+  CONTRACTS,
+  SAFETY,
+  fixedText,
+  forbiddenPatterns,
+  isReservedHeading,
+  type JsonPromptId,
+} from "./promptSafety.js";
 
 // SPEC-PROMPT-001 REQ-001..005 (design.md §2, §4): the tunable prompt files under server/prompts/, read once at start.
 
@@ -120,6 +130,10 @@ interface Parsed {
   body: string;
 }
 
+const HEADER_KEYS = ["id", "version", "description"] as const;
+/** REQ-002: a body above this many bytes (comments removed) is refused. */
+export const MAX_BODY_BYTES = 16 * 1024;
+
 function parseFile(text: string): Parsed | string {
   const normalized = text.replace(/\r\n/g, "\n");
   if (!normalized.startsWith("---\n")) return "missing front matter";
@@ -135,17 +149,47 @@ function parseFile(text: string): Parsed | string {
   return { header, body: normalized.slice(end + 5) };
 }
 
-/** Checks one file and returns its errors (empty when valid). */
-function checkFile(id: PromptId, parsed: Parsed): string[] {
+// @MX:NOTE: [AUTO] REQ-002/007/008 start-up checks. Placeholder, heading and pattern checks run on the body with
+// comments removed, so an owner's Korean note may name a forbidden word without failing the start.
+/** Checks one file and returns its errors (empty when valid); `body` is the comment-free body when there were none. */
+function checkFile(id: PromptId, parsed: Parsed): { errors: string[]; body: string } {
   const errors: string[] = [];
-  if (parsed.header.id !== id) errors.push(`id "${parsed.header.id ?? ""}" does not match the file name`);
-  if (!/^[1-9]\d*$/.test(parsed.header.version ?? "")) errors.push("version must be a positive integer");
-  return errors;
+  for (const key of Object.keys(parsed.header)) {
+    if (!(HEADER_KEYS as readonly string[]).includes(key)) errors.push(`unknown front matter key "${key}"`);
+  }
+  for (const key of HEADER_KEYS) if (parsed.header[key] === undefined) errors.push(`missing front matter key "${key}"`);
+  if (parsed.header.id !== undefined && parsed.header.id !== id) errors.push(`id "${parsed.header.id}" does not match the file name`);
+  if (parsed.header.version !== undefined && !/^[1-9]\d*$/.test(parsed.header.version)) errors.push("version must be a positive integer");
+
+  const withoutComments = parsed.body.replace(COMMENT, "");
+  if (withoutComments.includes("<!--")) errors.push("unclosed <!-- comment");
+  const body = stripComments(parsed.body);
+  if (body.trim() === "") errors.push("empty body");
+  if (Buffer.byteLength(body, "utf8") > MAX_BODY_BYTES) errors.push(`body over ${MAX_BODY_BYTES / 1024}KB`);
+
+  const spec = PROMPT_MANIFEST[id];
+  const used = new Set<string>();
+  for (const match of body.matchAll(PLACEHOLDER)) used.add(match[1]!);
+  if (/\{\{|\}\}/.test(body.replace(PLACEHOLDER, ""))) errors.push("unmatched {{ or }}");
+  for (const name of used) {
+    if (!spec.required.includes(name) && !spec.optional.includes(name)) errors.push(`unknown placeholder {{${name}}}`);
+  }
+  for (const name of spec.required) if (!used.has(name)) errors.push(`missing required placeholder {{${name}}}`);
+
+  for (const line of body.split("\n")) {
+    if (isReservedHeading(line)) errors.push(`reserved section heading "${line.trim()}"`);
+  }
+  for (const name of forbiddenPatterns(body)) errors.push(`forbidden wording (${name})`);
+  if (id.startsWith("opening-") && !hasAiDisclosure(body)) errors.push('opening line must disclose the AI ("AI" or "인공지능")');
+  return { errors, body };
 }
 
 export interface LoadOptions {
   bundledDir?: string;
+  /** PROMPTS_DIR or eval --prompts: files here replace the bundled file of the same name (OD-2 (A)). */
   overrideDir?: string;
+  /** Tests only: a different fixed text, to show the set hash follows the fixed blocks (AC-005a). */
+  fixedText?: string;
 }
 
 // @MX:ANCHOR: [AUTO] Start-up loader: index.ts, container.ts, eval --check-prompts and tests all go through it.
@@ -157,6 +201,14 @@ export function loadPromptSet(options: LoadOptions = {}): PromptSet {
   const errors: string[] = [];
   const files = new Map<PromptId, PromptFile>();
   const overrides: PromptId[] = [];
+  if (options.overrideDir !== undefined) {
+    try {
+      if (!statSync(options.overrideDir).isDirectory()) errors.push(`${options.overrideDir}: override folder is not a directory`);
+    } catch {
+      errors.push(`${options.overrideDir}: override folder not found or unreadable`);
+    }
+    if (errors.length > 0) throw new PromptLoadError(errors);
+  }
 
   for (const id of PROMPT_IDS) {
     const name = `${id}.md`;
@@ -183,12 +235,12 @@ export function loadPromptSet(options: LoadOptions = {}): PromptSet {
       errors.push(`${name}: ${parsed}`);
       continue;
     }
-    const problems = checkFile(id, parsed);
+    const { errors: problems, body } = checkFile(id, parsed);
     if (problems.length > 0) {
-      for (const problem of problems) errors.push(`${name}: ${problem}`);
+      const where = source === "override" ? `${name} (override)` : name;
+      for (const problem of problems) errors.push(`${where}: ${problem}`);
       continue;
     }
-    const body = stripComments(parsed.body);
     const version = Number(parsed.header.version);
     files.set(id, Object.freeze({ id, version, body, tag: `${id}@${version}#${hash8(body)}`, source }));
     if (source === "override") overrides.push(id);
@@ -196,7 +248,7 @@ export function loadPromptSet(options: LoadOptions = {}): PromptSet {
   if (errors.length > 0) throw new PromptLoadError(errors);
 
   const tags = Object.fromEntries(PROMPT_IDS.map((id) => [id, files.get(id)!.tag])) as Record<PromptId, string>;
-  const fixed8 = hash8(fixedText());
+  const fixed8 = hash8(options.fixedText ?? fixedText());
   const setHash8 = hash8([...PROMPT_IDS.map((id) => tags[id]), fixed8].join("\n"));
   const systems = new Map<JsonPromptId, string>();
   const set: PromptSet = {
@@ -215,6 +267,31 @@ export function loadPromptSet(options: LoadOptions = {}): PromptSet {
     overrides: Object.freeze([...overrides]),
   };
   return Object.freeze(set);
+}
+
+export interface StartLogger {
+  info(obj: object, msg: string): void;
+  error(obj: object, msg: string): void;
+}
+
+/**
+ * index.ts start step (REQ-002/003): loads the set, logs the tags and override ids (never text), or logs the
+ * `<file>: <reason>` lines and exits non-zero so the server never starts on a bad prompt file.
+ */
+export function startPromptSet(options: LoadOptions & { log: StartLogger; exit: (code: number) => void }): PromptSet | undefined {
+  try {
+    const set = loadPromptSet(options);
+    options.log.info(
+      { prompts: set.tags(), override: [...set.overrides], fixed8: set.fixed8, set8: set.setHash8 },
+      "Prompts loaded",
+    );
+    return set;
+  } catch (error) {
+    const errors = error instanceof PromptLoadError ? [...error.lines] : [(error as Error).message];
+    options.log.error({ errors }, "Prompt files are invalid; the server did not start");
+    options.exit(1);
+    return undefined;
+  }
 }
 
 let bundled: PromptSet | undefined;

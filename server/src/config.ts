@@ -90,6 +90,11 @@ const EnvSchema = z.object({
     .transform((v) => v === "true"),
   /** Kakao Local REST API key for place search (SPEC-PLACE-001). Server-side only; never sent to the app or logged. */
   KAKAO_REST_API_KEY: optional,
+  /**
+   * SPEC-PROMPT-001 REQ-003 (OD-2 (A)): a folder whose <id>.md files replace the bundled prompt files of the same name.
+   * Checked like the bundled files at start; a missing folder stops the start. Read once: restart to apply edits.
+   */
+  PROMPTS_DIR: optional,
   // The Kakao key travels in a header, so only https leaves the machine; plain http is for loopback test servers.
   // The message never repeats the value (sync audit 1 I3).
   KAKAO_LOCAL_BASE_URL: z

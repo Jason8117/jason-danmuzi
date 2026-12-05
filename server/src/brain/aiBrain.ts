@@ -221,7 +221,7 @@ export class AiBrain implements CallBrain {
   async draftIntake(maskedText: string, language: Language, context: IntakeContext = {}): Promise<IntakeContent> {
     // SPEC-INTENT-001 REQ-001: the context goes only to this call (no search tool), already masked by the caller.
     const user = intakeUserMessage(maskedText, language, seoulIso(this.clock()), context);
-    const answer = await this.router.run("intake", { system: this.prompts.system("intake"), user }, IntakeSchema);
+    const answer = await this.router.run("intake", { system: this.prompts.system("intake"), user, promptTag: this.prompts.get("intake").tag }, IntakeSchema);
     if (!answer.ok) {
       // REQ-022: same rules as a server without a key, but the app says the AI did not answer.
       const rules = await this.fallback.draftIntake(maskedText, language);
@@ -284,7 +284,7 @@ export class AiBrain implements CallBrain {
       now: seoulIso(this.clock()),
       timezone: SEOUL_TIMEZONE,
     });
-    const answer = await this.router.run("plan", { system: this.prompts.system("plan"), user }, PlanSchema);
+    const answer = await this.router.run("plan", { system: this.prompts.system("plan"), user, promptTag: this.prompts.get("plan").tag }, PlanSchema);
     return answer.ok ? answer.value : this.fallback.createPlan(input);
   }
 
@@ -302,7 +302,7 @@ export class AiBrain implements CallBrain {
       })),
       transcript: task.transcript.map((t) => `${t.speaker}: ${t.text}`),
     });
-    const answer = await this.router.run("summarize", { system: this.prompts.system("summary"), user }, OutcomeSchema, { taskId: task.id });
+    const answer = await this.router.run("summarize", { system: this.prompts.system("summary"), user, promptTag: this.prompts.get("summary").tag }, OutcomeSchema, { taskId: task.id });
     if (!answer.ok) return this.fallback.summarize(task);
     const { appointment: raw, summaryMentions, nextActions: rawActions, ...rest } = answer.value;
     const appointment = rest.result === "failed" ? undefined : confirmedAppointment(raw, referenceTime, task.targetName);
@@ -334,7 +334,7 @@ export class AiBrain implements CallBrain {
       referenceTime: seoulIso(new Date(referenceTime)),
       lines: lines.map((entry, i) => ({ i, text: entry.text.slice(0, ENTITY_LINE_CHARS) })),
     });
-    const answer = await this.router.run("entities", { system: this.prompts.system("entities"), user }, EntitiesSchema, { taskId: task.id });
+    const answer = await this.router.run("entities", { system: this.prompts.system("entities"), user, promptTag: this.prompts.get("entities").tag }, EntitiesSchema, { taskId: task.id });
     if (!answer.ok) return undefined;
     const spans = new Map<string, EntitySpan[]>();
     lines.forEach((entry, i) => {
@@ -346,11 +346,15 @@ export class AiBrain implements CallBrain {
     return spans;
   }
 
+  promptTag(prompt: "plan" | "summary"): string {
+    return this.prompts.get(prompt).tag;
+  }
+
   /** SPEC-SRV-001 REQ-013: relevant only when the model says both relevant and located; any failure is unknown. */
   async judgePlace(input: PlaceJudgeInput): Promise<PlaceRelevance> {
     if (!this.router.has("relevance")) return "unknown";
     const user = JSON.stringify({ query: input.query, usedNear: input.usedNear, first: input.first });
-    const answer = await this.router.run("relevance", { system: this.prompts.system("relevance"), user }, RelevanceSchema);
+    const answer = await this.router.run("relevance", { system: this.prompts.system("relevance"), user, promptTag: this.prompts.get("relevance").tag }, RelevanceSchema);
     if (!answer.ok) return "unknown";
     return answer.value.relevant && answer.value.located ? "relevant" : "not_relevant";
   }

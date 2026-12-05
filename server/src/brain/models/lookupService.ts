@@ -116,6 +116,8 @@ export class LookupService {
     this.started++;
 
     const begin = Date.now();
+    // SPEC-PROMPT-001 REQ-005: the two prompt files a lookup sends, as tags only.
+    const prompt = `${this.prompts.get("lookup-search").tag},${this.prompts.get("lookup-organize").tag}`;
     const budget = AbortSignal.timeout(this.budgetMs);
     const outer = signal ? AbortSignal.any([budget, signal]) : budget;
     let searches = 0;
@@ -133,7 +135,7 @@ export class LookupService {
         // An aborted call returns no body, so its searches are unknown; estimate the maximum (REQ-016, design.md §4).
         if (found.reason === "timeout" || attempt.aborted) searchesUnknown += MAX_SEARCHES;
         if (signal?.aborted) break;
-        log.warn({ op: "lookup", stage: "search", provider: step.search.provider, model: step.search.model, reason: found.reason }, "Lookup search failed");
+        log.warn({ op: "lookup", stage: "search", provider: step.search.provider, model: step.search.model, reason: found.reason, prompt }, "Lookup search failed");
         continue;
       }
       searches += found.searchCount;
@@ -162,7 +164,7 @@ export class LookupService {
         if (answer.ok) organized = answer.value;
         else {
           organizeReason = answer.reason;
-          log.warn({ op: "lookup", stage: "organize", provider: model.provider, model: model.model, reason: answer.reason }, "Lookup organize failed");
+          log.warn({ op: "lookup", stage: "organize", provider: model.provider, model: model.model, reason: answer.reason, prompt }, "Lookup organize failed");
         }
       }
       if (signal?.aborted) break;
@@ -180,6 +182,7 @@ export class LookupService {
           notice: result.notice,
           organized: organized !== undefined,
           ...(organizeReason && organized === undefined && { organizeReason }),
+          prompt,
         },
         "Lookup answered",
       );
@@ -188,7 +191,7 @@ export class LookupService {
 
     const aborted = signal?.aborted === true;
     log.warn(
-      { op: "lookup", result: aborted ? "aborted" : "failed", reason: aborted ? "aborted" : lastReason, searches, searchesUnknown, ms: Date.now() - begin },
+      { op: "lookup", result: aborted ? "aborted" : "failed", reason: aborted ? "aborted" : lastReason, searches, searchesUnknown, ms: Date.now() - begin, prompt },
       aborted ? "Lookup aborted by the client" : "Lookup failed",
     );
     throw new LookupFailed(aborted ? "aborted" : lastReason);

@@ -1,5 +1,6 @@
 import { loadConfig } from "./config.js";
 import { createContainer } from "./container.js";
+import { startPromptSet } from "./brain/promptFiles.js";
 import { buildApp } from "./http/app.js";
 import { logger } from "./logger.js";
 import { JsonFileRoutineStore } from "./routines/routineStore.js";
@@ -8,6 +9,8 @@ import { createShutdownHandler } from "./shutdown.js";
 import { JsonFileTaskStore } from "./store/taskStore.js";
 
 const config = loadConfig();
+// SPEC-PROMPT-001 REQ-002/003: a bad prompt file (or PROMPTS_DIR) stops the start before anything else opens.
+const prompts = startPromptSet({ overrideDir: config.PROMPTS_DIR, log: logger, exit: (code) => process.exit(code) })!;
 const store = await JsonFileTaskStore.open(config.DATA_FILE, { logger });
 // Written through on every change, so shutdown needs no extra flush (SPEC-ROUTINE-001 design.md D2).
 const routineStore = await JsonFileRoutineStore.open(config.routinesFile, { logger });
@@ -16,6 +19,7 @@ const { calls, bus, providerRoutes, realCalls, places, routines, intakeRoute, ai
   store,
   logger,
   routineStore,
+  prompts,
 );
 // Before listen(): hangs up calls a previous process left behind (bounded to 10 s).
 await calls.recoverInterruptedTasks();
