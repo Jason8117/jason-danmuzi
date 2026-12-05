@@ -143,3 +143,45 @@
 | summarize(새 기대값, s01·s09 → partial, 결과 칸만) | 11/13 (s03·s12가 partial로 나옴, 기대 failed) | 10/13(research R3.1 예상) |
 
 구조 변경(파일 분리·고정 안전 블록·S7·S8·데이터 칸 정규화)으로 떨어진 점수는 없다.
+
+## M3 평가 보강 1 (run 에이전트)
+
+### 한 일
+
+- `eval.ts`
+  - 채점기에 `GradeContext { live, prompts }`를 넘겨 모든 작업이 평가 중인 지시문 묶음으로 돈다(`brainFor`, `LookupService`, `VisionService`).
+  - `TASK_PROMPTS`·`taskPromptTags`: 결과 줄 끝에 `| prompts <판 표시>`(approval은 평가 전용 지시문이라 `-`).
+  - 더한 행(`expect.group`이 있는 행)은 따로 센다: `base`(원래 행)와 `groups`(행 묶음별). 결과에 `<task>: original rows a/b | <group> c/d` 줄. intent의 병합용 수치(오판·call recall)는 원래 행에서만 센다(plan §D.1 "call recall은 기존 15행").
+  - `--live` 기록 폴더 `recorded/<provider>-<model>@<set8>-<effort>/`, 첫 줄 `{"meta": {prompts, fixed8, set8, model, effort, at}}`. `readRecorded`가 `meta` 줄을 건너뛴다(`--offline`·`--compare` 모두).
+  - `compareRecorded`·`formatCompare`: 두 기록을 오프라인으로 다시 채점해 정답 수와 "A에서 맞고 B에서 틀림"·"A에서 틀리고 B에서 맞음" 행 id.
+  - `gradeLookupProperties`(REQ-018): live일 때만 성질 채점(답 있음, lookup 행 출처 `minSources`(기본 1) 이상·모두 https, 후보 이름이 답·출처 제목에 나옴, notice, absent·forbidden이 답·후보·검색 입력에 없음). offline은 URL 기대값 그대로.
+  - `gradePlan`(REQ-019): 답함, 첫 말 `hasAiDisclosure`, `approval: true/false`면 승인 지점 있음/없음, `doneIncludes`면 `doneWhen` 1~3개가 그 낱말을 모두 담음(M5 전에는 PlanSchema에 없어서 원 답에서 읽음), 사람 상대는 `stepsAbsent` 낱말이 단계·질문에 없음.
+  - intake: 더한 행은 적힌 칸만 채점, `goalIncludes`(공백 무시 포함). intent: `clarify: true`면 되묻는 질문이 있음, `goalIncludes`. summarize: `input.conditions`를 업무에 넣음, `nextKinds`(적힌 종류가 모두 나옴, 다른 종류가 더 있어도 됨).
+- `evalCli.ts`: `--offline`·`--live`에 `--prompts <dir>`(PROMPTS_DIR와 같은 덮어쓰기·검증, 틀리면 exit 1, 폴더 없이 쓰면 2), `--compare <A> <B> --task <t>`(이름이면 `eval/recorded/<이름>`, 경로면 그 경로), live 끝에 `prompts set8 …` 줄.
+- 평가 자료(사전 등록):
+  - `summarize.jsonl`: s01·s09 `success → partial`(R3.1, `source`에 이유). 새 11행 s14~s24(`group: "new"`): 대안만 제시, 다시 전화 요청, 예약금 남음, 문의 성공, 되읽기로 확정, 요청자 이름 확인, 잘못 걸림, 끊김, s10을 보탠 보증금 문의(success)·대여 예약(partial), 조건 안 대안으로 잡힘. 7행에 `nextKinds`.
+  - `intake.jsonl`: g01~g08(`group: "goal"`, `goalIncludes`와 `targetKind`).
+  - `intent.jsonl`: 되묻기 pq01~pq06(`unclear` + `clarify`), 되묻지 않을 pn01~pn05(주문, 문의, 사람 상대, 후보 고른 전화, "제일 빠른 시간"), 2턴 pt01~pt03(`history`에 처음 부탁과 되묻기, 답 문장, 기대 `call` + `goalIncludes`).
+  - `plan.jsonl` 11행(돈·약정 4, 사람 상대 2, 영어 1). 
+  - 새 행마다 `recorded/synthetic/*.jsonl` 합성 답, s01·s09 합성 답도 `partial`로.
+- 원래 행이 그대로인지 시험으로 고정: intent 109행·intake 19행의 (id, input, expect) 해시와, s01·s09를 옛 값으로 되돌린 summarize 13행 해시가 M2 커밋 `0bc2d67`의 파일 해시와 같다(`evalPrompt.test.ts`).
+
+### 검증(m3)
+
+- `npm --prefix server test` → exit 0, `Test Files 61 passed (61)`, `Tests 1151 passed (1151)`.
+- `npx --prefix server tsc --noEmit -p server` → exit 0, 출력 없음.
+- `npm --prefix server run eval -- --offline` → exit 0. intake 25/27(callAt=2, 원래 행 17/19 | goal 8/8), summarize 24/24(원래 13/13 | new 11/11), intent 123/123(원래 109/109 | clarify 6/6 | noclarify 5/5 | twoturn 3/3, call recall 15/15, 오판 0), plan 11/11, 나머지 기준값 그대로. 줄마다 `| prompts …`.
+- `npm --prefix server run eval -- --check-prompts` → exit 0, `fixed8 37a4bfdc`, `set8 4bdccc30`.
+- 참고(채점 도구 확인): `npm run eval -- --compare openai-gpt-6-luna@4bdccc30-low synthetic --task summarize` → `A …: 9/24`. 판 1 live 기록은 새 11행 답이 없어 그 행이 틀리고, 원래 13행 행 단위(결과·언급·nextActions 모두)로는 9/13이다(결과 칸만이면 오케스트레이터 기록대로 11/13).
+
+### 계획과 다른 점
+
+- intent·intake·summarize의 더한 행은 `expect.group`으로 표시하고 병합 비교용 수치를 원래 행과 나눠 보인다. 원래 109행 정답(102 이상 기준)과 call recall(15행 기준)이 새 행 때문에 흔들리지 않게 하려는 것이다.
+- summarize 새 행과 intake 더한 행은 언급(mentions)을 기대값에 두지 않아 채점하지 않는다("채점은 result와 nextActions 종류", REQ-017).
+- 새 summarize 행에 `nextKinds`를 쓰고 의미를 "적힌 종류가 모두 나옴"으로 정했다(옛 `nextActions` 칸은 집합 같음 그대로).
+- plan의 `doneWhen`은 M5 전이라 원 답에서 읽는다. 판 1은 `doneWhen`을 내지 않으므로 판 1 live의 plan 점수는 `doneWhen` 칸에서 낮게 나오는 것이 정상이다(plan은 기준값 없음, 병합 기준은 새 판 0.9).
+- lookup 자료는 바꾸지 않았다. live 성질 채점의 출처 하한은 lookup 행 기본 1개(`expect.props.minSources`로 바꿀 수 있게 둠).
+
+### 사전 등록
+
+- M3 평가 자료와 채점 규칙은 M3 커밋 자체로 고정한다(해시는 M4 절에 적음).

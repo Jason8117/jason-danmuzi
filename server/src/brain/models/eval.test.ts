@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatScores, mentionScore, readFixtures, runLive, runOffline, sameTime } from "./eval.js";
 import { main } from "./evalCli.js";
+import { testPromptSet } from "../promptFiles.js";
 
 const EVAL_DIR = fileURLToPath(new URL("../../../eval/", import.meta.url));
 
@@ -91,7 +92,7 @@ describe("scoring rules (design.md §9)", () => {
 });
 
 describe("--live (owner only; here with a fake fetch)", () => {
-  it("skips providers without a key, saves answers under recorded/<provider>-<model>/, never writes keys or request text", async () => {
+  it("skips providers without a key, saves answers under recorded/<provider>-<model>@<set8>-<effort>/, never writes keys or request text", async () => {
     const dir = mkdtempSync(join(tmpdir(), "srv001-eval-"));
     const KEY = "sk-live-DO-NOT-LOG-9917";
     try {
@@ -118,14 +119,30 @@ describe("--live (owner only; here with a fake fetch)", () => {
         out: (line) => out.push(line),
       });
 
-      expect(out).toEqual(["skip anthropic:m-a (ANTHROPIC_API_KEY is not set)"]);
+      // SPEC-PROMPT-001 AC-016c: the folder carries the prompt set hash and the effort; the first line is the meta.
+      const set = testPromptSet();
+      const folder = `openai-m-o@${set.setHash8}-low`;
+      expect(out).toEqual(["skip anthropic:m-a (ANTHROPIC_API_KEY is not set)", `recorded recorded/${folder}/relevance.jsonl`]);
       expect(scores).toHaveLength(1);
       expect(scores[0]!.tokens).toBe(420);
       expect(scores[0]!.latencyMs).toBeDefined();
+      expect(scores[0]!.prompts).toBe(set.get("relevance").tag);
       expect(fetchMock).toHaveBeenCalledTimes(10);
-      expect(readdirSync(join(dir, "recorded"))).toEqual(["openai-m-o"]);
-      const saved = readFileSync(join(dir, "recorded", "openai-m-o", "relevance.jsonl"), "utf8");
-      expect(saved.trim().split("\n")).toHaveLength(10);
+      expect(readdirSync(join(dir, "recorded"))).toEqual([folder]);
+      const saved = readFileSync(join(dir, "recorded", folder, "relevance.jsonl"), "utf8");
+      const lines = saved.trim().split("\n");
+      expect(lines).toHaveLength(11);
+      expect(JSON.parse(lines[0]!).meta).toMatchObject({
+        prompts: set.tags(),
+        fixed8: set.fixed8,
+        set8: set.setHash8,
+        model: "openai:m-o",
+        effort: "low",
+      });
+      // --offline reads a record with a meta line.
+      cpSync(join(dir, "recorded", folder), join(dir, "recorded", "synthetic"), { recursive: true });
+      const [again] = await runOffline(dir, ["relevance"]);
+      expect(again!.rows).toBe(10);
       const everything = saved + out.join("\n") + formatScores(scores);
       expect(everything).not.toContain(KEY);
       expect(everything).not.toContain("강남역 파스타집");

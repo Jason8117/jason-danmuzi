@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
-import { EVAL_TASKS, type EvalTask, formatScores, runLive, runOffline } from "./eval.js";
-import { PROMPT_IDS, PromptLoadError, loadPromptSet } from "../promptFiles.js";
+import { EVAL_TASKS, type EvalTask, compareRecorded, formatCompare, formatScores, runLive, runOffline } from "./eval.js";
+import { PROMPT_IDS, PromptLoadError, loadPromptSet, type PromptSet } from "../promptFiles.js";
 import { parseRouteValue } from "./routes.js";
 
 /**
@@ -10,8 +10,9 @@ import { parseRouteValue } from "./routes.js";
  * `npm run eval -- --check-prompts [--prompts <dir>]` only checks the prompt files (SPEC-PROMPT-001 REQ-016): no model,
  * no network; exit 0 with the tags, or 1 with one `<file>: <reason>` line per problem. Run it before restarting a server.
  */
-const USAGE = `usage: npm run eval -- --offline [--task <${EVAL_TASKS.join("|")}>]
-       npm run eval -- --live --task <task> --route <provider:model,...>
+const USAGE = `usage: npm run eval -- --offline [--task <${EVAL_TASKS.join("|")}>] [--prompts <dir>]
+       npm run eval -- --live --task <task> --route <provider:model,...> [--prompts <dir>]
+       npm run eval -- --compare <recordedA> <recordedB> --task <task>
        npm run eval -- --check-prompts [--prompts <dir>]`;
 
 function flag(args: string[], name: string): string | undefined {
@@ -36,7 +37,30 @@ export function checkPrompts(overrideDir: string | undefined, out: (line: string
   }
 }
 
+/** `--prompts <dir>`: undefined when absent, null when the flag has no folder after it. */
+function promptsFlag(args: string[]): string | undefined | null {
+  if (!args.includes("--prompts")) return undefined;
+  const dir = flag(args, "--prompts");
+  return !dir || dir.startsWith("--") ? null : dir;
+}
+
 export async function main(args: string[], env: NodeJS.ProcessEnv, out: (line: string) => void): Promise<number> {
+  const evalDir = fileURLToPath(new URL("../../../eval/", import.meta.url));
+  const task = flag(args, "--task");
+  if (task !== undefined && !(EVAL_TASKS as readonly string[]).includes(task)) {
+    out(USAGE);
+    return 2;
+  }
+  if (args.includes("--compare")) {
+    const at = args.indexOf("--compare");
+    const [a, b] = [args[at + 1], args[at + 2]];
+    if (!a || !b || a.startsWith("--") || b.startsWith("--") || !task) {
+      out(USAGE);
+      return 2;
+    }
+    out(formatCompare(await compareRecorded(evalDir, task as EvalTask, a, b)));
+    return 0;
+  }
   if (args.includes("--check-prompts")) {
     const dir = flag(args, "--prompts");
     if (args.includes("--prompts") && (!dir || dir.startsWith("--"))) {
@@ -45,14 +69,22 @@ export async function main(args: string[], env: NodeJS.ProcessEnv, out: (line: s
     }
     return checkPrompts(dir, out);
   }
-  const evalDir = fileURLToPath(new URL("../../../eval/", import.meta.url));
-  const task = flag(args, "--task");
-  if (task !== undefined && !(EVAL_TASKS as readonly string[]).includes(task)) {
+  // REQ-016: another prompt set for --offline (tags only) and --live, with the same checks as PROMPTS_DIR.
+  const promptsDir = promptsFlag(args);
+  if (promptsDir === null) {
     out(USAGE);
     return 2;
   }
+  let prompts: PromptSet;
+  try {
+    prompts = loadPromptSet({ overrideDir: promptsDir });
+  } catch (error) {
+    for (const line of error instanceof PromptLoadError ? error.lines : [(error as Error).message]) out(line);
+    out("prompts invalid");
+    return 1;
+  }
   if (args.includes("--offline")) {
-    out(formatScores(await runOffline(evalDir, task ? [task as EvalTask] : EVAL_TASKS)));
+    out(formatScores(await runOffline(evalDir, task ? [task as EvalTask] : EVAL_TASKS, "synthetic", prompts)));
     return 0;
   }
   if (args.includes("--live")) {
@@ -61,7 +93,8 @@ export async function main(args: string[], env: NodeJS.ProcessEnv, out: (line: s
       out(USAGE);
       return 2;
     }
-    const scores = await runLive({ evalDir, task: task as EvalTask, route: parseRouteValue("--route", route), env, out });
+    const scores = await runLive({ evalDir, task: task as EvalTask, route: parseRouteValue("--route", route), env, out, prompts });
+    out(`prompts set8 ${prompts.setHash8}${prompts.overrides.length ? ` (override: ${prompts.overrides.join(", ")})` : ""}`);
     out(formatScores(scores));
     return 0;
   }

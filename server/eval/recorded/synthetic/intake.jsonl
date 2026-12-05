@@ -17,3 +17,11 @@
 {"id": "i17", "raw": {"targetName": "할머니", "goal": "주말에 찾아뵙겠다고 전하기", "conditions": [], "context": null, "placeQuery": null, "targetKind": "person", "nearby": false, "callAt": null, "mentions": [], "contactQueries": ["할머니", "외할머니"]}}
 {"id": "i18", "raw": {"targetName": "단무지", "goal": "우산 챙기라고 전하기", "conditions": [], "context": null, "placeQuery": null, "targetKind": "person", "nearby": false, "callAt": null, "mentions": [], "contactQueries": ["단무지"]}}
 {"id": "i19", "raw": {"targetName": "강남 치과", "goal": "진료 시간 문의", "conditions": [], "context": null, "placeQuery": "강남 치과", "targetKind": "business", "nearby": false, "callAt": null, "mentions": [], "contactQueries": ["치과"]}}
+{"id": "g01", "raw": {"targetName": null, "goal": "금요일 저녁 7시 2명 예약", "conditions": [], "context": null, "placeQuery": null, "targetKind": "business", "nearby": false, "callAt": null, "mentions": []}}
+{"id": "g02", "raw": {"targetName": null, "goal": "오늘 몇 시까지 영업하는지 문의", "conditions": [], "context": null, "placeQuery": null, "targetKind": "business", "nearby": false, "callAt": null, "mentions": []}}
+{"id": "g03", "raw": {"targetName": null, "goal": "다음 주 화요일 오전 스케일링 예약", "conditions": [], "context": null, "placeQuery": null, "targetKind": "business", "nearby": false, "callAt": null, "mentions": []}}
+{"id": "g04", "raw": {"targetName": null, "goal": "페퍼로니 라지 한 판 배달 주문", "conditions": [], "context": null, "placeQuery": null, "targetKind": "business", "nearby": false, "callAt": null, "mentions": []}}
+{"id": "g05", "raw": {"targetName": null, "goal": "토요일 3시 커트 가능 여부 문의", "conditions": [], "context": null, "placeQuery": null, "targetKind": "business", "nearby": false, "callAt": null, "mentions": []}}
+{"id": "g06", "raw": {"targetName": null, "goal": "오늘 저녁 늦는다고 전하기", "conditions": [], "context": null, "placeQuery": null, "targetKind": "person", "nearby": false, "callAt": null, "mentions": []}}
+{"id": "g07", "raw": {"targetName": null, "goal": "회원권 이번 달 말까지 일시정지 가능 여부 문의", "conditions": [], "context": null, "placeQuery": null, "targetKind": "business", "nearby": false, "callAt": null, "mentions": []}}
+{"id": "g08", "raw": {"targetName": null, "goal": "내일 오후 2시까지 장미 꽃다발 배달 가능 여부 확인", "conditions": [], "context": null, "placeQuery": null, "targetKind": "business", "nearby": false, "callAt": null, "mentions": []}}
