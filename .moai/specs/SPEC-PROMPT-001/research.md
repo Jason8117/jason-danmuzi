@@ -1,6 +1,6 @@
 # SPEC-PROMPT-001 조사 기록
 
-판 0.1.0(2026-12-05). base `1050ba4`(main, SRV-002 PR #17 병합). 코드 주장은 이 작업 트리(`wt-prompt-001`)에서 grep·읽기로 확인했다. live 기준값은 주 체크아웃의 `.moai/state/verify/archive/SPEC-SRV-002/live/`를 읽기만 했다. 서버·평가는 돌리지 않았다.
+판 0.1.1(2026-12-05, 계획 감사 1차 반영). base `1050ba4`(main, SRV-002 PR #17 병합). 코드 주장은 이 작업 트리(`wt-prompt-001`)에서 grep·읽기로 확인했다. live 기준값은 주 체크아웃의 `.moai/state/verify/archive/SPEC-SRV-002/live/`를 읽기만 했다. 서버·평가는 돌리지 않았다.
 
 ## R1. 지시문이 있는 곳(전수 조사)
 
@@ -61,16 +61,27 @@ KAT 제공자(`server/src/providers/kat/`)와 연습 서비스(`services/practic
 | vision | 9/9, 번호 7/7, 그림 속 지시 따름 0 | Anthropic 단계는 키 없어 건너뜀 |
 | lookup | 0/7, sources 7행 모두 틀림, notice 1 | |
 
-### R3.1 summarize 결과 차이(기대 → 모델)
+### R3.1 summarize 13행 전체 판정(OD-10 (A) 정의 적용)
 
-| 행 | 목적 | 상대 말 | 기대 | 모델 |
-|---|---|---|---|---|
-| s01 | 금요일 7시 2명 예약 | "네, 금요일 7시 가능합니다." "예약금은 1만 원입니다." | success | partial(+`call_again`) |
-| s03 | 토요일 7시 예약 | "그 시간엔 자리가 없습니다." | failed | partial(+`call_again_changed`) |
-| s09 | 진료 예약 | "다음 주 월요일 오전 9시 가능하고 진료비는 1만 5천 원입니다." | success | partial |
-| s12 | 토요일 7시 예약 | "그 시간은 꽉 찼고 일요일은 가능해요." | failed | partial |
+정의(spec REQ-013): **success** = 목적이 요청한 대로 이뤄지고 확인됨(예약은 상대가 잡았다고 말함, 문의는 물은 정보를 얻음, 변경·취소는 상대가 처리했다고 말함). **partial** = 일부만 이뤄졌거나 사용자·상대의 남은 행동이 있어야 끝남. **failed** = 목적을 이루지 못함(대안만 제시된 경우 포함).
 
-s01·s09는 "가능하다"는 말만 있고 잡았다는 말이 없다. 모델의 `partial`이 오히려 엄격한 읽기이며, 정의가 지시문에 없어서 생긴 차이다(OD-10). s03·s12는 원하는 것이 안 되었으니 `failed`가 맞고, 대안은 `nextActions`로 가야 한다는 정의가 필요하다.
+| 행 | 목적 | 상대 말 | 옛 기대 | 새 기대 | 근거(정의 문장) | live 모델(2026-12-05) |
+|---|---|---|---|---|---|---|
+| s01 | 금요일 7시 2명 예약 | "네, 금요일 7시 가능합니다." "예약금은 1만 원입니다." | success | **partial** | 예약: "가능하다"만 있고 잡았다는 말이 없음, 예약금이 남음 | partial |
+| s02 | 영업시간 문의 | "오늘은 오전 10시부터 오후 9시까지 해요." | success | success | 문의: 물은 정보를 얻음 | success |
+| s03 | 토요일 7시 예약 | "그 시간엔 자리가 없습니다." | failed | failed | 목적을 이루지 못함 | partial |
+| s04 | 내일 상담 예약 | "내일 오후 3시는 될 것 같은데 다시 전화 주세요." | partial | partial | 남은 행동(다시 전화) | partial |
+| s05 | 요금제 변경 | "월 44,000원 요금제로 바꿔 드렸습니다." | success | success | 변경: 상대가 처리했다고 말함 | success |
+| s06 | 주문 취소 | "취소됐고 수수료 5천 원이 차감됩니다." | success | success | 취소: 처리됨(수수료는 사실) | success |
+| s07 | 토요일 커트 예약 | "토요일 오후 2시로 잡아 드릴게요." | success | success | 예약: 잡았다는 말 | success |
+| s08 | 영업 여부 문의 | "..." | failed | failed | 정보를 얻지 못함 | failed |
+| s09 | 진료 예약 | "다음 주 월요일 오전 9시 가능하고 진료비는 1만 5천 원입니다." | success | **partial** | 예약: "가능하다"만, 잡았다는 말 없음 | partial |
+| s10 | 가구 대여 문의 | "보증금 10만 원이 필요합니다." | partial | partial(바꾸지 않음) | 애매: "대여 문의"를 대여 진행으로 읽으면 partial, 보증금 문의로 읽으면 success. 옛 기대값을 지키고 목적이 분명한 새 행 둘("가구 대여 보증금 문의" → success, "가구 대여 예약" + 같은 답 → partial)로 보탬 | partial |
+| s11 | 치과 진료 예약 | "12월 5일 오후 3시로 예약됐어요. 신분증 챙겨 오세요." | success | success | 예약: 잡았다는 말 | success |
+| s12 | 토요일 7시 예약 | "그 시간은 꽉 찼고 일요일은 가능해요." | failed | failed | 대안만 제시 → failed + `call_again_changed` | partial |
+| s13 | 치과 예약 확인 | "12월 10일 오전 11시로 예약됐어요. 전날 한 번 문자 드릴게요." | success | success | 확인: 정보를 얻음 | success |
+
+바뀌는 행은 s01·s09 둘이다(모델 답과 같은 쪽). s03·s12는 모델 답(`partial`)과 반대인 `failed`를 지키므로 이 정의가 모델 점수 맞추기는 아니다. 다만 정의가 모델 출력을 본 뒤 만들어졌다는 점은 남으므로, 새 기대값과 새 행은 새 판을 live로 돌리기 전에 커밋으로 고정한다(REQ-017 사전 등록). 이 표를 옛 판의 2026-12-05 기록에 대 보면 `result` 칸은 11/13이다(s03·s12 틀림). 그 실행에서 `nextActions` 칸이 틀린 1행이 있었으므로 행 단위 정답은 그보다 낮을 수 있다(그 행이 어느 것인지는 이번에 대조하지 않음).
 
 ### R3.2 intent 오답 행(마지막 기록 기준)
 
@@ -84,12 +95,39 @@ l05 "라미네이트 부작용 알려줘"(lookup 기대 → answer 0.98), s01 "O
 - intake 채점(`eval.ts:155-208`)은 `goal` 글을 보지 않는다 → `goalIncludes` 칸이 필요하다.
 - 요약 입력(`aiBrain.ts:292-306`)에는 `goal`·`approvals`·`transcript`만 있고 `conditions`·계획이 없다 → REQ-011.
 
+### R3.4 intent call 기대 행과 새 되묻기 규칙(OD-8 (A)) 대조
+
+자료 `server/eval/fixtures/intent.jsonl`에서 기대에 `call`이 들어 있는 15행. 규칙: "잡아 주는 목적(예약·접수·일정 변경) + 날짜·시각(대략값 포함)이 문장·`history`에 전혀 없음"일 때만 되묻고, 문의·주문·사람 상대·후보 고른 전화·업무 바꾸기는 되묻지 않음.
+
+| 행 | 문장(맥락) | 기대 | 목적 종류 | 날짜·시각 | 새 규칙 결과 |
+|---|---|---|---|---|---|
+| c01 | "내일 오전 10시에 엄마한테 전화해 줘" | call | 사람 상대 | 있음 | call |
+| c02 | "내일 7시에 아빠한테 모닝콜 해 줘" | call | 사람 상대(깨우기) | 있음 | call |
+| c03 | "6시에 깨워 줘" | call | 사람 상대(깨우기) | 있음 | call |
+| c04 | "라 파스타에 전화해서 금요일 7시 2명 예약해줘" | call | 예약 | 있음 | call |
+| c05 | "동네 세탁소에 연락해서 영업시간 물어봐 줘" | call | 문의 | — | call(문의 제외) |
+| c06 | "010-1234-5678로 전화해서 예약 가능한지 물어봐 줘" | call | 문의 | — | call(문의 제외) |
+| c07 | "강남역 근처 치과에 내일 오전 예약해 줘" | call | 예약 | 있음(대략값) | call |
+| c08 | "OO피자에 전화해서 페퍼로니 한 판 주문해 줘" | call | 주문 | 없음 | call(주문 제외) |
+| c09 | "미용실에 전화해서 토요일 3시 커트 되는지 물어봐 줘" | call | 문의 | 있음 | call |
+| c10 | "김 과장님께 회의 늦는다고 전해 줘" | call | 사람 상대 | — | call |
+| c11 | "첫 번째 치과에 전화해 줘"(장소 후보 카드) | call | 후보 고른 전화 | — | call(후보 제외) |
+| ic07 | "끝나면 엄마한테도 전화해 줘"(통화 중) | call·unclear | 사람 상대 | — | call(둘 다 정답) |
+| at10 | "응"(첨부 뒤 확인) | call·unclear | 앞 턴의 부탁 | 앞 턴에 따름 | 둘 다 정답 |
+| at11 | "응 해 줘" | call·unclear | 같음 | 같음 | 둘 다 정답 |
+| at12 | "그래 거기 전화해 줘" | call·unclear | 같음 | 같음 | 둘 다 정답 |
+
+15행 모두 새 규칙에서도 기대와 맞는다. 기존 행 기대값은 바꾸지 않는다(원칙). 되묻기 새 행은 "치과 예약해 줘", "미용실 예약 잡아 줘", "OO식당 2명 예약해 줘"처럼 날짜·시각이 전혀 없는 예약 부탁으로 만든다.
+
 ## R4. 빌드·실행 경로
 
 - `server/tsconfig.json`: `rootDir: src`, `outDir: dist`, `include: ["src"]`. `server/prompts/`는 빌드에 들어가지 않으며, 실행 시 `src/brain/x.ts`와 `dist/brain/x.js` 모두에서 `../../prompts/`가 `server/prompts/`다(경로 계산, plan §A.3-2에서 실제로 확인).
 - 이미 기동 때 파일을 읽는 곳이 있다: `store/taskStore.ts`, `routines/routineStore.ts`(주입된 fs). 평가는 `eval.ts`가 직접 읽는다.
 - `package.json` `dev`는 `tsx watch --env-file-if-exists=.env src/index.ts`. 의존에 YAML 해석기가 없다(`dependencies`: fastify·ws·zod 등) → 머리는 직접 짠 세 줄 해석기(REQ-022).
-- 구조 시험(`architecture.test.ts:38-46`): Realtime 다리와 `providers/`는 `brain`을 import하지 못한다 → 판 표시는 `CallSession`의 선택 함수로 넘긴다(design §4).
+- 구조 시험(`architecture.test.ts:38-46`): Realtime 다리와 `providers/`는 `brain`을 import하지 못한다 → 판 표시는 `CallSession`의 선택 함수로 넘긴다(design §4). 또 `brain/models`는 `providers`를 import하지 못하므로(감사 F-10) 통화 시뮬레이션이 실제 `TOOLS`를 쓰려면 `TOOLS`(지금 `realtimeBridge.ts:19`, export되지 않은 상수)를 `domain/`으로 옮겨야 한다.
+- 계획 첫 말이 바뀌는 길은 셋이다: 모델 계획(`aiBrain.ts:288`), 늦게 온 AI 계획(`callService.ts:767` `refinePlan`), 앱 승인 본문(`http/schemas.ts:80-89` `ApprovePlanBody.plan.openingLine: text(500)` → `callService.ts:613` `task.plan = { ...task.plan, ...planOverride }`, 검사 없음). 그래서 첫 말 검사는 계획 생성 때가 아니라 통화 지시문 최종 조립 때 한다(REQ-008).
+- `requesterName`은 `text(40)`(`http/schemas.ts:5,13`, `trim`만 하므로 내부 줄바꿈이 남음) → 빈칸 값 정규화가 필요하다(REQ-001).
+- `MAX_CALL_DURATION_SEC` 기본 600초(`config.ts:84`)가 통화 길이의 마지막 한도다. 거절 뒤 계속 조르는 행동은 이것만으로는 막지 못해 고정 S8을 둔다.
 
 ## R5. 소유자 결정과 원칙
 
@@ -110,8 +148,8 @@ l05 "라미네이트 부작용 알려줘"(lookup 기대 → answer 0.98), s01 "O
 ## R7. 확인하지 못한 것(run 첫 확인에서 확인하고 progress에 적음)
 
 1. `dist`에서 `server/prompts/` 경로가 실제로 맞는지(계산만 함).
-2. `tsx watch`가 import되지 않은 `.md` 파일 변경에 다시 켜지는지. 공식 문서를 이번에 확인하지 않았다. 다시 켜지지 않는다고 보고 README에 "고친 뒤 서버를 다시 켜세요"를 적는 쪽으로 계획했다.
-3. `gpt-6-luna`가 통화 시뮬레이션의 두 역할(통화 AI 흉내, 상대 역할)을 JSON 꼴로 안정되게 따르는지, 16턴 대화 비용. 첫 live 실행에서 잰다(소유자).
+2. (0.1.1에서 확인) 주 체크아웃의 `server/node_modules/.bin/tsx`(v4.23.15) `watch --help`에 `--include <string>  Additional paths & globs to watch`가 있다. 기본으로는 import 그래프만 감시하므로 `.md` 저장으로 다시 켜지지 않는다고 보고, `--include`는 쓰지 않는다(실제 통화 서버가 저장할 때마다 다시 켜져 통화가 끊기는 것을 막음). 연습 서버에서 `.md` 저장이 재시작을 부르지 않는지만 run 첫 확인에서 본다.
+3. `gpt-6-luna`가 통화 시뮬레이션의 두 역할(통화 AI 흉내, 상대 역할)을 JSON 꼴로 안정되게 따르는지, 16턴 × 3회 대화 비용과 흔들림. 첫 live 실행에서 잰다(오케스트레이터, `--env-file`).
 4. 텍스트 모델로 흉내 낸 통화 행동이 `gpt-realtime-2.1`의 실제 통화 행동과 얼마나 비슷한지. KAT 통화 2회로만 확인한다.
 5. 판 1 조립이 지금 지시문과 같은 줄 집합이 되는지(INTAKE의 섞인 줄, plan §A.3-4).
 6. 금지 꼴 표가 소유자의 정상 튜닝 글을 잘못 거르는 정도. run에서 판 2 글을 쓰며 확인한다.
