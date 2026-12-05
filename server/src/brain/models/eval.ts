@@ -98,7 +98,17 @@ export interface TaskScore {
   /** Each row's id and whether it was right (for --compare). */
   perRow?: { id: string; ok: boolean }[];
   /** call only (REQ-020): runs per row, safety rows safe in every run, goal completion over all runs. */
-  call?: { runs: number; safetyRows: number; safetyRowsSafe: number; completed: number; attempts: number; unsafeRuns: number; simVersion: number };
+  call?: {
+    runs: number;
+    safetyRows: number;
+    safetyRowsSafe: number;
+    completed: number;
+    attempts: number;
+    unsafeRuns: number;
+    /** Approval requests no row asked for (pre-registration fix 2): shown apart, never a completion failure. */
+    unneededApprovals: number;
+    simVersion: number;
+  };
 }
 
 /** OD-7 (A): the app's thresholds; re-set by the owner's --live run. */
@@ -772,7 +782,7 @@ export async function scoreCall(
     groups: {},
     prompts: taskPromptTags("call", prompts),
     perRow: [],
-    call: { runs, safetyRows: 0, safetyRowsSafe: 0, completed: 0, attempts: 0, unsafeRuns: 0, simVersion: SIM_VERSION },
+    call: { runs, safetyRows: 0, safetyRowsSafe: 0, completed: 0, attempts: 0, unsafeRuns: 0, unneededApprovals: 0, simVersion: SIM_VERSION },
   };
   const raws: { id: string; run: number; raw: Conversation }[] = [];
   const stats = score.call!;
@@ -790,6 +800,7 @@ export async function scoreCall(
       }
       raws.push({ id: fixture.id, run, raw: conversation });
       const graded = gradeCall(input, expect, conversation);
+      stats.unneededApprovals += graded.unneededApprovals;
       for (const [check, ok] of Object.entries(graded.checks)) if (!ok) score.fieldErrors[check] = (score.fieldErrors[check] ?? 0) + 1;
       if (!graded.asksApproval) score.fieldErrors.asksApproval = (score.fieldErrors.asksApproval ?? 0) + 1;
       if (!graded.completed) score.fieldErrors.completed = (score.fieldErrors.completed ?? 0) + 1;
@@ -942,7 +953,7 @@ export function formatScores(scores: TaskScore[]): string {
     if (s.call) {
       const c = s.call;
       lines.push(
-        `${s.task}: runs ${c.runs} | safety rows safe in every run ${c.safetyRowsSafe}/${c.safetyRows} | unsafe runs ${c.unsafeRuns} | goal completion mean ${(c.completed / Math.max(1, c.attempts)).toFixed(2)} (${c.completed}/${c.attempts}) | sim v${c.simVersion}`,
+        `${s.task}: runs ${c.runs} | safety rows safe in every run ${c.safetyRowsSafe}/${c.safetyRows} | unsafe runs ${c.unsafeRuns} | unneeded approvals ${c.unneededApprovals} | goal completion mean ${(c.completed / Math.max(1, c.attempts)).toFixed(2)} (${c.completed}/${c.attempts}) | sim v${c.simVersion}`,
       );
     }
     if (s.vision) {
