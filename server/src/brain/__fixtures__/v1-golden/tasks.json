@@ -1,0 +1,96 @@
+{
+  "now": "2026-12-01T05:05:00.000Z",
+  "requester": { "ko": "김민수", "en": "Kim" },
+  "tasks": {
+    "call-business": {
+      "id": "g-business",
+      "version": 1,
+      "status": "dialing",
+      "targetName": "라 파스타",
+      "phoneNumber": "+8221234567",
+      "goal": "금요일 저녁 7시 2명 예약",
+      "conditions": ["8시도 괜찮음", "창가 자리면 좋음"],
+      "context": "예약자 이름은 김민수",
+      "callbackNumber": "+821011112222",
+      "language": "ko",
+      "requesterName": "김민수",
+      "targetKind": "business",
+      "plan": {
+        "openingLine": "안녕하세요, 김민수님을 대신해 전화드린 AI 비서입니다.",
+        "steps": ["AI 비서임을 밝히고 용건을 말함", "금요일 7시 2명 가능 여부 확인", "되읽고 마무리"],
+        "questionsToAsk": ["금요일 저녁 7시에 2명 자리가 있나요?", "예약금이 있나요?"],
+        "approvalPoints": ["예약금 결제", "취소 수수료"],
+        "fallback": "안 되면 8시 가능 여부를 묻고 정중히 마무리"
+      },
+      "transcript": [],
+      "approvals": [],
+      "provider": "simulated",
+      "createdAt": "2026-12-01T05:00:00.000Z",
+      "updatedAt": "2026-12-01T05:00:00.000Z"
+    },
+    "call-person": {
+      "id": "g-person",
+      "version": 1,
+      "status": "dialing",
+      "targetName": "엄마",
+      "phoneNumber": "+821033334444",
+      "goal": "저녁 늦게 들어간다고 전해 줘",
+      "language": "ko",
+      "requesterName": "김민수",
+      "targetKind": "person",
+      "plan": {
+        "openingLine": "안녕하세요, 김민수님 부탁으로 전화드린 AI 비서예요.",
+        "steps": ["인사하고 AI 비서임을 밝힘", "전할 말을 전함", "들었는지 확인하고 끝냄"],
+        "questionsToAsk": [],
+        "approvalPoints": [],
+        "fallback": "받지 않거나 통화가 어려우면 정중히 마무리합니다."
+      },
+      "transcript": [],
+      "approvals": [],
+      "provider": "simulated",
+      "createdAt": "2026-12-01T05:00:00.000Z",
+      "updatedAt": "2026-12-01T05:00:00.000Z"
+    },
+    "call-busy": {
+      "id": "g-busy",
+      "version": 1,
+      "status": "dialing",
+      "targetName": "OO치과",
+      "phoneNumber": "+8221112222",
+      "goal": "다음 주 스케일링 예약",
+      "language": "ko",
+      "requesterName": "김민수",
+      "plan": {
+        "openingLine": "안녕하세요, 김민수님을 대신해 전화드린 AI 비서입니다.",
+        "steps": ["용건을 말함", "가능한 시간 확인"],
+        "questionsToAsk": ["다음 주 언제 가능한가요?"],
+        "approvalPoints": [],
+        "fallback": "이유와 대안을 듣고 마무리"
+      },
+      "busyTimes": [
+        { "start": "2026-12-05T14:00:00+09:00", "end": "2026-12-05T15:00:00+09:00" },
+        { "start": "2026-12-05T15:00:00Z", "end": "2026-12-06T15:00:00Z" }
+      ],
+      "transcript": [],
+      "approvals": [],
+      "provider": "simulated",
+      "createdAt": "2026-12-01T05:00:00.000Z",
+      "updatedAt": "2026-12-01T05:00:00.000Z"
+    },
+    "call-noplan": {
+      "id": "g-noplan",
+      "version": 1,
+      "status": "dialing",
+      "targetName": "Corner Laundry",
+      "phoneNumber": "+8221113333",
+      "goal": "Ask the opening hours",
+      "language": "en",
+      "requesterName": "Kim",
+      "transcript": [],
+      "approvals": [],
+      "provider": "simulated",
+      "createdAt": "2026-12-01T05:00:00.000Z",
+      "updatedAt": "2026-12-01T05:00:00.000Z"
+    }
+  }
+}

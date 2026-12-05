@@ -2,7 +2,11 @@ import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HeuristicBrain } from "../brain/heuristicBrain.js";
 import { OpenAiBrain } from "../brain/openaiBrain.js";
-import { INTAKE_SYSTEM_PROMPT } from "../brain/prompts.js";
+import { testPromptSet } from "../brain/promptFiles.js";
+import { composeSystemPrompt } from "../brain/prompts.js";
+
+// SPEC-PROMPT-001: the intake prompt as sent (tuning body + fixed contract + fixed safety block).
+const INTAKE_SYSTEM_PROMPT = composeSystemPrompt(testPromptSet(), "intake");
 import type { CallBrain } from "../brain/types.js";
 import { EventBus } from "../events/eventBus.js";
 import { createPlaceSearch } from "../places/placeSearch.js";

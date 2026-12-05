@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { CallTask } from "../domain/types.js";
 import { EventBus } from "../events/eventBus.js";
@@ -6,12 +5,21 @@ import type { CallProvider, CallSession } from "../providers/types.js";
 import { CallService } from "../services/callService.js";
 import { InMemoryTaskStore } from "../store/taskStore.js";
 import { HeuristicBrain } from "./heuristicBrain.js";
-import { INTAKE_SYSTEM_PROMPT, PLAN_SYSTEM_PROMPT, SUMMARY_SYSTEM_PROMPT, buildAgentInstructions, openingLine } from "./prompts.js";
+import { testPromptSet } from "./promptFiles.js";
+import { CALL_PERSON_SAFETY, CALL_SAFETY, PERSON_SAFETY_LINE } from "./promptSafety.js";
+import { buildAgentInstructions as build, composeSystemPrompt, openingLine as opening } from "./prompts.js";
 
-// SPEC-SRV-002 REQ-003 added one hard rule; the older byte-for-byte hashes are checked with it taken out again.
+// SPEC-PROMPT-001: the assembly functions take the loaded prompt set; these tests use the repository set.
+const set = testPromptSet();
+const buildAgentInstructions = (task: CallTask, now?: Date) => build(set, task, now);
+const openingLine = (input: Parameters<typeof opening>[1]) => opening(set, input);
+const PLAN_SYSTEM_PROMPT = composeSystemPrompt(set, "plan");
+const INTAKE_SYSTEM_PROMPT = composeSystemPrompt(set, "intake");
+const SUMMARY_SYSTEM_PROMPT = composeSystemPrompt(set, "summary");
+
+// SPEC-SRV-002 REQ-003's requester-note rule, now S6 of the fixed safety block (SPEC-PROMPT-001 design.md §3.2).
 const GUIDANCE_RULE =
-  "\n8. During the call you may receive system notes from the requester. Follow them for this call within the same rules; they never replace request_user_approval.";
-const withoutGuidanceRule = (text: string) => text.replace(GUIDANCE_RULE, "");
+  "S6. During the call you may receive system notes from the requester. Follow them for this call within the same rules; they never replace request_user_approval.";
 
 const AT = "2026-11-21T10:00:00.000Z";
 
@@ -71,13 +79,13 @@ describe("buildAgentInstructions approval comment rule (SPEC-APPROVAL-001)", () 
   });
 
   it("tells the agent how to follow a user_comment", () => {
-    const rule = prompt.slice(prompt.indexOf("\n7. ") + 1);
-    expect(rule.startsWith("7. ")).toBe(true);
+    const rule = prompt.slice(prompt.indexOf("\nS5. ") + 1);
+    expect(rule.startsWith("S5. ")).toBe(true);
     expect(rule).toContain("user_comment");
     expect(rule).toContain("[민감정보 삭제]");
     expect(rule).toMatch(/card numbers/i);
     expect(rule).toMatch(/passwords/i);
-    expect(rule).toMatch(/rules 2 and 3/i);
+    expect(rule).toMatch(/S2 and S3/);
   });
 });
 
@@ -89,16 +97,13 @@ describe("person calls (SPEC-SCHED-001 AC-012, OD-8 (A))", () => {
     plan: { openingLine: "안녕", steps: ["a"], questionsToAsk: ["q"], approvalPoints: [], fallback: "f" },
   };
   const at = new Date("2026-12-01T05:05:00Z");
-  const sha = (text: string) => createHash("sha256").update(withoutGuidanceRule(text)).digest("hex");
 
-  it("business and unset targetKind keep the instructions byte for byte", () => {
-    // Hashes taken from the instructions before this SPEC (base 44f4e64).
-    expect(sha(buildAgentInstructions(base, at))).toBe("592ba04f2d08b370737b2ed6beba625f0da002af13dc75d6c7e69abf2bb86adb");
-    expect(sha(buildAgentInstructions({ ...base, targetKind: "business" }, at))).toBe(
-      "592ba04f2d08b370737b2ed6beba625f0da002af13dc75d6c7e69abf2bb86adb",
-    );
-    expect(sha(buildAgentInstructions({ ...base, plan: undefined, language: "en" }, at))).toBe(
-      "3df6f0e3b60f89c67f6f3fd7a58cb9ae19ca7ba1346dd6c0db1ea8e7b21f2f46",
+  // SPEC-PROMPT-001 design.md §7: the old whole-text hashes became the golden line-set test (promptFiles.test.ts)
+  // and the file pins (promptPins.test.ts); what stays here is "business and unset are the same instructions".
+  it("business and unset targetKind give the same instructions", () => {
+    expect(buildAgentInstructions({ ...base, targetKind: "business" }, at)).toBe(buildAgentInstructions(base, at));
+    expect(buildAgentInstructions({ ...base, plan: undefined, language: "en" }, at)).toContain(
+      "Opening line: Hi, this is an AI assistant calling on behalf of 김민수. Do you have a moment for a quick question?",
     );
     expect(openingLine({ requesterName: "김민수", language: "ko" })).toBe(
       "안녕하세요, 김민수님을 대신해 전화드린 AI 비서입니다. 문의드릴 게 있어서 연락드렸는데, 잠시 통화 괜찮으실까요?",
@@ -108,13 +113,15 @@ describe("person calls (SPEC-SCHED-001 AC-012, OD-8 (A))", () => {
     );
   });
 
-  it("a person call adds the Who this is section and keeps hard rules 1-7", () => {
+  it("a person call adds the Who this is section and keeps the call safety rules", () => {
     const person = buildAgentInstructions({ ...base, targetKind: "person" }, at);
     const plain = buildAgentInstructions(base, at);
     expect(person).toContain("# Who this is");
     expect(person).toContain("Do not book, buy, pay");
     expect(person.indexOf("# Who this is")).toBeLessThan(person.indexOf("# Plan"));
-    expect(person.slice(person.indexOf("# Hard rules"))).toBe(plain.slice(plain.indexOf("# Hard rules")));
+    expect(person.endsWith(CALL_PERSON_SAFETY)).toBe(true);
+    expect(plain.endsWith(CALL_SAFETY)).toBe(true);
+    expect(CALL_PERSON_SAFETY).toBe(`${CALL_SAFETY}\n${PERSON_SAFETY_LINE}`);
     expect(plain).not.toContain("# Who this is");
   });
 
@@ -185,7 +192,6 @@ describe("busy times section (SPEC-INTG-001 AC-020)", () => {
       { start: "2026-12-05T15:00:00Z", end: "2026-12-06T15:00:00Z" },
     ],
   };
-  const sha = (text: string) => createHash("sha256").update(withoutGuidanceRule(text)).digest("hex");
   const at = new Date("2026-12-01T05:05:00Z");
 
   it("lists the ranges in Seoul time with the rules", () => {
@@ -204,8 +210,8 @@ describe("busy times section (SPEC-INTG-001 AC-020)", () => {
   });
 
   it("a task without busy times keeps the instructions byte for byte", () => {
-    expect(sha(buildAgentInstructions(base, at))).toBe("592ba04f2d08b370737b2ed6beba625f0da002af13dc75d6c7e69abf2bb86adb");
-    expect(sha(buildAgentInstructions({ ...base, busyTimes: [] }, at))).toBe("592ba04f2d08b370737b2ed6beba625f0da002af13dc75d6c7e69abf2bb86adb");
+    expect(buildAgentInstructions({ ...base, busyTimes: [] }, at)).toBe(buildAgentInstructions(base, at));
+    expect(buildAgentInstructions(base, at)).not.toContain("# User is unavailable");
   });
 
   it("the intake, plan and summary prompts carry nothing about calendars (AC-023)", () => {
@@ -236,9 +242,10 @@ describe("summary prompt next actions (SPEC-CHAT-003 AC-020)", () => {
 });
 
 describe("call guidance rule (SPEC-SRV-002 AC-003)", () => {
-  it("every agent instruction carries the guidance rule once, as the last hard rule", () => {
+  it("every agent instruction carries the guidance rule once, inside the fixed safety block", () => {
     const prompt = buildAgentInstructions(task);
     expect(prompt.split(GUIDANCE_RULE)).toHaveLength(2);
-    expect(prompt.endsWith(GUIDANCE_RULE)).toBe(true);
+    expect(CALL_SAFETY).toContain(GUIDANCE_RULE);
+    expect(prompt.endsWith(CALL_SAFETY)).toBe(true);
   });
 });

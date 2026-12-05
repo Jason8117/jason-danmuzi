@@ -5,7 +5,11 @@ import { InMemoryTaskStore } from "../store/taskStore.js";
 import { HeuristicBrain } from "./heuristicBrain.js";
 import { OpenAiBrain } from "./openaiBrain.js";
 import { INTAKE_LLM_TIMEOUT_MS, LLM_TIMEOUT_MS } from "./openaiBrain.js";
-import { INTAKE_SYSTEM_PROMPT } from "./prompts.js";
+import { testPromptSet } from "./promptFiles.js";
+import { composeSystemPrompt } from "./prompts.js";
+
+// SPEC-PROMPT-001: the intake prompt as sent (tuning body + fixed contract + fixed safety block).
+const INTAKE_SYSTEM_PROMPT = composeSystemPrompt(testPromptSet(), "intake");
 
 const API_KEY = "sk-test-DO-NOT-LOG-1234";
 const AT = "2026-11-21T10:00:00.000Z";

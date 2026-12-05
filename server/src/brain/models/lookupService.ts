@@ -1,4 +1,4 @@
-import { LOOKUP_ORGANIZE_PROMPT, LOOKUP_SYSTEM_PROMPT } from "../prompts.js";
+import { bundledPromptSet, type PromptSet } from "../promptFiles.js";
 import type { SearchFailure, SearchModel } from "./search.js";
 import type { FailureReason, ModelLogger, TextModel } from "./types.js";
 import { maskPhoneNumbers } from "../../domain/intake.js";
@@ -25,6 +25,8 @@ export interface LookupOptions {
   searchAttemptMs?: number;
   /** An organize attempt needs at least this much budget left. */
   minOrganizeMs?: number;
+  /** SPEC-PROMPT-001: the loaded prompt set; the repository set when omitted. */
+  prompts?: PromptSet;
 }
 
 export const MAX_SEARCHES = 3;
@@ -60,6 +62,7 @@ export class LookupService {
   private readonly budgetMs: number;
   private readonly searchAttemptMs: number;
   private readonly minOrganizeMs: number;
+  private readonly prompts: PromptSet;
   private day = "";
   private started = 0;
 
@@ -71,6 +74,7 @@ export class LookupService {
     this.budgetMs = Math.min(options.budgetMs ?? LOOKUP_MAX_BUDGET_MS, LOOKUP_MAX_BUDGET_MS);
     this.searchAttemptMs = options.searchAttemptMs ?? 25_000;
     this.minOrganizeMs = options.minOrganizeMs ?? 5_000;
+    this.prompts = options.prompts ?? bundledPromptSet();
   }
 
   /** `provider:model` per step, names only. */
@@ -123,7 +127,7 @@ export class LookupService {
       const remaining = this.budgetMs - (Date.now() - begin);
       if (remaining <= 0 || outer.aborted) break;
       const attempt = AbortSignal.any([AbortSignal.timeout(Math.min(this.searchAttemptMs, remaining)), outer]);
-      const found = await step.search.search({ system: LOOKUP_SYSTEM_PROMPT, query, maxSearches: MAX_SEARCHES, location: LOOKUP_LOCATION, signal: attempt });
+      const found = await step.search.search({ system: this.prompts.system("lookup-search"), query, maxSearches: MAX_SEARCHES, location: LOOKUP_LOCATION, signal: attempt });
       if (!found.ok) {
         lastReason = found.reason;
         // An aborted call returns no body, so its searches are unknown; estimate the maximum (REQ-016, design.md §4).
@@ -151,7 +155,7 @@ export class LookupService {
         const model = this.steps[j]!.organize;
         const sources = shapeLookupAnswer(undefined, found.citations, "", true).sources;
         const answer = await model.completeJson({
-          system: LOOKUP_ORGANIZE_PROMPT,
+          system: this.prompts.system("lookup-organize"),
           user: JSON.stringify({ query, kind: input.kind, text: foundText, sources }),
           signal: AbortSignal.any([AbortSignal.timeout(left), outer]),
         });
