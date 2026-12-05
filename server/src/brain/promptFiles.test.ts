@@ -175,8 +175,10 @@ describe("Realtime tools moved verbatim (SPEC-PROMPT-001 AC-009)", () => {
 
   it("the bridge imports the tools from domain and no longer defines them", () => {
     const bridge = readFileSync(new URL("../providers/realtimeBridge.ts", import.meta.url), "utf8");
-    expect(bridge).toContain('import { TOOLS } from "../domain/realtimeTools.js";');
+    // Pre-registration fix 2 moved the approval tool output beside the tools (text unchanged).
+    expect(bridge).toContain('import { TOOLS, approvalToolOutput } from "../domain/realtimeTools.js";');
     expect(bridge).not.toContain("const TOOLS");
+    expect(bridge).not.toContain("function approvalToolInstruction");
   });
 });
 
