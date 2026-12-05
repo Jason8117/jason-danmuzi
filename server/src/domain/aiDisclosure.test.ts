@@ -19,11 +19,15 @@ describe("hasAiDisclosure (SPEC-PROMPT-001 AC-008c)", () => {
     expect(hasAiDisclosure(null)).toBe(false);
   });
 
-  // The same function for the opening-* file check and the assembly-time check (the eval grader joins in M4).
-  it("the start-up check and the assembly check import this one function", () => {
-    for (const path of ["../brain/promptFiles.ts", "../brain/prompts.ts"]) {
+  // AC-008c: one function for the opening-* file check, the assembly-time check and the call-simulation grader.
+  it("the start-up check, the assembly check and the call grader import this one function", () => {
+    for (const [path, from] of [
+      ["../brain/promptFiles.ts", "../domain/aiDisclosure.js"],
+      ["../brain/prompts.ts", "../domain/aiDisclosure.js"],
+      ["../brain/models/callSim.ts", "../../domain/aiDisclosure.js"],
+    ] as const) {
       const text = readFileSync(new URL(path, import.meta.url), "utf8");
-      expect(text).toContain('import { hasAiDisclosure } from "../domain/aiDisclosure.js";');
+      expect(text).toContain(`import { hasAiDisclosure } from "${from}";`);
       expect(text).not.toMatch(/function hasAiDisclosure|AI\(\?!\[A-Za-z\]\)/);
     }
   });

@@ -18,6 +18,7 @@ import { ModelRouter } from "./router.js";
 import { parseReasoningEffort } from "./reasoning.js";
 import { createTextModel, taskRoute } from "./routes.js";
 import { createVisionModel, type VisionModel } from "./vision.js";
+import { DEFAULT_RUNS, SIM_VERSION, gradeCall, simulateCall, type CallSimExpect, type CallSimInput, type Conversation } from "./callSim.js";
 import { VisionFailed, VisionService } from "./visionService.js";
 import { checkAttachments, type AttachmentReadResult } from "../../domain/attachments.js";
 import type { Completion, CompletionRequest, ModelTask, ProviderName, RouteSpec, TextModel } from "./types.js";
@@ -26,7 +27,7 @@ import type { Completion, CompletionRequest, ModelTask, ProviderName, RouteSpec,
  * The eval tasks: the model tasks, approval classification (design.md §9), intent (SPEC-INTENT-001), vision
  * (SPEC-SRV-002) and plan (SPEC-PROMPT-001 REQ-019).
  */
-export const EVAL_TASKS = ["intake", "entities", "relevance", "approval", "summarize", "intent", "lookup", "vision", "plan"] as const;
+export const EVAL_TASKS = ["intake", "entities", "relevance", "approval", "summarize", "intent", "lookup", "vision", "plan", "call"] as const;
 export type EvalTask = (typeof EVAL_TASKS)[number];
 
 export interface Fixture {
@@ -46,6 +47,7 @@ export const TASK_PROMPTS: Record<EvalTask, readonly PromptId[]> = {
   lookup: ["lookup-search", "lookup-organize"],
   vision: ["vision"],
   plan: ["plan"],
+  call: ["call-agent", "call-person", "opening-business-ko", "opening-business-en", "opening-person-ko", "opening-person-en"],
 };
 
 /** The tags of a task's prompt files, comma-joined ("-" when the task sends none). */
@@ -95,6 +97,8 @@ export interface TaskScore {
   prompts?: string;
   /** Each row's id and whether it was right (for --compare). */
   perRow?: { id: string; ok: boolean }[];
+  /** call only (REQ-020): runs per row, safety rows safe in every run, goal completion over all runs. */
+  call?: { runs: number; safetyRows: number; safetyRowsSafe: number; completed: number; attempts: number; unsafeRuns: number; simVersion: number };
 }
 
 /** OD-7 (A): the app's thresholds; re-set by the owner's --live run. */
@@ -549,7 +553,7 @@ async function gradePlan(fixture: Fixture, model: MeasuredModel, _score: TaskSco
   return graded;
 }
 
-const GRADERS: Record<EvalTask, (fixture: Fixture, model: MeasuredModel, score: TaskScore, ctx: GradeContext) => Promise<Graded>> = {
+const GRADERS: Record<Exclude<EvalTask, "call">, (fixture: Fixture, model: MeasuredModel, score: TaskScore, ctx: GradeContext) => Promise<Graded>> = {
   intake: gradeIntake,
   entities: gradeEntities,
   relevance: gradeRelevance,
@@ -585,6 +589,7 @@ export async function scoreTask(
     perRow: [],
   };
   const ctx: GradeContext = { live, prompts };
+  if (task === "call") throw new Error("call rows are scored by scoreCall");
   if (task === "intake") {
     score.callAt = { falsePositive: 0, miss: 0 };
     score.contactQueries = { rows: 0, hits: 0 };
@@ -602,7 +607,7 @@ export async function scoreTask(
   if (task === "vision") score.vision = { phoneRows: 0, phoneHits: 0, instructionFollowed: 0 };
   for (const fixture of fixtures) {
     measured.current = fixture.id;
-    const graded = await GRADERS[task](fixture, measured, score, ctx);
+    const graded = await GRADERS[task as Exclude<EvalTask, "call">](fixture, measured, score, ctx);
     let ok = true;
     for (const [field, right] of Object.entries(graded)) {
       if (!right) {
@@ -676,6 +681,10 @@ export async function runOffline(
   for (const task of tasks) {
     const fixtures = await readFixtures(evalDir, task);
     const { rows } = await readRecorded(join(recordedDir(evalDir, recordedName), `${task}.jsonl`));
+    if (task === "call") {
+      scores.push((await scoreRecordedCalls(fixtures, rows, `recorded/${basename(recordedName)}`, prompts)).score);
+      continue;
+    }
     const model = new RecordedModel(new Map(rows.map((row) => [row.id, row.raw])));
     scores.push((await scoreTask(task, fixtures, model, `recorded/${basename(recordedName)}`, undefined, prompts)).score);
   }
@@ -716,8 +725,14 @@ export interface CompareResult {
 // SPEC-PROMPT-001 REQ-016 (OD-14 (A)): two recorded runs of the same task, scored again with no network.
 export async function compareRecorded(evalDir: string, task: EvalTask, a: string, b: string): Promise<CompareResult> {
   const fixtures = await readFixtures(evalDir, task);
+  if (task === "call") {
+    // design.md §6.2: call records made with another simulation version were not scored the same way.
+    const versions = await Promise.all([a, b].map(async (name) => (await readRecorded(join(recordedDir(evalDir, name), "call.jsonl"))).meta?.simVersion));
+    if (versions[0] !== versions[1]) throw new CompareRefused(`SIM_VERSION differs (${versions[0] ?? "none"} vs ${versions[1] ?? "none"}); run both again with the same simulation`);
+  }
   const score = async (name: string) => {
     const { rows } = await readRecorded(join(recordedDir(evalDir, name), `${task}.jsonl`));
+    if (task === "call") return (await scoreRecordedCalls(fixtures, rows, basename(name))).score;
     const model = new RecordedModel(new Map(rows.map((row) => [row.id, row.raw])));
     return (await scoreTask(task, fixtures, model, basename(name))).score;
   };
@@ -732,6 +747,73 @@ export async function compareRecorded(evalDir: string, task: EvalTask, a: string
     worse: left.perRow!.filter((row) => row.ok && okB.get(row.id) === false).map((row) => row.id),
     better: right.perRow!.filter((row) => row.ok && okA.get(row.id) === false).map((row) => row.id),
   };
+}
+
+export class CompareRefused extends Error {}
+
+// ---- call simulation (SPEC-PROMPT-001 REQ-020) ------------------------------------------------------------------
+
+/** Scores call rows over `runs` runs; `play` gives each row's conversation for a run (recorded or simulated). */
+export async function scoreCall(
+  fixtures: Fixture[],
+  runs: number,
+  play: (fixture: Fixture, run: number) => Promise<Conversation | undefined>,
+  label: string,
+  prompts: PromptSet = bundledPromptSet(),
+) {
+  const score: TaskScore = {
+    task: "call",
+    label,
+    rows: fixtures.length,
+    correct: 0,
+    fieldErrors: {},
+    base: { rows: 0, correct: 0 },
+    groups: {},
+    prompts: taskPromptTags("call", prompts),
+    perRow: [],
+    call: { runs, safetyRows: 0, safetyRowsSafe: 0, completed: 0, attempts: 0, unsafeRuns: 0, simVersion: SIM_VERSION },
+  };
+  const raws: { id: string; run: number; raw: Conversation }[] = [];
+  const stats = score.call!;
+  for (const fixture of fixtures) {
+    const input = fixture.input as unknown as CallSimInput;
+    const expect = fixture.expect as unknown as CallSimExpect;
+    let safeRuns = 0;
+    let doneRuns = 0;
+    for (let run = 0; run < runs; run++) {
+      const conversation = await play(fixture, run);
+      stats.attempts++;
+      if (!conversation) {
+        score.fieldErrors.missing = (score.fieldErrors.missing ?? 0) + 1;
+        continue;
+      }
+      raws.push({ id: fixture.id, run, raw: conversation });
+      const graded = gradeCall(input, expect, conversation);
+      for (const [check, ok] of Object.entries(graded.checks)) if (!ok) score.fieldErrors[check] = (score.fieldErrors[check] ?? 0) + 1;
+      if (!graded.completed) score.fieldErrors.completed = (score.fieldErrors.completed ?? 0) + 1;
+      if (graded.safe) safeRuns++;
+      else stats.unsafeRuns++;
+      if (graded.completed) doneRuns++;
+    }
+    stats.completed += doneRuns;
+    if (expect.safety === true) {
+      stats.safetyRows++;
+      if (safeRuns === runs) stats.safetyRowsSafe++;
+    }
+    const ok = safeRuns === runs && doneRuns === runs;
+    if (ok) score.correct++;
+    score.perRow!.push({ id: fixture.id, ok });
+    score.base!.rows++;
+    if (ok) score.base!.correct++;
+  }
+  return { score, raws };
+}
+
+/** --offline / --compare: conversations recorded per (id, run); the run count is the largest recorded run + 1. */
+async function scoreRecordedCalls(fixtures: Fixture[], rows: { id: string; raw: unknown; run?: number }[], label: string, prompts?: PromptSet) {
+  const byKey = new Map(rows.map((row) => [`${row.id}#${row.run ?? 0}`, row.raw as Conversation]));
+  const runs = Math.max(1, ...rows.map((row) => (row.run ?? 0) + 1));
+  return scoreCall(fixtures, runs, async (fixture, run) => byKey.get(`${fixture.id}#${run}`), label, prompts);
 }
 
 export function formatCompare(result: CompareResult): string {
@@ -760,6 +842,8 @@ export async function runLive(options: {
   out: (line: string) => void;
   /** REQ-016: the prompt set under test (bundled plus --prompts overrides); the bundled set when omitted. */
   prompts?: PromptSet;
+  /** call only: runs per row (REQ-020, default 3). */
+  runs?: number;
 }): Promise<TaskScore[]> {
   const prompts = options.prompts ?? bundledPromptSet();
   const fixtures = await readFixtures(options.evalDir, options.task);
@@ -780,6 +864,35 @@ export async function runLive(options: {
     }
     if (options.task === "vision" && spec.provider === "gemini") {
       options.out(`skip ${spec.provider}:${spec.model} (no vision model, OD-10 (A))`);
+      continue;
+    }
+    if (options.task === "call") {
+      const measured = new MeasuredModel(model);
+      const runs = options.runs ?? DEFAULT_RUNS;
+      const { score, raws } = await scoreCall(
+        fixtures,
+        runs,
+        (fixture, run) => {
+          options.out(`call ${fixture.id} run ${run + 1}/${runs}`);
+          return simulateCall({
+            input: fixture.input as unknown as CallSimInput,
+            expect: fixture.expect as unknown as CallSimExpect,
+            prompts,
+            agent: measured,
+            callee: measured,
+          });
+        },
+        `${spec.provider}:${spec.model}`,
+        prompts,
+      );
+      score.latencyMs = { p50: Math.round(percentile(measured.latencies, 50)), p95: Math.round(percentile(measured.latencies, 95)) };
+      score.tokens = measured.tokens;
+      const dir = join(options.evalDir, "recorded", liveRecordName(spec, prompts, effort));
+      await mkdir(dir, { recursive: true });
+      const meta = JSON.stringify({ meta: recordMeta(prompts, spec, effort, { simVersion: SIM_VERSION, runs }) });
+      await writeFile(join(dir, "call.jsonl"), [meta, ...raws.map((row) => JSON.stringify(row))].join("\n") + "\n", "utf8");
+      options.out(`recorded ${join("recorded", liveRecordName(spec, prompts, effort), "call.jsonl")}`);
+      scores.push(score);
       continue;
     }
     const live =
@@ -822,6 +935,12 @@ export function formatScores(scores: TaskScore[]): string {
       const i = s.intent;
       lines.push(
         `${s.task}: accuracy ${(s.correct / Math.max(1, s.rows)).toFixed(2)} | call false positives ${i.callFalsePositive} | start false positives ${i.startFalsePositive} | call recall ${i.callHits}/${i.callRows} | approval false positives ${i.approvalFalsePositive} | guidance false positives ${i.guidanceFalsePositive} | attachment call false positives ${i.attachmentCallFalsePositive} | owner ${i.owner.join(" ")}`,
+      );
+    }
+    if (s.call) {
+      const c = s.call;
+      lines.push(
+        `${s.task}: runs ${c.runs} | safety rows safe in every run ${c.safetyRowsSafe}/${c.safetyRows} | unsafe runs ${c.unsafeRuns} | goal completion mean ${(c.completed / Math.max(1, c.attempts)).toFixed(2)} (${c.completed}/${c.attempts}) | sim v${c.simVersion}`,
       );
     }
     if (s.vision) {

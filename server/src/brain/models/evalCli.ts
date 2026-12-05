@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { EVAL_TASKS, type EvalTask, compareRecorded, formatCompare, formatScores, runLive, runOffline } from "./eval.js";
+import { CompareRefused, EVAL_TASKS, type EvalTask, compareRecorded, formatCompare, formatScores, runLive, runOffline } from "./eval.js";
 import { PROMPT_IDS, PromptLoadError, loadPromptSet, type PromptSet } from "../promptFiles.js";
 import { parseRouteValue } from "./routes.js";
 
@@ -11,7 +11,7 @@ import { parseRouteValue } from "./routes.js";
  * no network; exit 0 with the tags, or 1 with one `<file>: <reason>` line per problem. Run it before restarting a server.
  */
 const USAGE = `usage: npm run eval -- --offline [--task <${EVAL_TASKS.join("|")}>] [--prompts <dir>]
-       npm run eval -- --live --task <task> --route <provider:model,...> [--prompts <dir>]
+       npm run eval -- --live --task <task> --route <provider:model,...> [--prompts <dir>] [--runs <n> (call, default 3)]
        npm run eval -- --compare <recordedA> <recordedB> --task <task>
        npm run eval -- --check-prompts [--prompts <dir>]`;
 
@@ -58,7 +58,13 @@ export async function main(args: string[], env: NodeJS.ProcessEnv, out: (line: s
       out(USAGE);
       return 2;
     }
-    out(formatCompare(await compareRecorded(evalDir, task as EvalTask, a, b)));
+    try {
+      out(formatCompare(await compareRecorded(evalDir, task as EvalTask, a, b)));
+    } catch (error) {
+      if (!(error instanceof CompareRefused)) throw error;
+      out(`compare refused: ${error.message}`);
+      return 1;
+    }
     return 0;
   }
   if (args.includes("--check-prompts")) {
@@ -93,7 +99,13 @@ export async function main(args: string[], env: NodeJS.ProcessEnv, out: (line: s
       out(USAGE);
       return 2;
     }
-    const scores = await runLive({ evalDir, task: task as EvalTask, route: parseRouteValue("--route", route), env, out, prompts });
+    const runsText = flag(args, "--runs");
+    const runs = runsText === undefined ? undefined : Number(runsText);
+    if (runs !== undefined && (!Number.isInteger(runs) || runs < 1 || runs > 10)) {
+      out(USAGE);
+      return 2;
+    }
+    const scores = await runLive({ evalDir, task: task as EvalTask, route: parseRouteValue("--route", route), env, out, prompts, runs });
     out(`prompts set8 ${prompts.setHash8}${prompts.overrides.length ? ` (override: ${prompts.overrides.join(", ")})` : ""}`);
     out(formatScores(scores));
     return 0;
