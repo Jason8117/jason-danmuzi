@@ -8,6 +8,8 @@
 
 개정: 2026-12-01 소유자 AI 우선 원칙. 원문: "AI 모델(Open AI, Claude, Google 등)을 사용하여 필요한 task 수행(의도확인, 엔티티 추출, 이미지/사진 확인 등)하고 최대한 AI가 잘하는 건 AI 모델을 사용하여 서비스 구성. 불필요한 복잡한 기능을 직접 구현하는 건 지양할 것", "기존 구현된 기능도 AI 모델로 대체 가능한 건 대체할 것". 이미 구현한 직접 규칙(명령 낱말표, 금액 읽기, 승인 문장 뜻 가르기, 자동 고르기 관련성 규칙, 반복 알림 규칙, 문장 규칙 장소 검색어, 규칙 해석기)은 SRV-001·SRV-002에서 AI 결과로 바꾸고 지운다. 안전·개인 정보·돈 관문(가리기, 승인 등급과 돈 확인, 카운트다운, 단일 통화 관문)은 결정적으로 둔다. 표와 대체 경로는 12 §1.2, 제품 원칙 P-9.
 
+개정: 2026-12-05 소유자 요청("통화 ai 가 비서 역할을 잘 하기 위한 지시문이나 prompt 를 … 별도로 분리해서 튜닝할 수 있게 해주고, … 사용자의 의도를 최대한 파악하고 목적에 맞는 일을 끝까지 완수 할 수 있도록")에 따라 SPEC-PROMPT-001(AI 지시문 파일 분리와 튜닝, 고정 안전 규칙, 목적 완수 중심 지시문)을 SRV-002 다음·AGENT-001 앞에 넣었다. §2 표에 행을 더하고 실행 순서 줄을 고쳤다.
+
 관련 문서:
 
 - 제품 기획서: `docs/product/10_PRODUCT_PLAN.md`
@@ -59,14 +61,15 @@ SPEC-MODULE-001 ──► SPEC-DESIGN-001 ──► SPEC-SHELL-001 ──► SPE
 | 6.13 | SPEC-CHAT-003 대화 중심 비서 3단계(결과·후속·알림, 대화를 첫 화면으로) | completed(0.1.7, 2026-12-03, AC 25/25, sync 감사 2차 PASS 0.89) | High | SPEC-CHAT-002(실행은 INTG-001 다음) | spec·plan·acceptance·design·research·progress | L(REQ 25·AC 25, 마일스톤 6, 열린 결정 12개 소유자 결정(OD-11 (B), 나머지 (A)), 서버 더하기 하나(요약 결과 `nextActions`, `features` `next_actions`), 새 의존 없음, 111개 파일 = 새 20 + 고침 90 + 지움 1(시험·문서 포함, `.moai` 제외)) |
 | 6.14 | SPEC-INTENT-001 부탁의 목적을 AI가 먼저 판단하고, 알아보기·질문은 대화에서 답하기 | completed(0.1.5, 2026-12-04, AC 25/25, sync 감사 1차 PASS 0.867, 병합 전 소유자 `--live --task intent`) | High | SPEC-SRV-001, SPEC-SCHED-001, SPEC-INTG-001, SPEC-CHAT-003 | spec·plan·acceptance·design·research·progress | L(REQ 25·AC 25, 마일스톤 6, 열린 결정 10개 소유자 결정 대기(모두 권장 (A)), 서버 더하기(`/v1/intake` 선택 필드·`intent`, `POST /v1/lookup`, 모델 작업 `lookup`, `features` `intent`·`lookup`), 새 의존 없음) |
 | 6.15 | SPEC-SRV-002 통화 중 지시, 승인 중 문장의 AI 판단, 첨부(사진·PDF) 읽기 | completed(0.1.7, 2026-12-05, AC 25/25, sync 감사 1차 PASS 0.95, 병합 전 소유자 `--live --task intent`·`vision`과 KAT 실제 통화 한 번) | High | SPEC-SRV-001, SPEC-INTENT-001 | spec·plan·acceptance·design·research·progress | L(REQ 25·AC 25, 마일스톤 6, 열린 결정 16개 모두 소유자 결정 (A)(2026-12-04), 서버 더하기(`POST /v1/tasks/:id/guidance`, `POST /v1/attachments/read`, `/v1/intake` 새 `intent` 셋·`pending` 카드 둘·첨부 필드, 승인 결정 `via`, `features` `call_guidance`·`approval_reply`·`attachment_read`), 종료 예정 OpenAI 모델 교체(`gpt-6-luna`·`gpt-realtime-2.1`, 2026-12-05 소유자 결정), 새 의존 없음) |
-| 예정 | SPEC-AGENT-001 작업 실행 기반(작업 모델, 승인 등급 R0~R3, 행동 기록) | 계획 전(12 §2.15) | — | SPEC-SRV-002 | 12 §2.15 | — |
+| 예정 | SPEC-PROMPT-001 AI 지시문 파일 분리와 튜닝, 고정 안전 규칙, 목적 완수 중심 지시문 | 계획 중(draft 0.1.0, 2026-12-05, 열린 결정 15개 소유자 결정 대기) | High | SPEC-SRV-002 | spec·plan·acceptance·design·research | L(REQ 23·AC 23, 마일스톤 6. 서버만: `server/prompts/*.md` 14개와 기동 검증·판 표시, 코드 고정 안전 블록, 통화 AI·해석·계획·요약 새 판, `plan.doneWhen`, 평가 `--prompts`·`--compare`·`plan`·`call` 시뮬레이션, 앱 변경 없음, 새 의존 없음) |
+| 예정 | SPEC-AGENT-001 작업 실행 기반(작업 모델, 승인 등급 R0~R3, 행동 기록) | 계획 전(12 §2.15) | — | SPEC-PROMPT-001(2026-12-05 소유자 결정으로 PROMPT-001 다음) | 12 §2.15 | — |
 | 예정 | SPEC-WEB-001 웹 알아보기(서버 원격 브라우저, 공개 페이지 R0) | 계획 전(12 §2.16) | — | SPEC-AGENT-001 | 12 §2.16 | — |
 | 예정 | SPEC-MSG-001 문자와 메일(R1~R2) | 계획 전(12 §2.17) | — | SPEC-AGENT-001, SPEC-INTG-001, SPEC-INTG-002 | 12 §2.17 | — |
 | 예정 | SPEC-WEB-002 로그인한 웹 작업(기기 안 브라우저, R1~R3) | 계획 전(12 §2.18) | — | SPEC-AGENT-001, SPEC-WEB-001 | 12 §2.18 | — |
 | 예정 | SPEC-ROUTINE-002 자동 출석 파일럿(G마켓, 법률 검토·동의 조건) | 계획 전(12 §2.19) | — | SPEC-WEB-001, SPEC-ROUTINE-001(실행은 WEB-002 다음) | 12 §2.19 | — |
 | 예정 | SPEC-DOC-001 문서 | 계획 전(12 §2.20) | — | SPEC-AGENT-001 | 12 §2.20 | — |
 
-**실행 순서(2026-11-30 소유자 결정, 2026-12-03 INTENT-001을 CHAT-003 뒤·SRV-002 앞에 넣음).** CHAT-002 → CHAT-005 → SRV-001 → SCHED-001 → INTG-001 → CHAT-003 → INTENT-001 → SRV-002 → AGENT-001 → WEB-001 → MSG-001 → WEB-002 → ROUTINE-002 → DOC-001 → HUB-001 → SDK-001. INTG-001 OD-1 (A)(2026-12-02 소유자 결정)로 생긴 INTG-002는 MSG-001 바로 앞에 둔다. 위 표는 6.5차부터 끼운 행이 아래에 붙어 있어 행 순서가 실행 순서와 다르다. 실행 순서는 이 줄과 12 §1 표의 행 순서를 따른다.
+**실행 순서(2026-11-30 소유자 결정, 2026-12-03 INTENT-001을 CHAT-003 뒤·SRV-002 앞에 넣음, 2026-12-05 PROMPT-001을 SRV-002 뒤·AGENT-001 앞에 넣음).** CHAT-002 → CHAT-005 → SRV-001 → SCHED-001 → INTG-001 → CHAT-003 → INTENT-001 → SRV-002 → PROMPT-001 → AGENT-001 → WEB-001 → MSG-001 → WEB-002 → ROUTINE-002 → DOC-001 → HUB-001 → SDK-001. INTG-001 OD-1 (A)(2026-12-02 소유자 결정)로 생긴 INTG-002는 MSG-001 바로 앞에 둔다. 위 표는 6.5차부터 끼운 행이 아래에 붙어 있어 행 순서가 실행 순서와 다르다. 실행 순서는 이 줄과 12 §1 표의 행 순서를 따른다.
 
 HUB-001·SDK-001은 소유자가 정한 순서에 들어 있지 않다. 12 §1 표에서 두 SPEC은 CHAT-003 뒤에 있었으므로 그 자리를 지키되, CHAT-003과 SRV-002 사이에 끼우면 정한 순서가 끊기므로 DOC-001 뒤에 둔다. 차수 번호 7·8은 그대로 쓴다. 두 SPEC은 SHELL·PLACE·MODULE에만 기대므로 소유자가 앞당기기로 하면 순서만 바꾸면 된다.
 
