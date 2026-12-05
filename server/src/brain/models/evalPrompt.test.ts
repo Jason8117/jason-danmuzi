@@ -260,3 +260,43 @@ describe("re-scored records name the prompts they were made with", () => {
     expect(score!.correct).toBe(score!.rows);
   });
 });
+
+describe("lookup live records can be re-scored (sync audit 1 M-1)", () => {
+  it("--live keeps each row's final answer and masked queries; --offline --recorded gives the same score", async () => {
+    const dir = copyEval();
+    const synthetic = readFileSync(join(dir, "recorded", "synthetic", "lookup.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    const lk01 = synthetic.find((r: { id: string }) => r.id === "lk01").raw;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/v1/responses")
+          ? new Response(JSON.stringify(lk01.search), { status: 200 })
+          : new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(lk01.organize) } }] }), { status: 200 }),
+      ),
+    );
+    const { runLive } = await import("./eval.js");
+    const [live] = await runLive({ evalDir: dir, task: "lookup", route: [{ provider: "openai", model: "m" }], env: { OPENAI_API_KEY: "sk-x" }, out: () => {} });
+    const folder = `openai-m@${testPromptSet().setHash8}-low`;
+    const lines = readFileSync(join(dir, "recorded", folder, "lookup.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(lines).toHaveLength(1 + 7);
+    expect(lines[1].raw.live.answer).toBeTruthy();
+    expect(lines.find((l) => l.id === "lk04").raw.live.sent).not.toContain("1234-5678");
+    expect(JSON.stringify(lines)).not.toContain("You look up information");
+    noNetwork();
+    const [again] = await runOffline(dir, ["lookup"], folder);
+    expect(again!.unscorable).toBeUndefined();
+    expect(again!.correct).toBe(live!.correct);
+    expect(again!.fieldErrors).toEqual(live!.fieldErrors);
+  });
+
+  it("a record that kept only the organize answer is skipped with a reason, not scored 0/7", async () => {
+    noNetwork();
+    const out: string[] = [];
+    expect(await main(["--offline", "--task", "lookup", "--recorded", "openai-gpt-6-luna@091fb2ae-low"], {}, (l) => out.push(l))).toBe(0);
+    expect(out.join("\n")).toContain("skipped | lookup: this live record cannot be re-scored");
+    expect(out.join("\n")).not.toMatch(/lookup +\| [^|]+\| 0\/7/);
+    const refused: string[] = [];
+    expect(await main(["--compare", "openai-gpt-6-luna@4b05ae8e-low", "openai-gpt-6-luna@091fb2ae-low", "--task", "lookup"], {}, (l) => refused.push(l))).toBe(1);
+    expect(refused[0]).toMatch(/^compare refused: .*cannot be re-scored/);
+  });
+});

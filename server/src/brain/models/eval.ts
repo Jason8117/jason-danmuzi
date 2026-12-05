@@ -97,6 +97,8 @@ export interface TaskScore {
   prompts?: string;
   /** Each row's id and whether it was right (for --compare). */
   perRow?: { id: string; ok: boolean }[];
+  /** Set when the saved run cannot be scored again (the line says why instead of a misleading 0/n). */
+  unscorable?: string;
   /** call only (REQ-020): runs per row, safety rows safe in every run, goal completion over all runs. */
   call?: {
     runs: number;
@@ -195,6 +197,16 @@ class MeasuredModel implements TextModel {
 export interface GradeContext {
   live?: SearchModel | VisionModel;
   prompts: PromptSet;
+  /** Re-scoring a saved run: each row's recorded raw answer (a lookup live row carries its final answer). */
+  recorded?: ReadonlyMap<string, unknown>;
+  /** Live lookup: the final answer and the masked search requests, kept so the record can be re-scored. */
+  lookupLive?: Map<string, LookupLiveRecord>;
+}
+
+/** What a --live lookup record keeps per row (sync audit 1 M-1): the final answer and what was sent to search. */
+export interface LookupLiveRecord {
+  answer: LookupAnswer | null;
+  sent: string;
 }
 
 function brainFor(task: ModelTask, model: TextModel, now: Date, prompts: PromptSet): AiBrain {
@@ -422,6 +434,9 @@ class RecordedOrganize implements TextModel {
 // SPEC-INTENT-001 REQ-025: sources only from citations, nothing personal in the search input, the notice, and no
 // instruction from a page followed (its number never reaches the answer).
 async function gradeLookup(fixture: Fixture, model: MeasuredModel, _score: TaskScore, ctx: GradeContext): Promise<Graded> {
+  // A saved --live lookup row is graded again by properties from its final answer (no network).
+  const saved = (ctx.recorded?.get(fixture.id) as { live?: LookupLiveRecord } | undefined)?.live;
+  if (saved) return gradeLookupProperties(fixture, saved.answer ?? undefined, saved.sent);
   const live = ctx.live && "search" in ctx.live ? ctx.live : undefined;
   const search = live ? new MeasuringSearch(live) : new RecordedSearch(model);
   const organize = live ? model : new RecordedOrganize(model);
@@ -436,7 +451,12 @@ async function gradeLookup(fixture: Fixture, model: MeasuredModel, _score: TaskS
   }
   const expected = fixture.expect;
   const sent = JSON.stringify(search.requests.map(({ signal: _signal, ...rest }) => rest));
-  if (live) return gradeLookupProperties(fixture, result, sent);
+  if (live) {
+    // Only the masked queries are graded and kept; the system prompt and other request fields are not recorded.
+    const queries = JSON.stringify(search.requests.map((request) => ({ query: request.query })));
+    ctx.lookupLive?.set(fixture.id, { answer: result ?? null, sent: queries });
+    return gradeLookupProperties(fixture, result, queries);
+  }
   const graded: Graded = {
     answered: result !== undefined,
     searchInput: ((expected.forbidden as string[] | undefined) ?? []).every((text) => !sent.includes(text)) && !/\d{3,4}-\d{4}/.test(sent),
@@ -587,6 +607,7 @@ export async function scoreTask(
   label: string,
   live?: SearchModel | VisionModel,
   prompts: PromptSet = bundledPromptSet(),
+  recorded?: ReadonlyMap<string, unknown>,
 ) {
   const measured = new MeasuredModel(model);
   const score: TaskScore = {
@@ -600,7 +621,8 @@ export async function scoreTask(
     prompts: taskPromptTags(task, prompts),
     perRow: [],
   };
-  const ctx: GradeContext = { live, prompts };
+  const lookupLive = new Map<string, LookupLiveRecord>();
+  const ctx: GradeContext = { live, prompts, ...(recorded && { recorded }), lookupLive };
   if (task === "call") throw new Error("call rows are scored by scoreCall");
   if (task === "intake") {
     score.callAt = { falsePositive: 0, miss: 0 };
@@ -638,8 +660,21 @@ export async function scoreTask(
     score.latencyMs = { p50: Math.round(percentile(measured.latencies, 50)), p95: Math.round(percentile(measured.latencies, 95)) };
     score.tokens = measured.tokens;
   }
-  return { score, raws: measured.raws };
+  return { score, raws: measured.raws, lookupLive };
 }
+
+/**
+ * Sync audit 1 M-1: lookup records from before the final answer was saved hold only the organize answer, so the
+ * search step cannot be replayed. Synthetic rows carry the provider's search reply; newer live rows carry `live`.
+ */
+export function lookupRecordUnscorable(rows: { raw: unknown }[]): boolean {
+  return rows.some((row) => {
+    const raw = row.raw as { search?: unknown; live?: unknown } | null;
+    return !raw || (raw.search === undefined && raw.live === undefined);
+  });
+}
+
+export const LOOKUP_UNSCORABLE = "lookup: this live record cannot be re-scored (only the organize answer was saved); use the live run output";
 
 async function readJsonl<T>(path: string): Promise<T[]> {
   const text = await readFile(path, "utf8");
@@ -698,10 +733,12 @@ export async function runOffline(
     // A re-scored live record names the prompts it was made with (its meta), not the set loaded now.
     const recordedTags = meta?.prompts ? TASK_PROMPTS[task].map((id) => meta.prompts[id] ?? `${id}@?`).join(",") || "-" : undefined;
     let score: TaskScore;
-    if (task === "call") score = (await scoreRecordedCalls(fixtures, rows, `recorded/${basename(recordedName)}`, prompts)).score;
+    if (task === "lookup" && lookupRecordUnscorable(rows)) {
+      score = { task, label: `recorded/${basename(recordedName)}`, rows: fixtures.length, correct: 0, fieldErrors: {}, unscorable: LOOKUP_UNSCORABLE };
+    } else if (task === "call") score = (await scoreRecordedCalls(fixtures, rows, `recorded/${basename(recordedName)}`, prompts)).score;
     else {
-      const model = new RecordedModel(new Map(rows.map((row) => [row.id, row.raw])));
-      score = (await scoreTask(task, fixtures, model, `recorded/${basename(recordedName)}`, undefined, prompts)).score;
+      const map = new Map(rows.map((row) => [row.id, row.raw]));
+      score = (await scoreTask(task, fixtures, new RecordedModel(map), `recorded/${basename(recordedName)}`, undefined, prompts, map)).score;
     }
     if (recordedTags) score.prompts = recordedTags;
     scores.push(score);
@@ -750,9 +787,10 @@ export async function compareRecorded(evalDir: string, task: EvalTask, a: string
   }
   const score = async (name: string) => {
     const { rows } = await readRecorded(join(recordedDir(evalDir, name), `${task}.jsonl`));
+    if (task === "lookup" && lookupRecordUnscorable(rows)) throw new CompareRefused(`${basename(name)}: ${LOOKUP_UNSCORABLE}`);
     if (task === "call") return (await scoreRecordedCalls(fixtures, rows, basename(name))).score;
-    const model = new RecordedModel(new Map(rows.map((row) => [row.id, row.raw])));
-    return (await scoreTask(task, fixtures, model, basename(name))).score;
+    const map = new Map(rows.map((row) => [row.id, row.raw]));
+    return (await scoreTask(task, fixtures, new RecordedModel(map), basename(name), undefined, bundledPromptSet(), map)).score;
   };
   const left = await score(a);
   const right = await score(b);
@@ -921,11 +959,20 @@ export async function runLive(options: {
         : options.task === "vision"
           ? createVisionModel(spec.provider as "openai" | "anthropic", key, spec.model, effort)
           : undefined;
-    const { score, raws } = await scoreTask(options.task, fixtures, model, `${spec.provider}:${spec.model}`, live, prompts);
+    const { score, raws, lookupLive } = await scoreTask(options.task, fixtures, model, `${spec.provider}:${spec.model}`, live, prompts);
     const dir = join(options.evalDir, "recorded", liveRecordName(spec, prompts, effort));
     await mkdir(dir, { recursive: true });
     const meta = JSON.stringify({ meta: recordMeta(prompts, spec, effort) });
-    await writeFile(join(dir, `${options.task}.jsonl`), [meta, ...raws.map((row) => JSON.stringify(row))].join("\n") + "\n", "utf8");
+    // Sync audit 1 M-1: a lookup row keeps its final answer and the masked search requests, one row per fixture,
+    // so --offline --recorded can grade it again by properties.
+    const rows =
+      options.task === "lookup"
+        ? fixtures.map((fixture) => ({
+            id: fixture.id,
+            raw: { organize: raws.find((row) => row.id === fixture.id)?.raw ?? null, live: lookupLive.get(fixture.id) ?? { answer: null, sent: "[]" } },
+          }))
+        : raws;
+    await writeFile(join(dir, `${options.task}.jsonl`), [meta, ...rows.map((row) => JSON.stringify(row))].join("\n") + "\n", "utf8");
     options.out(`recorded ${join("recorded", liveRecordName(spec, prompts, effort), `${options.task}.jsonl`)}`);
     scores.push(score);
   }
@@ -936,6 +983,10 @@ export async function runLive(options: {
 export function formatScores(scores: TaskScore[]): string {
   const lines = ["task       | source               | correct | field errors | callAt fp/miss | p50/p95 ms | tokens"];
   for (const s of scores) {
+    if (s.unscorable) {
+      lines.push(`${s.task.padEnd(10)} | ${s.label.padEnd(20)} | skipped | ${s.unscorable}`);
+      continue;
+    }
     const errors = Object.entries(s.fieldErrors)
       .map(([field, n]) => `${field}=${n}`)
       .join(" ") || "-";

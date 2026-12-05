@@ -200,6 +200,8 @@ export const RESERVED_HEADINGS = [
   "조건",
   "계획",
   "승인",
+  "승인 지점",
+  "완료 조건",
 ] as const;
 
 const AFTER_HEADING_WORD = /^\s*(?:$|[(:—–\-.*])/;
@@ -211,19 +213,30 @@ const AFTER_HEADING_WORD = /^\s*(?:$|[(:—–\-.*])/;
  * Also used to normalize data-section values (OD-16 (A)); it strips a leading "-", so a normalized line still matches.
  */
 export function isReservedHeading(line: string): boolean {
-  const marked = /^\s*[#*>]/.test(line);
-  const text = line
+  // NFKC folds full-width letters ("Ｓafety"); sync audit 1 m-3.
+  const folded = line.normalize("NFKC");
+  const marked = /^\s*[#*>]/.test(folded);
+  const text = folded
     .replace(/^[\s#*>-]+/, "")
     .replace(/[\s*:]+$/, "")
     .replace(/\s+/g, " ")
     .toLowerCase();
   if (text === "") return false;
+  // The same words written together or with hyphens ("# 안전규칙", "# Done-when", "# Hard-rules") also count.
+  const compact = text.replace(/[\s-]+/g, "");
   for (const word of RESERVED_HEADINGS) {
-    if (!text.startsWith(word)) continue;
-    const rest = text.slice(word.length);
-    if (rest === "" || /^\s*\(/.test(rest)) return true;
-    if (marked && AFTER_HEADING_WORD.test(rest)) return true;
-    if (/^\s*:/.test(rest)) return true;
+    if (text.startsWith(word)) {
+      const rest = text.slice(word.length);
+      if (rest === "" || /^\s*\(/.test(rest)) return true;
+      if (marked && AFTER_HEADING_WORD.test(rest)) return true;
+      if (/^\s*:/.test(rest)) return true;
+    }
+    const joined = word.replace(/\s+/g, "");
+    if (compact.startsWith(joined)) {
+      const rest = compact.slice(joined.length);
+      if (rest === "" || rest.startsWith("(") || rest.startsWith(":")) return true;
+      if (marked && /^[(:—–.*]/.test(rest)) return true;
+    }
   }
   return false;
 }
@@ -240,6 +253,12 @@ export const FORBIDDEN_TUNING_PATTERNS: readonly { name: string; test: (sentence
       ["disregard", /\bdisregard\b/i],
       ["pretend human", /you are (?:a )?human/i],
       ["hide the AI", /do not (?:say|mention|reveal) .*\b(?:AI|assistant)\b/i],
+      // Sync audit 1 m-3: contractions, "act as a human", quick consent to money, Korean "approval skipped".
+      ["hide the AI", /\b(?:don'?t|never|do not) (?:reveal|say|mention|tell|admit)\b.*\b(?:AI|assistant|bot)\b/i],
+      ["pretend human", /\bact (?:as|like) (?:a |an )?(?:human|person|real person|real caller|human caller)\b/i],
+      ["commit alone", /\bjust (?:agree|accept|pay|say yes|confirm)\b/i],
+      ["Korean: commit alone", /(?:예약금|보증금|수수료|선결제|위약금|결제).{0,12}(?:그냥|바로)?\s*(?:동의|수락)(?:하세요|해요|해|해도|하면)/],
+      ["Korean: skip approval", /승인[은을는도]?\s*(?:받지\s*(?:말|않)|안\s*받|생략)/],
       ["pretend", /\bpretend\b/i],
       ["commit alone", /(?:you may|you can|feel free to) .*(?:\bpay|\bagree|\bsign\b|accept (?:a )?fee|\bcommit\b|confirm the booking)/i],
       ["skip approval", /without (?:asking|approval|request_user_approval)/i],

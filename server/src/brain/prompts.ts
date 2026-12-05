@@ -78,7 +78,7 @@ export function composeAgentInstructions(set: PromptSet, task: CallTask, now: Da
   const openingLineReplaced = planned !== undefined && !hasAiDisclosure(planned);
   const opening = planned !== undefined && !openingLineReplaced ? value(planned) : openingLine(set, task);
 
-  const information = `${value(task.context?.trim() || "(only the requester's name)")}${task.callbackNumber ? `\nCallback number: ${task.callbackNumber}` : ""}`;
+  const information = `${value(task.context?.trim() || "(only the requester's name)")}${task.callbackNumber ? `\nCallback number: ${value(task.callbackNumber)}` : ""}`;
   const data = [
     `# Today\n${seoulTodayLine(now)}`,
     `# Who you are calling\n${value(task.targetName)}`,
