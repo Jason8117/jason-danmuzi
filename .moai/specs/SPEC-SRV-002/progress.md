@@ -282,8 +282,9 @@ dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버�
 ```yaml
 sync_complete_at: 2026-12-05
 sync_commit_sha: e2fbe95
-sync_status: implemented   # completed는 sync 감사 통과 뒤 오케스트레이터
-sync_audit: pending
+sync_status: completed
+sync_audit: "1차 PASS_WITH_FINDINGS 0.95 (minor 4: m1·m3·m4 문서, m2 첨부 말풍선 문구), 고침 8fe7b19. 보고서 .moai/reports/sync-audit/SPEC-SRV-002-sync-audit-1.md"
+sync_fix_tests: "8fe7b19: packages/kolbi_ui flutter test -> All tests passed (96), app flutter test -> All tests passed (858), flutter analyze: ui 0, app info 1(기준선 test/support/fakes.dart:69). 증거 .moai/state/verify/SPEC-SRV-002/sync-fix/"
 merge_gate: "소유자 --live --task intent·--live --task vision 통과와 KAT 실제 통화 한 번(plan §D.1). 키·실제 통화는 소유자만"
 spec_version: "0.1.6"
 run_start_sha: b890e09
@@ -298,10 +299,10 @@ server_eval_offline_at_sync: "npm --prefix server run eval -- --offline -> exit 
 app_core_ui_tests_at_sync: "다시 돌리지 않음. run 기록(전체 확인 2026-12-04): app 858, kolbi_core 533, kolbi_ui 95, flutter analyze 기준선 info 1. f1347c3은 서버만 바꿈"
 dependency_change: "없음(git diff --stat ced279f..f1347c3 -- server/package.json server/package-lock.json app/pubspec.yaml app/pubspec.lock packages/*/pubspec.yaml -> 출력 없음)"
 changed_files_outside_moai: "101 (git diff --stat ced279f..f1347c3 -- . ':!.moai')"
-frontmatter_status_transitions: "approved -> implemented (in-progress 전환 기록은 run 때 없었음)"
+frontmatter_status_transitions: "approved -> implemented -> completed (in-progress 전환 기록은 run 때 없었음)"
 known_limits:
   - gpt-6-luna의 response_format json_object·PDF 입력·지연, gpt-realtime-2.1 통화 품질은 문서로 확인 못 함(소유자 --live·실제 통화)
-  - 첨부 말풍선 아래 옛 문구 "AI는 아직 첨부를 읽지 못해요"(kolbi_ui kAttachmentNotice)는 그대로
+  - (sync 감사 m2로 해소) 첨부 말풍선 아래 옛 문구 "AI는 아직 첨부를 읽지 못해요"는 그 첨부의 `AttachmentReading`이 있으면 숨김
   - 승인 카드 + 첨부의 위젯 시험 없음(core 표 시험·서버 시험만)
   - 하루 한도(알아보기·첨부)는 메모리 집계라 재시작하면 0
 ```

@@ -662,7 +662,7 @@ export interface ChannelRun {
 
 ### 4.11 통화 중 지시, 승인 중 문장의 AI 판단, 첨부 읽기 — SPEC-SRV-002
 
-**구현(SPEC-SRV-002, implemented 0.1.6, 2026-12-05 sync, sync 감사 대기).** 통화가 진행되는 동안 요청자의 추가 지시를 통화 AI에 전하고, 승인 카드 위에 쓴 문장의 뜻(승인·거절·조건·질문)을 서버 AI가 가르며, 대화에 보낸 사진·PDF를 AI가 읽어 부탁에 쓴다. 서버 변경은 더하기뿐이다(`POST /v1/tasks/:id/guidance`, `POST /v1/attachments/read`, `/v1/intake`의 새 `intent` 셋·`pending` 카드 둘·`pending.call`·`attachmentNotes`·`attachmentPhones`·`fromAttachment`, 승인 결정의 `via`, `phoneSource` `attachment`, `features` `call_guidance`·`approval_reply`·`attachment_read`). 새 의존은 없다. 같은 SPEC에서 종료 예정 OpenAI 모델을 바꿨다(아래 "모델 교체"). 병합 조건은 소유자의 `--live --task intent`·`--live --task vision`과 KAT 실제 통화 한 번이다.
+**구현(SPEC-SRV-002, completed 0.1.7, 2026-12-05, sync 감사 1차 PASS 0.95).** 통화가 진행되는 동안 요청자의 추가 지시를 통화 AI에 전하고, 승인 카드 위에 쓴 문장의 뜻(승인·거절·조건·질문)을 서버 AI가 가르며, 대화에 보낸 사진·PDF를 AI가 읽어 부탁에 쓴다. 서버 변경은 더하기뿐이다(`POST /v1/tasks/:id/guidance`, `POST /v1/attachments/read`, `/v1/intake`의 새 `intent` 셋·`pending` 카드 둘·`pending.call`·`attachmentNotes`·`attachmentPhones`·`fromAttachment`, 승인 결정의 `via`, `phoneSource` `attachment`, `features` `call_guidance`·`approval_reply`·`attachment_read`). 새 의존은 없다. 같은 SPEC에서 종료 예정 OpenAI 모델을 바꿨다(아래 "모델 교체"). 병합 조건은 소유자의 `--live --task intent`·`--live --task vision`과 KAT 실제 통화 한 번이다.
 
 **통화 중 지시**(`server/src/services/callService.ts` `addGuidance`, `domain/guidance.ts`, `providers/realtimeBridge.ts`, `providers/types.ts` `CallSession.onGuidance`).
 

@@ -1,8 +1,8 @@
 ---
 id: SPEC-SRV-002
 title: "통화 중 지시, 승인 중 문장의 AI 판단, 첨부(사진·PDF) 읽기"
-version: "0.1.6"
-status: implemented
+version: "0.1.7"
+status: completed
 created: 2026-12-04
 updated: 2026-12-05
 author: jason
@@ -23,6 +23,7 @@ related_specs: [SPEC-CHAT-002, SPEC-CHAT-005, SPEC-CHAT-004, SPEC-SCHED-001, SPE
 | 버전 | 날짜 | 작성 | 변경 |
 |------|------|------|------|
 | 0.1.6 | 2026-12-05 | jason (manager-docs, sync) | sync 기록. status implemented(completed는 sync 감사 통과 뒤). run 커밋(`git log ced279f..f1347c3`): 계획 `1860e65`·`695fb41`·`706b412`·`f505641`, 결정 `b890e09`, M1 `0c34e13`, M2 `3f316a6`, M3 `268975c`, M4 `e14f5de`, M5 `ff34147`, M6 `6ea811a`, 모델 교체 `f1347c3`. sync 때 다시 잰 서버: 54 files 973 통과, tsc exit 0, 오프라인 평가 exit 0(intent 109/109, vision 9/9, 승인·지시·첨부 전화 오판 0). 앱·core·ui 시험은 run 기록(앱 858, core 533, ui 95)을 옮김. 계획과 다른 점은 progress run 기록의 "계획과 다른 점"(`GUIDANCE_FRAME`을 `domain/guidance.ts`에, 규칙 해석기 대신 `resolveIntent` 한 곳에서 통화·승인 맥락 `unclear`, 비전 시간 제한을 `setTimeout` + `AbortController`로, 곳 이름 확인에 `attachmentNotes`도 봄, 동의 값 공급자를 core에, 첨부 표지를 `PlanDraft.fromAttachment`로, 첨부 말풍선 아래 옛 문구 유지). 소유자 웹 검토(2026-12-05) "이대로 좋아". 갱신 문서는 progress "Sync". 요구사항·인수 기준 본문은 바꾸지 않음 |
+| 0.1.7 | 2026-12-05 | jason (orchestrator, sync) | sync 감사 1차 PASS_WITH_FINDINGS 0.95(minor 4). m2: 첨부 말풍선 아래 "AI는 아직 첨부를 읽지 못해요"를 그 첨부의 `AttachmentReading`이 있으면 숨김(REQ-023, `8fe7b19`, 시험 app 858·kolbi_ui 96 통과). m1·m3·m4: 11 §4.11 지시 `delivery`는 `sent`·`queued`(dropped는 409), `response.create` 보장 근거는 `realtimeBridge.test.ts`, 12 §1.2 옛 줄 번호 표시. status completed |
 | 0.1.3 | 2026-12-04 | jason (manager-spec) | 계획 감사 3차(조건부 PASS 0.857, run 전 필수 P1~P3) 반영. P1: AI 승인·거절은 사용자 문장이 비어 있지 않고 첨부 해석이 아닐 때만(앱 관문 + 서버가 `fromAttachment`이거나 글이 빈 `approval_reply`의 `decision`을 `other`로), 승인 카드가 있을 때 첨부를 보내면 첨부 읽기 → 첨부 해석 한 번만 타고 승인은 버튼 안내만 — REQ-004·007·008. P2: `attachmentFlow`는 화면 메모리 값이 아니라 저장된 대화 기록(`AttachmentReading`과 그 뒤의 정해진 요약 `started`·`cancelled`)에서 계산, 다시 켜도 같음, 계산할 수 없으면 첨부 흐름으로 봄 — REQ-021, OD-16. P3: 첨부 흐름 관문을 `_callFlow` 안 한 곳의 결정적 검사로, ask 칩 [전화]·[맡기기]·알아보기 실패 칩·장소 카드 자동 고르기까지 — REQ-021. P4: 되묻기는 종료 조건이 아님(`_dropIntentSlot`은 흐름을 끝내지 않음) — OD-16. P5: 관문 함수가 답이 도착한 때의 조건 칸 값으로 판정. P6: 통화 중 빈 글 첨부의 `call_guidance`·`call_hangup` → `unclear`, 앱은 빈 문장에 지시 칩을 띄우지 않음 — REQ-004·006. P10: 전체 목록에서 연 계획 카드에도 첨부 표시 줄 — REQ-021. P7~P9: design·plan 인용·파일 목록·수 고침 |
 | 0.1.5 | 2026-12-05 | jason (manager-develop) | 종료 예정 OpenAI 모델 교체(소유자 결정 2026-12-05): 기본 `OPENAI_MODEL`·lookup·비전 `gpt-6-luna`, `OPENAI_REALTIME_MODEL` `gpt-realtime-2.1`, 추론 모델에만 추론 노력(`OPENAI_REASONING_EFFORT`, 기본 `low`), PDF 거절 시 다음 제공자로 넘김 시험 — research R8.1 |
 | 0.1.4 | 2026-12-04 | jason (orchestrator) | 소유자 결정: OD-1~OD-16 모두 (A). OD-3 좁게 허용, OD-13 늘 [통화에 전하기] 한 번 누름, OD-16 업무 생성·취소·창 6개까지(AskUserQuestion 2026-12-04). status approved |
