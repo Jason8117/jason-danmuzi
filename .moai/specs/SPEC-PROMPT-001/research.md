@@ -1,6 +1,6 @@
 # SPEC-PROMPT-001 조사 기록
 
-판 0.1.2(2026-12-05, 계획 감사 2차 반영). base `1050ba4`(main, SRV-002 PR #17 병합). 코드 주장은 이 작업 트리(`wt-prompt-001`)에서 grep·읽기로 확인했다. live 기준값은 주 체크아웃의 `.moai/state/verify/archive/SPEC-SRV-002/live/`를 읽기만 했다. 서버·평가는 돌리지 않았다.
+판 0.1.3(2026-12-05, 소유자 결정 OD-1~OD-16 모두 (A), 구현 시작 승인). base `1050ba4`(main, SRV-002 PR #17 병합). 코드 주장은 이 작업 트리(`wt-prompt-001`)에서 grep·읽기로 확인했다. live 기준값은 주 체크아웃의 `.moai/state/verify/archive/SPEC-SRV-002/live/`를 읽기만 했다. 서버·평가는 돌리지 않았다.
 
 ## R1. 지시문이 있는 곳(전수 조사)
 
