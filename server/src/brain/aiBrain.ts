@@ -105,7 +105,9 @@ const IntakeSchema = z.object({
     .max(80)
     .nullish()
     .transform((value) => value ?? null),
-  goal: z.string().min(1).max(1000),
+  // SPEC-SRV-002 live eval: gpt-6-luna leaves goal "" when the sentence is not a call; that alone must not send the
+  // whole intake (intent included) to the heuristic. An empty goal is filled from the request below.
+  goal: z.string().max(1000).nullish().transform((value) => value?.trim() ?? ""),
   conditions: z
     .array(z.string().min(1).max(200))
     .max(5)
@@ -247,6 +249,7 @@ export class AiBrain implements CallBrain {
     } = answer.value;
     return {
       ...rest,
+      goal: rest.goal || (await this.fallback.draftIntake(maskedText, language)).goal,
       intent: {
         intent,
         intentConfidence,

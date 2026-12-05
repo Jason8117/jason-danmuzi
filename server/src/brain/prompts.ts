@@ -124,7 +124,8 @@ intent: one of
   "lookup" (the user wants information found: 알려줘, 있는지, 어디야, 얼마야, 찾아줘, 확인해줘 about places, prices, hours or facts on the web),
   "answer" (a general knowledge question you can answer, with or without a web search),
   "reminder" (a REPEATING reminder: 매일/매주/매달 ... 알려줘),
-  "schedule_change" | "task_cancel" | "task_edit" (about one of "tasks": change its time, cancel it, change it; set taskId),
+  "schedule_change" | "task_cancel" | "task_edit" (about one of "tasks": change its time, cancel it, change it; set taskId;
+    adding something to ask or say on a call already in "tasks", e.g. "미용실 전화에서 펌도 되는지 같이 물어봐", is task_edit, not a new call),
   "card_action" (the sentence answers the "pending" card: cancel, edit, start, save, or pick a place),
   "chitchat" (greetings, thanks, small talk),
   "unclear" (you cannot tell; e.g. only a place and a vague verb like "치과 확인해줘"),

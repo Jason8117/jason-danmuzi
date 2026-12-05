@@ -538,3 +538,29 @@ describe("OpenAiBrain intake placeQuery (SPEC-PLACE-001 0.2.0)", () => {
     expect(INTAKE_SYSTEM_PROMPT).toContain('"근처"');
   });
 });
+
+// SPEC-SRV-002 live eval (gpt-6-luna): an empty goal on a non-call sentence keeps the model's intent.
+describe("OpenAiBrain intake empty goal (SPEC-SRV-002)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([{ goal: "" }, { goal: "  " }, { goal: null }, {}])("keeps the llm intent and fills the goal from the request (%j)", async (goal) => {
+    const answer = { targetName: null, conditions: [], context: null, intent: "lookup", intentConfidence: 0.9, ...goal };
+    stubFetch(async () => completion(JSON.stringify(answer)));
+    const { brain, log } = setup();
+
+    const draft = await brain.draftIntake("마곡역  치과 [전화번호] 알려줘", "ko");
+
+    expect(draft.source).toBe("llm");
+    expect(draft.intent).toMatchObject({ intent: "lookup", intentConfidence: 0.9, intentSource: "llm" });
+    expect(draft.goal).toBe("마곡역 치과 알려줘");
+    expect(log.warns).toHaveLength(0);
+  });
+
+  it("still rejects a goal that is not text", async () => {
+    stubFetch(async () => completion(JSON.stringify({ goal: 5 })));
+    const { brain } = setup();
+    expect((await brain.draftIntake("마곡역 치과 알려줘", "ko")).source).toBe("heuristic");
+  });
+});

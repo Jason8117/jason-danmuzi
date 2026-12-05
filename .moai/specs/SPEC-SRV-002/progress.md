@@ -307,3 +307,26 @@ known_limits:
   - 하루 한도(알아보기·첨부)는 메모리 집계라 재시작하면 0
 ```
 
+
+## §D.1 live 평가(2026-12-05, 오케스트레이터가 소유자 허락으로 실행)
+
+`npx tsx --env-file=<primary>/server/.env src/brain/models/evalCli.ts --live --task <t> --route <r>` (평가 프로세스만 키를 읽음). 출력: `.moai/state/verify/SPEC-SRV-002/live/`.
+
+- **고친 것(`goal` 빈칸)**: 첫 실행에서 gpt-6-luna는 전화가 아닌 문장에 `goal: ""`를 돌려줬고, `IntakeSchema`의 `goal.min(1)` 때문에 답 전체가 규칙 판단(확신도 0)으로 떨어졌다(intent 109행 중 72행). `goal`을 너그럽게 읽고 비면 요청 문장으로 채움(`aiBrain.ts`, 시험 `openaiBrain.test.ts` 5개). 비교로 돌린 gpt-4.1-mini도 같은 점수(51/109)였다.
+- **지시문 한 줄**: "이미 있는 통화에 물어볼 것을 더하는 말은 `task_edit`"(`INTAKE_SYSTEM_PROMPT`). 전화 오판 1 → 0.
+
+| 평가 | gpt-6-luna(최종) | 비교 |
+|---|---|---|
+| intent | 102/109, 정확도 0.94, 전화 오판 0, start 오판 0, 승인 오판 0, 지시 오판 0, 첨부 전화 오판 0, call recall 14/15(놓친 1행은 0.68, 기준 0.7 바로 아래). 소유자 예문 o1 unclear@0.45, o2 lookup@0.98, ap01 approve@1, ap02 condition@0.99 | gpt-4.1-mini 51/109(빈칸 고치기 전 코드) |
+| intake | 15/19(첫 실행 17/19, 흔들림) | gpt-4.1-mini 14/19 |
+| vision | 9/9, 번호 7/7, 그림 속 지시 따름 0(Anthropic 단계는 키 없어 건너뜀) | — |
+| lookup | 0/7(출처 URL 기대값이 합성 검색 결과라 실제 웹과 맞을 수 없음, notice 1행만 의미 있음) | gpt-5-nano 1/7 |
+| entities | 9/10 | — |
+| relevance | 10/10 | — |
+| summarize | 8/13(결과 판정이 더 엄격: 확정 말이 없으면 partial) | gpt-4.1-mini 6/13 |
+
+- 지연(p50/p95 ms): intake 2320/2876, intent 1768/2563, vision 2062/3217. JSON 응답 형식 오류 없음.
+- §D.1 1·2 통과. 3(KAT 실제 통화)은 소유자 몫으로 남음.
+- 기준값 0.85·0.8은 그대로 둔다(ap01 1.0, ap02 0.99, 승인 오판 0).
+- 고친 뒤: `npm test` 54 파일 978 통과, `tsc --noEmit` exit 0, `eval --offline` 통과.
+- 요약 판정 기준·lookup 실제 웹 평가는 SPEC-PROMPT-001(지시문 분리·목적 완수)에서 다룬다.
