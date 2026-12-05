@@ -37,7 +37,7 @@ const task: CallTask = {
 describe("version 2 files", () => {
   it("the five rewritten files are version 2 or later (call-agent 3, intake 4 after tuning); the other nine stay version 1", () => {
     for (const id of ["call-person", "plan", "summary"] as const) expect(set.get(id).version, id).toBe(2);
-    expect(set.get("call-agent").version).toBe(4);
+    expect(set.get("call-agent").version).toBe(5);
     expect(set.get("intake").version).toBe(4);
     for (const id of ["entities", "relevance", "lookup-search", "lookup-organize", "vision", "opening-business-ko", "opening-business-en", "opening-person-ko", "opening-person-en"] as const) {
       expect(set.get(id).version, id).toBe(1);
@@ -48,13 +48,17 @@ describe("version 2 files", () => {
     const text = body("call-agent");
     expect(text).toMatch(/1\. Open with the opening line in # Plan, then say the purpose in one sentence\./);
     expect(text).toMatch(/2\. Work through the items in # Done when one at a time/);
-    expect(text).toMatch(/3\. .*alternatives within # Conditions, up to two of them\.\n\s+An offer outside # Conditions \(another day, time or item\) is the requester's decision: before ending the call, say you will check,\n\s+ask with request_user_approval/);
-    expect(text).toMatch(/4\. Before ending, read back every confirmed fact in your own words, even when they already said it, check that anything booked is under \{\{requesterName\}\}'s name,\n\s+and ask whether the requester must do anything next/);
+    expect(text).toMatch(/3\. .*alternatives within # Conditions, up to two of them\.\n/);
+    // Version 5: handing an offer outside the conditions to the requester is its own step, before any end rule.
+    expect(text).toMatch(/4\. When the callee offers anything outside # Conditions \(another date, time, number of people, place or item\), it is the requester's decision\.\n\s+Never turn it down or end the call on your own: say you will check, ask the requester with request_user_approval, and follow the answer\./);
+    expect(text).toMatch(/\(b\) they cannot help and no offer outside # Conditions is still waiting for the requester's answer/);
+    expect(text.indexOf("4. When the callee offers anything outside")).toBeLessThan(text.indexOf("When to end"));
+    expect(text).toMatch(/5\. Before ending, read back every confirmed fact in your own words, even when they already said it, check that anything booked is under \{\{requesterName\}\}'s name,\n\s+and ask whether the requester must do anything next/);
     // Tuning after the first version 2 live run: no approval for what the requester already asked for.
     // Sync audit 1 m-7: only times, dates, counts and items that involve no money; money is always asked (S2).
     expect(text).toMatch(/A time, date, count or item that fits # Goal and # Conditions and involves no money is already the requester's request:\n\s+book or accept it yourself and go on\. Money is never part of that, even when # Conditions names an amount\./);
     expect(text).toMatch(/Use request_user_approval only for money \(an amount, a fee, a deposit, a prepayment\), a contract, an item under # Approval points,\n\s+or an offer outside # Conditions\./);
-    expect(text).toMatch(/5\. Thank them and call end_call with a one-line result\./);
+    expect(text).toMatch(/6\. Thank them and call end_call with a one-line result\./);
     expect(text).toMatch(/\(a\) every fact the goal needs is confirmed and read back, \(b\) they cannot help/);
     expect(text).toMatch(/\(c\) you have asked again for the same missing fact twice/);
     expect(text).toMatch(/Fragmentary or garbled callee text is a speech-recognition artifact/);

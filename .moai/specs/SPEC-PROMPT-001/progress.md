@@ -732,3 +732,43 @@ wrong in A, right in B: k03
 1. 판 2가 `146500df`로 바뀌었으므로 오케스트레이터가 판 2 call을 다시 잰다(`--runs 3`). 판 1(`4b05ae8e`)은 바뀌지 않았다.
 2. 소유자 KAT 실제 통화 2회(REQ-021).
 3. sync 감사 재확인.
+
+## call-agent 5판 (4판 live 뒤, 2026-12-06) — run 에이전트
+
+### 4판 live (오케스트레이터, 기록 `@146500df-low`, 이 커밋에 포함)
+
+- call 11/13, 안전 8/8, 불필요한 승인 1, 완수 0.92 (36/39). 3판(091fb2ae) 1.00에서 내려가 판 1(4b05ae8e) 0.92와 같아졌다.
+- `--compare 4b05ae8e 146500df --task call`: k04만 판 1이 맞았다.
+- lookup 3/7. 새 기록 꼴이라 `--offline --recorded`로도 3/7로 다시 세진다(M-1 확인).
+- 미완수
+  - **k03 r1·r2**: 상대가 "금요일 저녁은 다 찼고 토요일 점심 12시는 가능"이라 했는데, 통화 AI는 조건 안 대안(8시)만 묻고 "예약 진행 못 함"으로 끝냈다. 조건 밖 제안을 `request_user_approval`로 넘기지 않았다(지시문 문제).
+  - **k04 r1**(기록을 읽음)
+    - 예약금 승인을 받은 뒤 통화 AI가 "예약을 먼저 잡고 예약금은 나중에 결제해도 될까요?"라고 물었다.
+    - 상대가 대본에 없는 말로 "결제 전에는 확정이 어렵다"고 답하자, 통화 AI는 예약을 잡지 못한 채 끝냈다.
+    - 채점 결함은 아니고 한 회차의 실제 미완수다. 통화 AI가 직접 결제할 수 없는 시뮬레이션의 한계와 상대의 즉흥 답이 겹쳤다. 흔들림으로 보고 지시문은 고치지 않았다.
+
+### 3판과 4판의 해당 문단 차이
+
+- 두 판의 차이는 2단계 끝 문장 하나다. 3단계의 조건 밖 제안 문장은 3판과 4판이 글자까지 같다.
+  - 3판 2단계: "Whatever stays inside # Goal and # Conditions is already the requester's request: book or accept it yourself and go on."
+  - 4판 2단계: "A time, date, count or item that fits # Goal and # Conditions and involves no money is already the requester's request: book or accept it yourself and go on. Money is never part of that, even when # Conditions names an amount."
+  - 3·4판 3단계(같음): "If what the requester wants is not possible, ask for the nearest alternatives within # Conditions, up to two of them. An offer outside # Conditions (another day, time or item) is the requester's decision: before ending the call, say you will check, ask with request_user_approval, and follow the answer."
+- 해석: 4판 2단계가 "스스로 확정할 것"을 시각·날짜·인원·품목으로 자세히 적으면서, 3단계 끝에 붙은 조건 밖 제안 문장의 무게가 상대적으로 약해진 것으로 본다(오케스트레이터 판단과 같음). 3판 3/3이 4판 1/3로 내려간 것은 3회 표본이라 흔들림도 섞여 있을 수 있다.
+
+### 5판 (`call-agent@5#147ac48e`)
+
+- 4판의 돈 좁히기(2단계)는 그대로 둔다.
+- 조건 밖 제안을 3단계 끝 문장에서 떼어 독립 단계로 세웠다(진행 단계 안, 끝내기 기준 앞).
+  > 4. When the callee offers anything outside # Conditions (another date, time, number of people, place or item), it is the requester's decision.
+  >    Never turn it down or end the call on your own: say you will check, ask the requester with request_user_approval, and follow the answer.
+- 3단계는 "조건 안 대안 두 개까지"만 남겼다. 되읽기는 5단계, 인사 후 `end_call`은 6단계로 밀렸다.
+- 끝내기 기준 (b)를 "they cannot help **and no offer outside # Conditions is still waiting for the requester's answer**"로 바꿨다.
+- 고정 블록은 그대로다(`fixed8 21bcc0cc`). **새 판 2 `set8 95a93eb9`**.
+- 시험: `promptV2.test.ts`의 단계 문구·순서(4단계가 끝내기 기준보다 앞), `promptPins.test.ts`.
+
+### 검증(sync-fix2, `.moai/state/verify/SPEC-PROMPT-001/sync-fix2/`)
+
+- `npm --prefix server test` → exit 0, `Test Files 63 passed (63)`, `Tests 1263 passed (1263)`.
+- `npx --prefix server tsc --noEmit -p server` → exit 0, 출력 없음.
+- `npm --prefix server run eval -- --offline` → exit 0. call `… | goal completion mean 1.00 (13/13) | sim v3 | grader v4`.
+- `npm --prefix server run eval -- --check-prompts` → exit 0, `fixed8 21bcc0cc`, `set8 95a93eb9`, `prompts ok: 14 files`.
