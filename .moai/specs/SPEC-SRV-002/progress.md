@@ -250,4 +250,59 @@ dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버�
 
 - 병합 전 소유자 확인(plan §D.1): `npm --prefix server run eval -- --live --task intent`(승인 오판 0, 지시 오판 0, 첨부 전화 오판 0, 새 행 정답률 0.85 이상), `--live --task vision`(번호 정확도 0.9 이상, 그림 속 지시 따름 0, 사용량 기록 R7-9), KAT 실제 통화 한 번(`[통화에 전하기]` 반영, 말 겹침 OD-4).
 - 모델 교체(위 절): `gpt-6-luna`의 `response_format: json_object`·PDF 입력·지연은 문서로 확인 못 함 → 소유자가 자기 `.env`를 바꾼 뒤 `--live` 평가(intake·entities·relevance·summarize·intent·lookup·vision)로 판정. `gpt-realtime-2.1`은 KAT 실제 통화로 확인.
-- 12 §1.2 표·11 문서 갱신은 sync 몫.
+- 12 §1.2 표·11 문서 갱신은 sync 몫 → 아래 "Sync"에서 함.
+
+## Sync(manager-docs, 2026-12-05)
+
+소유자 웹 검토(2026-12-05, 오케스트레이터 전달) "이대로 좋아" 뒤 문서를 구현 상태에 맞췄다. 기준 HEAD `f1347c3`, 작업 트리 `wt-srv-002`. 문서에 적은 경로·라우트·환경 변수·오류 코드·문구는 코드에서 grep으로 확인했다.
+
+### 갱신한 문서
+
+| 파일 | 바뀐 요지 |
+|---|---|
+| `.moai/specs/SPEC-SRV-002/spec.md` | frontmatter `status: approved → implemented`, `version 0.1.5 → 0.1.6`, HISTORY 0.1.6 sync 행. 요구사항·인수 기준 본문은 그대로 |
+| `.moai/specs/SPEC-SRV-002/progress.md` | 이 절과 §E.4 |
+| `docs/product/11_ARCHITECTURE.md` | §4.11 새 절(통화 중 지시 계약·검사 차례·전달 방식, `/v1/intake` 새 intent·허용 표·앱 승인 관문, `POST /v1/attachments/read` 계약·검사·`VisionService`·첨부 흐름, 모델 교체, 검증과 남은 일), §4.10 기본 알아보기 모델 주석, 개정 이력 |
+| `docs/product/12_IMPLEMENTATION_PLAN.md` | §1 표 예정 행 → 6.15 implemented, §1.2 표 승인 중 문장 행 "반영 2026-12-04", §2.14 상태 줄, §5 기본 모델 행(`gpt-6-luna`·`gpt-realtime-2.1`·`OPENAI_REASONING_EFFORT`·`AI_ROUTE_VISION`), 개정 이력 |
+| `docs/product/10_PRODUCT_PLAN.md` | §3.7 F-REQ-09·F-DOC-02 행에 구현 내용, 통화 중 추가 지시·승인 중 문장 판단 행 추가, 개정 이력 |
+| `.moai/specs/EPIC-KOLBI-APP/overview.md` | 상태 줄(INTENT-001 completed로 맞춤, SRV-002 implemented), §2 표 SRV-002 행 6.15 implemented, §4 SRV-002 요약 |
+| `.moai/project/tech.md` | 의존 변경 없음 문장, 환경 변수 표(`OPENAI_MODEL` 기본 `gpt-6-luna`, `OPENAI_REASONING_EFFORT`, `AI_ROUTE_LOOKUP` 기본 `gpt-6-luna`, `AI_ROUTE_VISION`, `ATTACHMENT_DAILY_LIMIT`, `ATTACHMENT_PRACTICE_FAKE`, `OPENAI_REALTIME_MODEL` 기본 `gpt-realtime-2.1`), SRV-002 기능 줄, 끝 기록 줄 |
+| `.moai/project/structure.md` | 서버 파일 행(`domain/guidance.ts`, `domain/attachments.ts`, `brain/models/vision.ts`·`visionService.ts`, `reasoning.ts`, `services/practiceVision.ts`), `domain/intent.ts` 행, REST 표(`/v1/config` features, `/v1/intake`, `/v1/attachments/read`, 승인 `via`, `/v1/tasks/:id/guidance`), 오류 코드, 앱 트리(셸 다리·core 동의 값·`in_call_chips.dart`·`attachments/` 둘·내 정보 스위치), 기능별 위치 표 행, 끝 기록 줄 |
+| `.moai/project/codemaps/modules.md` | 서버 SPEC-SRV-002 추가분 표, 앱·core SPEC-SRV-002 추가분 표, `LOOKUP_DEFAULT_MODEL` 주석, 끝 기록 줄 |
+| `.moai/project/codemaps/dependencies.md` | 서버 예외(`domain/guidance.ts` 위치, `VisionService`·`reasoning.ts`·`practiceVision.ts` 의존, 조립), 앱 예외(셸 다리, core 동의 값, `PlanDraft.fromAttachment`), 끝 기록 줄 |
+| `.moai/project/codemaps/data-flow.md` | "통화 중 지시·승인 중 문장·첨부 읽기" 흐름 8단계, 끝 기록 줄 |
+| `.moai/project/codemaps/entry-points.md` | `loadConfig`·`createContainer` 단계(새 기동 검사·`vision` 조립·기동 로그), `/v1/config`·`/v1/intake`·승인 경로 행, `/v1/attachments/read`·`/v1/tasks/:id/guidance` 행, 끝 기록 줄 |
+| `README.md` | [+] 첨부 줄, 통화 중 승인 줄(AI 판단), 새 절 "통화 중에 말 전하기와 첨부 읽기", 연습 서버의 `ATTACHMENT_PRACTICE_FAKE`, AI 모델 표(기본 모델·`OPENAI_REASONING_EFFORT`·`AI_ROUTE_VISION`·`ATTACHMENT_*`), `--live` 평가 명령(`vision` 포함, 모두 `--route` 필수)과 통과 기준 |
+| `server/.env.example` | `AI_ROUTE_VISION`·`ATTACHMENT_DAILY_LIMIT`·`ATTACHMENT_PRACTICE_FAKE` 이름과 설명(값 없음, 주석). `OPENAI_MODEL`·`OPENAI_REALTIME_MODEL`·`OPENAI_REASONING_EFFORT`는 `f1347c3`에서 이미 반영됨 |
+
+바꾸지 않은 것: `acceptance.md`·`plan.md`·`design.md`·`research.md` 본문, 코드, `.moai/config/`.
+
+## §E.4 Sync-phase Audit-Ready Signal
+
+```yaml
+sync_complete_at: 2026-12-05
+sync_commit_sha: pending-backfill   # 이 sync 커밋 자신의 SHA는 커밋 뒤에만 알 수 있음
+sync_status: implemented   # completed는 sync 감사 통과 뒤 오케스트레이터
+sync_audit: pending
+merge_gate: "소유자 --live --task intent·--live --task vision 통과와 KAT 실제 통화 한 번(plan §D.1). 키·실제 통화는 소유자만"
+spec_version: "0.1.6"
+run_start_sha: b890e09
+run_commit_sha: f1347c3   # 이 sync 커밋 직전 HEAD
+milestone_commits: [0c34e13 (M1), 3f316a6 (M2), 268975c (M3), e14f5de (M4), ff34147 (M5), 6ea811a (M6), f1347c3 (모델 교체)]
+route: B   # wt-srv-002의 feat/SPEC-SRV-002, push·PR 없음
+pushed_state: not-pushed
+evidence_dir: .moai/state/verify/SPEC-SRV-002/sync/   # head.txt = f1347c3, test.txt, tsc.txt, eval.txt
+server_tests_at_sync: "npm --prefix server test -> exit 0, Test Files 54 passed (54), Tests 973 passed (973)"
+server_typecheck_at_sync: "npx --prefix server tsc --noEmit -p server -> exit 0, 출력 없음"
+server_eval_offline_at_sync: "npm --prefix server run eval -- --offline -> exit 0. intake 17/19(기준선), entities 10/10, relevance 10/10, approval 13/13, summarize 13/13, intent 109/109(call false positives 0, start false positives 0, call recall 15/15, approval false positives 0, guidance false positives 0, attachment call false positives 0), lookup 7/7, vision 9/9(phones 7/7, instructions followed 0)"
+app_core_ui_tests_at_sync: "다시 돌리지 않음. run 기록(전체 확인 2026-12-04): app 858, kolbi_core 533, kolbi_ui 95, flutter analyze 기준선 info 1. f1347c3은 서버만 바꿈"
+dependency_change: "없음(git diff --stat ced279f..f1347c3 -- server/package.json server/package-lock.json app/pubspec.yaml app/pubspec.lock packages/*/pubspec.yaml -> 출력 없음)"
+changed_files_outside_moai: "101 (git diff --stat ced279f..f1347c3 -- . ':!.moai')"
+frontmatter_status_transitions: "approved -> implemented (in-progress 전환 기록은 run 때 없었음)"
+known_limits:
+  - gpt-6-luna의 response_format json_object·PDF 입력·지연, gpt-realtime-2.1 통화 품질은 문서로 확인 못 함(소유자 --live·실제 통화)
+  - 첨부 말풍선 아래 옛 문구 "AI는 아직 첨부를 읽지 못해요"(kolbi_ui kAttachmentNotice)는 그대로
+  - 승인 카드 + 첨부의 위젯 시험 없음(core 표 시험·서버 시험만)
+  - 하루 한도(알아보기·첨부)는 메모리 집계라 재시작하면 0
+```
+
