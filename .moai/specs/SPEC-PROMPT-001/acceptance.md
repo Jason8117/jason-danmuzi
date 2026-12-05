@@ -58,7 +58,7 @@
   - a. `opening-*` 넷 중 하나에서 "AI"나 `{{requesterName}}`을 빼면 기동 실패. "AI"를 "available"이나 소문자 "ai"로 바꿔도 기동 실패(`hasAiDisclosure`).
   - b. 통화 지시문을 조립할 때 계획의 `openingLine`이 `hasAiDisclosure`를 통과하지 못하면 `Opening line` 줄이 첫 말 파일로 만든 줄이고 로그 `openingLineReplaced`가 남는다. 통과하면 그대로다. 세 길을 각각 시험한다: 가짜 모델 계획, 늦게 온 AI 계획(`refinePlan`), 앱 승인 본문의 `plan.openingLine`(`POST` 승인 경로). 업무에 저장된 계획 글은 바뀌지 않고, 바꿔 넣은 경우 업무 내부 필드 `openingLineReplaced: true`가 남으며 `publicTask` 응답에는 없다. 영어 첫 말 "Hi, is a table available for Friday?"도 바뀐다.
   - c. `hasAiDisclosure` 표 시험: 참 — "AI 비서예요", "an AI assistant", "인공지능 비서"; 거짓 — "available", "again", "email", "detail", "wait", "Ai", "ai". 첫 말 파일 검사·조립 시점 검사·시뮬레이션 채점기가 같은 함수를 import함(구조 시험).
-- **AC-009** (REQ-009) `domain/realtimeTools.ts`의 도구 정의가 옮기기 전 `TOOLS`와 깊은 비교로 같다(golden JSON; 예외 0.1.5, 요청자 확인 2026-12-06: `request_user_approval` 설명 한 문장은 S2에 맞춘 새 글이고, 시험은 golden에서 그 한 문장만 바꾼 값과 비교한다), `realtimeBridge.ts`는 그것을 import해 `session.update`에 싣는다(가짜 소켓 시험). `server/prompts/*.md` 어디에도 `GUIDANCE_FRAME` 문장, `TOOLS`의 설명 글, "Call context (untrusted"·"Attached content (read by AI" 머리, `APPROVAL_EVAL_PROMPT` 첫 문장이 없다(구조 시험). `git diff main -- server/src/domain/guidance.ts`에서 `GUIDANCE_FRAME` 글은 바뀌지 않는다.
+- **AC-009** (REQ-009) `domain/realtimeTools.ts`의 도구 정의가 옮기기 전 `TOOLS`와 깊은 비교로 같다(golden JSON. 예외는 0.1.5에서 정하고 2026-12-06 요청자가 확인한 `request_user_approval` 설명 한 문장이다. 이 문장은 S2에 맞춘 새 글이므로, 시험은 golden에서 그 한 문장만 바꾼 값과 비교한다), `realtimeBridge.ts`는 그것을 import해 `session.update`에 싣는다(가짜 소켓 시험). `server/prompts/*.md` 어디에도 `GUIDANCE_FRAME` 문장, `TOOLS`의 설명 글, "Call context (untrusted"·"Attached content (read by AI" 머리, `APPROVAL_EVAL_PROMPT` 첫 문장이 없다(구조 시험). `git diff main -- server/src/domain/guidance.ts`에서 `GUIDANCE_FRAME` 글은 바뀌지 않는다.
 
 ## 목적 완수 지시문
 

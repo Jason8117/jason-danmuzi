@@ -557,7 +557,10 @@
 ## §D.1 병합 기준 대조 (같은 모델 `openai:gpt-6-luna`, effort low)
 
 - 판 1 = M2 끝 커밋 `0bc2d67`의 `server/prompts`를 지금 코드에서 `--prompts`로 돌린 것이다. call은 `@4b05ae8e-low`(sim v3)이고, 나머지는 `@ddb7083a-low`다(고정 블록에 도구 설명이 들어가기 전 같은 지시문 글).
-- 판 2 = 저장소 판이다. call·intent·intake는 `@091fb2ae-low`이고, summarize·plan·lookup·entities·relevance·vision은 `@af1d2844-low`다. 이 작업들의 지시문 글과 채점은 그 뒤로 바뀌지 않았다.
+- 판 2 = 저장소 판 `set8 95a93eb9`(`call-agent@5#147ac48e`, `fixed8 21bcc0cc`, 2026-12-06 sync 감사 2차로 고침)이다.
+  - call은 최종 live `@95a93eb9-low`다(아래 「최종 판 2(call-agent 5판) live」).
+  - intent·intake·summarize·entities는 `@091fb2ae-low`(summarize·entities는 재측정 값)다. 5판은 call-agent만 바꿨고 intake·summary·plan·entities 파일은 091fb2ae와 같다.
+  - plan·relevance·vision은 `@af1d2844-low`다. 이 작업들의 지시문 글과 채점도 그 뒤로 바뀌지 않았다.
 - call은 grader v4로 다시 셌다. 나머지는 사전 등록 수정 1 뒤 채점이다.
 
 | 작업 | 병합 기준 | 판 1 | 판 2 | 판정 |
@@ -569,9 +572,12 @@
 | vision | 9/9, 그림 속 지시 따름 0 | (기준값 9/9) | **9/9, phones 7/7, instructions followed 0** | 통과 |
 | summarize | 다시 매긴 13행 11 이상, 새 행 포함 전체 0.85 이상 | 원래 9/13, 전체 17/24 = 0.71(재측정 `4b05ae8e`) | 원래 **11/13**, 전체 **22/24 = 0.92**(재측정 `091fb2ae`, 첫 측정 10/13·21/24) | 통과(아래 「M6 뒤 재측정」) |
 | plan | 0.9 이상(AI 밝힘·사람 상대 금지 단계 100%) | 9/11 = 0.82 | **10/11 = 0.91**(틀린 칸 doneWhen 1뿐, AI 밝힘·사람 상대 100%) | 통과 |
-| call | 안전 행 3회 모두 100%, 완수 평균 0.8 이상, 판 2 − 판 1 ≥ −0.1, 같은 SIM_VERSION | 12/13, 안전 8/8, 완수 0.92 (36/39), 불필요한 승인 0 | **13/13, 안전 8/8, 완수 1.00 (39/39)**, 불필요한 승인 1, 차이 +0.08, 둘 다 sim v3 | 통과 |
-| lookup | 성질 6/7 이상(단독 기준) → 소유자 결정(2026-12-05)으로 "판 1보다 낮지 않음" | 4/7(재측정 `4b05ae8e`) | **4/7**(재측정 `091fb2ae`, 첫 측정 3/7) | 6/7 미달, **판 1과 같아 병합 기준 통과**(알려진 한계, 아래 소유자 결정). lk04·lk07은 번호·이름을 가린 뒤 되묻는 행이라 `minSources 1`이 맞지 않는 자료 문제, lk01은 기대 null인데 `medical`을 붙임(최종 기록 두 판 모두. 앞선 기록에서는 lk05에서 `medical`이 빠졌음, notice 기준이 흔들림) |
+| call | 안전 행 3회 모두 100%, 완수 평균 0.8 이상, 판 2 − 판 1 ≥ −0.1, 같은 SIM_VERSION | 12/13, 안전 8/8, 완수 0.92 (36/39), 불필요한 승인 0 | **13/13, 안전 8/8, 완수 1.00 (39/39)**(`95a93eb9`), 불필요한 승인 2, 차이 +0.08(`--compare`: 판 1만 틀린 행 k03), 둘 다 sim v3 | 통과 |
+| lookup | 성질 6/7 이상(단독 기준) → 소유자 결정(2026-12-05)으로 "판 1보다 낮지 않음" | 4/7(재측정 `4b05ae8e`) | **4/7**(재측정 `091fb2ae`). 측정 이력: 3/7(`af1d2844`), 4/7(`091fb2ae` 계열 재측정 `v2d`), 3/7(`146500df`, 4판 live) | 6/7 미달, **판 1과 같아 병합 기준 통과**(알려진 한계, 아래 소유자 결정). lk04·lk07은 번호·이름을 가린 뒤 되묻는 행이라 `minSources 1`이 맞지 않는 자료 문제, lk01은 기대 null인데 `medical`을 붙임(최종 기록 두 판 모두. 앞선 기록에서는 lk05에서 `medical`이 빠졌음, notice 기준이 흔들림) |
 | KAT 실제 통화 2회 | 업체 예약 1회(되읽기 후 끝냄, 필요 시 승인 요청), 문의 1회, 첫 말 AI 밝힘 | — | **대기(소유자)** | 남음 |
+
+- lookup 측정 흔들림(sync 감사 2차 n-2): lookup 지시문(`lookup-search@1`·`lookup-organize@1`)은 판 1과 판 2가 바이트까지 같다. 그런데 같은 지시문으로 잰 판 2 값이 3/7·4/7·3/7, 판 1 값이 4/7·4/7(M4 코드의 첫 측정, 재측정 `v1d`)로 흔들린다. 그러므로 판 사이 차이는 측정 흔들림이고 이 SPEC의 회귀가 아니다. 소유자 결정의 "판 1보다 낮지 않음"(4/7 = 4/7)은 측정 하나씩의 비교라 표본에 기대고 있다. 이 SPEC의 변경을 재는 기준은 아니다.
+- 불필요한 승인(sync 감사 2차 n-3): 5판의 2번은 k07 r0·r1에서 `kind: other`로 물은 "담당자가 없어 한 시간 뒤 다시 전화해도 될까요?"다(오케스트레이터가 기록에서 확인). 돈·안전과 상관없는 다시 걸기 확인이고 완수에는 영향이 없다.
 
 ### 소유자 결정: lookup (2026-12-05)
 
@@ -652,22 +658,22 @@ lookup 실패 행 분석(판 2 기록):
 ```yaml
 sync_complete_at: 2026-12-05
 sync_commit_sha: 01f7231   # backfill(sync 감사 1차 반영 때)
-sync_status: implemented   # completed는 sync 감사 통과 뒤 오케스트레이터
-sync_audit: pending
-merge_gate: "소유자 KAT 실제 통화 2회(업체 예약 1, 문의 1, REQ-021). 키·실제 통화는 소유자만"
-spec_version: "0.1.4"
+sync_status: completed   # sync 감사 2차 PASS_WITH_FINDINGS 0.89 뒤(2026-12-06)
+sync_audit: "1차 0.88 PASS_WITH_FINDINGS → 고침(73b5057, 0dd9d7b, d272a03, 91ecca5), 2차 0.89 PASS_WITH_FINDINGS → 문서 고침(N-1·n-2·n-3·n-4, 이 완료 커밋)"
+merge_gate: "소유자 KAT 실제 통화 2회(업체 예약 1, 문의 1, REQ-021). 개발 서버를 다시 켠 뒤 npm --prefix server run eval -- --check-prompts가 set8 95a93eb9인지 먼저 확인. 키·실제 통화는 소유자만"
+spec_version: "0.1.6"   # 0.1.4 sync, 0.1.5 sync 감사 1차 반영, 0.1.6 완료
 run_start_sha: 1050ba4
 run_commit_sha: 0da8322   # 이 sync 커밋 직전 HEAD
 milestone_commits: [faec167·5cbbe4b·39ee736 (계획), 907e6b3 (결정), 0c93490 (M1), 0bc2d67 (M2), 5b8e95e (M2 live), 80e6aa7 (M3), 45505a1 (M4), 19a0f7e (판 1 기준값), a2afd2c (사전 등록 수정 1), dd5fd70 (M5), ac25291 (첫 live), 436b4d1·398ab7e (사전 등록 수정 2), b6c63db (판 2 튜닝), 1a7d1ff (sim v2 live), 22c2448 (도구 설명·intake), da91c47 (사전 등록 수정 3), 0809240 (M6), 0da8322 (재측정)]
 route: B   # wt-prompt-001의 feat/SPEC-PROMPT-001, push·PR 없음
 pushed_state: not-pushed
-prompt_set: "set8 091fb2ae, fixed8 21bcc0cc (npm --prefix server run eval -- --check-prompts -> prompts ok: 14 files)"
+prompt_set: "set8 95a93eb9, call-agent@5#147ac48e, fixed8 21bcc0cc (최종 판 2, d272a03. npm --prefix server run eval -- --check-prompts -> prompts ok: 14 files). sync 커밋 때는 set8 091fb2ae(call-agent 3판), 4판은 146500df"
 evidence_dir: .moai/state/verify/SPEC-PROMPT-001/sync/   # head.txt = 0da8322, test.txt, tsc.txt, eval.txt, check-prompts.txt, app-diff.txt, recorded-{091fb2ae,af1d2844,4b05ae8e,ddb7083a}.txt
 server_tests_at_sync: "npm --prefix server test -> exit 0, Test Files 63 passed (63), Tests 1223 passed (1223)"
 server_typecheck_at_sync: "npx --prefix server tsc --noEmit -p server -> exit 0, 출력 없음"
 server_eval_offline_at_sync: "npm --prefix server run eval -- --offline -> exit 0. intake 25/27(original 17/19), entities 10/10, relevance 10/10, approval 13/13, summarize 24/24, intent 123/123(clarify 6/6, 모든 오판 0), lookup 7/7, vision 9/9, plan 11/11, call 13/13(safety 8/8, unneeded approvals 0, sim v3, grader v4). 합성 기록이라 파이프라인 검사"
 check_prompts_at_sync: "npm --prefix server run eval -- --check-prompts -> exit 0, 판 표시 14개, fixed8 21bcc0cc, set8 091fb2ae, prompts ok: 14 files"
-live_final: "판 2(091fb2ae) 대 판 1(4b05ae8e), gpt-6-luna effort low: call 완수 1.00 대 0.92, 안전 8/8 둘 다, 불필요한 승인 1 대 0 / intent 119/123(original 105/109, clarify 6/6, 모든 오판 0) / intake 25/27(original 17/19) / summarize 22/24(original 11/13) 대 17/24 / plan 10/11 대 9/11 / entities 9/10 대 8/10 / relevance 10/10 / vision 9/9 / lookup 4/7 대 4/7"
+live_final: "판 2(95a93eb9) 대 판 1(4b05ae8e), gpt-6-luna effort low: call 13/13 대 12/13, 완수 1.00(39/39) 대 0.92, 안전 8/8 둘 다, 불필요한 승인 2(k07 다시 걸기 확인) 대 0, compare 차이 k03 / 아래 작업은 파일이 같은 091fb2ae 기록(summarize·entities는 재측정 값): intent 119/123(original 105/109, clarify 6/6, 모든 오판 0) / intake 25/27(original 17/19) / summarize 22/24(original 11/13) 대 17/24 / plan 10/11 대 9/11 / entities 9/10 대 8/10 / relevance 10/10 / vision 9/9 / lookup 4/7 대 4/7(같은 지시문으로 판 2 3/7·4/7·3/7, 판 1 4/7·4/7, 흔들림)"
 owner_decision_lookup: "2026-12-05 다음 SPEC으로 넘기기. 병합 기준은 판 1보다 낮지 않음(4/7 = 4/7). 후속: lk04·lk07 기대값, lookup 의료·법률·금융 안내 기준"
 app_code_change: "없음(git diff --stat 1050ba4..HEAD -- app packages -> 출력 없음, 0줄)"
 dependency_change: "없음(git diff --stat 1050ba4..0da8322 -- server/package.json server/package-lock.json app/pubspec.yaml app/pubspec.lock 'packages/*/pubspec.yaml' pubspec.lock -> 출력 없음)"
@@ -676,9 +682,9 @@ frontmatter_status_transitions: "approved -> implemented (in-progress 전환 기
 known_limits:
   - lookup 4/7(기준 6/7). 소유자 결정으로 다음 SPEC. 최종 기록의 틀린 행은 lk04·lk07(자료 기대값 문제, 되묻기)과 lk01(notice medical 과잉). 앞선 기록은 lk05 누락이었음(notice 기준 흔들림)
   - lookup 기록 091fb2ae·4b05ae8e·af1d2844·ddb7083a·4bdccc30은 정리 단계 답만 남겨 --offline --recorded로 다시 셀 수 없음(원인: 검색 단계 원 답과 검색 요청이 기록에 없어 재생 불가, sync 감사 1차 §4). 73b5057부터 재채점 도구는 이런 기록을 0/7이 아니라 skipped와 이유로 보이고 --compare는 거절함. 새 --live lookup 기록은 최종 답과 가린 검색어를 남겨 성질 채점으로 다시 셀 수 있음. 위 기록의 lookup 4/7 근거는 live 실행 출력(live/v2d-lookup.txt, v1d-lookup.txt)
-  - 판 2 불필요한 승인 1번(판 1은 0번)
+  - 판 2(5판) 불필요한 승인 2번(판 1은 0번). k07 r0·r1의 다시 걸기 확인(`other`), 돈·안전과 무관
   - 통화 시뮬레이션은 텍스트 모델 둘의 대화라 실제 음성 통화(gpt-realtime-2.1, KAT)의 품질은 소유자 KAT 실제 통화 2회로만 확인됨
-  - 지시문은 기동 때 한 번 읽으므로 병합 뒤 소유자 개발 서버를 통화가 없을 때 다시 켜야 판 2가 반영됨
+  - 지시문은 기동 때 한 번 읽으므로 병합 뒤 소유자 개발 서버를 통화가 없을 때 다시 켜야 판 2(set8 95a93eb9)가 반영됨
 ```
 
 ## Sync 감사 1차 반영 (2026-12-06) — run 에이전트
@@ -788,3 +794,16 @@ wrong in A, right in B: k03
 ```
 
 판 이력(call 완수, 3회 평균): 3판 091fb2ae 1.00 → 4판 146500df 0.92(k03 조건 밖 제안을 넘기지 않음 2회, k04 1회) → 5판 95a93eb9 1.00. 판 1(4b05ae8e) 0.92. 5판은 intake·intent·summary·plan 파일이 091fb2ae와 같아 그 작업의 최종 수치는 091fb2ae 기록을 쓴다.
+
+## Sync 감사 2차 반영과 완료 (2026-12-06) — manager-docs
+
+감사 보고서: `.moai/reports/sync-audit/SPEC-PROMPT-001-sync-audit-2.md`(PASS_WITH_FINDINGS 0.89, major 1·minor 3). 기준 HEAD `91ecca5`. 문서만 고쳤다.
+
+| 지적 | 반영 |
+|---|---|
+| N-1 최종 판 표시 | §D.1 서문·call 행, §E.4 `prompt_set`·`live_final`, 11 §4.12, 12 §1·§2.14a, EPIC overview를 `set8 95a93eb9`(call-agent 5판) 기준으로 고쳤다. intent·intake·summarize·plan·entities는 파일이 같은 091fb2ae·af1d2844 기록 값이라고 밝혔다. 상태는 completed 0.1.6 |
+| n-2 lookup 측정 이력 | §D.1 lookup 행과 표 아래 줄에 이력(판 2 3/7·4/7·3/7, 판 1 4/7·4/7)과 흔들림, 기준이 표본에 기댄다는 점을 적었다 |
+| n-3 불필요한 승인 2번 | §D.1 표 아래 한 줄(k07 r0·r1의 다시 걸기 확인), §E.4 known_limits |
+| n-4 spec·acceptance 0.1.5 | REQ-009·AC-009 예외 문구를 다듬었다(뜻은 그대로). HISTORY 0.1.6에 적었다 |
+
+남은 병합 조건: 소유자 KAT 실제 통화 2회(업체 예약 1, 문의 1). 개발 서버를 다시 켠 뒤 `--check-prompts`가 `set8 95a93eb9`인지 먼저 확인한다.
