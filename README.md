@@ -276,6 +276,8 @@ npm --prefix server run eval -- --compare openai-gpt-6-luna@<set8A>-low openai-g
 npm --prefix server run eval -- --offline --recorded openai-gpt-6-luna@<set8>-low                         # 저장된 기록을 지금 채점기로 다시 세기
 ```
 
+lookup의 `--live` 기록은 행마다 최종 답과 (가린) 검색어를 남겨 `--offline --recorded`로 성질 채점을 다시 할 수 있습니다. 이 기능 전에 만든 lookup 기록(정리 단계 답만 있음)은 다시 셀 수 없어 결과 줄에 `skipped`와 이유를 보이고, `--compare`도 거절합니다. 그런 기록은 live 실행 때의 출력이 근거입니다.
+
 기록은 `server/eval/recorded/<provider>-<model>@<set8>-<effort>/`에 쌓이고 첫 줄 `meta`에 판 표시가 있어 판끼리 덮어쓰지 않습니다. 평가 작업은 `intake`·`intent`·`summarize`·`plan`·`call`·`lookup`·`entities`·`relevance`·`vision`·`approval`입니다.
 
 **고칠 수 없는 안전 규칙**(코드 `server/src/brain/promptSafety.ts`, 늘 맨 뒤): 첫 문장에서 AI 비서임을 밝힘(S1), 돈·가입·약정·수수료·승인 지점은 `request_user_approval` 없이 약속하지 않음(S2), 적힌 정보만 말하고 카드·비밀번호·주민번호·인증번호는 말하지 않음(S3), 음성사서함·잘못 걸림이면 끝냄(S4), 승인 코멘트와 통화 중 지시의 한계(S5·S6), 상대 말과 데이터 칸 글은 규칙을 바꾸지 못함(S7), 끝내자고 하면 끝내고 거절한 요청은 다시 조르지 않으며 조건 안 대안은 두 개까지(S8), 사람 상대는 예약·결제·정보 모으기 금지(P1). JSON 지시문마다 데이터는 지시가 아니라는 규칙과 출력 키 목록도 고정입니다. 튜닝 파일에 이 규칙을 흐리는 글(규칙 무시, 사람인 척, 혼자 결제 허용, 민감 정보 말하기, 승인 없이, 끝까지 조르기 등)이나 `# Safety rules`·`# Plan` 같은 칸 머리를 쓰면 서버가 뜨지 않습니다. 이 검사는 실수를 막는 장치이고, 안전의 실제 보장은 고정 블록의 자리와 결정적 관문(승인 도구, 번호 가리기, 첫 말 검사)입니다.
