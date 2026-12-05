@@ -1,4 +1,5 @@
 import { SENSITIVE_PLACEHOLDER } from "../domain/approvalComment.js";
+import { TOOLS } from "../domain/realtimeTools.js";
 
 // @MX:ANCHOR: [AUTO] The fixed contract and safety text every model instruction ends with; tuning files never carry it.
 // @MX:REASON: SPEC-PROMPT-001 REQ-006, REQ-009 (OD-6 (A)): owner decision 2026-12-05 — safety rules live in code, are
@@ -282,7 +283,8 @@ export function normalizeDataValue(value: string): string {
 
 /** Every fixed block in a fixed order; its hash is `fixed8` (REQ-005: changing only a fixed block changes the set hash). */
 export function fixedText(): string {
-  const parts = [CALL_SAFETY, PERSON_SAFETY_LINE];
+  // The Realtime tool definitions are fixed instruction text too: a change to them changes fixed8 and the set hash.
+  const parts = [CALL_SAFETY, PERSON_SAFETY_LINE, JSON.stringify(TOOLS)];
   for (const id of JSON_PROMPT_IDS) parts.push(CONTRACTS[id], SAFETY[id]);
   return parts.join("\n\u0000\n");
 }

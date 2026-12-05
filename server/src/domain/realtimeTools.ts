@@ -1,6 +1,7 @@
 // SPEC-PROMPT-001 REQ-009: the Realtime tool definitions and the approval tool's answer text, moved here from
-// providers/realtimeBridge.ts with the text unchanged, so the call bridge and the eval call simulation (brain/models)
-// share one definition.
+// providers/realtimeBridge.ts, so the call bridge and the eval call simulation (brain/models) share one definition.
+// One change after the move (live eval, prompt set 2): the request_user_approval description now matches safety rule
+// S2 and call-agent: a booking that matches Goal and Conditions needs no approval. The approval kinds are unchanged.
 import type { ApprovalDecision } from "./types.js";
 
 /** The six approval kinds the tool declares (SPEC-SRV-001 design.md §4.1). */
@@ -11,7 +12,7 @@ export const TOOLS = [
     type: "function",
     name: "request_user_approval",
     description:
-      "Ask the requester to approve a commitment (payment, fee, contract, booking) before agreeing to it. Tell the callee you are checking first.",
+      "Ask the requester before agreeing to money (an amount, fee, deposit or prepayment), a contract, an item under # Approval points, or anything outside Goal and Conditions. A booking that matches Goal and Conditions needs no approval. Tell the callee you are checking first.",
     parameters: {
       type: "object",
       properties: {

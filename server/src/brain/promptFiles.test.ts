@@ -169,8 +169,17 @@ describe("assembly order (SPEC-PROMPT-001 AC-006a)", () => {
 });
 
 describe("Realtime tools moved verbatim (SPEC-PROMPT-001 AC-009)", () => {
-  it("domain/realtimeTools.ts equals the TOOLS taken before the move", () => {
-    expect(JSON.parse(JSON.stringify(TOOLS))).toEqual(JSON.parse(golden("tools.json")));
+  it("domain/realtimeTools.ts equals the TOOLS taken before the move, except one description", () => {
+    // Changed after the move (prompt set 2 live run, 9 needless approvals for bookings inside Goal and Conditions):
+    // request_user_approval's description now matches S2 and call-agent. Everything else, the kinds included, is the
+    // text taken before the move (tools.json).
+    const before = JSON.parse(golden("tools.json"));
+    expect(before[0].description).toBe(
+      "Ask the requester to approve a commitment (payment, fee, contract, booking) before agreeing to it. Tell the callee you are checking first.",
+    );
+    before[0].description =
+      "Ask the requester before agreeing to money (an amount, fee, deposit or prepayment), a contract, an item under # Approval points, or anything outside Goal and Conditions. A booking that matches Goal and Conditions needs no approval. Tell the callee you are checking first.";
+    expect(JSON.parse(JSON.stringify(TOOLS))).toEqual(before);
   });
 
   it("the bridge imports the tools from domain and no longer defines them", () => {

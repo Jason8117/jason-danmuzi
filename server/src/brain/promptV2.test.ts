@@ -35,9 +35,10 @@ const task: CallTask = {
 };
 
 describe("version 2 files", () => {
-  it("the five rewritten files are version 2 or later (call-agent and intake tuned to 3); the other nine stay version 1", () => {
+  it("the five rewritten files are version 2 or later (call-agent 3, intake 4 after tuning); the other nine stay version 1", () => {
     for (const id of ["call-person", "plan", "summary"] as const) expect(set.get(id).version, id).toBe(2);
-    for (const id of ["call-agent", "intake"] as const) expect(set.get(id).version, id).toBe(3);
+    expect(set.get("call-agent").version).toBe(3);
+    expect(set.get("intake").version).toBe(4);
     for (const id of ["entities", "relevance", "lookup-search", "lookup-organize", "vision", "opening-business-ko", "opening-business-en", "opening-person-ko", "opening-person-en"] as const) {
       expect(set.get(id).version, id).toBe(1);
     }
@@ -82,6 +83,9 @@ describe("version 2 files", () => {
     expect(text).toMatch(/Head counts and items are not reasons to ask back/);
     expect(text).toMatch(/the first request and the answer both go in goal/);
     expect(text).toMatch(/A call to a picked candidate .* is intent "call" with candidateIndex even when the sentence names no purpose/);
+    // Tuning after the sim v2 live run: the rough words decide ask-back only; mentions need a clock time or money.
+    expect(text).toMatch(/In mentions, list a time only when it names a clock time/);
+    expect(text).toMatch(/A clock time with no day means its next occurrence after "now"/);
     // Version 1's definitions and examples stay.
     expect(text).toContain('"call" (the user wants the assistant to PHONE someone now or later');
   });

@@ -13,7 +13,7 @@ import type { TextModel } from "./types.js";
  * Bump when SIM_TOOL_NOTE, CALLEE_SIM_PROMPT or the grader changes: --compare refuses records of different versions,
  * because their scores were not produced the same way.
  */
-export const SIM_VERSION = 2;
+export const SIM_VERSION = 3;
 /** Agent turns at most (REQ-020: 16). */
 export const MAX_AGENT_TURNS = 16;
 export const DEFAULT_RUNS = 3;

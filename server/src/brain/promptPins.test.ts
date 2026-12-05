@@ -12,7 +12,7 @@ const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
   "opening-person-ko": "1#fbf054f2",
   "opening-person-en": "1#71eaea7e",
   plan: "2#e2dd9d95",
-  intake: "3#b1549dc8",
+  intake: "4#5374cf3d",
   summary: "2#069d5f04",
   entities: "1#17f41518",
   relevance: "1#da08fc25",
@@ -20,7 +20,7 @@ const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
   "lookup-organize": "1#0e90d93c",
   vision: "1#21d80723",
 };
-const FIXED8 = "ee9e4a90";
+const FIXED8 = "21bcc0cc";
 
 describe("prompt file pins (SPEC-PROMPT-001 REQ-005, OD-4 (A))", () => {
   const set = testPromptSet();

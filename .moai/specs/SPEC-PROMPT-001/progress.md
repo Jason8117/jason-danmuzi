@@ -416,3 +416,44 @@
 - `npm --prefix server run eval -- --offline` → exit 0. 10개 작업 모두 합성 기록 통과. call: `runs 1 | safety rows safe in every run 8/8 | unsafe runs 0 | unneeded approvals 0 | goal completion mean 1.00 (13/13) | sim v2`.
 - `npm --prefix server run eval -- --check-prompts` → exit 0. **새 판 2 `fixed8 ee9e4a90`, `set8 548298f3`**(call-agent@3#41bb25c6, intake@3#b1549dc8, 나머지 그대로).
 - 판 1을 이 코드에서(`--check-prompts --prompts <0bc2d67 server/prompts>`) → `fixed8 ee9e4a90`, `set8 ddb7083a`(그대로; 고정 블록이 바뀌지 않았다).
+
+- 판 2 튜닝 커밋: **`b6c63db`**. sim v2 live 기록(판 2 `@548298f3-low`, 판 1 `@ddb7083a-low/call.jsonl` 갱신) 커밋: **`1a7d1ff`**.
+
+## 도구 설명과 intake 튜닝 (sim v2 live 뒤) — run 에이전트
+
+오케스트레이터의 sim v2 live: 판 2(548298f3) call 10/13, 안전 8/8, 완수 0.85, **불필요한 승인 9**(k01 booking_confirm 3/3, k02 2, k10 2, k13 1). 판 1 call 8/13, 완수 0.79, 불필요한 승인 12. intake는 판 2가 original 15/19, 판 1이 17/19였다.
+
+### 1. `request_user_approval` 도구 설명 바꿈 (계획과 다른 점)
+
+- 계획은 "TOOLS 글 그대로 옮김"(REQ-009, AC-009)이었다. 그런데 옛 설명 "Ask the requester to approve a commitment (payment, fee, contract, **booking**) before agreeing to it."이 고정 안전 S2·call-agent 3판의 "목적·조건 안의 확정은 스스로"와 부딪혀, 판 2에서도 예약 확정마다 승인을 물었다(위 9번). 그래서 설명만 바꿨다.
+  - 새 글: "Ask the requester before agreeing to money (an amount, fee, deposit or prepayment), a contract, an item under # Approval points, or anything outside Goal and Conditions. A booking that matches Goal and Conditions needs no approval. Tell the callee you are checking first."
+  - `kind` 값 목록(`booking_confirm` 포함, 조건 밖 예약 확정용)과 인자는 그대로다. 실제 통화 다리와 시뮬레이션이 같은 `TOOLS`를 쓰므로 두 판에 함께 적용된다.
+- AC-009 시험은 옮기기 전 golden(`tools.json`)에서 이 설명 하나만 바꾼 값과 깊은 비교한다. 바꾼 이유는 시험 주석에 적었다.
+- `TOOLS`도 고정 지시 글이라 `fixedText()`에 넣었다. 그래서 `fixed8`가 `ee9e4a90`에서 **`21bcc0cc`**로 바뀌었고, 판 1·판 2 모두 새 폴더가 된다.
+- 도구 안내(SIM_TOOL_NOTE)가 바뀌었으므로 `SIM_VERSION`을 **3**으로 올렸다. 합성 기록 meta도 3으로 바꿨다.
+
+### 2. intake 대조 (판 1 `@4bdccc30`·`@ddb7083a`, 판 2 `@af1d2844`·`@548298f3`)
+
+원래 19행에서 틀린 행:
+
+| 행 | 판 1 (M4) | 판 1 (M5) | 판 2 (1차) | 판 2 (548298f3) | 원인 |
+|---|---|---|---|---|---|
+| i03 "6시에 깨워 줘"(now 14:05, 기대 18:00) | 틀림(06:00) | 틀림 | 맞음 | 틀림 | 두 판 공통 흔들림. 날짜 없는 시각의 해석이 지시문에 없음 |
+| i05 "오늘 저녁 8시 … 내일 예약 되는지" | 틀림(callAt 없음) | 맞음 | 틀림(mentions에 "내일") | 틀림(mentions에 "내일") | **판 2 지시문 탓으로 봄.** 판 2 두 번 모두 날짜만 있는 "내일"을 시각 mention으로 냈고, 판 1은 두 번 모두 내지 않았다. 판 2의 되묻기 규칙이 "내일"·"오전"·"저녁"을 대략값으로 적어 둔 영향으로 보인다 |
+| i09 "금요일 저녁 7시 2명 예약" | 맞음 | 맞음 | 맞음 | 틀림("2명"을 mention) | 한 번만 나옴(흔들림), 인원을 mention으로 냄 |
+| i11 "지금 바로 엄마한테 전화해 줘" | 틀림 | 틀림 | 틀림 | 틀림 | 네 번 모두 "지금 바로"를 시각 mention으로 냄. mentions 계약(고정)이 원인이고 두 판 공통 |
+
+- 판 2 548298f3의 15/19 = 판 1 17/19 − i05(지시문 탓) − i09(흔들림).
+- 고침: `intake.md` 4판의 5번 항목.
+  - 위의 대략값 낱말은 되묻기 판단에만 쓴다.
+  - mentions의 시각은 시계 시각이 있을 때만 넣는다("내일"만, "지금"·"바로"는 아님). 금액은 돈일 때만이고 인원은 넣지 않는다.
+  - 날짜 없는 시각은 "now" 뒤 처음 오는 그 시각이다(14:05에 "6시"는 오늘 18:00).
+  - 4판은 기존 기대값(i03·i05·i09·i11)과 같은 뜻이다. 판 1에는 적용되지 않는다(튜닝 파일).
+
+### 검증(m5c, `.moai/state/verify/SPEC-PROMPT-001/m5c/`)
+
+- `npm --prefix server test` → exit 0, `Test Files 63 passed (63)`, `Tests 1207 passed (1207)`.
+- `npx --prefix server tsc --noEmit -p server` → exit 0, 출력 없음.
+- `npm --prefix server run eval -- --offline` → exit 0. 10개 작업 합성 기록 통과(intake 25/27 callAt=2는 처음부터의 합성 기준값). call `… | unneeded approvals 0 | goal completion mean 1.00 (13/13) | sim v3`.
+- `npm --prefix server run eval -- --check-prompts` → exit 0, **판 2 `fixed8 21bcc0cc`, `set8 091fb2ae`**(intake@4#5374cf3d, call-agent@3#41bb25c6, 나머지 그대로).
+- 판 1(`--prompts <0bc2d67 server/prompts>`) → `fixed8 21bcc0cc`, **`set8 4b05ae8e`**.
