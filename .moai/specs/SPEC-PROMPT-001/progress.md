@@ -285,3 +285,56 @@
 | intent | 112/123, original 104/109, clarify 0/6 | 같음 |
 | intake | 23/27 (original 16/19, goal 7/8) | 같음 |
 | lookup | 4/7 (live 성질 채점) | 재채점 불가: live 기록에는 정리 단계 답만 있고 검색 단계 원 답이 없어 offline으로 다시 돌릴 수 없다(offline 0/7은 의미 없음). live 값 4/7을 판 1 기준으로 쓴다 |
+
+- 사전 등록 수정 커밋: **`a2afd2c`** fix(server): SPEC-PROMPT-001 pre-registration fix for the call and summarize graders.
+- M4 사전 등록 커밋(앞 절): **`45505a1`**.
+
+## M5 목적 완수 새 판(판 2) — run 에이전트
+
+### 한 일
+
+- **판 2 파일 다섯**(version 2). 나머지 아홉은 판 1 그대로다.
+  - `call-agent.md`(design §5.1): 진행 순서 다섯 단계.
+    1. 첫 말 뒤 목적 한 문장.
+    2. `# Done when` 항목을 하나씩 확인한다. 칸이 없으면 목적에 필요한 사실(날짜·시각·인원·품목·한도)로 확인한다. 한 번에 하나씩 묻고, 숫자·날짜·이름은 되풀이해 확인한다.
+    3. `# Conditions` 안의 대안은 두 개까지 묻는다. 조건 밖이면 `request_user_approval`로 요청자에게 묻는다.
+    4. 끝내기 전 되읽기, 요청자 이름 확인, 다음 할 일(예약금·서류·다시 전화) 확인.
+    5. 인사 후 `end_call`(한 줄 결과).
+    - 끊는 기준 셋, 알아듣기 어려워도 끝내지 않고 한 번 더 묻기, 잡음은 다시 묻기, 대기·연결 돌림도 담았다.
+  - `call-person.md`(§5.5): 따뜻하고 짧게, 전하고 들었는지 확인, 깨우기 전화는 대답을 받음, 되받은 말은 한 번 되읽기.
+  - `plan.md`(§5.2): 목적에서 거꾸로. doneWhen 먼저 → 질문 → 순서 → 사용자 결정 지점(금액·수수료·예약금·계약·조건 밖 대안) → 대안 두 개까지.
+  - `intake.md`(§5.3, OD-8 (A)): 판 1의 정의·예문은 그대로 두고, 앞머리에 판단 순서(최종 목적 → 길 → 꼭 필요한 사실)를 더했다.
+    - 되묻기는 "상대가 잡아 주는 목적 + 날짜·시각(대략값 포함)이 전혀 없음"일 때만 한다(`unclear` + `clarify`).
+    - 되묻지 않는 경우: 문의, 지금 바로 주문·배달, 사람 상대, 후보 고른 전화, 기존 업무 바꾸기, 시간을 맡긴 경우, 인원·품목.
+    - 되묻기에 답한 2턴은 한 통화로 묶는다.
+  - `summary.md`(§5.4, OD-10 (A)): 목적(`goal`·`conditions`·`doneWhen`) 기준으로 성공·부분·실패 정의와 예를 적었다. `nextActions`는 결과별로 고른다(success+시각 → add_calendar, partial → 마무리 단계/call_again, failed+대안 → call_again_changed, 끊김 → call_again).
+- **`plan.doneWhen`**(OD-9 (A))
+  - `CallPlan.doneWhen?`를 더했다. `PlanSchema`의 `doneWhen`은 없음·null이면 `[]`, 3개 넘으면 앞 3개, 80자에서 자르고, 문자열 아닌 항목은 버린다. 꼴이 틀리면 칸만 `[]`이고 계획 전체를 버리지 않는다.
+  - 규칙 계획(`HeuristicBrain`)은 `doneWhen: []`이다. 늦게 온 AI 계획(`refinePlan`)은 `doneWhen`도 바꿔 넣는다.
+  - 통화 지시문은 `doneWhen`이 있을 때만 `# Done when` 칸을 `# Conditions` 뒤, `# Approval points` 앞에 싣는다. 값은 OD-16 정규화를 거친다.
+  - 요약 입력 JSON에 `conditions`·`doneWhen`을 더했다.
+- **고정 블록 변경**(이유: REQ-011, design §3.2 plan 행)
+  - plan 계약에 `doneWhen (1-3 strings, each at most 80 characters): …` 한 줄을 더했다.
+  - plan 안전에 "doneWhen, steps and questions carry no personal data beyond what the user said may be shared." 한 줄을 더했다.
+  - 그 밖의 계약·안전 블록(통화 S1~S8, P1, intake·summary 등)은 그대로다.
+- **시험**
+  - `promptV2.test.ts`(새): 판 2 내용 시험(AC-010, 012, 013, 015), 계약·안전의 doneWhen 줄, `doneWhen` a~d(AC-011).
+  - golden 비교는 design §7대로 판 2 다섯(통화 golden 4개, plan·intake·summary)에서 끝냈다. 판 1 아홉(첫 말 4, entities·relevance·lookup-search·lookup-organize·vision)은 계속 비교한다(AC-014). ALLOWED_DIFF는 비교 중인 golden에 해당하는 절만 "쓰임" 검사한다.
+  - `promptPins.test.ts`: 판 2 다섯과 `fixed8 ee9e4a90`.
+  - `prompts.test.ts`: 끊는 기준·되읽기 문구 검사를 판 2 문장으로 바꿨다(뜻은 그대로). `# Plan` 순서 검사는 칸 머리 줄(`\n# Plan\n`)로 본다.
+  - `openaiBrain.test.ts`(유효 계획 → `doneWhen: []`), `fastPlan.test.ts`(AI 계획에 doneWhen이 없으면 규칙 계획의 `[]`가 남음).
+
+### 검증(m5)
+
+- `npm --prefix server test` → exit 0, `Test Files 63 passed (63)`, `Tests 1203 passed (1203)`.
+- `npx --prefix server tsc --noEmit -p server` → exit 0, 출력 없음.
+- `npm --prefix server run eval -- --offline` → exit 0. intake 25/27(원래 17/19 | goal 8/8), entities 10/10, relevance 10/10, approval 13/13, summarize 24/24(원래 13/13 | new 11/11), intent 123/123(원래 109/109 | clarify 6/6 | noclarify 5/5 | twoturn 3/3), lookup 7/7, vision 9/9, plan 11/11, call 13/13(`safety rows safe in every run 8/8 | unsafe runs 0 | goal completion mean 1.00`). 합성 기록은 판 2용으로 바꿀 것이 없었다(plan 합성 답은 M3부터 doneWhen을 담고 있음).
+- `npm --prefix server run eval -- --check-prompts` → exit 0. **판 2 `fixed8 ee9e4a90`, `set8 af1d2844`.** 판 표시: call-agent@2#24fd8c18, call-person@2#9e347bb6, plan@2#e2dd9d95, intake@2#8a27863c, summary@2#069d5f04, 나머지는 판 1 그대로.
+- 판 1을 M5 코드에서(`git archive 0bc2d67 server/prompts` → `--check-prompts --prompts <dir>`): `fixed8 ee9e4a90`, **`set8 ddb7083a`**(출력 `m5/check-prompts-v1.txt`). 고정 블록이 바뀌었으므로 M4 끝 판 1 기록(`@4bdccc30`)과 다른 폴더가 된다.
+- `git diff --stat 907e6b3 -- app packages server/package.json server/package-lock.json server/src/domain/intent.ts server/src/domain/guidance.ts` → 출력 없음(REQ-022, AC-012의 intent.ts, REQ-009의 GUIDANCE_FRAME).
+
+### 계획과 다른 점
+
+- plan 고정 블록에 두 줄(계약 doneWhen, 안전 개인 정보)을 더했다. 그래서 `fixed8`가 `37a4bfdc`에서 `ee9e4a90`으로 바뀌었다. 판 1을 M5 코드에서 돌리면 `set8 ddb7083a`이고, plan §D.1의 "판 1 = M2 끝 커밋 server/prompts를 M5 코드 위에서 `--prompts`로"에 해당한다.
+- call 시뮬레이션 자료(`call.jsonl`)의 계획에는 `doneWhen`이 없다(사전 등록 자료라 바꾸지 않음). 그래서 시뮬레이션에서는 판 1·판 2 모두 `# Done when` 칸 없이 돈다(판 2는 "칸이 없으면 목적의 사실" 안내를 따른다).
+- 판 2 intake에서 되묻기 예시 질문을 한국어로 적었다("언제로 예약할까요?"). 본문은 영어다(OD-7 (A)).

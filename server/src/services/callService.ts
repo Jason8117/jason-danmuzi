@@ -791,6 +791,7 @@ export class CallService {
       questionsToAsk: plan.questionsToAsk,
       approvalPoints: plan.approvalPoints,
       fallback: plan.fallback,
+      ...(plan.doneWhen && { doneWhen: plan.doneWhen }),
     };
     this.recordPromptTag(task, "plan");
     this.persist(task);

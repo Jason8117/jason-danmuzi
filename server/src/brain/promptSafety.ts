@@ -54,6 +54,7 @@ export const CONTRACTS: Record<JsonPromptId, string> = {
     "Return JSON with: openingLine (string, must disclose the caller is an AI assistant acting for the requester),",
     "steps (3-5 strings), questionsToAsk (2-5 strings), approvalPoints (0-3 strings: decisions that need the user's consent such as payments, fees, contracts),",
     "fallback (string). Write all strings in the requested language.",
+    "doneWhen (1-3 strings, each at most 80 characters): the facts that, once confirmed on the call, mean the errand is done.",
   ),
   intake: block(
     "Return JSON with exactly these keys:",
@@ -130,6 +131,7 @@ export const SAFETY: Record<JsonPromptId, string> = {
   plan: block(
     SAFETY_HEADING,
     "Do not invent personal data.",
+    "doneWhen, steps and questions carry no personal data beyond what the user said may be shared.",
     'When targetKind is "person", the call only delivers the requester\'s message to someone they know: no booking, inquiry or payment steps.',
   ),
   intake: block(

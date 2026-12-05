@@ -49,6 +49,12 @@ export interface CallPlan {
   /** Decisions the agent must not make alone; it pauses the call and asks the user. */
   approvalPoints: string[];
   fallback: string;
+  /**
+   * SPEC-PROMPT-001 REQ-011 (OD-9 (A)): the facts that, once confirmed on the call, mean it is done (0-3, each at most
+   * 80 characters). The call instructions show them under # Done when and the summary judges against them. Absent on
+   * plans saved before this field existed; empty for rule plans. Clients may ignore it.
+   */
+  doneWhen?: string[];
 }
 
 export type ApprovalStatus = "pending" | "approved" | "rejected" | "expired";

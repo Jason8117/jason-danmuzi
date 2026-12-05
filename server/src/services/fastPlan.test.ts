@@ -95,7 +95,8 @@ describe("fast plan for auto start (SPEC-SRV-001 AC-008, OD-4 (A))", () => {
     await vi.waitFor(() => expect(calls.get(task.id).plan!.questionsToAsk).toEqual(AI_PLAN.questionsToAsk));
 
     const swapped = calls.get(task.id).plan!;
-    expect(swapped).toEqual({ ...AI_PLAN, openingLine: openingLine(testPromptSet(), INPUT) });
+    // The rule plan's empty doneWhen stays when the AI plan brings none (SPEC-PROMPT-001 REQ-011).
+    expect(swapped).toEqual({ ...AI_PLAN, doneWhen: [], openingLine: openingLine(testPromptSet(), INPUT) });
     expect(provider.sessions.get(task.id)!.agentInstructions()).toContain("AI 질문: 창가 자리가 있나요?");
   });
 

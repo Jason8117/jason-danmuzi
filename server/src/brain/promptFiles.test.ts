@@ -76,13 +76,25 @@ describe("bundled prompt files (SPEC-PROMPT-001 AC-001a)", () => {
   });
 });
 
+/** The prompt files a golden file was built from (call goldens use call-agent and, for a person, call-person). */
+const goldenSources = (name: string): string[] => (name.startsWith("call-") ? ["call-agent", "call-person"] : [name]);
+
 describe("version 1 equals the golden line sets (SPEC-PROMPT-001 M1, AC-014)", () => {
-  const sections = allowedDiff();
-  const results = assembled();
+  // design.md §7: the five files rewritten in M5 (version 2) leave the golden comparison; the other nine keep it.
+  const stillV1 = (name: string) => goldenSources(name).every((id) => set.get(id as never).version === 1);
+  const all = assembled();
+  const results = Object.fromEntries(Object.entries(all).filter(([name]) => stillV1(name)));
+  const sections = allowedDiff().filter((section) => Object.keys(results).some((name) => matches(section.pattern, name)));
   const used = new Set<string>();
 
-  it("covers the 14 prompts over the four representative tasks", () => {
+  it("compares the version 1 prompts still in place: openings and the five unchanged JSON prompts", () => {
     expect(Object.keys(results).sort()).toEqual(
+      ["entities", "relevance", "lookup-search", "lookup-organize", "vision", "opening-business-ko", "opening-business-en", "opening-person-ko", "opening-person-en"].sort(),
+    );
+  });
+
+  it("the golden set itself covers the 14 prompts over the four representative tasks", () => {
+    expect(Object.keys(all).sort()).toEqual(
       [...Object.keys(goldenData.tasks), ...JSON_PROMPT_IDS, "opening-business-ko", "opening-business-en", "opening-person-ko", "opening-person-en"].sort(),
     );
   });

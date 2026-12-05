@@ -22,12 +22,25 @@ import type { ModelLogger } from "./models/types.js";
 import { bundledPromptSet, type PromptSet } from "./promptFiles.js";
 import type { CallBrain } from "./types.js";
 
+/** REQ-011 (AC-011a): missing or null is [], more than 3 keeps the first 3, each cut at 80 characters; a bad one costs only itself. */
+const DoneWhen = z
+  .array(z.unknown())
+  .nullish()
+  .transform((items) =>
+    (items ?? [])
+      .filter((item): item is string => typeof item === "string" && item.trim() !== "")
+      .slice(0, 3)
+      .map((item) => Array.from(item.trim()).slice(0, 80).join("")),
+  )
+  .catch([]);
+
 const PlanSchema = z.object({
   openingLine: z.string().min(1),
   steps: z.array(z.string()).max(8),
   questionsToAsk: z.array(z.string()).max(8),
   approvalPoints: z.array(z.string()).max(5),
   fallback: z.string(),
+  doneWhen: DoneWhen,
 });
 
 /** A list the model may omit or send as null when it has nothing to report; both mean "none". */
@@ -295,6 +308,9 @@ export class AiBrain implements CallBrain {
       referenceTime: new Date(referenceTime).toISOString(),
       timezone: SUMMARY_TIMEZONE,
       goal: task.goal,
+      // SPEC-PROMPT-001 REQ-011/013: the result is judged against the purpose: its conditions and done-when facts.
+      conditions: task.conditions ?? [],
+      doneWhen: task.plan?.doneWhen ?? [],
       approvals: task.approvals.map((a) => ({
         question: a.question,
         status: a.status,

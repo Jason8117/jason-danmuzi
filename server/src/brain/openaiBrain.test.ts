@@ -163,7 +163,8 @@ describe("OpenAiBrain (SPEC-OUTCOME-001)", () => {
     it("(1) passes a valid plan through", async () => {
       stubFetch(async () => completion(JSON.stringify(plan)));
       const { brain, log } = setup();
-      expect(await brain.createPlan(input)).toEqual(plan);
+      // SPEC-PROMPT-001 AC-011a: a plan without doneWhen reads as an empty list.
+      expect(await brain.createPlan(input)).toEqual({ ...plan, doneWhen: [] });
       expect(log.warns).toHaveLength(0);
     });
 

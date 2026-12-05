@@ -84,6 +84,8 @@ export function composeAgentInstructions(set: PromptSet, task: CallTask, now: Da
     `# Who you are calling\n${value(task.targetName)}`,
     `# Goal\n${value(task.goal)}`,
     ...(task.conditions?.length ? [`# Conditions\n${list(task.conditions)}`] : []),
+    // REQ-011: only when the plan names done-when facts; rule plans and older plans have none.
+    ...(plan?.doneWhen?.length ? [`# Done when\n${list(plan.doneWhen)}`] : []),
     `# Approval points\n${list(plan?.approvalPoints)}`,
     ...unavailableSection(task, now),
     `# Information you may share\n${information}`,

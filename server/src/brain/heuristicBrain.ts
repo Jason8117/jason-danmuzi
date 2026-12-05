@@ -39,6 +39,7 @@ export class HeuristicBrain implements CallBrain {
         questionsToAsk: [],
         approvalPoints: [],
         fallback: ko ? "받지 않거나 통화가 어려우면 정중히 마무리합니다." : "If they cannot talk, close politely.",
+        doneWhen: [],
       };
     }
     const template = SCENARIO_TEMPLATES[input.language][detectScenario(input.goal)];
@@ -51,6 +52,7 @@ export class HeuristicBrain implements CallBrain {
         input.language === "ko"
           ? "목표를 달성할 수 없으면 이유와 가능한 대안을 확인하고 정중히 마무리합니다."
           : "If the goal can't be met, note the reason and any alternative, then close politely.",
+      doneWhen: [],
     };
   }
 

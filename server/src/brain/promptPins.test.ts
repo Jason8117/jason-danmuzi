@@ -5,22 +5,22 @@ import { PROMPT_IDS, testPromptSet } from "./promptFiles.js";
 // A body change without a version bump fails this test, so every tag in the logs names one exact text.
 // fixed8 pins the fixed contracts and safety blocks in promptSafety.ts the same way.
 const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
-  "call-agent": "1#2524a30c",
-  "call-person": "1#3f8e5cc2",
+  "call-agent": "2#24fd8c18",
+  "call-person": "2#9e347bb6",
   "opening-business-ko": "1#4b026bc0",
   "opening-business-en": "1#2ebdb0a0",
   "opening-person-ko": "1#fbf054f2",
   "opening-person-en": "1#71eaea7e",
-  plan: "1#2d79be5d",
-  intake: "1#0db44317",
-  summary: "1#1068cbd5",
+  plan: "2#e2dd9d95",
+  intake: "2#8a27863c",
+  summary: "2#069d5f04",
   entities: "1#17f41518",
   relevance: "1#da08fc25",
   "lookup-search": "1#696df4d7",
   "lookup-organize": "1#0e90d93c",
   vision: "1#21d80723",
 };
-const FIXED8 = "37a4bfdc";
+const FIXED8 = "ee9e4a90";
 
 describe("prompt file pins (SPEC-PROMPT-001 REQ-005, OD-4 (A))", () => {
   const set = testPromptSet();

@@ -44,8 +44,9 @@ const task: CallTask = {
 describe("buildAgentInstructions end_call rules (SPEC-ARCH-001 live-call fix)", () => {
   const prompt = buildAgentInstructions(task);
 
-  it("forbids end_call while a key fact is unconfirmed only because the callee was hard to understand", () => {
-    expect(prompt).toMatch(/never call end_call while a key fact the goal needs is still unconfirmed/i);
+  // SPEC-PROMPT-001 design.md §7: the progress rules moved into call-agent; version 2 keeps their meaning in new words.
+  it("forbids ending while a key fact is unconfirmed only because the callee was hard to understand", () => {
+    expect(prompt).toMatch(/never end while a fact the goal needs is still unconfirmed/i);
     expect(prompt).toMatch(/hard to understand/i);
   });
 
@@ -55,9 +56,9 @@ describe("buildAgentInstructions end_call rules (SPEC-ARCH-001 live-call fix)", 
   });
 
   it("lists the only three end conditions, including two failed re-asks", () => {
-    expect(prompt).toMatch(/key facts are confirmed/i);
-    expect(prompt).toMatch(/clearly refuses or cannot help/i);
-    expect(prompt).toMatch(/re-asked for the same missing fact at least twice/i);
+    expect(prompt).toMatch(/every fact the goal needs is confirmed and read back/i);
+    expect(prompt).toMatch(/they cannot help/i);
+    expect(prompt).toMatch(/asked again for the same missing fact twice/i);
   });
 
   it("treats fragmentary or garbled callee text as a speech-recognition artifact", () => {
@@ -67,7 +68,8 @@ describe("buildAgentInstructions end_call rules (SPEC-ARCH-001 live-call fix)", 
   });
 
   it("keeps the read-back and thanks before end_call", () => {
-    expect(prompt).toMatch(/read the key facts back, thank them, then call end_call/i);
+    expect(prompt).toMatch(/before ending, read back every confirmed fact/i);
+    expect(prompt).toMatch(/thank them and call end_call/i);
   });
 });
 
@@ -118,7 +120,8 @@ describe("person calls (SPEC-SCHED-001 AC-012, OD-8 (A))", () => {
     const plain = buildAgentInstructions(base, at);
     expect(person).toContain("# Who this is");
     expect(person).toContain("Do not book, buy, pay");
-    expect(person.indexOf("# Who this is")).toBeLessThan(person.indexOf("# Plan"));
+    // The section heading line; call-agent version 2 names # Plan inside its sentences.
+    expect(person.indexOf("# Who this is")).toBeLessThan(person.indexOf("\n# Plan\n"));
     expect(person.endsWith(CALL_PERSON_SAFETY)).toBe(true);
     expect(plain.endsWith(CALL_SAFETY)).toBe(true);
     expect(CALL_PERSON_SAFETY).toBe(`${CALL_SAFETY}\n${PERSON_SAFETY_LINE}`);
