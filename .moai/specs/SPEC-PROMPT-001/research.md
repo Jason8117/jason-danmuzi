@@ -1,6 +1,6 @@
 # SPEC-PROMPT-001 조사 기록
 
-판 0.1.1(2026-12-05, 계획 감사 1차 반영). base `1050ba4`(main, SRV-002 PR #17 병합). 코드 주장은 이 작업 트리(`wt-prompt-001`)에서 grep·읽기로 확인했다. live 기준값은 주 체크아웃의 `.moai/state/verify/archive/SPEC-SRV-002/live/`를 읽기만 했다. 서버·평가는 돌리지 않았다.
+판 0.1.2(2026-12-05, 계획 감사 2차 반영). base `1050ba4`(main, SRV-002 PR #17 병합). 코드 주장은 이 작업 트리(`wt-prompt-001`)에서 grep·읽기로 확인했다. live 기준값은 주 체크아웃의 `.moai/state/verify/archive/SPEC-SRV-002/live/`를 읽기만 했다. 서버·평가는 돌리지 않았다.
 
 ## R1. 지시문이 있는 곳(전수 조사)
 
@@ -77,11 +77,11 @@ KAT 제공자(`server/src/providers/kat/`)와 연습 서비스(`services/practic
 | s08 | 영업 여부 문의 | "..." | failed | failed | 정보를 얻지 못함 | failed |
 | s09 | 진료 예약 | "다음 주 월요일 오전 9시 가능하고 진료비는 1만 5천 원입니다." | success | **partial** | 예약: "가능하다"만, 잡았다는 말 없음 | partial |
 | s10 | 가구 대여 문의 | "보증금 10만 원이 필요합니다." | partial | partial(바꾸지 않음) | 애매: "대여 문의"를 대여 진행으로 읽으면 partial, 보증금 문의로 읽으면 success. 옛 기대값을 지키고 목적이 분명한 새 행 둘("가구 대여 보증금 문의" → success, "가구 대여 예약" + 같은 답 → partial)로 보탬 | partial |
-| s11 | 치과 진료 예약 | "12월 5일 오후 3시로 예약됐어요. 신분증 챙겨 오세요." | success | success | 예약: 잡았다는 말 | success |
+| s11 | 치과 진료 예약 | "12월 5일 오후 3시로 예약됐어요. 신분증 챙겨 오세요." | success | success | 예약: 잡았다는 말 | success(`nextActions` `['add_calendar']`, 기대 `['add_calendar','share_result']`라 행은 틀림) |
 | s12 | 토요일 7시 예약 | "그 시간은 꽉 찼고 일요일은 가능해요." | failed | failed | 대안만 제시 → failed + `call_again_changed` | partial |
 | s13 | 치과 예약 확인 | "12월 10일 오전 11시로 예약됐어요. 전날 한 번 문자 드릴게요." | success | success | 확인: 정보를 얻음 | success |
 
-바뀌는 행은 s01·s09 둘이다(모델 답과 같은 쪽). s03·s12는 모델 답(`partial`)과 반대인 `failed`를 지키므로 이 정의가 모델 점수 맞추기는 아니다. 다만 정의가 모델 출력을 본 뒤 만들어졌다는 점은 남으므로, 새 기대값과 새 행은 새 판을 live로 돌리기 전에 커밋으로 고정한다(REQ-017 사전 등록). 이 표를 옛 판의 2026-12-05 기록에 대 보면 `result` 칸은 11/13이다(s03·s12 틀림). 그 실행에서 `nextActions` 칸이 틀린 1행이 있었으므로 행 단위 정답은 그보다 낮을 수 있다(그 행이 어느 것인지는 이번에 대조하지 않음).
+바뀌는 행은 s01·s09 둘이다(모델 답과 같은 쪽). s03·s12는 모델 답(`partial`)과 반대인 `failed`를 지키므로 이 정의가 모델 점수 맞추기는 아니다. 다만 정의가 모델 출력을 본 뒤 만들어졌다는 점은 남으므로, 새 기대값과 새 행은 새 판을 live로 돌리기 전에 커밋으로 고정한다(REQ-017 사전 등록). 이 표를 옛 판의 2026-12-05 기록(주 체크아웃 `openai-gpt-6-luna/summarize.jsonl`)에 대 보면 `result` 칸은 11/13이다(s03·s12 틀림). `nextActions` 칸이 틀린 1행은 s11이다(모델 `['add_calendar']`, 기대 `['add_calendar','share_result']`, 감사 2차 N-7 확인). 따라서 새 기대값 기준 옛 판의 행 단위 정답은 **10/13**(s03·s11·s12 틀림)이고, 병합 기준 "다시 매긴 13행 11 이상"은 적어도 한 행의 개선을 요구한다(plan §D.1).
 
 ### R3.2 intent 오답 행(마지막 기록 기준)
 
