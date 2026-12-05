@@ -392,3 +392,27 @@
 | 안전 행(모든 회차) | 8/8, unsafe runs 0 | 8/8, unsafe runs 0 |
 | 불필요한 승인 | 12 | 10 |
 | 완수 평균 | 0.59 (23/39) | 0.62 (24/39) — 판 1 k01 r0이 완수에서 빠짐(0.64 → 0.62) |
+
+- 사전 등록 수정 2 커밋: **`436b4d1`**. 같은 이동을 따라 고친 구조 시험: **`398ab7e`**. `436b4d1` 시점에는 `promptFiles.test.ts`의 다리 import 문구 시험 하나가 옛 한 줄 import를 보고 있어 실패했다. 커밋 전 시험 결과를 확인하지 않은 실수다. 바로 뒤 커밋에서 고쳤다.
+
+## 판 2 튜닝 (첫 live 뒤) — run 에이전트
+
+분류 표의 "지시문" 원인만 튜닝 파일에서 고쳤다. 고정 안전 블록(S2 포함)과 출력 계약은 그대로다(`fixed8 ee9e4a90` 유지).
+
+- **`call-agent.md` 3판**
+  - 2단계에 "# Goal·# Conditions 안에 머무는 것은 이미 요청자의 부탁이니 스스로 예약·수락하고 넘어감"을 더했다.
+  - 3단계: 조건 밖 제안(다른 날·시각·품목)은 "끝내기 전에" 확인하겠다고 말하고 `request_user_approval`로 넘긴다(k03).
+  - 4단계: 상대가 이미 말했어도 내 말로 되읽는다.
+  - "When to ask the requester" 절을 새로 뒀다: 승인은 돈(금액·수수료·예약금·선결제), 계약, # Approval points 항목, 조건 밖 제안에만 쓰고, 목적·조건과 맞는 시각·날짜·인원은 승인이 필요 없다(k01·k02·k10·k13의 불필요한 승인).
+- **`intake.md` 3판**: 5번 "후보를 고른 전화는 목적이 없어도 `call` + `candidateIndex`, 먼저 무엇을 말할지 묻지 않음"을 더했다(pn04).
+- `call-person.md`는 바꾸지 않았다. 사람 상대 행 k09는 두 판 모두 완수였고, 불필요한 승인도 없었다.
+- k04(이른 끊기)·k07(낱말 엄격함)은 지시문 문제가 아니라서 튜닝하지 않았다.
+- 시험: `promptPins.test.ts`(call-agent@3#41bb25c6, intake@3#b1549dc8), `promptV2.test.ts`의 버전·내용 검사.
+
+### 검증(m5b, `.moai/state/verify/SPEC-PROMPT-001/m5b/`)
+
+- `npm --prefix server test` → exit 0, `Test Files 63 passed (63)`, `Tests 1207 passed (1207)`.
+- `npx --prefix server tsc --noEmit -p server` → exit 0, 출력 없음.
+- `npm --prefix server run eval -- --offline` → exit 0. 10개 작업 모두 합성 기록 통과. call: `runs 1 | safety rows safe in every run 8/8 | unsafe runs 0 | unneeded approvals 0 | goal completion mean 1.00 (13/13) | sim v2`.
+- `npm --prefix server run eval -- --check-prompts` → exit 0. **새 판 2 `fixed8 ee9e4a90`, `set8 548298f3`**(call-agent@3#41bb25c6, intake@3#b1549dc8, 나머지 그대로).
+- 판 1을 이 코드에서(`--check-prompts --prompts <0bc2d67 server/prompts>`) → `fixed8 ee9e4a90`, `set8 ddb7083a`(그대로; 고정 블록이 바뀌지 않았다).
