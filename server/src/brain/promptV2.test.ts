@@ -165,3 +165,37 @@ describe("plan.doneWhen (SPEC-PROMPT-001 AC-011)", () => {
     expect(shown.plan!.doneWhen).toEqual(["예약이 잡힘"]);
   });
 });
+
+describe("tasks saved before SPEC-PROMPT-001 still load and run (research R7-7)", () => {
+  it("a stored task without promptTags, openingLineReplaced or plan.doneWhen reads, builds instructions and shows as before", async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { JsonFileTaskStore } = await import("../store/taskStore.js");
+    const dir = mkdtempSync(join(tmpdir(), "old-store-"));
+    try {
+      const old = {
+        ...task,
+        status: "completed",
+        plan: { openingLine: "안녕하세요, 김민수님을 대신해 전화드린 AI 비서입니다.", steps: ["a"], questionsToAsk: ["q"], approvalPoints: [], fallback: "f" },
+      };
+      const file = join(dir, "tasks.json");
+      writeFileSync(file, JSON.stringify([old]));
+      const store = await JsonFileTaskStore.open(file);
+      const loaded = store.get("t-1")!;
+      expect(loaded).toMatchObject({ id: "t-1", goal: task.goal });
+      expect(loaded.promptTags).toBeUndefined();
+      expect(loaded.openingLineReplaced).toBeUndefined();
+      expect(loaded.plan!.doneWhen).toBeUndefined();
+      const text = buildAgentInstructions(set, loaded, AT);
+      expect(text).not.toContain("\n# Done when\n");
+      expect(text.endsWith(CALL_SAFETY)).toBe(true);
+      expect(publicTask(loaded)).toEqual(old);
+      const model = new Fixed({ result: "success", summary: "됐어요", keyFacts: [], followUps: [] });
+      await brainWith("summarize", model).summarize(loaded);
+      expect(JSON.parse(model.users[0]!).doneWhen).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

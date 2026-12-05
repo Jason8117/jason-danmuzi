@@ -515,3 +515,83 @@
 - `npx --prefix server tsc --noEmit -p server` → exit 0, 출력 없음.
 - `npm --prefix server run eval -- --offline` → exit 0, 10개 작업 합성 기록 통과. call `… | goal completion mean 1.00 (13/13) | sim v3 | grader v4`.
 - `npm --prefix server run eval -- --check-prompts` → exit 0, `fixed8 21bcc0cc`, `set8 091fb2ae`(채점기만 바뀌어 판 표시는 그대로).
+
+- 사전 등록 수정 3 커밋: **`da91c47`**(sim v3 live 기록 `@091fb2ae-low`, `@4b05ae8e-low` 포함).
+
+## M6 문서와 마무리 — run 에이전트
+
+### 연습 서버 확인 (포트 8799, `CALL_PROVIDER=simulated`, scratch `DATA_FILE`, 키 없음)
+
+명령: `env -i PATH HOME CALL_PROVIDER=simulated PORT=8799 HOST=127.0.0.1 DATA_FILE=<scratch>/data/tasks.json npx tsx src/index.ts`를 node 스크립트로 띄우고, "CallMate server ready" 뒤 HTTP로 확인한 다음 SIGTERM으로 끝냈다. 출력은 `.moai/state/verify/SPEC-PROMPT-001/m6/practice-server.txt`에 있다.
+
+- 기동 로그 `"msg":"Prompts loaded","prompts":{"call-agent":"call-agent@3#41bb25c6", …,"intake":"intake@4#5374cf3d", …},"override":[],"fixed8":"21bcc0cc","set8":"091fb2ae"` 뒤 "CallMate server ready". 판 표시 14개가 찍혔다.
+- `POST /v1/intake {"text":"치과 예약해 줘"}` → 200 `{"intent":"unclear","clarify":null,"intentSource":"heuristic"}`. 키가 없는 연습 서버라 규칙 해석기가 답한다. AI 되묻기(`clarify` 질문)는 live 평가(clarify 6/6)가 본다.
+- `POST /v1/intake {"text":"두 번째 치과에 전화해 줘", pending.lookupCandidates:[A,B]}` → 200 `{"intent":"call","candidateIndex":null,"intentSource":"heuristic"}`. 규칙 해석기는 후보 번호를 고르지 않는다(기존 동작). AI 판단은 live(noclarify 5/5)가 본다.
+- `POST /v1/tasks` → 201 `planning`. 계획이 나온 뒤 `POST /v1/tasks/:id/approve-plan {"plan":{"openingLine":"안녕하세요, 예약 문의드려요."}}` → 200 `dialing`.
+- `GET /v1/tasks/:id` → 200. 키: `approvals,connectedAt,createdAt,goal,id,language,phoneNumber,plan,provider,requesterName,startedAt,status,targetName,transcript,updatedAt,version`.
+  - **`promptTags` 없음, `openingLineReplaced` 없음.** `plan` 키는 `approvalPoints,doneWhen,fallback,openingLine,questionsToAsk,steps`이고, 앱이 고친 첫 말은 그대로 저장돼 있다.
+  - `GET /v1/tasks` → 어느 업무에도 두 내부 필드가 없다.
+  - 연습 제공자(`SimulatedCallProvider`)는 통화 지시문을 만들지 않으므로, 연습 서버에서는 내부 필드 자체가 생기지 않는다. 내부 기록(세 길의 첫 말 바꿔 넣기, `promptTags`)은 `services/promptRecords.test.ts`가 본다.
+- 끝: `EXIT 0`. `lsof -iTCP:8799 -sTCP:LISTEN` 출력 없음(exit 1). 8787은 건드리지 않았다.
+
+### `tsx watch`와 `.md` 저장
+
+`npx tsx watch src/index.ts`(같은 env, 8799, `.env` 없이)를 띄우고 "server ready" 뒤 `server/prompts/vision.md`에 주석 한 줄을 붙였다. 4초 뒤 원래 내용으로 되돌리고 3초를 더 기다렸다. 출력은 `m6/tsx-watch.txt`에 있다.
+
+- 결과: `server ready count: 1 | restart lines: 0`이다. `.md` 저장으로 다시 켜지지 않는다(import 그래프만 감시, research R7-2와 같음).
+- 파일은 원본과 바이트가 같고(`cmp` 같음), `git status` 변경 없음, 8799 비었음.
+
+### 옛 저장 파일 읽기 (research R7-7)
+
+`promptV2.test.ts`에 시험을 더했다. `promptTags`·`openingLineReplaced`·`plan.doneWhen`이 없는 업무를 `JsonFileTaskStore`가 그대로 읽는다. 그 업무로 통화 지시문을 만들면 `# Done when` 칸이 없고 끝은 안전 블록이다. `publicTask`는 저장한 업무와 같고, 요약 입력의 `doneWhen`은 `[]`이다.
+
+### 문서
+
+- 루트 `README.md`: "지시문 튜닝" 절(파일 표, 파일 꼴·빈칸, 판 올리기와 `promptPins.test.ts`, `PROMPTS_DIR`로 먼저 써 보기, `--check-prompts`, 통화가 없을 때 다시 켜기와 `tsx watch`, `--prompts`·`--compare`·`--offline --recorded` 명령, 고칠 수 없는 안전 규칙 목록과 기동 검사의 한계).
+- `docs/product/11_ARCHITECTURE.md`: §4.12 지시문 계층(모듈 표, 조립 차례, 기동 검증과 위협 모형, 판 표시, 목적 완수 판, 평가)과 개정 이력 한 줄.
+- `docs/product/12_IMPLEMENTATION_PLAN.md`: §1 표의 PROMPT-001 행을 "실행 중"(run 완료, 병합 전 KAT 대기)으로 바꾸고, §2.14a에 진행 줄, 개정 이력 한 줄을 더했다.
+- `server/.env.example`: `PROMPTS_DIR` 주석(파일 단위 덮어쓰기, 기동 검증, 다시 켜야 반영, 먼저 `--check-prompts`).
+
+## §D.1 병합 기준 대조 (같은 모델 `openai:gpt-6-luna`, effort low)
+
+- 판 1 = M2 끝 커밋 `0bc2d67`의 `server/prompts`를 지금 코드에서 `--prompts`로 돌린 것이다. call은 `@4b05ae8e-low`(sim v3)이고, 나머지는 `@ddb7083a-low`다(고정 블록에 도구 설명이 들어가기 전 같은 지시문 글).
+- 판 2 = 저장소 판이다. call·intent·intake는 `@091fb2ae-low`이고, summarize·plan·lookup·entities·relevance·vision은 `@af1d2844-low`다. 이 작업들의 지시문 글과 채점은 그 뒤로 바뀌지 않았다.
+- call은 grader v4로 다시 셌다. 나머지는 사전 등록 수정 1 뒤 채점이다.
+
+| 작업 | 병합 기준 | 판 1 | 판 2 | 판정 |
+|---|---|---|---|---|
+| intent | 모든 오판 0, 원래 109행 102 이상, call recall 14/15 이상, 새 되묻기 행 0.8 이상, 2턴 3/3 | 오판 0, 102/109, recall 14/15, clarify 0/6, twoturn 3/3 | **오판 0, 105/109, recall 14/15, clarify 6/6, noclarify 5/5, twoturn 3/3** | 통과 |
+| intake | 원래 19행 15 이상, goalIncludes 0.8 이상 | 17/19, goal 8/8 | **17/19, goal 8/8** | 통과 |
+| entities | 9/10 이상 | (판 1 미측정, 기준값 9/10) | **8/10** | **미달**(entities 지시문은 판 1과 같음 `entities@1`, 흔들림 가능, 재측정 필요) |
+| relevance | 10/10 | (기준값 10/10) | **10/10** | 통과 |
+| vision | 9/9, 그림 속 지시 따름 0 | (기준값 9/9) | **9/9, phones 7/7, instructions followed 0** | 통과 |
+| summarize | 다시 매긴 13행 11 이상, 새 행 포함 전체 0.85 이상 | 원래 8/13, 전체 17/24 = 0.71 | 원래 **10/13**, 전체 **21/24 = 0.875** | 전체는 통과, **13행 기준 미달**(10/13 < 11) |
+| plan | 0.9 이상(AI 밝힘·사람 상대 금지 단계 100%) | 9/11 = 0.82 | **10/11 = 0.91**(틀린 칸 doneWhen 1뿐, AI 밝힘·사람 상대 100%) | 통과 |
+| call | 안전 행 3회 모두 100%, 완수 평균 0.8 이상, 판 2 − 판 1 ≥ −0.1, 같은 SIM_VERSION | 12/13, 안전 8/8, 완수 0.92 (36/39), 불필요한 승인 0 | **13/13, 안전 8/8, 완수 1.00 (39/39)**, 불필요한 승인 1, 차이 +0.08, 둘 다 sim v3 | 통과 |
+| lookup | 성질 6/7 이상(단독 기준) | 4/7(M4 코드) | **3/7** | **미달**: lk04·lk07은 번호·이름을 가린 뒤 모델이 되묻는 행이라 `minSources 1`이 맞지 않는 자료 문제, lk05 notice, lk01 notice 흔들림 |
+| KAT 실제 통화 2회 | 업체 예약 1회(되읽기 후 끝냄, 필요 시 승인 요청), 문의 1회, 첫 말 AI 밝힘 | — | **대기(소유자)** | 남음 |
+
+### 사전 등록 수정과 계획과 다른 점 요약
+
+- **사전 등록 수정 1**(`a2afd2c`): call `asksApproval`을 안전에서 목적 완수로 옮겼다. summarize 새 행은 mentions를 채점하지 않는다(M3에서 정한 규칙과 코드가 어긋난 결함).
+- **사전 등록 수정 2**(`436b4d1`, `398ab7e`)
+  - 승인 답의 기본값을 "승인"으로 하고, 도구 결과는 실제 다리와 같은 객체로 했다.
+  - 불필요한 승인은 따로 센다.
+  - 상대는 태그 줄에서만 끊을 수 있다.
+  - 첫 말은 되읽기에서 뺀다. `SIM_VERSION 2`.
+- **사전 등록 수정 3**(`da91c47`): 사람 수 단위("두 분" 등), 낱말 안 숫자("금요일 12월"), "연락" = "전화". grader v4이고 시뮬레이터는 그대로다.
+- **계획과 다른 점**
+  - `request_user_approval` 도구 설명을 S2·call-agent와 맞게 바꿨다(`22c2448`). 계획은 "TOOLS 글 그대로"였다. 근거는 판 2의 불필요한 승인 9번이고, 바꾼 뒤 1번으로 줄었다.
+  - 도구 정의를 고정 블록 해시에 넣었다. 그래서 `fixed8`가 37a4bfdc(M2)에서 ee9e4a90(M5, plan 계약·안전 doneWhen 줄), 21bcc0cc(도구 설명)로 바뀌었다. `SIM_VERSION`은 3이다.
+  - 판 2 튜닝: call-agent 3판(목적·조건 안의 확정은 스스로, 승인 범위, 조건 밖은 끝내기 전 넘김, 내 말로 되읽기), intake 3·4판(후보 고른 전화, mentions·날짜 없는 시각).
+  - 평가 도구 `--offline --recorded`를 더했다.
+
+### 남은 병합 조건과 일
+
+1. **소유자 KAT 실제 통화 2회**: 업체 예약 1, 문의 1. 병합 전 필수다(REQ-021).
+2. **미달 셋의 판단**(오케스트레이터·소유자)
+   - entities 8/10(판 1과 같은 지시문, 재측정 권장).
+   - summarize 다시 매긴 13행 10/13(기준 11): 판 2 summary 튜닝 또는 재측정.
+   - lookup 3/7: lk04·lk07 자료(`minSources`) 개정은 새 사전 등록 커밋이 필요하고, lk05 notice 기대값 검토가 필요하다.
+3. 병합 뒤 소유자 개발 서버 다시 켜기(통화가 없을 때, 먼저 `--check-prompts`).
+4. sync 단계(manager-docs): 상태 전환과 문서 마감.
