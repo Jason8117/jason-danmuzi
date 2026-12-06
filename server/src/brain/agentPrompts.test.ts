@@ -22,10 +22,10 @@ const AGENT_RULES = [
 ];
 
 describe("agent prompt files (SPEC-AGENT-001 AC-016a)", () => {
-  it("16 files load: the 14 PROMPT-001 files plus agent-plan (version 3 after live 2) and agent-result (version 1)", () => {
+  it("16 files load: the 14 PROMPT-001 files plus agent-plan (version 4 after live 3) and agent-result (version 1)", () => {
     expect(PROMPT_IDS).toHaveLength(16);
     expect(PROMPT_IDS.slice(-2)).toEqual(["agent-plan", "agent-result"]);
-    expect(set.get("agent-plan").version).toBe(3);
+    expect(set.get("agent-plan").version).toBe(4);
     expect(set.get("agent-result").version).toBe(1);
     for (const id of ["agent-plan", "agent-result"] as const) {
       expect(set.get(id).source).toBe("bundled");
