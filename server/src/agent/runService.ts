@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { IDEMPOTENCY_WINDOW_MS } from "../domain/idempotency.js";
 import type { PlaceSearch } from "../places/placeSearch.js";
 import { logger as defaultLogger, type Logger } from "../logger.js";
 import { type AllowlistEntry, PRACTICE_ALLOWLIST, assertAllowlist } from "./allowlist.js";
@@ -156,6 +157,7 @@ export class RunService {
   private readonly confirmTimers = new Map<string, NodeJS.Timeout>();
   /** Masked tool output for replan input (memory only; the record keeps 500 characters). */
   private readonly outputs = new Map<string, Map<string, string>>();
+  private readonly idempotency = new Map<string, { fingerprint: string; at: number; run: Promise<AgentRun> }>();
   private sweepTimer: NodeJS.Timeout | undefined;
   private shuttingDown = false;
 
@@ -204,6 +206,11 @@ export class RunService {
     for (let drive = this.drives.get(id); drive; drive = this.drives.get(id)) await drive;
   }
 
+  /** POST /v1/runs answers 503 before reading the body once shutdown began (same order as POST /v1/tasks). */
+  ensureAcceptingWork(): void {
+    if (this.shuttingDown) throw new RunServiceError(503, "shutting_down", "서버가 종료 중입니다. 잠시 후 다시 시도해 주세요.");
+  }
+
   /** REQ-001, REQ-003: plans the request and returns the run in its first post-planning state. */
   async create(input: { text: unknown; language?: unknown; requesterName?: unknown }): Promise<AgentRun> {
     if (this.shuttingDown) throw new RunServiceError(503, "shutting_down", "서버가 종료 중입니다. 잠시 후 다시 시도해 주세요.");
@@ -239,6 +246,35 @@ export class RunService {
     if (answer.promptTag) run.promptTags = { ...run.promptTags, plan: answer.promptTag };
     this.applyFirstPlan(run, gatePlan(answer.value, { realCalls: this.realCalls, allowlist: this.allowlist, language }));
     return run;
+  }
+
+  /**
+   * POST /v1/runs with an Idempotency-Key (design.md §4, same 24-hour window as /v1/tasks): the same key and body
+   * gives back the first run (replayed), the same key with another body is 409. A second request that arrives while
+   * the first is still planning waits for the same run. Keys live in memory only.
+   */
+  // @MX:DEBT: [AUTO] Idempotency keys for runs are kept in memory, not on the run.
+  // @MX:CEILING: A retry after a server restart with the same key plans a second run (nothing runs before approval except R0).
+  // @MX:UPGRADE: Store the key on the run (and strip it in publicRun) if apps retry run creation across restarts.
+  async createOnce(
+    input: { text: unknown; language?: unknown },
+    idempotency: { key: string; fingerprint: string },
+  ): Promise<{ run: AgentRun; replayed: boolean }> {
+    this.ensureAcceptingWork();
+    const now = this.clock().getTime();
+    for (const [key, entry] of this.idempotency) if (now - entry.at > IDEMPOTENCY_WINDOW_MS) this.idempotency.delete(key);
+    const hit = this.idempotency.get(idempotency.key);
+    if (hit) {
+      if (hit.fingerprint !== idempotency.fingerprint) {
+        throw new RunServiceError(409, "idempotency_key_reused", "This Idempotency-Key was used with a different request");
+      }
+      const first = await hit.run;
+      return { run: this.store.get(first.id) ?? first, replayed: true };
+    }
+    const created = this.create(input);
+    this.idempotency.set(idempotency.key, { fingerprint: idempotency.fingerprint, at: now, run: created });
+    created.catch(() => this.idempotency.delete(idempotency.key));
+    return { run: await created, replayed: false };
   }
 
   /** REQ-006: every plan approval carries the planVersion the user saw. */

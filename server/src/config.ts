@@ -29,6 +29,21 @@ const EnvSchema = z.object({
   DATA_FILE: z.string().default("data/tasks.json"),
   /** SPEC-ROUTINE-001: the routines file; without it, routines.json beside DATA_FILE. */
   ROUTINES_FILE: optional,
+  /** SPEC-AGENT-001: the agent runs file; without it, runs.json beside DATA_FILE (evidence in run-evidence/ beside it). */
+  RUNS_FILE: optional,
+  /**
+   * SPEC-AGENT-001 REQ-020: unset stays undefined here; container.ts decides `AGENT_RUNS_ENABLED ?? !realCalls` once the
+   * provider is assembled (off on real-call servers, on for simulated ones). An explicit value wins.
+   */
+  AGENT_RUNS_ENABLED: optional.pipe(z.enum(["true", "false"]).optional()).transform((v) => (v === undefined ? undefined : v === "true")),
+  /** SPEC-AGENT-001 design.md §3.2: an R2/R3 step confirmation expires (= declined) after this many seconds. */
+  AGENT_CONFIRM_TIMEOUT_SEC: z.coerce.number().int().positive().default(600),
+  /** SPEC-AGENT-001 design.md §2.8: a run's call task still waiting for approval after this long is canceled. */
+  AGENT_CALL_START_TIMEOUT_SEC: z.coerce.number().int().min(60).max(3600).default(600),
+  /** SPEC-AGENT-001 REQ-014: a finished run (records and evidence) is deleted this many days after it ended. */
+  AGENT_RECORD_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  /** SPEC-AGENT-001 REQ-014: a run waiting on the user this many days is canceled (idle_timeout). */
+  AGENT_IDLE_DAYS: z.coerce.number().int().min(1).max(30).default(7),
   CALL_PROVIDER: z.enum(["auto", "simulated", "kat"]).default("auto"),
   PUBLIC_BASE_URL: optional,
   OPENAI_API_KEY: optional,
@@ -122,6 +137,9 @@ export type AppConfig = z.infer<typeof EnvSchema> & {
   aiTimeouts: Partial<Record<ModelTask, number>>;
   /** The routines file actually used; computed once here, never again elsewhere (SPEC-ROUTINE-001 design.md D2). */
   routinesFile: string;
+  /** SPEC-AGENT-001: the runs file and the evidence folder beside it, computed once here. */
+  runsFile: string;
+  runEvidenceDir: string;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -163,6 +181,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (resolve(routinesFile) === resolve(parsed.DATA_FILE)) {
     throw new Error("the routines file must differ from DATA_FILE");
   }
+  const runsFile = parsed.RUNS_FILE ?? join(dirname(parsed.DATA_FILE), "runs.json");
+  if (resolve(runsFile) === resolve(parsed.DATA_FILE) || resolve(runsFile) === resolve(routinesFile)) {
+    throw new Error("the runs file must differ from DATA_FILE and the routines file");
+  }
 
   // A malformed AI_ROUTE_* stops the start; the message names the key, never the value.
   const aiRoutes = resolveRouteSpecs(parsed, parsed.OPENAI_MODEL, {
@@ -187,6 +209,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     visionRoute: vision.specs,
     visionGeminiDropped: vision.geminiDropped,
     routinesFile,
+    runsFile,
+    runEvidenceDir: join(dirname(runsFile), "run-evidence"),
     provider,
     llm: aiRoutes.intake.length > 0 ? "openai" : "heuristic",
     aiRoutes,

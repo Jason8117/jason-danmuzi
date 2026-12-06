@@ -321,6 +321,53 @@ M3에 걸린 AC:
 - 대체 계획기: design·REQ-003은 규칙 계획기를 두지 않는다(AI 우선). 그래서 시뮬레이션·heuristic 서버에서 `agent` 경로가 없으면 실행은 `failed(ai_unavailable)`이다. 연습 서버에서 키 없이 돌리는 가짜 계획기는 만들지 않았다.
 - `ModelRunPlanner`를 `container.ts`에 조립하는 일, `.env.example`의 `AI_ROUTE_AGENT` 줄은 M4에 둔다.
 
+### M4 API·이벤트·조립, 2026-12-06
+
+증거: `.moai/state/verify/SPEC-AGENT-001/m4/`(`red.txt`, `npm-test.txt`, `typecheck.txt`, `typecheck-tests.txt`, `check-prompts.txt`, `eval-offline.txt`, `dist-placeholder.txt`, `smoke-on.txt`·`smoke-on-server.log`, `smoke-off.txt`·`smoke-off-server.log`).
+
+새 파일: `server/src/services/runEvents.ts`(`bridgeRunEvents`: 실행 사건을 `publicRun` + `structuredClone` 복사본으로 버스에), `server/src/startup.ts`(`recoverAfterRestart`: 통화 복구 → 실행 복구 차례). 시험: `server/src/http/runs.test.ts`(경로 9개 계약·스트림), `server/src/agentWiring.test.ts`(조립·기본값·재시작 차례), `server/src/config.agent.test.ts`(설정), `server/src/shutdown.agent.test.ts`(종료 0단계·파일 비우기).
+
+바뀐 기존 파일(더하기만): `config.ts`(설정 6개: `AGENT_RUNS_ENABLED`(설정하지 않으면 `undefined`), `AGENT_CONFIRM_TIMEOUT_SEC`, `AGENT_CALL_START_TIMEOUT_SEC`(60~3600), `AGENT_RECORD_DAYS`(1~365), `AGENT_IDLE_DAYS`(1~30), `RUNS_FILE`(기본 `DATA_FILE` 옆 `runs.json`, `DATA_FILE`·루틴 파일과 다름을 검사) + 계산값 `runsFile`·`runEvidenceDir`(`runs.json` 옆 `run-evidence/`). `AI_ROUTE_AGENT`·`AI_TIMEOUT_AGENT_MS`는 M3), `container.ts`(`agentRunsEnabledFor`, `AGENT_RUNS_ENABLED ?? !realCalls`, 명시 `true` + KAT 경고 한 줄, `RunService` 조립(`ModelRunPlanner(router, {prompts})`는 `agent` 경로가 있을 때만, `callStarterFor`, `places`, 실제 통화 서버는 빈 `SERVER_ALLOWLIST`·아니면 `PRACTICE_ALLOWLIST`(생성자의 `assertAllowlist`가 기동 경로에서 검사), 설정 시간·일수), `bridgeRunEvents`, `start()`), `events/eventBus.ts`(`run.updated`·`run.deleted`), `http/app.ts`(`AppDeps.runs` 선택 의존, 넘겼을 때만 경로 9개·`features` `agent_runs`·스냅샷 `runs`, 스트림 `run.updated`에 `publicRun`, `RunServiceError` 매핑(409 `plan_changed`는 `run` 동봉)), `http/schemas.ts`(`CreateRunBody`·`RunParams` 등), `agent/runService.ts`(`ensureAcceptingWork`, `createOnce`(멱등 키)), `index.ts`(기능 켜짐일 때만 `runs.json` 열기, `recoverAfterRestart`, 기동 로그 `agentRuns`(개수 또는 `"off"`), 종료에 `runs`), `shutdown.ts`(선택 `runs`: 0단계 `beginShutdown`·`stop`, 마지막에 실행 파일 비우기(같은 예산, 실패해도 종료 코드는 통화 저장소만 따름)), `.env.example`(새 설정 줄, 값 없이 설명). 기존 시험 수정 0개.
+
+| 확인 | 명령 | 결과 |
+|---|---|---|
+| RED | `npx vitest run src/http/runs.test.ts src/agentWiring.test.ts src/config.agent.test.ts src/shutdown.agent.test.ts`(구현 전) | `runs.test.ts`·`agentWiring.test.ts` 모듈 없음(`runEvents`·`startup`), 설정 3개·종료 1개 실패(`Test Files 4 failed (4)`, `Tests 4 failed \| 1 passed (5)`) |
+| GREEN | 같은 명령 | `Test Files 4 passed (4)`, `Tests 28 passed (28)` |
+| 전체 시험 | `npm test` | `Test Files 86 passed (86)`, `Tests 1686 passed (1686)`. M3 1658 → 1686(+28), 실패 0 |
+| 타입 | `npm run typecheck` | 0 오류. 새 시험 파일 4개도 임시 설정으로 `tsc` 0 오류 |
+| 지시문 | `evalCli.ts --check-prompts` | `prompts ok: 16 files`, `fixed8 d43d9743`, `set8 f1d06f90`(M3와 같음) |
+| 평가 | `evalCli.ts --offline` | M3 출력과 바이트 단위로 같음(`diff` 0줄) |
+| 기존 시험 무수정 | `git diff --stat HEAD -- server/src/http/app.test.ts server/src/http/routines.test.ts` | 0줄. 두 파일 모두 전체 시험에서 통과(`features` 정확 비교, 스냅샷 키 `["tasks","type"]`) |
+| 빌드 산출물 PNG | `npm run build` 뒤 `dist/agent/evidenceStore.js`의 `PLACEHOLDER_PNG` 확인(확인 뒤 `dist` 지움) | `server/src/agent/fixtures/placeholder.png`를 가리키고 `exists=true`, `dist`에 복사본은 없음 |
+| 스모크(켜짐) | `env -i … CALL_PROVIDER=simulated PORT=8799 … npx tsx src/index.ts` | `features`에 `agent_runs`, `POST /v1/runs` 201 `failed(ai_unavailable)`(키 없음 → `agent` 경로 없음), `GET /v1/runs` 200, 빈 글 400, 없는 id 404. 기동 로그 `aiRoutes.agent: []`, `agentRuns: 0`, 요청 글 없음. SIGTERM 뒤 종료 코드 0, `runs.json` 쓰임 |
+| 스모크(꺼짐) | 같은 명령 + `AGENT_RUNS_ENABLED=false` | `features`에 `agent_runs` 없음, `POST`·`GET /v1/runs` 404, `/v1/tasks` 200, `agentRuns: "off"`, `runs.json` 만들지 않음. 종료 코드 0, 8799 포트 비었음·프로세스 없음 확인 |
+| 커버리지 | — | 측정하지 못함(`@vitest/coverage-v8` 없음, 새 의존 금지). 미검증 |
+
+M4에 걸린 AC:
+
+| AC | 시험 | 상태 |
+|---|---|---|
+| AC-020a | `runs.test.ts`: 경로 9개의 성공·오류 코드(201·200·400·404·409 `plan_changed`·409 `invalid_state`·400 `via_required`·`ai_not_allowed`·`button_required`·`invalid_phone`·409 `confirm_closed`·204·503·멱등 200/409), 모든 응답에 `approvedFingerprints`·`requestNumbers`·`promptTags` 없음, 토큰 없음 401 | PASS |
+| AC-020b | `agentWiring.test.ts`: 설정 없음 + 시뮬레이션 켜짐, 명시 `false` + 시뮬레이션·설정 없음 + KAT 꺼짐(404, 기능 없음, 스냅샷 키 `["tasks","type"]`), 명시 `true` + KAT 켜짐 + 경고 한 줄 `{AGENT_RUNS_ENABLED: true, provider: "kat"}` + 모델 입력 도구 `["phone.call"]`·사이트 `[]` | PASS |
+| AC-020c | `runs.test.ts`: 스냅샷 키 `["runs","tasks","type"]`, `snapshot.runs`·`run.updated`에 내부 필드 없음(요청 번호 글도 없음), `task.updated` 꼴 그대로. `agentWiring.test.ts`: 버스의 `run.updated`는 살아 있는 객체가 아닌 복사본(발행 때 상태 `planning`·`awaiting_plan_approval`) | PASS |
+| AC-001c(조립) | `agentWiring.test.ts`: `createContainer` + JSON 파일 저장소 두 개로 `recoverAfterRestart` 차례(`calls` → `runs`), 실행 `failed(interrupted)`, 실행의 대기 통화 업무 `canceled`, 무관한 업무 그대로. `index.ts`는 이 함수를 부름 | PASS |
+| AC-006·AC-008(HTTP 400·409) | 위 AC-020a 행. `approve-plan` `{}`·본문 없음 400, 다른 판 409 `plan_changed`(본문 `run`) | PASS |
+| AC-013(HTTP) | `GET …/evidence/:eid` 200 `image/png`, 바이트 = 자리표시 파일, SHA-256·크기 = 기록, 다른 실행의 id·`..` 든 id·없는 id·없는 실행 404 | PASS |
+| AC-014b(HTTP) | `DELETE` 204, 증거 폴더 없음, `GET` 404, 버스 `run.deleted`, 진행 중 실행도 먼저 취소 뒤 지움 | PASS |
+| AC-018c(HTTP) | 연락처 번호 없음 400, 꼴 틀림 400 `invalid_phone`, `handoff` 사유 없음 400, 사유 있음 `waiting_user`, `handoff-done` 200, 상태 틀림 409 | PASS |
+
+설계와 달라진 점(M4):
+
+- 설정은 design §4의 7개 가운데 M3가 넣은 `AI_ROUTE_AGENT`를 뺀 6개(`AGENT_RUNS_ENABLED`·`AGENT_CONFIRM_TIMEOUT_SEC`·`AGENT_CALL_START_TIMEOUT_SEC`·`AGENT_RECORD_DAYS`·`AGENT_IDLE_DAYS`·`RUNS_FILE`)다. `AGENT_CONFIRM_TIMEOUT_SEC`는 design에 범위가 없어 양의 정수만 받는다. 증거 폴더는 설정이 아니라 `runs.json` 옆 `run-evidence/`로 계산한다.
+- `AI_ROUTE_AGENT`의 기본은 design의 "plan 경로"가 아니라 M3대로 `openai:${OPENAI_MODEL}`이다(설정하지 않은 plan 경로와 같은 값).
+- `/v1/config`에는 `aiRoutes` 칸이 없어(지금도 `intakeRoute`만) 더하지 않았다. `agent` 경로는 기동 로그 `aiRoutes`에 나온다(M3부터, 스모크 로그로 확인).
+- `POST /v1/runs` 멱등 키는 실행에 저장하지 않고 `RunService` 메모리에 24시간 둔다(`@MX:DEBT`). 서버를 다시 켠 뒤 같은 키로 다시 보내면 새 실행이 계획된다(R0 말고는 확인 전 실행 없음). 같은 키 다른 본문은 design대로 409 `idempotency_key_reused`(`/v1/tasks`는 422).
+- `POST /v1/runs`에 요청자 이름 칸은 더하지 않았다(design §4 본문 꼴 그대로). 통화 업무의 `requesterName`은 서비스 기본값("요청자"/"the requester")이다. PR②나 후속에서 필요하면 선택 필드로 더한다.
+- 실행 경로의 id는 꼴 검사 없이 찾기만 한다(꼴이 틀린 id도 404). `/v1/tasks`는 UUID가 아니면 400이다.
+- 기능이 꺼지면 `RunService`를 만들지 않고 `runs.json`도 열지 않는다(`agentRunsEnabledFor`를 `index.ts`·`container.ts`가 함께 씀).
+- 자리표시 PNG가 없으면 기능 켜짐 서버는 기동하지 않는다(명확한 오류). 서버 실행은 `npm run dev`(tsx, `src`) 또는 `npm start`(`dist` + 같은 폴더의 `src`)이고, 묶음 지시문도 `../../prompts`로 같은 방식이라 `src`가 함께 있어야 하는 전제는 새로 생기지 않았다.
+- 종료: 0단계에서 `runs.beginShutdown()`·`stop()`(확인 타이머·정리 주기 멈춤), 마지막 단계에서 실행 파일을 통화 저장소와 함께 비운다. 실행 파일 쓰기 실패는 실행 저장소가 기록하고 종료 코드에 영향을 주지 않는다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 _<pending run-phase>_

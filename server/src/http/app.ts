@@ -20,11 +20,14 @@ import { type CallService, ServiceError } from "../services/callService.js";
 import { LookupFailed, type LookupService } from "../brain/models/lookupService.js";
 import { VisionFailed, type VisionService } from "../brain/models/visionService.js";
 import { ATTACHMENT_LIMITS, checkAttachments } from "../domain/attachments.js";
+import { type RunService, RunServiceError } from "../agent/runService.js";
+import { publicRun } from "../agent/runView.js";
 import {
   ApprovalDecisionBody,
   ApprovalParams,
   ApprovePlanBody,
   AttachmentReadBody,
+  CreateRunBody,
   CreateTaskBody,
   GuidanceBody,
   IntakeBody,
@@ -34,6 +37,9 @@ import {
   RoutineInputBody,
   RoutineParams,
   RoutinePatchBody,
+  RunEvidenceParams,
+  RunParams,
+  RunStepParams,
   TaskParams,
 } from "./schemas.js";
 
@@ -61,6 +67,11 @@ export interface AppDeps {
   lookup?: LookupService;
   /** SPEC-SRV-002: the attachment reader; absent means no "attachment_read" and the route answers 503. */
   vision?: VisionService;
+  /**
+   * SPEC-AGENT-001 REQ-020: agent runs, wired by container.ts only when AGENT_RUNS_ENABLED (default !realCalls) is on.
+   * Absent: no /v1/runs routes (404), no "agent_runs" feature and no "runs" snapshot key, exactly as before.
+   */
+  runs?: RunService;
   /** `{ stream }` keeps the production log settings and only redirects the output (tests capture it). */
   logger?: boolean | { stream: NodeJS.WritableStream };
 }
@@ -196,6 +207,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (error instanceof RoutineError) {
       return reply.status(error.statusCode).send({ error: error.code, message: error.message });
     }
+    // SPEC-AGENT-001: fixed messages; 409 plan_changed carries the current run (public shape).
+    if (error instanceof RunServiceError) {
+      return reply
+        .status(error.statusCode)
+        .send({ error: error.code, message: error.message, ...(error.run && { run: publicRun(error.run) }) });
+    }
     if (error instanceof InvalidTransitionError) {
       return reply.status(409).send({ error: "invalid_state", message: error.message });
     }
@@ -249,6 +266,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       ...(deps.vision ? ["attachment_read"] : []),
       ...(deps.placeJudge ? ["place_relevance"] : []),
       ...(deps.schedulerEnabled ? ["scheduled_calls"] : []),
+      // SPEC-AGENT-001 REQ-020: /v1/runs, run.* events and the snapshot's runs key.
+      ...(deps.runs ? ["agent_runs"] : []),
     ],
   }));
 
@@ -439,12 +458,82 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.status(204).send();
   });
 
+  // SPEC-AGENT-001 design.md §4: validate and delegate; every run that leaves goes through publicRun.
+  const runs = deps.runs;
+  if (runs) {
+    app.post("/v1/runs", async (request, reply) => {
+      // Same check order as POST /v1/tasks: 503 shutting down -> 400 key shape -> 400 body -> same key -> 201.
+      runs.ensureAcceptingWork();
+      const rawKey = request.headers["idempotency-key"];
+      if (rawKey !== undefined && !isValidIdempotencyKey(rawKey)) {
+        return reply
+          .status(400)
+          .send({ error: "invalid_idempotency_key", message: "Idempotency-Key must be 1-128 visible ASCII characters" });
+      }
+      const body = CreateRunBody.parse(request.body);
+      if (rawKey === undefined) return reply.status(201).send(publicRun(await runs.create(body)));
+      const { run, replayed } = await runs.createOnce(body, { key: rawKey, fingerprint: requestFingerprint(body) });
+      if (replayed) return reply.status(200).header("idempotent-replayed", "true").send(publicRun(run));
+      return reply.status(201).send(publicRun(run));
+    });
+
+    app.get("/v1/runs", async () => ({ runs: runs.list().map(publicRun) }));
+
+    app.get("/v1/runs/:id", async (request) => publicRun(runs.get(RunParams.parse(request.params).id)));
+
+    app.post("/v1/runs/:id/approve-plan", async (request) => {
+      const { id } = RunParams.parse(request.params);
+      const body = (request.body ?? {}) as { version?: unknown };
+      return publicRun(runs.approvePlan(id, body.version));
+    });
+
+    app.post("/v1/runs/:id/steps/:stepId/confirm", async (request) => {
+      const { id, stepId } = RunStepParams.parse(request.params);
+      const body = (request.body ?? {}) as Record<string, unknown>;
+      return publicRun(
+        runs.confirmStep(id, stepId, {
+          confirmId: body.confirmId,
+          decision: body.decision,
+          via: body.via,
+          contactNumber: body.contactNumber,
+          numberChoice: body.numberChoice,
+          reason: body.reason,
+        }),
+      );
+    });
+
+    app.post("/v1/runs/:id/handoff-done", async (request) => publicRun(runs.handoffDone(RunParams.parse(request.params).id)));
+
+    app.post("/v1/runs/:id/cancel", async (request) => publicRun(await runs.cancel(RunParams.parse(request.params).id)));
+
+    app.delete("/v1/runs/:id", async (request, reply) => {
+      await runs.delete(RunParams.parse(request.params).id);
+      return reply.status(204).send();
+    });
+
+    // REQ-013: the bytes as stored, with the recorded type; any id the run does not list is 404.
+    app.get("/v1/runs/:id/evidence/:evidenceId", async (request, reply) => {
+      const { id, evidenceId } = RunEvidenceParams.parse(request.params);
+      const found = await runs.readEvidence(id, evidenceId);
+      if (!found) return reply.status(404).send({ error: "not_found", message: "Evidence not found" });
+      return reply.header("cache-control", "no-store").type(found.mime).send(found.bytes);
+    });
+  }
+
   app.get("/v1/stream", { websocket: true }, (socket) => {
     const send = (payload: object) => {
       if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload));
     };
-    send({ type: "snapshot", tasks: calls.list().map(publicTask) });
-    const unsubscribe = bus.subscribe((event) => send(event.type === "task.updated" ? { ...event, task: publicTask(event.task) } : event));
+    send({ type: "snapshot", tasks: calls.list().map(publicTask), ...(runs && { runs: runs.list().map(publicRun) }) });
+    const unsubscribe = bus.subscribe((event) =>
+      send(
+        event.type === "task.updated"
+          ? { ...event, task: publicTask(event.task) }
+          : event.type === "run.updated"
+            ? { ...event, run: publicRun(event.run) }
+            : event,
+      ),
+    );
     const ping = setInterval(() => socket.ping(), 25_000);
     socket.on("close", () => {
       unsubscribe();
