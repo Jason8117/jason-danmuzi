@@ -23,7 +23,7 @@ const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
   vision: "1#21d80723",
   // SPEC-AGENT-001 REQ-016.
   // SPEC-AGENT-001 live 1 diagnosis: version 2 (whole errand at once, no dropped forbidden part, identity step, no repeated done step).
-  "agent-plan": "5#da9c5cda",
+  "agent-plan": "6#26724ab0",
   "agent-result": "1#4698046c",
 };
 // SPEC-AGENT-001 (G-7): the agent-plan / agent-result contracts and safety blocks joined the fixed text (was 21bcc0cc).
