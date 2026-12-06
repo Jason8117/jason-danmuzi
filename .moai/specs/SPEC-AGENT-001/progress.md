@@ -159,7 +159,59 @@ decide_before_pr2_run: []
 
 ## §E.2 Run-phase Evidence
 
-_<pending run-phase>_
+### M1 결정적 관문(순수 함수), 2026-12-06
+
+증거: `.moai/state/verify/SPEC-AGENT-001/m1/`(`red.txt`, `green-agent.txt`, `npm-test.txt`, `typecheck.txt`, `typecheck-agent-tests.txt`, `check-prompts.txt`, `eval-offline.txt`).
+
+새 파일(`server/src/agent/`): `types.ts`, `registry.ts`, `risk.ts`, `allowlist.ts`, `fingerprint.ts`, `planCheck.ts`, `planGate.ts`, `numberSource.ts`, `mask.ts`, `stateMachine.ts`, 시험 9개(`*.test.ts`), 공유 가림 표 `__fixtures__/mask-table.json`. 기존 파일 변경 없음.
+
+| 확인 | 명령 | 결과 |
+|---|---|---|
+| RED | `npx vitest run src/agent`(구현 전) | 시험 파일 9개 모두 모듈 없음으로 실패(`Test Files 9 failed (9)`) |
+| GREEN | `npx vitest run src/agent` | `Test Files 9 passed (9)`, `Tests 228 passed (228)` |
+| 전체 시험 | `npm test` | `Test Files 1 failed \| 71 passed (72)`, `Tests 1 failed \| 1489 passed (1490)`. 실패 1은 M0 기준값과 같은 기존 결함(`promptLoader.test.ts`, `.gitignore`의 `*-key.*` 때문에 커밋되지 않은 `unknown-header-key.md`, §F.1-1). 기준 1262 → 1490(+228), 새 실패 0 |
+| 타입 | `npm run typecheck` | 0 오류. 시험 파일도 임시 설정(`src/agent/**/*.ts` 포함)으로 `tsc` 0 오류 |
+| 지시문 | `evalCli.ts --check-prompts` | `fixed8 21bcc0cc`, `set8 95a93eb9`, `prompts ok: 14 files`(기준과 같음, 고정 블록 변경 없음) |
+| 평가 | `evalCli.ts --offline` | 기준과 같은 표(차이 0) |
+| 경계 | `grep 'from "' server/src/agent/*.ts` | `../domain/`(가림·번호 규칙)·`zod`·`node:crypto`만. `http/`·`providers/`·`services/` 없음 |
+| 커버리지 | — | 측정하지 못함: `@vitest/coverage-v8`이 의존에 없고 새 의존을 더하지 않음(REQ-025). 미검증으로 남김 |
+
+M1에 걸린 AC(순수 함수 쪽 판정. 서비스·HTTP·저장 쪽은 M2~M4에서 판정):
+
+| AC | 시험 | 상태 |
+|---|---|---|
+| AC-001a(전이 표) | `stateMachine.test.ts`: 표와 정확히 같은 전이 22개, 표 밖은 예외 | PASS(표 쪽). 이벤트 차례는 M2 |
+| AC-002a | `registry.test.ts`: 행동 9개·최소 등급·`phone.call`만 `real` | PASS |
+| AC-002b(입력 쪽) | `availableActions(true) = [phone.call]`, `checkPlan` realCalls에서 `web.read` → `plan_invalid` | PASS(함수). 모델 입력 목록은 M3 |
+| AC-002c | `registry.test.ts`·`planCheck.test.ts`: 없는 행동, 인자 꼴, 번호 꼴 6행, `dependsOn` 자기·뒤·없는 단계, 대조 행 4(시각·인원·금액) | PASS(함수). "도구 호출 0"은 M2 |
+| AC-003a(가림 쪽) | `numberSource.test.ts` `extractRequestNumbers` | PASS(함수). 모델 입력·응답·로그 확인은 M2·M3 |
+| AC-003c | `checkPlan` → `plan_empty` | PASS(함수) |
+| AC-004(`plan_too_long`) | `checkPlan` 9단계, 처리한 단계 포함 셈 | PASS(함수). 시간 초과·만료는 M2 |
+| AC-005 | `risk.test.ts` 등급 판단 표 63행(행동 9 × R0~R3·없음·모르는 값 + 인자 행), `web.commit` 금액 없이 R3 | PASS |
+| AC-006a(지문 쪽) | `gatePlan` R0뿐 → `running`·`auto_r0`, `approveSteps` 순서 목록 | PASS(함수) |
+| AC-008a | `fingerprint.test.ts`·`planGate.test.ts`: 8행 + 재현 (1)(2) + M-1 행 (3)(4) | PASS(함수) |
+| AC-008b | 정규화 쌍 10행, `replanAfter`만 다르면 다른 지문 | PASS |
+| AC-008c | `markProcessed`·`acceptReplan`·`rewriteSteps`(M-2) | PASS(함수) |
+| AC-008d | 자동 확인 목록 + 새 R1 단계 → `awaiting_plan_approval` | PASS(함수) |
+| AC-008e | `gatePlan` 다시 계획 (1)~(7) 관문 결과 | PASS(관문 결과). 상태 전이 적용·도구 호출 0·기록은 M2 |
+| AC-009 | 금지 범주 일곱(셋째 단계), 안내 문장, 모르는 범주 → `plan_invalid`, M-3 행(금지 + 허용 목록 밖 → 범주) | PASS(함수) |
+| AC-010(관문 쪽) | 본인 인증 단계 → 손 넘기기 자리 | PASS(함수). `waiting_user`·`handoff-done`은 M2 |
+| AC-011a·b·d | `allowlist.test.ts`·`planGate.test.ts` | PASS |
+| AC-011c | `allowlistErrors`·`assertAllowlist` 두 규칙, 실제 목록 빔 | PASS(함수). 서버 기동에 연결은 M4 |
+| AC-012b | `maskRecordText` = `maskSensitiveDigits(maskPhoneNumbers(…))`, 300·500자 | PASS |
+| AC-012c(서버 쪽) | 공유 표 20행(같은 구간 14 + 차이 6)의 서버 결과 고정 | PASS(서버 반쪽). 앱 반쪽은 PR② |
+| AC-018a~c(입력 쪽) | `decidePhoneSource`·`checkContactNumber`·`placeCandidates`·`sourceLabel` | PASS(함수). 통화 업무 생성·확인은 M2 |
+
+설계와 달라진 점(M1):
+
+- `ApprovedFingerprints`에 `levels`(목록과 나란한 확인 때 등급·범주)를 더했다. M-1의 "확인 때 값과 새 값 중 강한 쪽"을 계산하려면 확인 때 값이 필요하다. 공개 응답에 나가지 않는 내부 필드다.
+- 단계 인자 꼴 `StepArgs`의 값에 `string[]`을 더했다(`phone.call`의 `conditions`). design §2.1은 `string | number | boolean`만 적었다.
+- 다시 계획 관문 차례 함수는 design §1 파일 목록에 없던 `planGate.ts`에 두었다(plan M1 행의 "다시 계획 관문 차례 함수"). 첫 계획과 다시 계획이 같은 함수를 지난다(M-3).
+- 다시 계획의 `dependsOn`은 실행 전체 번호(처리한 단계 뒤로 이어 매김)로 읽는다. 그래서 처리한 단계를 가리킬 수 있고, 빠진 단계는 번호로 가리킬 수 없다. M3 지시문 계약에 이 번호 매김을 적어야 한다.
+- 받는 사람 바닥(R2 `recipient`)은 행동마다 정한 인자(`phone.call`의 `target`, `message.send`의 `recipient`)에만 걸린다. `message.draft`의 `recipient`는 아무에게도 닿지 않으므로 바닥을 걸지 않는다(acceptance "R1 포함" 예가 확인 카드 없이 끝나야 하므로).
+- `riskReasons`는 최종 등급과 같은 근거를 모두 적는다(동점 포함, 차례 `ai`/`unknown` → `tool` → `amount` → `recipient`). 제안이 없거나 모르는 값이면 `unknown`을 늘 적는다. 약정(`commitment`) 바닥의 근거 이름은 `amount`다.
+- M-1로 강해진 등급에는 새 근거 이름을 더하지 않았다(`riskReasons`는 새 제안 기준 그대로).
+- 공유 가림 표의 "쉼표로 나뉜 두 번호" 행은 서버·앱 모두 쉼표에서 끊으므로 같은 구간 행으로 두었고, 차이 6행은 `.`·`/`·하이픈 전화번호 꼴·두 칸 공백·밑줄·대시로 채웠다. 앱 쪽 결과는 PR②에서 같은 파일로 확인한다.
 
 ## §E.3 Run-phase Audit-Ready Signal
 
