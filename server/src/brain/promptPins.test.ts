@@ -12,7 +12,8 @@ const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
   "opening-person-ko": "1#fbf054f2",
   "opening-person-en": "1#71eaea7e",
   plan: "2#e2dd9d95",
-  intake: "4#5374cf3d",
+  // SPEC-AGENT-001 M6 (REQ-021): version 5 adds the task intent (was 4#5374cf3d).
+  intake: "5#7a8a0dc2",
   summary: "2#069d5f04",
   entities: "1#17f41518",
   relevance: "1#da08fc25",
@@ -26,7 +27,8 @@ const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
 };
 // SPEC-AGENT-001 (G-7): the agent-plan / agent-result contracts and safety blocks joined the fixed text (was 21bcc0cc).
 // SPEC-AGENT-001 live 1 diagnosis: the agent-plan contract no longer allows an empty first plan (was d43d9743).
-const FIXED8 = "ba7513c4";
+// SPEC-AGENT-001 M6 (REQ-021): the intake contract lists "task" (was ba7513c4).
+const FIXED8 = "1b35ab95";
 
 describe("prompt file pins (SPEC-PROMPT-001 REQ-005, OD-4 (A))", () => {
   const set = testPromptSet();

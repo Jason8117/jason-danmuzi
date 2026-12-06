@@ -21,6 +21,8 @@ export const INTENTS = [
   "call_guidance",
   "approval_reply",
   "call_hangup",
+  // SPEC-AGENT-001 REQ-021: a multi-step run; allowed only with context.agentRuns (set from the server feature).
+  "task",
 ] as const;
 export type Intent = (typeof INTENTS)[number];
 export type IntentSource = "llm" | "heuristic" | "fallback";
@@ -60,6 +62,11 @@ export interface IntakeContext {
   fromAttachment?: boolean;
   /** SPEC-SRV-002 REQ-021: the user typed nothing (only an attachment). */
   emptyText?: boolean;
+  /**
+   * SPEC-AGENT-001 REQ-021: the app can show agent runs. The server overwrites it with its own feature value
+   * ([withAgentRuns]) before the model sees it, so only true + feature on reaches the model and the allowance table.
+   */
+  agentRuns?: boolean;
 }
 
 export interface IntentFields {
@@ -181,6 +188,8 @@ export function parseIntakeContext(body: unknown): IntakeContext {
     if (phones.length > 0) context.attachmentPhones = phones;
   }
   if (raw.fromAttachment === true) context.fromAttachment = true;
+  // SPEC-AGENT-001 REQ-021: only a real boolean true; the server overwrites it with its feature value.
+  if (raw.agentRuns === true) context.agentRuns = true;
   if (typeof raw.text !== "string" || raw.text.trim() === "") context.emptyText = true;
 
   if (Array.isArray(raw.tasks)) {
@@ -205,6 +214,13 @@ export function parseIntakeContext(body: unknown): IntakeContext {
     if (tasks.length > 0) context.tasks = tasks;
   }
   return context;
+}
+
+// @MX:NOTE: [AUTO] SPEC-AGENT-001 REQ-021 (OD-8 (A)): the server, not the app, decides whether task may be read.
+// @MX:SPEC: SPEC-AGENT-001 REQ-021
+/** The context with agentRuns := (the app asked) && (the server's agent_runs feature is on). */
+export function withAgentRuns(context: IntakeContext, featureOn: boolean): IntakeContext {
+  return { ...context, agentRuns: context.agentRuns === true && featureOn };
 }
 
 /** REQ-022 / design.md §2.4: "전화"/"연락" used as a request verb; "전화는", "전화가" are nouns and do not count. */
@@ -353,6 +369,8 @@ const NOT_FROM_ATTACHMENT_ALONE: readonly Intent[] = [
   "card_action",
   "call_guidance",
   "call_hangup",
+  // SPEC-AGENT-001 REQ-021: an attachment reading never starts a run by itself.
+  "task",
 ];
 
 // @MX:ANCHOR: [AUTO] The deterministic allowance table for every model intent (design.md §3.3).
@@ -367,6 +385,8 @@ function intentAllowed(intent: Intent, cardAction: unknown, context: IntakeConte
     if (intent === "card_action" && (kind === "start" || kind === "pick")) return false;
   }
   if (intent === "approval_reply") return card === "approval";
+  // SPEC-AGENT-001 REQ-021: only when the app shows runs and the server's feature is on (withAgentRuns).
+  if (intent === "task") return context.agentRuns === true;
   if (intent === "call_guidance" || intent === "call_hangup") return context.pending?.call !== undefined && card !== "approval";
   return true;
 }

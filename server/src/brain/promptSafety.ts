@@ -62,7 +62,7 @@ export const CONTRACTS: Record<JsonPromptId, string> = {
   ),
   intake: block(
     "Return JSON with exactly these keys:",
-    'intent: one of "call", "lookup", "answer", "reminder", "schedule_change", "task_cancel", "task_edit", "card_action", "chitchat", "unclear", "call_guidance", "call_hangup", "approval_reply" (as described above).',
+    'intent: one of "call", "lookup", "answer", "reminder", "schedule_change", "task_cancel", "task_edit", "card_action", "chitchat", "unclear", "call_guidance", "call_hangup", "approval_reply", "task" (as described above; "task" only when the input has "agentRuns": true).',
     "intentConfidence (0 to 1): your honest confidence; below 0.6 when two intents are plausible.",
     'clarify (object or null): {question, choices (0-3 short strings)} when you must ask back. For a lookup about places "근처"/"주변" with no area named,',
     '  set intent "lookup", clarify {question: "어느 동네에서 찾을까요?", choices: []}.',

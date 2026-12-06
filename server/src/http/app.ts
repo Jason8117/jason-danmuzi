@@ -7,7 +7,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { ZodError } from "zod";
 import type { AppConfig } from "../config.js";
 import { isValidIdempotencyKey, requestFingerprint } from "../domain/idempotency.js";
-import { parseIntakeContext } from "../domain/intent.js";
+import { parseIntakeContext, withAgentRuns } from "../domain/intent.js";
 import { InvalidTransitionError } from "../domain/stateMachine.js";
 import type { CallTask, PlaceJudgeInput, PlaceRelevance } from "../domain/types.js";
 import type { EventBus } from "../events/eventBus.js";
@@ -311,7 +311,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post("/v1/intake", async (request) => {
     const { text, language } = IntakeBody.parse(request.body);
     // SPEC-INTENT-001 REQ-001: optional context; a field with the wrong shape is left out, never a 400.
-    return calls.draftIntake(text, language, parseIntakeContext(request.body));
+    // SPEC-AGENT-001 REQ-021: context.agentRuns := the app's value && this server's agent_runs feature.
+    return calls.draftIntake(text, language, withAgentRuns(parseIntakeContext(request.body), deps.runs !== undefined));
   });
 
   // SPEC-INTENT-001 REQ-012..021: nothing about the query or the answer is stored or logged here.
