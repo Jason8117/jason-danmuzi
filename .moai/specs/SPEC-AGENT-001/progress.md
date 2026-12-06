@@ -610,6 +610,24 @@ live 1차(오케스트레이터, intake 판 5, set8 `f4c6d617`, 기록 커밋 `4
 
 증거: `.moai/state/verify/SPEC-AGENT-001/live/fix6_{test,typecheck,check_prompts,offline}.txt`. 다음: 판 6으로 intent·intake live 다시 재기(오케스트레이터), 필요하면 같은 날 판 4 폴더로 intent 한 번 더.
 
+### M6 live 2차·재측정과 PR② 판정, 2026-12-06
+
+오케스트레이터가 `gpt-6-luna`(low)로 돌렸다. 평가 자료(사전 등록 `5fa591f`)는 바꾸지 않았다.
+
+| 측정 | 지시문 | 기존 행(기준 119/123) | 오판 | task | task 새는 행 | task_off | intake |
+|---|---|---|---|---|---|---|---|
+| live 1차 | intake@5, `set8 f4c6d617` | 115 | guidance 1 → 실패(M-6) | 10/10 | 0 | 4/5 | 26/27 |
+| live 2차 | intake@6, `set8 e7b199d9` | 115 | 0 | 10/10 | 0 | 4/5 | 26/27 |
+| 재측정(규칙: −1 초과 → 한 번 더) | intake@6 | **118** | 0 | 10/10 | 0 | 4/5 | — |
+| 같은 날 비교 | intake@4(`--prompts`, `set8 cb351f98`) | 117 | 0 | 7/10 | 0 | 4/5 | — |
+
+기록: `@f4c6d617-low`(1차), `@e7b199d9-low/intent.jsonl`(2차)·`intent-run2.jsonl`(재측정)·`intake.jsonl`, `@cb351f98-low`(판 4 같은 날).
+
+- 판 6은 `agentRuns`가 없는 요청에 판 4와 바이트가 같은 지시문을 준다(hash8 `c03fd440`, `promptPins.test.ts`). 따라서 기능이 꺼진 실제 통화 서버의 지시문은 PR② 전후로 같다.
+- `task_off` 4/5: 틀린 행은 매번 `tn02`(세탁소 가격 비교 + 전화 → `unclear`)이고, main과 같은 판 4에서도 같은 답이다. 사전 등록 기준(5/5)에는 미달.
+- **소유자 결정(2026-12-06)**: `tn02`는 PR②가 만든 회귀가 아닌 기존 동작으로 보고 PR② 병합을 막지 않는다. 개선은 미뤄 둔 lookup 개선 후속 SPEC 항목에 더한다(기존 사용자 지시문을 이번 SPEC에서 바꾸지 않음).
+- 나머지 PR② 기준(기존 행 −1 이내, 오판 0, task ≥ 0.85, 새는 행 ≤ 1, intake ≥ 24) 충족.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 - PR① (M1~M5) run_complete_at: 2026-12-06, HEAD 9873c94 위 live 4차 기록 커밋, 병합 기준 모두 PASS
