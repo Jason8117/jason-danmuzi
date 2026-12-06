@@ -47,6 +47,8 @@ List<String> shape(List<ChatThreadItem> items) => [
           ChatRoutine() => 'routine',
           LookupAnswer() => 'answer',
           AttachmentReading() => 'reading',
+          // SPEC-AGENT-001: the stored run line (sealed class grew).
+          ChatRun() => 'run',
         }}:${group.name}${showTime ? '+time' : ''}',
     },
 ];

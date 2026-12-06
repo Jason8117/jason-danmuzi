@@ -36,7 +36,8 @@ bool _isAssistantSide(StoredChatEntry entry) =>
     entry is Summary ||
     entry is ChatTaskStatus ||
     entry is LookupAnswer ||
-    entry is AttachmentReading;
+    entry is AttachmentReading ||
+    entry is ChatRun;
 
 /// The words a history entry's [복사] copies; null for entries without words to copy.
 String? _copyText(StoredChatEntry entry) => switch (entry) {
@@ -47,6 +48,8 @@ String? _copyText(StoredChatEntry entry) => switch (entry) {
   LookupAnswer(:final result) => result.answer,
   // SPEC-SRV-002 REQ-019: the stored reading (numbers already masked).
   AttachmentReading(:final combined) => combined,
+  // SPEC-AGENT-001: the stored result line, or the request while the run goes on.
+  ChatRun(:final resultSummary, :final request) => resultSummary ?? request,
   ChatTaskStatus() || UserAttachment() || ChatRoutine() => null,
 };
 
@@ -85,6 +88,7 @@ class ChatThread extends StatefulWidget {
     this.routineCard,
     this.lookupAnswer,
     this.attachmentReading,
+    this.runCard,
     required this.bottom,
     required this.topBar,
     this.belowTopBar,
@@ -113,6 +117,9 @@ class ChatThread extends StatefulWidget {
   /// SPEC-SRV-002 REQ-019: draws a stored attachment reading; null shows its combined text as a bubble.
   final Widget Function(BuildContext context, AttachmentReading entry)?
   attachmentReading;
+
+  /// SPEC-AGENT-001 REQ-022: the run card of a [ChatRun] entry; the stored request when not given.
+  final Widget Function(BuildContext context, ChatRun entry)? runCard;
 
   /// The input area; [tight] when the slot and the input have less than 320 (the field keeps to two lines).
   final Widget Function({required bool tight}) bottom;
@@ -452,6 +459,13 @@ class _ChatThreadState extends State<ChatThread> {
       // SPEC-CHAT-003 REQ-022: the routine card is drawn by the shell registry (routines feature).
       ChatRoutine() =>
         widget.routineCard?.call(context, entry) ?? const SizedBox.shrink(),
+      ChatRun(:final request) =>
+        widget.runCard?.call(context, entry) ??
+            KolbiChatBubble.assistant(
+              request,
+              group: item.group,
+              time: item.time,
+            ),
       // SPEC-SRV-002 REQ-019: the "첨부에서 읽은 내용" block, drawn by the screen (chips are its memory).
       AttachmentReading(:final combined) =>
         widget.attachmentReading?.call(context, entry) ??

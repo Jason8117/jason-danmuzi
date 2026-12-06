@@ -139,6 +139,7 @@ Map<String, Object?> intakeContextFor({
   String? attachmentNotes,
   List<String> attachmentPhones = const [],
   bool fromAttachment = false,
+  bool agentRuns = false,
 }) {
   final bubbles = _historyOf(entries);
   final history = bubbles.length > _historyItems
@@ -153,6 +154,8 @@ Map<String, Object?> intakeContextFor({
       'attachmentNotes': attachmentNotes,
     if (attachmentPhones.isNotEmpty) 'attachmentPhones': attachmentPhones,
     if (fromAttachment) 'fromAttachment': true,
+    // SPEC-AGENT-001 REQ-021: only when the server lists agent_runs; the server still overwrites it.
+    if (agentRuns) 'agentRuns': true,
     'pending': {
       'card': pendingCard.name,
       'placeNames': [

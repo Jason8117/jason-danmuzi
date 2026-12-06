@@ -65,7 +65,10 @@ enum ChatIntent {
   approvalReply,
 
   /// SPEC-SRV-002 REQ-004: the user wants the live call ended (the app only points at [통화 끊기]).
-  callHangup;
+  callHangup,
+
+  /// SPEC-AGENT-001 REQ-021: a multi-step run (`POST /v1/runs`); only when the app sent `agentRuns`.
+  task;
 
   static const _wire = {
     'call': call,
@@ -81,6 +84,7 @@ enum ChatIntent {
     'call_guidance': callGuidance,
     'approval_reply': approvalReply,
     'call_hangup': callHangup,
+    'task': task,
   };
 
   static ChatIntent parse(Object? value) => _wire[value] ?? unclear;

@@ -28,6 +28,11 @@ import '../../shell/chat_tab.dart';
 import '../../shell/navigation.dart';
 import '../../shell/request_intake.dart';
 import '../../shell/route_cover.dart';
+import '../../shell/run_feed.dart'
+    show
+        agentRunsEnabledProvider,
+        runsControllerProvider,
+        runsRepositoryProvider;
 import '../../shell/server_info.dart';
 import 'assistant_controller.dart';
 import '../../core/chat/attachment_files.dart';
@@ -48,6 +53,7 @@ import 'conversation.dart';
 import 'mic_consent_sheet.dart';
 import 'profile_card.dart';
 import 'request_box.dart';
+import 'runs/chat_runs.dart';
 import 'speech/speech_recognizer.dart';
 
 /// SCR-A01, the chat tab's first screen (SPEC-CHAT-003 REQ-001, OD-1 (A)): always immersive dark, no close
@@ -267,6 +273,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
 
   /// SPEC-SRV-002: the approval-card and in-call note (screen memory only).
   _CallNote? _note;
+
+  /// SPEC-AGENT-001 REQ-023: the step confirm in the slot, for a spoken "승인".
+  final _runLink = RunConfirmLink();
 
   /// Keeps the slot card's state when the note above it comes or goes.
   final _slotCardKey = GlobalKey(debugLabel: 'chat-slot-card');
@@ -879,6 +888,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     _controller.dispose();
     _input.dispose();
     _approvalLink.dispose();
+    _runLink.dispose();
     super.dispose();
   }
 
@@ -990,6 +1000,15 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         head: head,
         queueLength: queue.length,
       );
+      return;
+    }
+    // SPEC-AGENT-001 REQ-023: a step confirm in the slot answers a spoken approval through its own gate.
+    if (_runLink.current case final focus?
+        when deviceApprovalCommandFor(text) == DeviceApprovalCommand.approve) {
+      _chat.said(text, spoken: spoken);
+      _clearInput();
+      await spokenRunApprove(ref, _runLink, focus, say: _chat.say);
+      _finish(spoken: spoken);
       return;
     }
     final chat = _chat;
@@ -1145,6 +1164,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       attachmentNotes: attachmentNotes,
       attachmentPhones: attachmentPhones,
       fromAttachment: _attachmentFlowNow(),
+      // SPEC-AGENT-001 REQ-021: only while the server lists agent_runs.
+      agentRuns: ref.read(agentRunsEnabledProvider),
     );
   }
 
@@ -1249,6 +1270,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       lookupEnabled: info?.has('lookup') ?? false,
       inCall: callTaskId != null,
       emptySentence: text.trim().isEmpty,
+      runsEnabled: ref.read(agentRunsEnabledProvider),
     );
     final pendingKind = ref.read(conversationProvider).pending?.promptKind;
     // SPEC-SRV-002 REQ-006 (audit 2 N5): the call-side answers leave the request card (and a paused countdown).
@@ -1334,6 +1356,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         }
       case ChitchatRoute(:final reply):
         chat.say(reply);
+      case RunRoute():
+        // SPEC-AGENT-001 REQ-021: the same sentence becomes a run; its card shows the plan.
+        await startRun(ref, chat, text);
       case NoAiRoute():
         // REQ-022: a reminder can still be made on the device.
         if (_openReminderByRule(text)) return;
@@ -2139,6 +2164,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   /// SPEC-CHAT-004 REQ-011: one entry; a task status card leaves its task in the task tab.
   void _deleteEntry(StoredChatEntry entry) {
     _chat.removeEntries([entry.id]);
+    _deleteRuns([entry]);
     if (entry is ChatTaskStatus && mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('업무는 업무 탭에 그대로 있어요')));
@@ -2157,7 +2183,18 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       context,
       title: '${chatDayShortLabel(day)} 대화 ${ids.length}개를 지울까요?',
     );
-    if (ok && mounted) _chat.removeEntries(ids);
+    if (ok && mounted) {
+      _deleteRuns(entriesOnDay(ref.read(conversationProvider).entries, day));
+      _chat.removeEntries(ids);
+    }
+  }
+
+  /// SPEC-AGENT-001 REQ-014 (OD-4 (A)): a run removed from the conversation is removed on the server too.
+  void _deleteRuns(Iterable<StoredChatEntry> entries) {
+    final repo = ref.read(runsRepositoryProvider);
+    for (final e in entries) {
+      if (e is ChatRun) unawaited(repo.delete(e.runId).catchError((_) {}));
+    }
   }
 
   /// The voice mode's [그만하기]: stops listening and waits in text mode (the tab has nothing to close).
@@ -2392,6 +2429,19 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
               : null,
         ),
       );
+    } else if (runForSlot(chat.entries, ref.watch(runsControllerProvider))
+        case final run?) {
+      // SPEC-AGENT-001 design.md §7: after a call approval, a run's step confirm, hand-off or plan.
+      final runs = ref.watch(runsControllerProvider);
+      card = ChatRunSlot(
+        key: Key('chat-run-slot-${run.id}'),
+        run: run,
+        link: _runLink,
+        pendingCount: runs.values
+            .where((r) => runSlotOf(r) == RunSlot.confirm)
+            .length,
+        say: _chat.say,
+      );
     } else if (_routineForm case final request?) {
       // SPEC-CHAT-003 REQ-021: a waiting card like the others; an approval takes the slot first.
       card = registry.routineForm?.call(
@@ -2467,6 +2517,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       entitiesFor: ref.watch(chatEntitySourceProvider),
       onEntity: _onEntity,
       routineCard: registry.routineCard,
+      runCard: (context, entry) =>
+          ChatRunEntryCard(entry: entry, say: _chat.say),
       attachmentReading: (context, entry) => AttachmentReadingBlock(
         key: ValueKey('attachment-reading-${entry.id}'),
         entry: entry,

@@ -3,6 +3,7 @@ import 'package:meta/meta.dart';
 import '../contacts/contact_match.dart';
 
 import '../autopilot/autopilot.dart';
+import '../models/agent_models.dart';
 import '../models/intake_models.dart';
 import '../models/lookup_models.dart';
 import '../models/place_models.dart';
@@ -123,6 +124,9 @@ sealed class StoredChatEntry extends ChatEntry {
           items: read.cast(),
           combined: combined,
         );
+      case 'run':
+        // SPEC-AGENT-001 REQ-014 / AC-014d: an older app skips this kind (the default below).
+        return ChatRun.fromPayload(id, at, p);
       case 'userAttachment':
         // SPEC-CHAT-005 design.md §11.3: one bad item drops the whole entry (audit S11).
         final items = p['items'];
@@ -164,6 +168,143 @@ bool _valueEquals(Object? a, Object? b) => switch ((a, b)) {
   ),
   _ => a == b,
 };
+
+/// SPEC-AGENT-001 REQ-014 (OD-4 (A)): a run started from the conversation, kept by CHAT-004 rules. It holds the
+/// run id, the (server-masked) request, a line per step, the result summary and the record lines; never the
+/// place candidates, the full number of a confirm card or any evidence image. The live card reads the run itself.
+final class ChatRun extends StoredChatEntry {
+  ChatRun({
+    required super.id,
+    required super.createdAt,
+    required this.runId,
+    required this.request,
+    required this.status,
+    this.steps = const [],
+    this.resultSummary,
+    this.records = const [],
+  });
+
+  /// The stored copy of [run] (design.md §7): step purposes and levels, no confirm card contents.
+  factory ChatRun.fromRun(
+    AgentRun run, {
+    required String id,
+    required DateTime createdAt,
+  }) => ChatRun(
+    id: id,
+    createdAt: createdAt,
+    runId: run.id,
+    request: run.request,
+    status: run.status,
+    steps: [
+      for (final s in run.steps)
+        ChatRunStep(purpose: s.purpose, risk: s.risk, status: s.status),
+    ],
+    resultSummary: run.resultSummary ?? run.refusalMessage,
+    records: [
+      for (final r
+          in run.records.length > chatRunRecordLimit
+              ? run.records.sublist(run.records.length - chatRunRecordLimit)
+              : run.records)
+        ChatRunRecord(at: r.at, actor: r.actor, text: r.text),
+    ],
+  );
+
+  static ChatRun? fromPayload(String id, DateTime at, Map<String, Object?> p) {
+    final runId = p['runId'];
+    final request = p['request'];
+    final steps = p['steps'];
+    final records = p['records'];
+    if (runId is! String || request is! String) return null;
+    if (steps is! List || records is! List) return null;
+    final readSteps = [
+      for (final s in steps)
+        if (s is Map && s['purpose'] is String)
+          ChatRunStep(
+            purpose: s['purpose'] as String,
+            risk: RiskLevel.parse(s['risk']),
+            status: RunStepStatus.parse(s['status']),
+          )
+        else
+          null,
+    ];
+    final readRecords = [
+      for (final r in records)
+        if (r is Map && r['text'] is String && r['at'] is String)
+          ChatRunRecord(
+            at: DateTime.tryParse(r['at'] as String)?.toUtc() ?? at,
+            actor: RecordActor.parse(r['actor']),
+            text: r['text'] as String,
+          )
+        else
+          null,
+    ];
+    // CHAT-004 rule: one broken item drops the whole entry.
+    if (readSteps.contains(null) || readRecords.contains(null)) return null;
+    return ChatRun(
+      id: id,
+      createdAt: at,
+      runId: runId,
+      request: request,
+      status: RunStatus.parse(p['status']),
+      steps: readSteps.cast(),
+      resultSummary: p['resultSummary'] as String?,
+      records: readRecords.cast(),
+    );
+  }
+
+  final String runId;
+  final String request;
+  final RunStatus status;
+  final List<ChatRunStep> steps;
+  final String? resultSummary;
+  final List<ChatRunRecord> records;
+
+  @override
+  String get kind => 'run';
+
+  @override
+  Map<String, Object?> get payload => {
+    'runId': runId,
+    'request': request,
+    'status': status.wire,
+    'steps': [
+      for (final s in steps)
+        {'purpose': s.purpose, 'risk': s.risk.wire, 'status': s.status.wire},
+    ],
+    'resultSummary': ?resultSummary,
+    'records': [
+      for (final r in records)
+        {'at': r.at.toIso8601String(), 'actor': r.actor.name, 'text': r.text},
+    ],
+  };
+}
+
+/// The record lines a [ChatRun] keeps at most (the newest), so one run never fills the 256KB record.
+const chatRunRecordLimit = 60;
+
+@immutable
+class ChatRunStep {
+  const ChatRunStep({
+    required this.purpose,
+    required this.risk,
+    required this.status,
+  });
+  final String purpose;
+  final RiskLevel risk;
+  final RunStepStatus status;
+}
+
+@immutable
+class ChatRunRecord {
+  const ChatRunRecord({
+    required this.at,
+    required this.actor,
+    required this.text,
+  });
+  final DateTime at;
+  final RecordActor actor;
+  final String text;
+}
 
 /// SPEC-CHAT-005 REQ-020 (OD-11): what the user attached, as names, sizes, kinds and file names on this device.
 /// The bytes live only in the device's attachment folder; nothing here reaches the server.

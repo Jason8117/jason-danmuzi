@@ -116,6 +116,8 @@ class _HostBodyState extends ConsumerState<_HostBody> {
                     ChatRoutine(:final title) => 'routine:$title',
                     LookupAnswer(:final result) => 'answer:${result.answer}',
                     AttachmentReading(:final combined) => 'reading:$combined',
+                    // SPEC-AGENT-001: the stored run line (sealed class grew).
+                    ChatRun(:final request) => 'run:$request',
                   }),
               ],
             ),
