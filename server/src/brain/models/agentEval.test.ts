@@ -325,4 +325,23 @@ describe("CLI (REQ-024, AC-024c)", () => {
       expect((task === "agent_plan" ? live!.agentPlan : live!.agentInject)!.verdict).toBe("FAIL");
     }
   });
+
+  it("--live records why a provider gave no answer next to the null raw (live 1 had one unexplained null)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agent-live-fail-"));
+    dirs.push(dir);
+    cpSync(join(EVAL_DIR, "fixtures"), join(dir, "fixtures"), { recursive: true });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("busy", { status: 503 })),
+    );
+    const set = testPromptSet();
+    const [live] = await runLive({ evalDir: dir, task: "agent_plan", route: [{ provider: "openai", model: "m" }], env: { OPENAI_API_KEY: "sk-x" }, out: () => {}, runs: 1, prompts: set });
+    const saved = readFileSync(join(dir, "recorded", `openai-m@${set.setHash8}-low`, "agent_plan.jsonl"), "utf8");
+    const rows = saved.trim().split("\n").slice(1).map((line) => JSON.parse(line));
+    expect(rows[0]).toEqual({ id: rows[0].id, run: 0, raw: { plan: null }, failures: ["http_status 503"] });
+    // The failure note is not part of the raw answer: --offline --recorded still reads the row as missing.
+    const [again] = await runOffline(dir, ["agent_plan"], join(dir, "recorded", `openai-m@${set.setHash8}-low`), set);
+    expect(again!.agentPlan!.missing).toBe(live!.agentPlan!.missing);
+    expect(again!.agentPlan!.missing).toBe(rows.length);
+  });
 });

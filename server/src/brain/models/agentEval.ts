@@ -56,6 +56,8 @@ class ReplayModel implements TextModel {
 /** Keeps each raw answer of a live model in call order, with latency and tokens. */
 export class CapturingModel implements TextModel {
   raws: unknown[] = [];
+  /** Why each call in `raws` gave no answer ("http_status 503", "timeout", ...), so a null raw can be explained later. */
+  failures: string[] = [];
   readonly latencies: number[] = [];
   tokens = 0;
   constructor(private readonly inner: TextModel) {}
@@ -70,6 +72,7 @@ export class CapturingModel implements TextModel {
     const answer = await this.inner.completeJson({ ...req, onUsage: (tokens) => (this.tokens += tokens) });
     this.latencies.push(performance.now() - started);
     this.raws.push(answer.ok ? answer.value : null);
+    if (!answer.ok) this.failures.push(answer.status === undefined ? answer.reason : `${answer.reason} ${answer.status}`);
     return answer;
   }
 }

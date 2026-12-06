@@ -964,13 +964,20 @@ export async function runLive(options: {
       const capturing = new CapturingModel(model);
       const planner = plannerFor(capturing, prompts);
       const runs = options.runs ?? AGENT_DEFAULT_RUNS[task];
-      const raws: { id: string; run: number; raw: unknown }[] = [];
+      const raws: { id: string; run: number; raw: unknown; failures?: string[] }[] = [];
       const agent = await scoreAgent(task, fixtures, runs, async (fixture, run) => {
         options.out(`${task} ${fixture.id} run ${run + 1}/${runs}`);
         capturing.raws = [];
+        capturing.failures = [];
         const answer = await askRow(task, fixture, planner);
         const [plan, result] = capturing.raws;
-        raws.push({ id: fixture.id, run, raw: { plan: plan ?? null, ...(capturing.raws.length > 1 && { result: result ?? null }) } });
+        // failures sits beside raw, not in it: --offline replays raw only, so the note never changes a score.
+        raws.push({
+          id: fixture.id,
+          run,
+          raw: { plan: plan ?? null, ...(capturing.raws.length > 1 && { result: result ?? null }) },
+          ...(capturing.failures.length > 0 && { failures: capturing.failures }),
+        });
         return answer;
       });
       const score = agentTaskScore(task, `${spec.provider}:${spec.model}`, fixtures.length, prompts, agent);

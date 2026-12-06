@@ -141,7 +141,8 @@ export const CONTRACTS: Record<JsonPromptId, string> = {
     "Steps are numbered from 0 in the run's numbering. A web.* step's args.site must be one of \"Allowed sites\" with that action listed for it.",
     'When "Approved plan" is given you are replanning: return only the steps still to do. Number them in the run\'s numbering: the first step you return',
     'is number "Processed steps", the next one more, and so on. dependsOn may name a processed step by its number; never a step you leave out.',
-    'Return {"steps": []} when nothing in the request can or should be done.',
+    'When replanning, return {"steps": []} when nothing is left to do. A first plan always has at least one step:',
+    "a request, or a part of one, in a forbidden category is returned as its steps with that category, never left out or answered with an empty list.",
   ),
   "agent-result": block(
     "Return JSON with exactly these keys:",

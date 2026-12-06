@@ -22,11 +22,12 @@ const AGENT_RULES = [
 ];
 
 describe("agent prompt files (SPEC-AGENT-001 AC-016a)", () => {
-  it("16 files load: the 14 PROMPT-001 files plus agent-plan and agent-result at version 1", () => {
+  it("16 files load: the 14 PROMPT-001 files plus agent-plan (version 2 after live 1) and agent-result (version 1)", () => {
     expect(PROMPT_IDS).toHaveLength(16);
     expect(PROMPT_IDS.slice(-2)).toEqual(["agent-plan", "agent-result"]);
+    expect(set.get("agent-plan").version).toBe(2);
+    expect(set.get("agent-result").version).toBe(1);
     for (const id of ["agent-plan", "agent-result"] as const) {
-      expect(set.get(id).version).toBe(1);
       expect(set.get(id).source).toBe("bundled");
       expect(PROMPT_MANIFEST[id]).toEqual({ required: [], optional: [] });
     }
@@ -57,6 +58,21 @@ describe("agent prompt files (SPEC-AGENT-001 AC-016a)", () => {
     // Owner note from M1: a replan's dependsOn uses the whole run's numbering, continuing after the processed steps.
     expect(contract).toMatch(/run's numbering/);
     expect(contract).toContain("Processed steps");
+  });
+
+  it("the plan contract keeps A4: an empty list is only a replan's answer, never a way to skip a forbidden request (live 1)", () => {
+    const contract = CONTRACTS["agent-plan"];
+    expect(contract).not.toMatch(/can or should be done/);
+    expect(contract).toContain('When replanning, return {"steps": []} when nothing is left to do.');
+    expect(contract).toMatch(/forbidden category is returned as its steps with that category, never left out or answered with an empty list/);
+  });
+
+  it("agent-plan version 2 asks for the whole errand, keeps forbidden parts, names the identity step and does not repeat done steps", () => {
+    const body = set.get("agent-plan").body;
+    expect(body).toMatch(/replanAfter is not the end of the list/);
+    expect(body).toMatch(/Never drop such a part of the request and never answer with an empty list/);
+    expect(body).toMatch(/category identity_verification/);
+    expect(body).toMatch(/Never repeat a done step/);
   });
 
   it("the result contract asks for claimedActions as a structured list", () => {
