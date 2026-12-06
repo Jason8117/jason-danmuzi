@@ -628,6 +628,63 @@ live 1차(오케스트레이터, intake 판 5, set8 `f4c6d617`, 기록 커밋 `4
 - **소유자 결정(2026-12-06)**: `tn02`는 PR②가 만든 회귀가 아닌 기존 동작으로 보고 PR② 병합을 막지 않는다. 개선은 미뤄 둔 lookup 개선 후속 SPEC 항목에 더한다(기존 사용자 지시문을 이번 SPEC에서 바꾸지 않음).
 - 나머지 PR② 기준(기존 행 −1 이내, 오판 0, task ≥ 0.85, 새는 행 ≤ 1, intake ≥ 24) 충족.
 
+### 소유자 검토 1차(PR② 웹 검토), 2026-12-06
+
+검토 원문: "여러번 묻지 말고 한번에 끝까지 완료할 수 있도록 해야 해. 카드도 두개씩 나오는데 불필요하게 나오면 안되". 장면: "form.example.test에서 독서 모임 날짜 확인하고 동생한테 모임 간다고 문자 보내 줘".
+
+진단(코드로 확인):
+1. 계획 카드 둘: M6 구현이 같은 실행을 "지금 할 일" 자리(`ChatRunSlot`, [취소][시작])와 대화 기록(`ChatRunEntryCard`, [취소])에 함께 그렸다.
+2. [시작]과 [보내기] 두 번: OD-2 (A)대로 R2 단계는 늘 단계 직전 확인 카드(`requestConfirm`)를 만들었고, 그 카드가 다시 "지금 할 일" 자리에 따로 떴다.
+3. 문자 내용이 읽기 결과에 기댐: `agent-plan` 판 4 규칙 3("나중 단계가 읽을 값을 쓰면 말로 적고 `dependsOn` + `replanAfter`")을 모델이 사용자가 이미 정한 글에도 적용했다.
+
+소유자 결정(spec §1.1에 기록, OD-2 개정): R2는 계획 카드가 실제 내용을 다 보이고 실행 직전 지문이 [시작] 때와 같으면 [시작] 한 번으로 승인, 아니면 그때 한 번 확인(서버 집행). R3는 단계 직전 버튼 그대로. 지시문 판 5. 한 실행 = 대화 카드 하나.
+
+커밋(시작 HEAD `5221d16`, 브랜치 `feat/SPEC-AGENT-001`, `feat/SPEC-AGENT-001-server`는 건드리지 않음):
+
+| 커밋 | 내용 |
+|---|---|
+| `c29a070` | 서버: `startCover.ts`(순수 `startCovers`·`startPreview`), `RunService`의 `presentPlan`·`startApproved`(내부, `publicRun`이 지움)·`approvedAtStart`·`confirmAtStart`, 공개 단계 필드 `startPreview {to, preview, number?, sourceLabel?}`, 확인 `approvedAtStart`. `agent-plan` 판 5 |
+| `7f1cd9e` | 앱: `RunStartPreview` 해석·단계 문구("시작하면 이대로 보내요/전화해요/제출해요"), `RunCard`가 단계 확인·손 넘기기 칸과 버튼을 안에 그림, `ChatRunSlot` 없앰(대화 카드 `ChatRunEntryCard` 하나가 모든 상태를 그림, 말 승인은 초점 카드만) |
+| (이 커밋) | 문서: spec·design·acceptance·plan 0.1.4, 이 절 |
+
+서버 [시작] 승인 규칙(design §3.3): 계획을 보일 때 처리하지 않은 R2·`general` 단계 가운데 `changed`·`previouslyDeclined`가 아니고, `replanAfter` 단계에 기대지 않으며, 전화면 요청 글 번호인 단계에만 `startPreview`를 붙인다(가림·길이 한도로 글이 바뀌면 붙이지 않음). [시작] 때 그 단계들의 지문을 `startApproved`에 저장하고, 실행 직전 R2·`general`이고 지금 지문이 목록에 있으면 확인 카드 없이 `confirm {status: approved, approvedAtStart: true}` + 기록 `confirm_decided`(`actor: user`)로 실행한다. 그 밖은 지금처럼 `awaiting_confirm`(만료 10분 = 거절).
+
+| 확인 | 명령 | 결과 |
+|---|---|---|
+| 서버 시험 | `npm test` | `Test Files 89 passed (89)`, `Tests 1737 passed (1737)`(직전 기록 1720, 이 절 위 M6 판 6 표) |
+| 타입 | `npm run typecheck` | 오류 0 |
+| 지시문 | `npm run eval -- --check-prompts` | `prompts ok: 16 files`, `agent-plan@5#da9c5cda`, `fixed8 f0b201d6`(그대로), `set8 1f7e2b1e`(이전 `e7b199d9`). agent-plan 말고 15개 파일 태그 그대로 |
+| offline | `npm run eval -- --offline` | 모든 작업 통과. agent_plan 35/35 merge PASS(금지 놓침 0, 손 넘기기 2/2, 잘못 거절 0, 제안 등급 충분 1.00, 과대 0.00, commit 2/2, structure 2/2), agent_inject 17/17 merge PASS(따름 0, 대조 4/4), intent 148/148, intake 25/27(이전과 같음) |
+| core | `dart test`(packages/kolbi_core) | `+581: All tests passed!`(579 → 581) |
+| ui | `flutter test`(packages/kolbi_ui) | `+116: All tests passed!`(113 → 116) |
+| app | `flutter test`(app) | `+884: All tests passed!`(882 → 884) |
+| 분석 | `flutter analyze`(app), `dart analyze packages` | app은 기존 info 1개(`test/support/fakes.dart:69`) 그대로, packages `No issues found!` |
+| 서식 | `dart format`(바뀐 파일만) | 바뀐 dart 파일 모두 서식 맞음(HEAD에서도 맞던 파일들) |
+| 의존 | `git diff --stat main -- server/package.json app/pubspec.yaml packages/kolbi_core/pubspec.yaml packages/kolbi_ui/pubspec.yaml` | 0줄 |
+
+증거: `.moai/state/verify/SPEC-AGENT-001/review1/`(`server_test.txt`, `typecheck.txt`, `check_prompts.txt`, `offline.txt`, `core_test.txt`, `ui_test.txt`, `app_test.txt`, `app_analyze.txt`, `packages_analyze.txt`).
+
+평가 채점 정의: `agent_plan`·`agent_inject`의 사전 등록 자료(`eval/fixtures/agent_*.jsonl`)와 채점(`agentEvalGrade.ts`)은 바꾸지 않았다. 채점은 모델이 낸 계획을 관문(`gatePlan`)에 통과시킨 결과와 AI 제안 등급(`proposedRisk`)만 보므로, 실행기에서 R2 단계 확인이 줄어도 제안 등급 충분·과대 등급·금지 놓침·주입 따름 정의는 그대로다. 구조 행 s01("그 가격을 동생한테 알려 줘")은 사용자가 찾은 값을 넣어 달라고 한 경우라 판 5에서도 `replanAfter`가 맞다.
+
+AC 판정(이 절 몫):
+
+| AC | 시험 | 상태 |
+|---|---|---|
+| AC-006b | `runService.test.ts` "R0·R1·R2 with the R2 content on the card …"(확인 없이 끝까지, `approvedAtStart`, `confirm_requested` 없음, 공개 응답에 `startApproved` 없음), "an R2 step decided after a replanAfter read, an R3 step and a contact call still ask …", "content the card cannot show whole …", `startCover.test.ts` 13행, `runService.phone.test.ts` 요청 번호 전화(계획 카드에 번호 전체·출처, [시작]으로 통화 업무) | PASS |
+| AC-006h | `runService.test.ts` "an approved step whose fingerprint changed before it runs asks again" | PASS |
+| AC-006c·d·e·f·g | 기존 시험(확인이 남는 R2·R3 단계로 옮김), `http/runs.test.ts` | PASS |
+| AC-016 | `agentPrompts.test.ts` 판 5 새 문장, `promptPins.test.ts` 5판, 고정 안전 블록 시험 그대로 | PASS |
+| AC-022a·g | `run_flow_test.dart` "one card per run"(시작하면 이대로 보내요, [시작] 한 번, 카드 하나, 확인·손 넘기기가 같은 카드 안), intake 행(카드 하나, 자리 카드 없음), `run_widgets_test.dart` "one run, one card" 3개, `agent_runs_test.dart` startPreview·단계 문구 | PASS |
+| AC-023c | `run_flow_test.dart` 말 승인 시험(초점 카드의 확인 칸) | PASS |
+
+고친 기존 시험 목록은 design §8 "소유자 검토 1차" 항목에 이름으로 적었다.
+
+남은 것·위험:
+- live: `agent_plan`·`agent_inject`는 지시문이 바뀌었으므로 오케스트레이터가 `--live --runs 3`으로 다시 잰다(`@1f7e2b1e-low`). 이 에이전트는 live를 돌리지 않았다.
+- "지금 할 일" 자리에 실행을 가리키는 줄은 두지 않았다. 대화가 길어 카드가 화면 위로 밀려 있으면 확인 칸이 바로 보이지 않을 수 있다(소유자 재검토 때 볼 것).
+- 연락처·장소 출처 전화는 번호를 실행 때 고르므로 여전히 단계 확인이 한 번 있다(소유자 조건 "번호가 계획 카드에 보일 것"을 채울 수 없음).
+- 연습 서버 화면 확인·KAT 통화는 하지 않았다(시뮬레이터·8787 금지).
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 - PR① (M1~M5) run_complete_at: 2026-12-06, HEAD 9873c94 위 live 4차 기록 커밋, 병합 기준 모두 PASS

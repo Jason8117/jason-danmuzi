@@ -1,6 +1,6 @@
 # SPEC-AGENT-001 설계
 
-판 0.1.3(2026-12-06, 계획 감사 3차 minor M-1~M-7 반영. 0.1.2: 계획 감사 2차와 소유자 결정 OD-1~OD-9 반영). 요구사항은 `spec.md`, 조사는 `research.md`, 결정 표는 `plan.md` §B(모두 결정됨). PR 경계는 plan §A.0(§1~§6은 PR①, §4의 `/v1/intake` 부분과 §7은 PR②).
+판 0.1.4(2026-12-06, PR② 소유자 검토 1차: R2 [시작] 승인 §3.3, 카드 하나 §7, `agent-plan` 판 5. 0.1.3: 계획 감사 3차 minor M-1~M-7 반영. 0.1.2: 계획 감사 2차와 소유자 결정 OD-1~OD-9 반영). 요구사항은 `spec.md`, 조사는 `research.md`, 결정 표는 `plan.md` §B(모두 결정됨). PR 경계는 plan §A.0(§1~§6은 PR①, §4의 `/v1/intake` 부분과 §7은 PR②).
 
 ## 1. 전체 모양
 
@@ -16,8 +16,10 @@
                                               → ③ 허용 목록과 사이트별 행동 → ④ 등급 = max(AI, 행동 바닥, 인자 바닥)
                                             → R0뿐 → 지문 자동 확인 → running, 아니면 awaiting_plan_approval
       ◀── run.updated (publicRun) ─────────
- [시작] ──POST …/approve-plan {version}─▶ planVersion 대조(다르면 409 plan_changed) → 지문 순서 목록 저장 → running
-                                          단계마다: R2·R3 → awaiting_confirm(confirmId, 만료 10분 = 거절)
+ [시작] ──POST …/approve-plan {version}─▶ planVersion 대조(다르면 409 plan_changed) → 지문 순서 목록 저장
+                                          + 카드에 내용 전체가 보인 R2 단계(startPreview)의 지문 = [시작] 승인 목록 → running
+                                          단계마다: R2이고 지문이 [시작] 승인 목록에 있음 → 확인 없이 실행(approvedAtStart, §3.3)
+                                                    그 밖의 R2·R3 → awaiting_confirm(confirmId, 만료 10분 = 거절)
                                                     phone.call → 번호 출처 확정 뒤 확인(번호 전체 + 출처)
  [확인] ──POST …/steps/:sid/confirm {confirmId, decision, via}─▶ via·confirmId 검사(R3 버튼만) → 도구 어댑터 실행
                                             fake: 정해진 출력 + 자리표시 증거
@@ -363,8 +365,17 @@ interface CallStarter {
 |---|---|---|---|---|
 | R0 | 없음(R0뿐인 계획은 계획 확인도 없음, 지문은 자동 확인 목록에 저장) | — | — | 도구 호출·결과 |
 | R1 | 계획 카드 [시작] 한 번(본 `version`을 실음) | 버튼(말 명령은 더하지 않음, 지금 정확 명령표 `exactChatCommandFor`는 그대로) | 없음(대기, `AGENT_IDLE_DAYS` 뒤 `idle_timeout`) | 계획 확인 |
-| R2 | 단계 직전 확인 카드(대상·보낼 내용 미리 보기, 전화는 번호 전체와 출처) | 버튼, 정해진 승인 말(`spokenApproveGate`). 요청에 `confirmId`·`via` 필수 | 10분, 만료 = 거절 | 확인 요청·결정(`via`) |
+| R2 | 계획 카드가 내용 전체를 보인 단계: [시작] 한 번(§3.3). 그 밖: 단계 직전 확인 카드(대상·보낼 내용 미리 보기, 전화는 번호 전체와 출처) | [시작] 버튼 / 단계 확인은 버튼, 정해진 승인 말(`spokenApproveGate`). 요청에 `confirmId`·`via` 필수 | [시작] 승인은 없음 / 단계 확인은 10분, 만료 = 거절 | 계획 확인 + `confirm_decided`(`actor: user`, `approvedAtStart`) / 확인 요청·결정(`via`) |
 | R3 | 단계 직전 확인 카드(금액·조건은 단계 인자에서) | 버튼만. 요청에 `confirmId`·`via: "button"` 필수 | 10분, 만료 = 거절, 서버 집행 | 확인 요청·결정 |
+
+### 3.3 R2의 [시작] 승인(소유자 검토 1차, 2026-12-06, OD-2 개정)
+
+원문: "여러번 묻지 말고 한번에 끝까지 완료할 수 있도록 해야 해. 카드도 두개씩 나오는데 불필요하게 나오면 안되". 검토 장면은 "form.example.test에서 독서 모임 날짜 확인하고 동생한테 모임 간다고 문자 보내 줘"에서 [시작]과 [보내기]를 두 번 눌러야 했던 것이다.
+
+- **카드에 보이기(`startCovers`, `server/src/agent/startCover.ts`, 순수 함수)**: 계획을 보일 때(첫 계획의 `awaiting_plan_approval`, 다시 계획이 지문 밖이라 되돌아간 때) 처리하지 않은 단계마다 다음을 모두 만족하면 공개 필드 `startPreview {to, preview, number?, sourceLabel?}`를 붙인다: 최종 등급 R2, 범주 `general`, `changed`·`previouslyDeclined` 아님, `dependsOn`이 `replanAfter` 단계를 가리키지 않음("읽은 뒤 정함"이 아님), `phone.call`이면 번호 출처가 `request`(번호 전체를 서버가 지금 앎). `to`는 받는 대상("동생에게", "라 파스타에 전화", "site의 '양식' 양식"), `preview`는 단계 확인 카드와 같은 미리 보기 글 전체다. 가림(`maskRecordText`)이나 길이 한도로 글이 바뀌면 카드에 다 보일 수 없으므로 붙이지 않는다(그 단계는 단계 직전 확인).
+- **[시작]**: `approve-plan`이 `version`을 맞추면 `startPreview`가 있는 처리하지 않은 단계의 지문(`tool + args + replanAfter`, §2.4)을 내부 목록 `startApproved`로 저장한다(매 [시작]마다 다시 씀, `publicRun`이 지움).
+- **실행 직전(서버 집행)**: 단계의 최종 등급이 R2이고 범주가 `general`이며 지금 지문이 `startApproved`에 있으면 확인 카드 없이 `confirm {status: "approved", approvedAtStart: true}`와 기록 `confirm_decided`(`actor: user`, "시작할 때 확인한 내용 그대로 진행해요.")를 남기고 실행한다. 요청 번호 전화는 그때 번호를 다시 정해 카드에 보인 번호로 건다. 지문이 다르면(다시 계획으로 인자가 바뀜) 목록에 없으므로 단계 직전 확인이다. 받아들인 다시 계획(지문 안)이 단계를 다시 쓰면 지문이 같은 단계에만 `startPreview`를 다시 붙여 카드 표시가 서버 동작과 맞게 한다.
+- **바꾸지 않는 것**: R3는 늘 단계 직전 버튼 확인(만료 = 거절, D-7). R0 확인 없음. 금지 범주 거절, 본인 인증 손 넘기기, 도구 출력 번호 손 넘기기, 연락처·장소 출처 전화의 단계 확인(번호를 그때 고름)은 그대로다. 다시 계획의 관문 차례(§2.5.1)와 지문 대조도 그대로다.
 
 통화 승인 대응(REQ-019): `payment`·`fee`·`contract`·없음·모름 → R3, `booking_confirm`·`personal_info`·`other` → R2. 통화 중 승인의 받는 길·만료는 지금 그대로이고, 앱은 `kind` 없음도 버튼만 받는다(D-D, PR②).
 
@@ -399,6 +410,8 @@ interface CallStarter {
 ### 5.1 파일과 목록
 
 `server/prompts/agent-plan.md`, `agent-result.md`(머리 `id`·`version: 1`·`description`, 본문 영어, 한국어 주석 허용). `PROMPT_IDS`·`JSON_PROMPT_IDS`·`PROMPT_MANIFEST`(빈칸 없음)·`TASK_PROMPTS`·`promptPins.test.ts`에 둘을 더한다. 모델 작업 `agent`(`MODEL_TASKS`), 경로 `AI_ROUTE_AGENT`.
+
+`agent-plan` 판 이력: live 진단으로 판 2~4, 소유자 검토 1차(2026-12-06)로 판 5. 판 5는 "사용자가 정해 준 보낼 글·인자(문자 내용, 전화 대상과 목적, 양식 내용)는 그대로 쓰고, 사용자가 찾은 값을 넣어 달라고 하지 않은 한 그 단계를 읽기에 기대게 하거나 읽기에 `replanAfter`를 붙이지 않는다"와 "목록을 시작하면 보내기 단계는 적힌 그대로 승인되고, 돈·약속은 그 단계 직전에 다시 확인한다"를 튜닝 본문에 더했다. 고정 안전 블록(§5.2 A1~A7)과 출력 계약은 바꾸지 않았다(`fixed8` 그대로).
 
 조립: `system = 튜닝 본문 + CONTRACTS[id] + SAFETY[id]`(지금 JSON 지시문과 같음). 사용자 메시지 JSON 칸:
 
@@ -473,16 +486,19 @@ A7. Use only the listed tools and sites. For phone.call never write a phone numb
 사용자 문장 ─▶ intake(context.agentRuns=true, 기능 있을 때만)
   └ intent task ─▶ RunRoute ─▶ POST /v1/runs
        ├ refused  ─▶ 대화 말풍선 "이 일은 콜비가 대신하지 않아요(범주)" + 실행 카드(거절 표시)
-       ├ awaiting_plan_approval ─▶ "지금 할 일" 자리: 실행 카드
-       │     단계 줄: [등급 칩] 도구 아이콘 · 목적 · (R2·R3면 "실행 전에 다시 물어요") · (replanAfter면 "알아본 뒤 다음 단계를 정해요")
+       │   (소유자 검토 1차: 한 실행 = 대화 카드 하나. 아래 상태가 모두 같은 카드 안에서 바뀌고 버튼도 그 카드 안에 있다.
+       │    "지금 할 일" 자리에는 실행 카드를 두지 않는다. 말 승인은 확인을 묻는 가장 새 실행 카드(초점)가 받는다)
+       ├ awaiting_plan_approval ─▶ 실행 카드(계획)
+       │     단계 줄: [등급 칩] 도구 아이콘 · 목적 · (startPreview면 받는 대상·보낼 내용 전체·전화 번호와 출처 + "시작하면 이대로 보내요"/"이대로 전화해요"/"이대로 제출해요")
+       │              · (그 밖의 R2·R3면 "실행 전에 다시 물어요") · (replanAfter면 "알아본 뒤 다음 단계를 정해요")
        │     [시작 {version}] [취소]   ← 409 plan_changed면 새 계획으로 카드를 다시 그리고 "계획이 바뀌었어요"
        ├ running ─▶ 실행 카드 진행 표시(단계 상태)
-       ├ awaiting_confirm ─▶ "지금 할 일" 자리: 단계 확인 카드(confirmId를 들고 있음)
+       ├ awaiting_confirm ─▶ 같은 카드 안 단계 확인 칸(confirmId를 들고 있음, 버튼이 카드 버튼 자리를 씀)
        │     R2: 대상·보낼 내용 미리 보기, [보내기]/[하지 않기], 정해진 승인 말 가능, 남은 시간
        │     R2 전화: 번호 전체 + 출처("요청에서" / 연락처에서 찾은 이름·번호 / "장소 검색: ○○" 후보 고르기)
        │       연락처: 여럿이면 후보 고르기(고르기 전 [보내기] 꺼짐), 못 찾음·권한 없음이면 "연락처에서 번호를 찾지 못했어요" + [직접 걸게요](decision handoff)
        │     R3: 금액(단계 인자)·조건, [확인]/[하지 않기], 말로 승인하면 "돈이 걸린 단계는 버튼으로 확정해 주세요"
-       ├ waiting_user ─▶ 손 넘기기 카드 "이 단계는 직접 해 주세요" [다 했어요] [취소]
+       ├ waiting_user ─▶ 같은 카드 안 손 넘기기 칸 "이 단계는 직접 해 주세요" [다 했어요] [취소]
        ├ completed/failed/canceled ─▶ 실행 카드 결과 블록(요약, 끝난 단계 수) + [기록 보기]
        └ [취소] ─▶ 확인 창. 이 실행의 통화 업무가 연결 중이면 "연결된 통화는 바로 끊겨요"를 먼저 보임(소유자 결정 N-7)
 [기록 보기] ─▶ 하단 시트(루트 Navigator): 시각 · 한 쪽(AI가 함 / 내가 함 / 콜비 서버) · 등급 칩 · 글 · [증거 보기]
@@ -490,9 +506,18 @@ A7. Use only the listed tools and sites. For phone.call never write a phone numb
 
 `kolbi_core`: `agent_models.dart`(`AgentRun`·`RunStep`·`RiskLevel.parse` — 모르는 값·없음 → `r3`), `runs_repository.dart`(HTTP·이벤트 `run.updated`·`run.deleted`·스냅샷 `runs`, 모든 확인 요청에 `via`·`confirmId`, 계획 확인에 `version`), 순수 함수 `runConfirmGate`(R3 → 버튼만, R2 → `spokenApproveGate`), `runCardState`, `ChatIntent.task`. 대화 저장 항목 `ChatRun`(실행 id·요청·단계 요약·결과 요약·기록 글, `sanitizeForStorage` 지남, 번호는 `maskForStorage` 규칙대로, 장소 후보 `candidates`와 확인 카드의 번호 전체는 넣지 않음). `chat_approval.dart`: 통화 승인 `kind`가 없으면 `needsButton`과 같게 버튼만(D-D).
 `kolbi_ui`: `RiskChip`(R0 "공개 정보"·R1 "내 정보"·R2 "보내기"·R3 "돈·약속", 아이콘 + 글자 + 색, D-13), `RunCard`, `RunConfirmCard`, `HandoffCard`, `RunRecordSheet`.
-`app`: `intent_router.dart`에 `RunRoute`, 대화 "지금 할 일" 자리 우선순위(통화 승인 카드 > 실행 확인 카드 > 실행 계획 카드), `features` `agent_runs`가 없으면 맥락에 `agentRuns`를 보내지 않음, `contact` 출처 확인 카드는 기존 연락처 찾기로 번호를 찾아 보이고 승인 요청(버튼·정해진 승인 말 모두)에 `contactNumber`를 싣는다. 못 찾음·권한 없음이면 `decision: "handoff"`와 사유를 보낸다. 실행 [취소] 확인 창은 실행 단계의 `callTaskId` 업무가 통화 중 상태(`dialing`·`ringing`·`in_progress`)인지 보고 끊김 안내를 고른다.
+`app`: `intent_router.dart`에 `RunRoute`, 실행 카드는 대화 기록 줄(`ChatRun`)의 카드 하나뿐이고 "지금 할 일" 자리는 실행에 쓰지 않음(통화 승인 카드는 그 자리 그대로, 소유자 검토 1차), `features` `agent_runs`가 없으면 맥락에 `agentRuns`를 보내지 않음, `contact` 출처 확인 카드는 기존 연락처 찾기로 번호를 찾아 보이고 승인 요청(버튼·정해진 승인 말 모두)에 `contactNumber`를 싣는다. 못 찾음·권한 없음이면 `decision: "handoff"`와 사유를 보낸다. 실행 [취소] 확인 창은 실행 단계의 `callTaskId` 업무가 통화 중 상태(`dialing`·`ringing`·`in_progress`)인지 보고 끊김 안내를 고른다.
 
 ## 8. 바뀌는 기존 시험(예상, run에서 확정)
+
+소유자 검토 1차(판 0.1.4)에서 고친 기존 시험(의도한 변경, OD-2 개정·카드 하나):
+
+- 서버 `src/agent/runService.test.ts`: AC-006b(R2 내용이 카드에 보이면 [시작] 한 번으로 끝까지, 새 행 둘 더함), AC-006d(R2 말·AI 확인은 "읽은 뒤 정함" 문자 단계로), AC-006e·AC-008a 2·AC-012a·확인 대기 중 취소(확인이 남는 R3 단계로), AC-015(확인 없이 끝남).
+- 서버 `src/agent/runService.phone.test.ts`: 요청 번호 전화는 [시작]이 승인(계획 카드 `startPreview`에 번호 전체·출처), 시험 도우미 `phoneRun`·`approveCall`이 [시작] 승인을 기다림.
+- 서버 `src/http/runs.test.ts` "maps via_required …": 확인이 남는 R2 단계("읽은 뒤 정함")로.
+- 서버 `src/brain/promptPins.test.ts`(`agent-plan` 5판), `src/brain/agentPrompts.test.ts`(판 5, 새 문장 시험).
+- 앱 `app/test/run_flow_test.dart`: "지금 할 일" 자리 카드 열쇠(`chat-run-slot-*`) 대신 대화 카드(`chat-run-r-1`)와 그 안의 확인 칸(`chat-run-confirm-*`), 확인 버튼은 카드 버튼.
+- 새 시험: `server/src/agent/startCover.test.ts`, `runService.test.ts` AC-006h·가림 행, `packages/kolbi_core/test/agent_runs_test.dart` startPreview·단계 문구, `packages/kolbi_ui/test/run_widgets_test.dart` 카드 하나, `app/test/run_flow_test.dart` "one card per run".
 
 PR①:
 

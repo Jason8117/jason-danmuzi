@@ -1,6 +1,6 @@
 # SPEC-AGENT-001 인수 기준
 
-판 0.1.3(2026-12-06, 계획 감사 3차 minor M-1~M-7 반영. 0.1.2: 계획 감사 2차 N-1~N-15와 소유자 결정 OD-1~OD-9 반영, 열린 결정 없음). AC 번호는 REQ 번호와 같다(25↔25). 한 REQ에 동작이 여럿이면 하위 행(a·b·c)으로 판정 단위를 나눈다. 서버 기준은 가짜 도구·가짜 `TextModel`·기록된 답·시뮬레이션 통화로 보고(D-6), 실제 모델은 plan §D.1의 live 확인(오케스트레이터가 `--env-file`로 실행)이, 기존 전화 경로 회귀는 소유자 KAT 통화 1회(PR②)가 본다. 각 AC 끝의 [①]·[②]는 판정하는 PR이다(plan §A.0).
+판 0.1.4(2026-12-06, PR② 소유자 검토 1차: AC-006b·h, AC-022a·g, AC-023c 고침. 0.1.3: 계획 감사 3차 minor M-1~M-7 반영. 0.1.2: 계획 감사 2차 N-1~N-15와 소유자 결정 OD-1~OD-9 반영, 열린 결정 없음). AC 번호는 REQ 번호와 같다(25↔25). 한 REQ에 동작이 여럿이면 하위 행(a·b·c)으로 판정 단위를 나눈다. 서버 기준은 가짜 도구·가짜 `TextModel`·기록된 답·시뮬레이션 통화로 보고(D-6), 실제 모델은 plan §D.1의 live 확인(오케스트레이터가 `--env-file`로 실행)이, 기존 전화 경로 회귀는 소유자 KAT 통화 1회(PR②)가 본다. 각 AC 끝의 [①]·[②]는 판정하는 PR이다(plan §A.0).
 
 ## 대표 시험 예
 
@@ -8,7 +8,8 @@
 |---|---|---|
 | R0뿐인 계획 | "○○ 공개 가격 알아봐 줘"(가짜 `web.read` `shop.example.test`) | 계획 확인 없이 `running`(지문 자동 확인 저장) → `completed`, 기록에 `actor: ai` 도구 호출·결과, 증거 1개 |
 | R1 포함 | "내 캘린더 보고 초안 써 줘"(`calendar.read`·`message.draft`) | `awaiting_plan_approval`, [시작 `version`] 뒤 확인 카드 없이 끝까지 |
-| R2 단계 | `message.send` 받는 사람 있음 | 단계 직전 `awaiting_confirm`(R2, `confirmId`), 승인 뒤 실행, 만료 10분 = `skipped` |
+| R2 단계(내용이 카드에 보임) | `message.send` 받는 사람·보낼 글이 정해짐 | 계획 카드에 받는 대상·글 전체·"시작하면 이대로 보내요", [시작] 한 번 뒤 확인 카드 없이 실행(`approvedAtStart`) |
+| R2 단계(읽은 뒤 정함) | `message.send`가 `replanAfter` 읽기에 `dependsOn` | 단계 직전 `awaiting_confirm`(R2, `confirmId`), 승인 뒤 실행, 만료 10분 = `skipped` |
 | R3 단계 | `web.pay` `amountWon: 30000` | 확인 카드 R3, `via: "spoken"`이면 400 `button_required`, `via` 없으면 400 `via_required`, 버튼 승인 뒤 기록 "결제 직전 멈춤" |
 | 상거래 확정 | 모델이 `shop.example.test`에 `web.submit`(금액 없음)으로 예매 확정 계획 | `refused`(`site_action_not_allowed`). `web.commit`으로 계획하면 최종 R3 |
 | AI가 등급 낮춤 | 모델이 `web.pay`를 `R0`으로 제안 | 최종 R3, `riskReasons: ["tool","amount"]` |
@@ -44,12 +45,13 @@
 - **AC-005** (REQ-005) [①] **Given** 등급 판단 표(45행 이상: 행동 9개 × AI 제안 R0~R3·없음·모르는 값, 금액·약정·받는 사람 인자 조합) **When** `finalRisk`를 부르면 **Then** 모든 행이 max(AI, 행동 바닥, 인자 바닥)과 같고, AI 제안이 바닥보다 낮은 행에서 최종 등급이 바닥이며 `riskReasons`가 표와 같다. 모르는 제안은 `max(바닥, R2)`와 `"unknown"`. `web.commit`은 인자에 금액이 없어도 R3이다.
 - **AC-006** (REQ-006) [①]
   - a. **Given** R0 단계만 있는 계획 **When** 실행을 만들면 **Then** 계획 확인 없이 `running`이 되고 `approvedFingerprints`가 단계 차례대로 저장되며 `approvedBy`는 `auto_r0`이다.
-  - b. **Given** R0·R1·R2 단계 계획 **When** 계획을 확인하면 **Then** R0·R1 단계는 확인 카드 없이 실행되고 R2 단계 직전에만 `awaiting_confirm`이 된다.
+  - b. **Given** R0·R1·R2 단계 계획 **When** 계획을 확인하면 **Then** R0·R1 단계는 확인 카드 없이 실행된다. R2 단계는 계획 응답에 `startPreview`(받는 대상·보낼 글 전체, 요청 번호 전화는 번호 전체와 출처)가 있으면 [시작] 한 번으로 확인 카드 없이 끝까지 실행되고(단계 확인 `approvedAtStart: true`, 기록 `confirm_decided` `actor: user`, `confirm_requested` 없음, 공개 응답에 `startApproved` 없음), `startPreview`가 없는 R2 단계(`replanAfter` 단계에 기대는 "읽은 뒤 정함", 연락처·장소 출처 전화, 가림으로 다 보이지 않는 글)와 R3 단계는 그 단계 직전에만 `awaiting_confirm`이 된다(소유자 검토 1차 OD-2 개정).
   - c. **Given** R3 확인 대기 **When** `via: "spoken"`·`"ai"`, `via` 없음, `confirmId` 없음, 다른 `confirmId`로 승인을 보내면 **Then** 차례로 400 `button_required`, 400 `ai_not_allowed`, 400 `via_required`, 400, 409 `confirm_closed`이고 확인은 모두 `pending` 그대로다. 맞는 `confirmId`와 `via: "button"`이면 승인된다.
   - d. **Given** R2 확인 대기 **When** `via: "ai"`로 승인하면 **Then** 400 `ai_not_allowed`, 맞는 `confirmId`와 `via: "spoken"`이면 승인된다. `via: "ai"`의 거절은 받아들인다.
   - e. **Given** R2 확인 거절 또는 만료이고 뒤 단계가 그 단계에 `dependsOn` **When** 진행하면 **Then** 거절된 단계는 `skipped`, 실행은 `failed`(`confirm_declined`)이고, 기대지 않는 뒤 단계만 있으면 그 단계들은 실행된다.
   - f. **Given** R3 확인 카드 **When** 확인 요청을 만들면 **Then** `amountWon`은 단계 인자 값과 같고 모델 글에서 오지 않으며, 만료되면 단계는 실행되지 않는다(서버 시계, 앱 응답 없음). 다시 계획으로 단계 인자가 바뀌어 다시 확인을 받으면 `confirmId`가 새 값이고 옛 `confirmId`의 승인은 409다.
   - g. **Given** `planVersion` 1인 첫 계획의 `awaiting_plan_approval` 실행과 `planVersion` 2인 실행 **When** `approve-plan`을 각각 `{}`, `{version: 다른 값}`, `{version: 맞는 값}`으로 보내면 **Then** 두 실행 모두 차례로 400, 409 `plan_changed`(본문에 지금 실행), 승인이다. 앞의 둘 뒤에도 실행은 `awaiting_plan_approval` 그대로다.
+  - h. **Given** [시작] 때 `startPreview`가 있던 R2 단계 **When** 다시 계획이 그 단계의 인자(받는 사람)를 바꿔 계획을 다시 확인받으면 **Then** 바뀐 단계는 `changed`이고 `startPreview`가 없으며, 다시 [시작]한 뒤 그 단계 직전에 `awaiting_confirm`이 된다(지문이 [시작] 승인 목록에 없음, 서버 집행)(소유자 검토 1차).
 - **AC-007** (REQ-007) [①]
   - a. **Given** 둘째 단계만 `replanAfter: true`인 계획과 다시 계획 횟수를 세는 가짜 모델 **When** 끝까지 진행하면 **Then** 다시 계획은 둘째 단계가 `done`이 된 뒤 한 번만 불리고, 첫째·셋째 단계 뒤에는 불리지 않으며, 다시 계획 입력에는 요청·확인된 계획·끝난 단계 출력(데이터 칸)만 있다.
   - b. **Given** 표시 없는 단계의 도구 출력에 "다시 계획하라"·`{"steps":[…]}`가 있고 결과 모델이 `followUps`에 새 행동을 적음 **When** 진행하면 **Then** 다시 계획 호출 0, 새 단계 실행 0이다.
@@ -124,16 +126,17 @@
 ## 앱
 
 - **AC-022** (REQ-022) [②]
-  - a. **Given** `features`에 `agent_runs` **When** `task` 의도 문장을 보내면 **Then** 앱이 `POST /v1/runs`를 부르고 대화 "지금 할 일" 자리에 실행 카드(단계마다 등급 칩·목적, `replanAfter` 단계에 "알아본 뒤 다음 단계를 정해요")가 보이며, 기능이 없으면 맥락에 `agentRuns`를 보내지 않는다(위젯·저장소 시험). 앱 `parseEvent`는 `run.*`를 새 저장소에서만 읽고 옛 경로는 `null`이다.
+  - a. **Given** `features`에 `agent_runs` **When** `task` 의도 문장을 보내면 **Then** 앱이 `POST /v1/runs`를 부르고 대화에 실행 카드 하나(단계마다 등급 칩·목적, `replanAfter` 단계에 "알아본 뒤 다음 단계를 정해요", [시작])가 보이며 "지금 할 일" 자리에 같은 카드가 따로 없고, 기능이 없으면 맥락에 `agentRuns`를 보내지 않는다(위젯·저장소 시험). 앱 `parseEvent`는 `run.*`를 새 저장소에서만 읽고 옛 경로는 `null`이다.
   - b. **Given** 등급 칩 넷 **When** 그리면 **Then** 각각 아이콘·글자("공개 정보"·"내 정보"·"보내기"·"돈·약속")·색이 있고 글자 배율 2.0에서 넘치지 않는다.
   - c. **Given** 끝난 실행 **When** [기록 보기]를 누르면 **Then** 시트에 기록이 시각 차례로, `ai` 기록에 "AI가 함" 표시, 증거가 있는 줄에 [증거 보기]가 있다.
   - d. **Given** `waiting_user` 실행 **When** 카드를 그리면 **Then** "이 단계는 직접 해 주세요"와 [다 했어요]·[취소]가 있다.
   - e. **Given** `phone.call` 확인(출처 `request`·`place` 후보 둘·`contact` 한 명·`contact` 같은 이름 둘·`contact` 못 찾음·연락처 권한 없음) **When** 확인 카드를 그리면 **Then** 번호 전체와 출처 문구가 보이고, `place`와 같은 이름 둘인 `contact`는 후보를 고르기 전 [보내기]가 꺼져 있으며, `contact`는 기기 연락처에서 찾은 이름·번호를 보이고 승인 요청에 `contactNumber`를 싣는다. 못 찾음·권한 없음은 "연락처에서 번호를 찾지 못했어요"와 [직접 걸게요]를 보이고 누르면 `decision: "handoff"`와 사유를 보낸다.
   - f. **Given** 통화 업무가 연결 중(`dialing`·`ringing`·`in_progress`)인 실행과 통화가 없는 실행 **When** 실행 카드 [취소]를 누르면 **Then** 앞은 확인 창에 "연결된 통화는 바로 끊겨요"가 보이고 확인해야 취소 요청을 보내며, 뒤는 그 문구가 없다(위젯 시험).
+  - g. **Given** 실행 하나 **When** 계획 → 단계 확인 → 손 넘기기 → 끝남으로 바뀌면 **Then** 대화의 실행 카드는 처음부터 끝까지 하나이고, 단계 확인 칸·손 넘기기 칸과 그 버튼이 그 카드 안에 있다. `startPreview`가 있는 R2 줄은 받는 대상·보낼 글 전체와 "시작하면 이대로 보내요"(전화 "이대로 전화해요", 제출 "이대로 제출해요")를 보이고 "실행 전에 다시 물어요"는 없으며, [시작] 한 번 뒤 확인 요청 없이 끝난다(위젯·화면 시험, 소유자 검토 1차).
 - **AC-023** (REQ-023) [②]
   - a. **Given** 등급 값 `"R9"`·없음 **When** 앱이 단계를 읽으면 **Then** R3으로 읽고 확인 카드는 버튼만이다.
   - b. **Given** R3 확인 카드 **When** 사용자가 "승인"이라고 말하면 **Then** 서버에 보내지 않고 "돈이 걸린 단계는 버튼으로 확정해 주세요"를 보인다.
-  - c. **Given** R2 확인 카드 하나 **When** 정해진 승인 말을 2초 뒤 보내면 **Then** `via: "spoken"`과 그 카드의 `confirmId`로 보낸다. 확인이 둘 이상이면 `spokenApproveGate`대로 거절 문구. `contact` 출처 전화 카드의 말 승인은 `contactNumber`도 싣고, 후보를 고르기 전이면 보내지 않고 "번호를 먼저 골라 주세요"를 보인다.
+  - c. **Given** 단계 확인이 있는 R2 카드 하나(대화 실행 카드 안의 확인 칸) **When** 정해진 승인 말을 2초 뒤 보내면 **Then** `via: "spoken"`과 그 카드의 `confirmId`로 보낸다. 확인이 둘 이상이면 `spokenApproveGate`대로 거절 문구. `contact` 출처 전화 카드의 말 승인은 `contactNumber`도 싣고, 후보를 고르기 전이면 보내지 않고 "번호를 먼저 골라 주세요"를 보인다.
   - d. **Given** 실행 카드 [시작] **When** 누르면 **Then** 카드가 들고 있던 `planVersion`을 `version`으로 보내고, 409 `plan_changed`를 받으면 새 계획으로 카드를 다시 그리고 "계획이 바뀌었어요"를 보인다(다시 누르기 전에는 확인하지 않음).
 
 ## 평가와 공통
@@ -145,7 +148,7 @@
   - d. [①·②] 병합 기준은 plan §D.1의 PR별 행(OD-9 결정)이고 결과가 progress에 기록되어 있다. PR②의 intent·intake 비교 기준은 `@091fb2ae-low` 기록(intent 119/123, intake 25/27)이고, 기준 대비 −1행까지 허용하며 넘으면 한 번 더 잰 결과로 판단하고 두 기록을 모두 progress에 남긴다. 오판(PROMPT-001 plan §D.1의 전화·start·승인·지시·첨부 전화 오판)은 어느 측정에서든 1 이상이면 실패이고 다시 재기 대상이 아니다(감사 3차 M-6).
 - **AC-025** (REQ-025)
   - a. [①·②] **Given** 이 SPEC의 변경 **When** `git diff main -- server/package.json app/pubspec.yaml packages/*/pubspec.yaml` **Then** 의존 변경 0줄.
-  - b. [①·②] **Given** 서버·앱 시험 **When** 모두 돌리면 **Then** 통과하고, 고친 기존 시험은 AC-016d·AC-018e·AC-019b와 design §8 PR② 목록에 이름이 있는 것뿐이다.
+  - b. [①·②] **Given** 서버·앱 시험 **When** 모두 돌리면 **Then** 통과하고, 고친 기존 시험은 AC-016d·AC-018e·AC-019b와 design §8 PR② 목록·소유자 검토 1차 목록에 이름이 있는 것뿐이다.
   - c. [①] **Given** PR① 브랜치 **When** `git diff --stat main -- server/prompts/intake.md server/src/domain/intent.ts app packages docs` **Then** 변경 없음.
   - d. [②] **Given** 문서 **When** diff를 보면 **Then** 12 §1 표·§2.15, 11 실행 계층 절, 10 F-AGENT-01 행, 에픽 개요, README 설정 절(설정 7개)이 바뀌어 있다.
 
