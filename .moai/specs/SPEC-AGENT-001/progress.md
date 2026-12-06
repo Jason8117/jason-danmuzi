@@ -213,6 +213,66 @@ M1에 걸린 AC(순수 함수 쪽 판정. 서비스·HTTP·저장 쪽은 M2~M4�
 - M-1로 강해진 등급에는 새 근거 이름을 더하지 않았다(`riskReasons`는 새 제안 기준 그대로).
 - 공유 가림 표의 "쉼표로 나뉜 두 번호" 행은 서버·앱 모두 쉼표에서 끊으므로 같은 구간 행으로 두었고, 차이 6행은 `.`·`/`·하이픈 전화번호 꼴·두 칸 공백·밑줄·대시로 채웠다. 앱 쪽 결과는 PR②에서 같은 파일로 확인한다.
 
+### M2 실행기·저장·통화 연결, 2026-12-06
+
+증거: `.moai/state/verify/SPEC-AGENT-001/m2/`(`red.txt`, `green-agent.txt`, `npm-test.txt`, `typecheck.txt`, `typecheck-agent-tests.txt`, `regression-named.txt`, `check-prompts.txt`, `eval-offline.txt`).
+
+새 파일: `server/src/agent/` `runService.ts`, `runStore.ts`, `runView.ts`(`publicRun`, M4에서 HTTP가 씀), `evidenceStore.ts`, `planner.ts`(계획·결과 모델 포트, M3가 구현), `tools/toolAdapter.ts`, `tools/fakeTools.ts`, `tools/phoneTool.ts`, `fixtures/placeholder.png`(64×64 회색 PNG 108바이트, 새 의존 없이 만든 고정 파일), `server/src/services/runCallStarter.ts`(`CallService`·`EventBus` 위의 `CallStarter` 포트). 시험: `runService.test.ts`, `runService.phone.test.ts`, `runStore.test.ts`, `evidenceStore.test.ts`, `tools/fakeTools.test.ts`, `tools/phoneTool.test.ts`, `architecture.test.ts`(agent 경계), `__fixtures__/harness.ts`(가짜 계획기·단계 꼴·서비스 조립), `server/src/services/approvalRisk.service.test.ts`.
+
+바뀐 기존 파일(더하기만): `server/src/domain/types.ts`(`ApprovalRequest.risk?: "R2" | "R3"`), `server/src/domain/approvalDetails.ts`(순수 함수 `approvalRisk`), `server/src/services/callService.ts`(`requestApproval`에서 `risk`를 붙임. 승인·만료 집행은 그대로), `server/src/agent/types.ts`(`RunStep.changed?`). `index.ts`·`container.ts`·`http/`·`events/`·`package.json`·지시문·기존 시험은 바꾸지 않았다(조립은 M4).
+
+| 확인 | 명령 | 결과 |
+|---|---|---|
+| RED | `npx vitest run src/agent src/services/approvalRisk.service.test.ts`(구현 전) | 새 시험 파일 6개 모듈 없음, `architecture.test.ts` 2개·`approvalRisk` 10개 실패(`Test Files 8 failed \| 9 passed (17)`) |
+| GREEN | 같은 명령 | `Test Files 17 passed (17)`, `Tests 358 passed (358)`. 같은 명령 5번 더 돌려 모두 358 통과(흔들림 없음) |
+| 전체 시험 | `npm test` | `Test Files 80 passed (80)`, `Tests 1621 passed (1621)`. M1 커밋 뒤 기준 1491 → 1621(+130), 실패 0 |
+| 타입 | `npm run typecheck` | 0 오류. 시험 파일도 임시 설정으로 `tsc` 0 오류 |
+| 회귀(이름 지정) | `npx vitest run` `callService`·`fastPlan`·`http/app`·`realtimeBridge`·`approvalDetails.service`·`http/routines`·`architecture` | `Test Files 7 passed`, `Tests 175 passed`. 이 파일들의 `git diff` 0줄(AC-018e, 무수정) |
+| 지시문 | `evalCli.ts --check-prompts` | `fixed8 21bcc0cc`, `set8 95a93eb9`, `prompts ok: 14 files`(기준과 같음) |
+| 평가 | `evalCli.ts --offline` | M1 출력과 바이트 단위로 같음(`diff` 0줄) |
+| 경계 | `git diff --stat HEAD -- server/package.json server/prompts/intake.md server/src/domain/intent.ts app packages docs server/src/index.ts server/src/container.ts server/src/http server/src/events` | 변경 없음. 의존 변경 0줄 |
+| 커버리지 | — | 측정하지 못함(`@vitest/coverage-v8` 없음, 새 의존 금지). 미검증 |
+
+M2에 걸린 AC(서비스 쪽 판정. HTTP 상태 코드 계약·이벤트 버스·조립은 M4, 모델 지시문은 M3):
+
+| AC | 시험 | 상태 |
+|---|---|---|
+| AC-001a | 이벤트 차례 `planning → awaiting_plan_approval → running → summarizing → completed`, 모든 전이가 `assertRunTransition`을 지남 | PASS |
+| AC-001b | `runs.json`의 `running`·`awaiting_confirm` → `failed(interrupted)`, 도구 호출 0, `awaiting_plan_approval`·`waiting_user`는 그대로 | PASS |
+| AC-001c | `recoverInterruptedTasks` 뒤 `recover()`: 실행이 만든 `awaiting_approval` 업무만 `CallService.cancel`로 `canceled`, 무관한 업무 그대로 | PASS(서비스 차례. `index.ts`에 줄을 넣는 것은 M4) |
+| AC-001d | 연결된 통화가 있는 실행 취소 → `provider.hangup` 한 번(기존 경로), 통화 업무는 요약 뒤 `completed`. `idle_timeout` 정리가 실행의 승인 대기 업무를 취소, 무관한 업무 그대로 | PASS |
+| AC-002b·c, AC-003a·b·c, AC-004 | 서비스에서: 모델 입력 도구 목록(`realCalls`면 `phone.call`뿐)·자리표시 번호·허용 사이트, `ai_unavailable`(계획기 없음·제공자 실패), `plan_empty`·`plan_too_long`·`plan_invalid`에 도구 호출 0, 멈춘 가짜 도구 10초 뒤 `tool_failed`, R2·R3 확인 600초 뒤 `expired`(가짜 시계) | PASS |
+| AC-006a~g | R0 자동 시작·지문 저장, R2만 단계 확인, R3 `button_required`·`ai_not_allowed`·`via_required`·`confirmId` 없음 400·다른 id 409 후 `pending` 유지, R2 `spoken` 승인·`ai` 거절 허용, 거절 단계에 기대면 `confirm_declined`·아니면 나머지 실행, R3 `amountWon`은 인자에서·만료 뒤 실행 0, `approve-plan` `{}` 400·다른 판 409 `plan_changed`(실행 동봉) | PASS(서비스. HTTP 400·409 매핑은 M4) |
+| AC-007a~d | `replanAfter` 단계 뒤에만 다시 계획, 입력은 요청·확인된 계획·끝난 단계 출력, 도구 출력·`followUps`로는 다시 계획·새 단계 0, 세 번째 계기에 모델 안 부르고 `replan_limit`, 다시 확인한 판의 새 표시만 계기 | PASS(가짜 계획기. 실제 지시문은 M3) |
+| AC-008a·c·d·e | 8행(그대로 2·다시 확인 6, `changed` 표시), 거절 뒤 다시 냄 `previouslyDeclined`, M-1 두 행(본인 인증 유지·R3 유지), 받아들인 다시 계획에서 `acceptReplan`+`rewriteSteps`로 목록·`steps`·`index` 함께, 자동 확인 + 새 R1 → 다시 확인, 관문 (1)~(7) | PASS |
+| AC-009, AC-010, AC-011a·b | 금지 일곱(셋째 단계) `refused`·도구 0, 본인 인증 `waiting_user` → `handoff-done` 뒤 기대는 단계 실행(M-4), 손 넘기기 중 취소 `canceled`, 허용 목록 거절 | PASS |
+| AC-012a·b | 기록 차례와 `actor`(계획 `ai`, 확인 `user`, 확인 요청·손 넘기기·만료·끝 `system`, 도구 호출·결과 `ai`), 저장 출력·기록 글 = `maskRecordText` 결과 | PASS |
+| AC-013 | 증거 크기·SHA-256 = 파일, 같은 바이트 읽기, 다른 실행·`..`·없는 id는 없음 | PASS(저장소·서비스. `GET …/evidence` 404는 M4) |
+| AC-014a·c | 31일 지운 실행·증거 폴더, 29일 남음, 유휴 8일 `canceled(idle_timeout)`(`run_canceled` `system`) | PASS |
+| AC-014b | 서비스 `delete`: 실행·증거 폴더 지움, `run.deleted` 사건 | PASS(서비스. HTTP 204·버스는 M4) |
+| AC-015 | 로그에 요청·도구 출력·기록 글·번호 없음, 실행 id·행동·상태 있음 | PASS |
+| AC-017 | `doneSteps`는 기록에서, `claimedActions`·`followUps`로 새 단계 0 | PASS |
+| AC-018a | `request`·`place`·`contact` 각각 확인 카드 공개 꼴, 확인 뒤 기존 꼴 통화 업무 하나(번호 = 그 출처), `callTaskId`, 결과 출력, 기록 글의 번호 가림 | PASS(시뮬레이션 제공자) |
+| AC-018b·c·d·f·g | `found` 손 넘기기(통화 업무 0), 후보 여럿 `numberChoice` 없음·연락처 번호 없음 400, `no_number`·`number_blocked`, 통화 업무 취소 → `call_canceled`, 승인 대기 시간 초과 → 업무 취소 + `call_not_started`, 연락처 손 넘기기 두 사유(사유 없음·`request` 출처 400), M-4 출력 없는 손 넘기기 뒤 기대는 단계 `skipped` + `completed(partial)`, 후보는 공개 꼴에만(`runs.json`·기록·로그 없음, 고른 번호만 저장) | PASS |
+| AC-018e | 이름 지정 기존 시험 무수정 통과 | PASS |
+| AC-019a·c | `kind` 여섯·없음·모르는 값 8행의 `risk`, `kind` 없는 R3 승인도 지금처럼 응답됨(서버 집행 무변경) | PASS |
+
+설계와 달라진 점(M2):
+
+- 가짜 도구는 8개다(`phone.call`을 뺀 등록부 행동 전부, design §1 `fakeTools.ts`와 같음). 위임 문구의 "7개"와 다르다.
+- 실행 사건은 `RunService.subscribe`로 내보내고 `EventBus`(`run.updated`·`run.deleted`)에 잇는 일은 M4에 둔다. 사건의 `run`은 살아 있는 객체이므로 M4가 `publicRun`으로 감싸야 한다.
+- 계획·결과 모델은 포트 `RunPlanner`(`planner.ts`)로 받는다. M3가 `agent-plan`·`agent-result` 지시문으로 구현한다.
+- `POST /v1/runs`에 요청자 이름 칸이 없어서 통화 업무의 `requesterName`은 서비스 설정값(없으면 "요청자"/"the requester")이다. M4에서 정한다(선택 필드 더하기 또는 설정).
+- 재시작 때 `planning`인 실행도 `failed(interrupted)`, `summarizing`인 실행은 모델 없이 코드 요약으로 `completed`로 끝낸다(전이 표 안). spec은 `running`·`awaiting_confirm`만 적었다.
+- 통화 도구 실패(받지 않음 등)는 단계 `failed` + 실행 `failed(tool_failed)`(design §2.3 "도구 실패")이고 통화 결과 글은 단계 출력에 남긴다.
+- 통화 시작 시간 초과는 통화 업무를 만든 때부터 잰다(만료 때 아직 `planning`·`awaiting_approval`이면 취소).
+- 연락처 번호가 막힌 번호면 단계 `failed` + 실행 `failed(number_blocked)`, 꼴이 틀리면 400 `invalid_phone`(확인은 대기 그대로).
+- `numberChoice`는 0부터 센다.
+- 결과 `outcome`은 코드가 정한다(모든 단계 `done` 또는 본인 인증 손 넘기기면 `success`, 아니면 `partial`). 모델의 `outcome`은 쓰지 않는다.
+- 기록 200개 상한은 구현하지 않았다(단계 8·다시 계획 2로 실행당 기록이 100개를 넘지 못함).
+- agent 경계 시험은 기존 `architecture.test.ts`를 고치지 않고 `server/src/agent/architecture.test.ts`로 따로 두었다.
+- 자리표시 PNG 경로는 `new URL("../../src/agent/fixtures/placeholder.png", import.meta.url)`로 `src`·`dist` 양쪽에서 같은 파일을 가리킨다(빌드가 PNG를 복사하지 않으므로).
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 _<pending run-phase>_

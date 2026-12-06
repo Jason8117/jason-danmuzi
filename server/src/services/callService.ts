@@ -4,7 +4,7 @@ import { bundledPromptSet, type PromptSet } from "../brain/promptFiles.js";
 import { callPromptTag, composeAgentInstructions, openingLine } from "../brain/prompts.js";
 import type { CallBrain } from "../brain/types.js";
 import { sanitizeApprovalComment } from "../domain/approvalComment.js";
-import { checkApprovalDetails } from "../domain/approvalDetails.js";
+import { approvalRisk, checkApprovalDetails } from "../domain/approvalDetails.js";
 import { INVALID_BUSY_TIMES_MESSAGE, busyTimesShapeOk, keepBusyTimes, unexpiredBusyTimes } from "../domain/busyTimes.js";
 import { entitySpans } from "../domain/entities.js";
 import {
@@ -954,14 +954,17 @@ export class CallService {
     if (!task || !isActiveCall(task.status) || signal.aborted || this.shuttingDown) return Promise.resolve(declined);
 
     const requestedAt = new Date();
+    // SPEC-SRV-001 REQ-015: the same check for every provider; a bad detail is dropped alone.
+    const details = raw ? checkApprovalDetails(question, raw) : {};
     const approval: ApprovalRequest = {
       id: randomUUID(),
       question,
       status: "pending",
       requestedAt: requestedAt.toISOString(),
       expiresAt: new Date(requestedAt.getTime() + this.options.approvalTimeoutMs).toISOString(),
-      // SPEC-SRV-001 REQ-015: the same check for every provider; a bad detail is dropped alone.
-      ...(raw && checkApprovalDetails(question, raw)),
+      ...details,
+      // SPEC-AGENT-001 REQ-019: display-only risk from the checked kind; enforcement below is unchanged.
+      risk: approvalRisk(details.kind),
     };
     task.approvals.push(approval);
     this.persist(task);

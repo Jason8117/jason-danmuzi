@@ -117,6 +117,8 @@ export interface RunStep {
   replanAfter?: boolean;
   handoff?: { reason: HandoffReason };
   previouslyDeclined?: boolean;
+  /** A replan waiting for re-approval: this step is new, moved, repeated or riskier (design.md §2.4). Cleared on approval. */
+  changed?: boolean;
 }
 
 export type RecordType =

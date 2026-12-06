@@ -1,0 +1,960 @@
+import { randomUUID } from "node:crypto";
+import type { PlaceSearch } from "../places/placeSearch.js";
+import { logger as defaultLogger, type Logger } from "../logger.js";
+import { type AllowlistEntry, PRACTICE_ALLOWLIST, assertAllowlist } from "./allowlist.js";
+import type { EvidenceStore } from "./evidenceStore.js";
+import { acceptReplan, approveSteps, markProcessed, rewriteSteps, stepFingerprint } from "./fingerprint.js";
+import { OUTPUT_CHARS, RECORD_CHARS, maskRecordText } from "./mask.js";
+import { checkContactNumber, decidePhoneSource, extractRequestNumbers, placeCandidates, sourceLabel } from "./numberSource.js";
+import type { PlanAnswer, PlanRequest, ResultAnswer, RunPlanner } from "./planner.js";
+import { type GateOutcome, type GatedStep, gatePlan } from "./planGate.js";
+import { availableActions } from "./registry.js";
+import { type RunStore, retentionDecision } from "./runStore.js";
+import { assertRunTransition, isTerminalRun } from "./stateMachine.js";
+import { createFakeTools } from "./tools/fakeTools.js";
+import { type CallStarter, createPhoneTool } from "./tools/phoneTool.js";
+import type { ToolAdapter, ToolContext, ToolOutput } from "./tools/toolAdapter.js";
+import type {
+  ActionRecord,
+  AgentRun,
+  CancelReason,
+  HandoffReason,
+  PhoneConfirm,
+  RecordType,
+  RunFailureCode,
+  RunStatus,
+  RunStep,
+  ToolActionId,
+} from "./types.js";
+
+// SPEC-AGENT-001 M2 (REQ-001, 004, 006~010, 012~015, 017, 018): the run executor. Every decision about plans, risk,
+// sites, fingerprints and numbers is a call into the M1 pure gates; this class only applies their outcomes, keeps the
+// state machine honest (assertRunTransition on every move), records what happened and talks to the ports.
+
+export const MAX_REPLANS = 2;
+/** Model input cap for one finished step's output (design.md §2.5). */
+const TOOL_OUTPUT_CHARS = 4000;
+const RESULT_FOLLOW_UPS = 3;
+const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
+const ACTIVE_CALL = new Set(["dialing", "ringing", "in_progress"]);
+const ENDED_CALL = new Set(["completed", "failed", "canceled"]);
+const VIAS = ["button", "spoken", "ai"] as const;
+const CONTACT_HANDOFFS = ["contact_not_found", "contact_permission_denied"] as const;
+
+export class RunServiceError extends Error {
+  constructor(
+    readonly statusCode: number,
+    readonly code: string,
+    message: string,
+    /** 409 plan_changed carries the current run (REQ-006). */
+    readonly run?: AgentRun,
+  ) {
+    super(message);
+  }
+}
+
+export type RunEvent = { type: "run.updated"; run: AgentRun } | { type: "run.deleted"; runId: string };
+
+export interface ConfirmInput {
+  confirmId?: unknown;
+  decision?: unknown;
+  via?: unknown;
+  contactNumber?: unknown;
+  numberChoice?: unknown;
+  reason?: unknown;
+}
+
+export interface RunServiceOptions {
+  store: RunStore;
+  evidence: EvidenceStore;
+  /** Absent: every run ends failed(ai_unavailable); there is no rule planner (REQ-003). */
+  planner?: RunPlanner;
+  /** The existing CallService behind the CallStarter port; absent means phone.call cannot run. */
+  calls?: CallStarter;
+  places?: PlaceSearch;
+  realCalls: boolean;
+  /** Defaults to the practice list off real-call servers and to the (empty) server list on them (OD-6). */
+  allowlist?: readonly AllowlistEntry[];
+  /** Test and later-SPEC overrides per action. */
+  tools?: Partial<Record<ToolActionId, ToolAdapter>>;
+  confirmTimeoutMs?: number;
+  callStartTimeoutMs?: number;
+  toolTimeoutMs?: number;
+  recordDays?: number;
+  idleDays?: number;
+  /** Name the call agent speaks for; POST /v1/runs has no field for it yet (M4 decides). */
+  requesterName?: string;
+  clock?: () => Date;
+  logger?: Logger;
+}
+
+const TEXT = {
+  handoff: {
+    identity_verification: { ko: "이 단계는 직접 해 주세요(본인 인증·인증서).", en: "Please do this step yourself (identity verification)." },
+    found_number: {
+      ko: "페이지에서 찾은 번호로는 콜비가 걸지 않아요. 번호를 확인해 직접 걸어 주세요.",
+      en: "Kolbi does not call a number found on a page. Please check it and call yourself.",
+    },
+    contact_not_found: { ko: "연락처에서 번호를 찾지 못했어요. 직접 걸어 주세요.", en: "No number was found in your contacts. Please call yourself." },
+    contact_permission_denied: { ko: "연락처에서 번호를 찾지 못했어요. 직접 걸어 주세요.", en: "No number was found in your contacts. Please call yourself." },
+  } satisfies Record<HandoffReason, { ko: string; en: string }>,
+};
+
+type Lang = "ko" | "en";
+const str = (value: unknown): string => (typeof value === "string" ? value : "");
+
+function confirmTexts(step: RunStep, language: Lang): { question: string; preview: string } {
+  const a = step.args;
+  const ko = language === "ko";
+  switch (step.tool) {
+    case "phone.call":
+      return {
+        question: ko ? `${str(a.target)}에 전화할까요?` : `Call ${str(a.target)}?`,
+        preview: [str(a.goal), ...(Array.isArray(a.conditions) ? a.conditions : [])].join("\n"),
+      };
+    case "message.send":
+      return { question: ko ? `${str(a.recipient)}에게 보낼까요?` : `Send to ${str(a.recipient)}?`, preview: str(a.content) };
+    case "web.submit":
+      return { question: ko ? `${str(a.site)}에 '${str(a.form)}' 양식을 낼까요?` : `Submit '${str(a.form)}' on ${str(a.site)}?`, preview: str(a.content) };
+    case "web.commit":
+      return { question: ko ? `${str(a.site)}에서 '${str(a.item)}'을 확정할까요?` : `Confirm '${str(a.item)}' on ${str(a.site)}?`, preview: str(a.item) };
+    case "web.pay":
+      return { question: ko ? `${str(a.site)}에서 '${str(a.item)}'을 결제할까요?` : `Pay for '${str(a.item)}' on ${str(a.site)}?`, preview: str(a.item) };
+    default:
+      return { question: ko ? `'${step.purpose}' 단계를 진행할까요?` : `Go ahead with '${step.purpose}'?`, preview: step.purpose };
+  }
+}
+
+const fingerprintOf = (step: Pick<RunStep, "tool" | "args" | "replanAfter" | "risk" | "category">) => ({
+  fingerprint: stepFingerprint({ tool: step.tool, args: step.args, replanAfter: step.replanAfter === true }),
+  risk: step.risk,
+  category: step.category,
+});
+
+export class RunService {
+  private readonly store: RunStore;
+  private readonly evidence: EvidenceStore;
+  private readonly planner?: RunPlanner;
+  private readonly calls?: CallStarter;
+  private readonly places?: PlaceSearch;
+  private readonly realCalls: boolean;
+  private readonly allowlist: readonly AllowlistEntry[];
+  private readonly tools: Partial<Record<ToolActionId, ToolAdapter>>;
+  private readonly confirmTimeoutMs: number;
+  private readonly toolTimeoutMs: number;
+  private readonly limits: { recordDays: number; idleDays: number };
+  private readonly requesterName: string | undefined;
+  private readonly clock: () => Date;
+  private readonly log: Logger;
+
+  private readonly listeners = new Set<(event: RunEvent) => void>();
+  /** One driver per run at a time; `again` asks it to look once more when it ends. */
+  private readonly drives = new Map<string, Promise<void>>();
+  private readonly again = new Set<string>();
+  /** Aborts a run's in-flight tool or model call on cancel / delete. */
+  private readonly controllers = new Map<string, AbortController>();
+  private readonly confirmTimers = new Map<string, NodeJS.Timeout>();
+  /** Masked tool output for replan input (memory only; the record keeps 500 characters). */
+  private readonly outputs = new Map<string, Map<string, string>>();
+  private sweepTimer: NodeJS.Timeout | undefined;
+  private shuttingDown = false;
+
+  constructor(options: RunServiceOptions) {
+    this.store = options.store;
+    this.evidence = options.evidence;
+    this.planner = options.planner;
+    this.calls = options.calls;
+    this.places = options.places;
+    this.realCalls = options.realCalls;
+    this.allowlist = options.allowlist ?? (options.realCalls ? [] : PRACTICE_ALLOWLIST);
+    // REQ-011: a list that breaks the commerce rules never starts.
+    assertAllowlist(this.allowlist);
+    this.confirmTimeoutMs = options.confirmTimeoutMs ?? 600_000;
+    this.toolTimeoutMs = options.toolTimeoutMs ?? 10_000;
+    this.limits = { recordDays: options.recordDays ?? 30, idleDays: options.idleDays ?? 7 };
+    this.requesterName = options.requesterName;
+    this.clock = options.clock ?? (() => new Date());
+    this.log = options.logger ?? defaultLogger;
+    this.tools = {
+      ...createFakeTools(),
+      ...(options.calls && { "phone.call": createPhoneTool(options.calls, { callStartTimeoutMs: options.callStartTimeoutMs ?? 600_000 }) }),
+      ...options.tools,
+    };
+  }
+
+  // ── public API ────────────────────────────────────────────────────────────
+
+  subscribe(listener: (event: RunEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  list(): AgentRun[] {
+    return this.store.list().slice(0, 50);
+  }
+
+  get(id: string): AgentRun {
+    const run = this.store.get(id);
+    if (!run) throw new RunServiceError(404, "not_found", "Run not found");
+    return run;
+  }
+
+  /** Resolves once no driver is working on the run (tests, shutdown). */
+  async settled(id: string): Promise<void> {
+    for (let drive = this.drives.get(id); drive; drive = this.drives.get(id)) await drive;
+  }
+
+  /** REQ-001, REQ-003: plans the request and returns the run in its first post-planning state. */
+  async create(input: { text: unknown; language?: unknown; requesterName?: unknown }): Promise<AgentRun> {
+    if (this.shuttingDown) throw new RunServiceError(503, "shutting_down", "서버가 종료 중입니다. 잠시 후 다시 시도해 주세요.");
+    if (typeof input.text !== "string" || input.text.trim() === "" || [...input.text].length > 500) {
+      throw new RunServiceError(400, "invalid_request", "text must be 1-500 characters");
+    }
+    const language: Lang = input.language === "en" ? "en" : "ko";
+    const { masked, numbers } = extractRequestNumbers(input.text.trim());
+    const at = this.now();
+    const run: AgentRun = {
+      id: randomUUID(),
+      version: 0,
+      planVersion: 1,
+      status: "planning",
+      request: maskRecordText(masked, 500),
+      language,
+      steps: [],
+      records: [],
+      replans: 0,
+      createdAt: at,
+      updatedAt: at,
+      ...(numbers.length > 0 && { requestNumbers: numbers }),
+    };
+    this.persist(run);
+    this.logStatus(run);
+
+    const answer = await this.askPlan(run, { kind: "plan" });
+    if (run.status !== "planning" || this.store.get(run.id) !== run) return run;
+    if (!answer.ok) {
+      this.fail(run, "ai_unavailable");
+      return run;
+    }
+    if (answer.promptTag) run.promptTags = { ...run.promptTags, plan: answer.promptTag };
+    this.applyFirstPlan(run, gatePlan(answer.value, { realCalls: this.realCalls, allowlist: this.allowlist, language }));
+    return run;
+  }
+
+  /** REQ-006: every plan approval carries the planVersion the user saw. */
+  approvePlan(id: string, version: unknown): AgentRun {
+    const run = this.get(id);
+    if (typeof version !== "number" || !Number.isInteger(version)) throw new RunServiceError(400, "invalid_request", "version is required");
+    if (run.status !== "awaiting_plan_approval") throw new RunServiceError(409, "invalid_state", "The plan is not waiting for approval");
+    if (version !== run.planVersion) throw new RunServiceError(409, "plan_changed", "The plan changed", run);
+
+    const state = run.approvedFingerprints;
+    run.approvedFingerprints = state
+      ? acceptReplan(state, run.steps.slice(state.usedUpTo).map(fingerprintOf), "user")
+      : approveSteps(run.steps.map(fingerprintOf), "user");
+    for (const step of run.steps) delete step.changed;
+    run.planApprovedAt = this.now();
+    this.record(run, "plan_approved", "user", run.language === "ko" ? `계획 ${run.planVersion}판을 확인했어요.` : `Plan version ${run.planVersion} approved.`);
+    this.transition(run, "running");
+    this.persist(run);
+    this.kick(run.id);
+    return run;
+  }
+
+  // @MX:ANCHOR: [AUTO] The only way a user decision reaches an R2/R3 step (REQ-006, REQ-018).
+  // @MX:REASON: The check order (via, confirmId, open confirmation, ai, button) is what keeps R3 to buttons and stale cards out.
+  // @MX:SPEC: SPEC-AGENT-001 REQ-006
+  confirmStep(id: string, stepId: string, input: ConfirmInput): AgentRun {
+    const run = this.get(id);
+    const step = run.steps.find((s) => s.id === stepId);
+    if (!step) throw new RunServiceError(404, "not_found", "Step not found");
+    if (input.via === undefined || input.via === null) throw new RunServiceError(400, "via_required", "via is required");
+    if (!(VIAS as readonly unknown[]).includes(input.via)) throw new RunServiceError(400, "invalid_request", "via is not valid");
+    const via = input.via as (typeof VIAS)[number];
+    if (typeof input.confirmId !== "string" || input.confirmId === "") throw new RunServiceError(400, "invalid_request", "confirmId is required");
+    if (input.decision !== "approve" && input.decision !== "reject" && input.decision !== "handoff") {
+      throw new RunServiceError(400, "invalid_request", "decision is not valid");
+    }
+    const confirm = step.confirm;
+    if (run.status !== "awaiting_confirm" || step.status !== "awaiting_confirm" || !confirm || confirm.status !== "pending" || confirm.id !== input.confirmId) {
+      throw new RunServiceError(409, "confirm_closed", "This confirmation is no longer open");
+    }
+
+    if (input.decision === "handoff") {
+      const reason = input.reason;
+      if (step.tool !== "phone.call" || confirm.call?.source !== "contact" || !(CONTACT_HANDOFFS as readonly unknown[]).includes(reason)) {
+        throw new RunServiceError(400, "invalid_request", "handoff is only for a contact-source call with a reason");
+      }
+      this.closeConfirm(run, step, "handed_off", via);
+      this.record(run, "confirm_decided", "user", run.language === "ko" ? "직접 걸기로 했어요." : "The user will call.", step);
+      this.handOff(run, step, reason as (typeof CONTACT_HANDOFFS)[number]);
+      return run;
+    }
+
+    if (input.decision === "reject") {
+      this.closeConfirm(run, step, "rejected", via);
+      this.record(run, "confirm_decided", "user", run.language === "ko" ? "하지 않기로 했어요." : "Declined.", step);
+      this.skipDeclined(run, step);
+      return run;
+    }
+
+    if (via === "ai") throw new RunServiceError(400, "ai_not_allowed", "R2 and R3 steps need the user");
+    if (confirm.risk === "R3" && via !== "button") throw new RunServiceError(400, "button_required", "R3 steps are confirmed with a button");
+
+    if (confirm.call) {
+      const chosen = this.chooseNumber(confirm.call, input);
+      if (chosen === "blocked") {
+        this.closeConfirm(run, step, "approved", via);
+        step.status = "failed";
+        this.processed(run, step);
+        this.fail(run, "number_blocked");
+        return run;
+      }
+      confirm.call.number = chosen;
+    }
+    this.closeConfirm(run, step, "approved", via);
+    this.record(run, "confirm_decided", "user", run.language === "ko" ? `확인했어요(${via}).` : `Approved (${via}).`, step);
+    step.status = "pending";
+    this.transition(run, "running");
+    this.persist(run);
+    this.kick(run.id);
+    return run;
+  }
+
+  /** REQ-010: [다 했어요] after a hand-off. */
+  handoffDone(id: string): AgentRun {
+    const run = this.get(id);
+    if (run.status !== "waiting_user") throw new RunServiceError(409, "invalid_state", "The run is not waiting for the user");
+    this.record(run, "handoff_done", "user", run.language === "ko" ? "직접 했어요." : "Done by the user.");
+    this.transition(run, "running");
+    this.persist(run);
+    this.kick(run.id);
+    return run;
+  }
+
+  /** REQ-001 (D-C, N-7): ends the run and cancels its unfinished call tasks through the existing CallService.cancel. */
+  async cancel(id: string, reason: CancelReason = "user"): Promise<AgentRun> {
+    const run = this.get(id);
+    if (isTerminalRun(run.status)) return run;
+    this.clearConfirmTimer(run.id);
+    for (const step of run.steps) {
+      if (step.status === "awaiting_confirm" && step.confirm?.status === "pending") {
+        this.closeConfirm(run, step, "expired");
+        step.status = "skipped";
+      } else if (step.status === "running") {
+        step.status = "failed";
+      }
+    }
+    run.cancelReason = reason;
+    this.controllers.get(run.id)?.abort();
+    this.transition(run, "canceled");
+    run.endedAt = this.now();
+    this.record(run, "run_canceled", reason === "user" ? "user" : "system", reason === "user" ? (run.language === "ko" ? "취소했어요." : "Canceled.") : "idle_timeout");
+    this.persist(run);
+    this.cleanup(run.id);
+    await this.cancelCalls(run, { activeToo: true });
+    return run;
+  }
+
+  /** REQ-014: DELETE /v1/runs/:id removes the run, its records and its evidence folder. */
+  async delete(id: string): Promise<void> {
+    const run = this.get(id);
+    if (!isTerminalRun(run.status)) await this.cancel(id);
+    this.store.delete(id);
+    await this.evidence.deleteRun(id);
+    this.cleanup(id);
+    this.outputs.delete(id);
+    this.emit({ type: "run.deleted", runId: id });
+  }
+
+  async readEvidence(id: string, evidenceId: string): Promise<{ mime: string; bytes: Buffer } | undefined> {
+    const run = this.store.get(id);
+    const ref = run?.steps.flatMap((step) => step.evidence).find((e) => e.id === evidenceId);
+    if (!run || !ref) return undefined;
+    const bytes = await this.evidence.read(id, ref);
+    return bytes ? { mime: ref.mime, bytes } : undefined;
+  }
+
+  // @MX:NOTE: [AUTO] Runs after CallService.recoverInterruptedTasks (index.ts order, AC-001c): that hangs up live calls
+  // and leaves awaiting_approval tasks, which are canceled here when an interrupted run made them.
+  // @MX:SPEC: SPEC-AGENT-001 REQ-001
+  /** Restart: running / awaiting_confirm (and planning) runs end as failed(interrupted); nothing is re-run. */
+  async recover(): Promise<void> {
+    for (const run of this.store.list()) {
+      if (run.status === "summarizing") {
+        this.complete(run, undefined);
+        continue;
+      }
+      if (run.status !== "running" && run.status !== "awaiting_confirm" && run.status !== "planning") continue;
+      for (const step of run.steps) {
+        if (step.status === "awaiting_confirm") {
+          if (step.confirm?.status === "pending") this.closeConfirm(run, step, "expired");
+          step.status = "skipped";
+        } else if (step.status === "running") {
+          step.status = "failed";
+        }
+      }
+      this.fail(run, "interrupted");
+      await this.cancelCalls(run, { activeToo: false });
+    }
+  }
+
+  /** REQ-014: deletes runs past AGENT_RECORD_DAYS and cancels runs idle past AGENT_IDLE_DAYS. */
+  async sweep(): Promise<void> {
+    const now = this.clock();
+    for (const run of this.store.list()) {
+      const decision = retentionDecision(run, now, this.limits);
+      if (decision === "delete") {
+        this.store.delete(run.id);
+        await this.evidence.deleteRun(run.id);
+        this.outputs.delete(run.id);
+        this.emit({ type: "run.deleted", runId: run.id });
+        this.log.info({ op: "agent_run", runId: run.id, status: "deleted", reason: "retention" }, "Run deleted");
+      } else if (decision === "idle") {
+        await this.cancel(run.id, "idle_timeout");
+      }
+    }
+  }
+
+  start(): void {
+    if (this.sweepTimer) return;
+    this.sweepTimer = setInterval(() => void this.sweep().catch(() => {}), SWEEP_INTERVAL_MS);
+    this.sweepTimer.unref?.();
+  }
+
+  stop(): void {
+    clearInterval(this.sweepTimer);
+    this.sweepTimer = undefined;
+    for (const timer of this.confirmTimers.values()) clearTimeout(timer);
+    this.confirmTimers.clear();
+  }
+
+  /** Shutdown step 0 (E-4): no new run and no new step from now on; a restart marks unfinished runs interrupted. */
+  beginShutdown(): void {
+    this.shuttingDown = true;
+  }
+
+  async flush(): Promise<void> {
+    await this.store.flush();
+  }
+
+  // ── planning ──────────────────────────────────────────────────────────────
+
+  private async askPlan(run: AgentRun, extra: Pick<PlanRequest, "kind"> & Partial<PlanRequest>): Promise<PlanAnswer> {
+    if (!this.planner) return { ok: false };
+    const tools = availableActions(this.realCalls);
+    const sites = this.allowlist
+      .map((entry) => ({ domain: entry.domain, actions: entry.actions.filter((action) => tools.includes(action)) }))
+      .filter((entry) => entry.actions.length > 0);
+    try {
+      return await this.planner.plan({ request: run.request, language: run.language, tools, sites, ...extra });
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  private toStep(gated: GatedStep, index: number): RunStep {
+    return {
+      id: randomUUID(),
+      index,
+      tool: gated.action,
+      args: gated.args,
+      purpose: gated.purpose,
+      proposedRisk: gated.proposedRisk,
+      risk: gated.risk,
+      riskReasons: gated.riskReasons,
+      category: gated.category,
+      status: "pending",
+      evidence: [],
+      ...(gated.dependsOn.length > 0 && { dependsOn: gated.dependsOn }),
+      ...(gated.replanAfter && { replanAfter: true }),
+      ...(gated.changed && { changed: true }),
+      ...(gated.previouslyDeclined && { previouslyDeclined: true }),
+    };
+  }
+
+  private applyFirstPlan(run: AgentRun, outcome: GateOutcome): void {
+    switch (outcome.status) {
+      case "failed":
+        return this.fail(run, outcome.failureCode);
+      case "summarizing":
+        return this.fail(run, "plan_empty");
+      case "refused":
+        return this.refuse(run, outcome.refusal);
+      case "running":
+      case "awaiting_plan_approval": {
+        run.steps = outcome.steps.map((gated, i) => this.toStep(gated, i));
+        this.record(run, "plan_created", "ai", run.language === "ko" ? `단계 ${run.steps.length}개를 계획했어요.` : `Planned ${run.steps.length} steps.`);
+        if (outcome.status === "running") run.approvedFingerprints = approveSteps(outcome.steps, "auto_r0");
+        this.transition(run, outcome.status);
+        this.persist(run);
+        if (outcome.status === "running") this.kick(run.id);
+      }
+    }
+  }
+
+  // @MX:ANCHOR: [AUTO] Applies a replan's gate outcome: the only place a replan changes steps or the approved list.
+  // @MX:REASON: list and steps must be rewritten together (acceptReplan + rewriteSteps, audit 3 M-2) or positions drift.
+  // @MX:SPEC: SPEC-AGENT-001 REQ-008
+  private async replan(run: AgentRun): Promise<void> {
+    if (run.replans >= MAX_REPLANS) return this.fail(run, "replan_limit");
+    run.replans += 1;
+    this.persist(run);
+    const state = run.approvedFingerprints!;
+    const outputs = this.outputs.get(run.id);
+    const answer = await this.askPlan(run, {
+      kind: "replan",
+      approvedPlan: run.steps.map((s) => ({ index: s.index, action: s.tool, purpose: s.purpose, risk: s.risk, status: s.status, replanAfter: s.replanAfter === true })),
+      toolOutputs: run.steps
+        .filter((s) => s.status === "done")
+        .map((s) => ({ stepIndex: s.index, tool: s.tool, text: outputs?.get(s.id) ?? s.output?.summary ?? "" })),
+    });
+    if (run.status !== "running" || this.store.get(run.id) !== run) return;
+    if (!answer.ok) return this.fail(run, "ai_unavailable");
+    if (answer.promptTag) run.promptTags = { ...run.promptTags, plan: answer.promptTag };
+
+    const outcome = gatePlan(answer.value, {
+      realCalls: this.realCalls,
+      allowlist: this.allowlist,
+      language: run.language,
+      replan: { processed: state.usedUpTo, approved: state },
+    });
+    const processed = run.steps.slice(0, state.usedUpTo);
+    const replanned = (count: number) =>
+      run.language === "ko" ? `남은 단계를 ${count}개로 다시 계획했어요(앞 계획 ${run.steps.length - processed.length}개).` : `Replanned the rest as ${count} steps (was ${run.steps.length - processed.length}).`;
+    switch (outcome.status) {
+      case "failed":
+        this.record(run, "plan_replanned", "system", outcome.failureCode);
+        return this.fail(run, outcome.failureCode);
+      case "refused":
+        for (const step of run.steps) if (step.status === "pending") step.status = "refused";
+        return this.refuse(run, outcome.refusal);
+      case "summarizing":
+      case "running": {
+        const next = outcome.status === "running" ? outcome.steps : [];
+        this.record(run, "plan_replanned", "ai", replanned(next.length));
+        run.approvedFingerprints = acceptReplan(state, next);
+        run.steps = rewriteSteps(processed, next.map((gated) => this.toStep(gated, 0)));
+        this.persist(run);
+        return;
+      }
+      case "awaiting_plan_approval":
+        this.record(run, "plan_replanned", "ai", replanned(outcome.steps.length));
+        run.steps = rewriteSteps(processed, outcome.steps.map((gated) => this.toStep(gated, 0)));
+        run.planVersion += 1;
+        this.transition(run, "awaiting_plan_approval");
+        this.persist(run);
+    }
+  }
+
+  // ── driving ───────────────────────────────────────────────────────────────
+
+  private kick(id: string): void {
+    if (this.drives.has(id)) {
+      this.again.add(id);
+      return;
+    }
+    const drive = this.drive(id)
+      .catch((error: unknown) => {
+        this.log.error({ op: "agent_run", runId: id, err: (error as Error).name }, "Run driver failed");
+        const run = this.store.get(id);
+        if (run && !isTerminalRun(run.status) && run.status !== "awaiting_plan_approval" && run.status !== "waiting_user") {
+          try {
+            this.fail(run, "tool_failed");
+          } catch {
+            // The state machine refused; the run stays as it is for a restart to mark.
+          }
+        }
+      })
+      .finally(() => {
+        this.drives.delete(id);
+        if (this.again.delete(id)) this.kick(id);
+      });
+    this.drives.set(id, drive);
+  }
+
+  private async drive(id: string): Promise<void> {
+    for (;;) {
+      const run = this.store.get(id);
+      if (!run || run.status !== "running" || this.shuttingDown) return;
+      const step = run.steps.find((s) => s.status === "pending");
+      if (!step) return this.summarize(run);
+
+      const dependency = this.dependencyState(run, step);
+      if (dependency === "declined") return this.fail(run, "confirm_declined");
+      if (dependency === "unmet") {
+        // Audit 3 M-4: a step that relies on a hand-off with no output is skipped; the rest goes on.
+        step.status = "skipped";
+        this.processed(run, step);
+        this.persist(run);
+        continue;
+      }
+      if (step.category === "identity_verification") return this.handOff(run, step, "identity_verification");
+
+      if (step.confirm?.status !== "approved") {
+        if (step.tool === "phone.call") return this.preparePhone(run, step);
+        if (step.risk === "R2" || step.risk === "R3") return this.requestConfirm(run, step);
+      }
+      await this.execute(run, step);
+    }
+  }
+
+  private dependencyState(run: AgentRun, step: RunStep): "ok" | "declined" | "unmet" {
+    let unmet = false;
+    for (const index of step.dependsOn ?? []) {
+      const dep = run.steps[index];
+      if (!dep || dep.status === "done") continue;
+      if (dep.status === "handoff" && dep.handoff?.reason === "identity_verification") continue;
+      if (dep.status === "skipped" && (dep.confirm?.status === "rejected" || dep.confirm?.status === "expired")) return "declined";
+      unmet = true;
+    }
+    return unmet ? "unmet" : "ok";
+  }
+
+  private async preparePhone(run: AgentRun, step: RunStep): Promise<void> {
+    const decision = decidePhoneSource(step.args, run.requestNumbers ?? []);
+    const language = run.language;
+    switch (decision.kind) {
+      case "handoff":
+        return this.handOff(run, step, decision.reason);
+      case "failed":
+        return this.failStep(run, step, decision.code);
+      case "number":
+        return this.requestConfirm(run, step, { source: "request", sourceLabel: sourceLabel({ source: "request" }, language), number: decision.number });
+      case "needs_contact":
+        return this.requestConfirm(run, step, {
+          source: "contact",
+          sourceLabel: sourceLabel({ source: "contact", contactQuery: decision.contactQuery }, language),
+          contactQuery: decision.contactQuery,
+        });
+      case "needs_place": {
+        if (!this.places) return this.failStep(run, step, "no_number");
+        let found: Awaited<ReturnType<PlaceSearch["search"]>>;
+        try {
+          found = await this.places.search({ query: decision.placeQuery });
+        } catch {
+          if (run.status === "running" && this.store.get(run.id) === run) this.failStep(run, step, "tool_failed");
+          return;
+        }
+        if (run.status !== "running" || this.store.get(run.id) !== run || step.status !== "pending") return;
+        const result = placeCandidates(found.places);
+        if (result.kind === "failed") return this.failStep(run, step, result.code);
+        return this.requestConfirm(run, step, {
+          source: "place",
+          sourceLabel: sourceLabel({ source: "place", placeQuery: decision.placeQuery }, language),
+          candidates: result.candidates,
+        });
+      }
+    }
+  }
+
+  private requestConfirm(run: AgentRun, step: RunStep, call?: PhoneConfirm): void {
+    const requested = this.clock();
+    const { question, preview } = confirmTexts(step, run.language);
+    const amount = step.args.amountWon;
+    step.confirm = {
+      id: randomUUID(),
+      risk: step.risk === "R3" ? "R3" : "R2",
+      question: maskRecordText(question, RECORD_CHARS),
+      preview: maskRecordText(preview, OUTPUT_CHARS),
+      ...(typeof amount === "number" && amount > 0 && { amountWon: amount }),
+      ...(call && { call }),
+      status: "pending",
+      requestedAt: requested.toISOString(),
+      expiresAt: new Date(requested.getTime() + this.confirmTimeoutMs).toISOString(),
+    };
+    step.status = "awaiting_confirm";
+    this.record(run, "confirm_requested", "system", question, step);
+    this.transition(run, "awaiting_confirm");
+    this.persist(run);
+    const confirmId = step.confirm.id;
+    const timer = setTimeout(() => this.expire(run.id, step.id, confirmId), this.confirmTimeoutMs);
+    timer.unref?.();
+    this.confirmTimers.set(run.id, timer);
+  }
+
+  /** Expiry is a rejection, enforced by the server clock (D-7). */
+  private expire(runId: string, stepId: string, confirmId: string): void {
+    const run = this.store.get(runId);
+    const step = run?.steps.find((s) => s.id === stepId);
+    if (!run || !step || run.status !== "awaiting_confirm" || step.confirm?.id !== confirmId || step.confirm.status !== "pending") return;
+    this.closeConfirm(run, step, "expired");
+    this.record(run, "confirm_decided", "system", run.language === "ko" ? "응답이 없어 하지 않았어요." : "Expired without an answer.", step);
+    this.skipDeclined(run, step);
+  }
+
+  private skipDeclined(run: AgentRun, step: RunStep): void {
+    step.status = "skipped";
+    this.processed(run, step, true);
+    this.transition(run, "running");
+    this.persist(run);
+    this.kick(run.id);
+  }
+
+  private closeConfirm(run: AgentRun, step: RunStep, status: "approved" | "rejected" | "expired" | "handed_off", via?: (typeof VIAS)[number]): void {
+    const confirm = step.confirm!;
+    confirm.status = status;
+    confirm.resolvedAt = this.now();
+    if (via) confirm.via = via;
+    if (confirm.call?.candidates) delete confirm.call.candidates;
+    this.clearConfirmTimer(run.id);
+  }
+
+  /** The number the user approved: request as shown, contact as sent by the app, place as chosen. */
+  private chooseNumber(call: PhoneConfirm, input: ConfirmInput): string | "blocked" {
+    if (call.source === "request") {
+      if (!call.number) throw new RunServiceError(400, "invalid_request", "No number to call");
+      return call.number;
+    }
+    if (call.source === "contact") {
+      if (typeof input.contactNumber !== "string" || input.contactNumber.trim() === "") {
+        throw new RunServiceError(400, "invalid_request", "contactNumber is required");
+      }
+      const checked = checkContactNumber(input.contactNumber);
+      if (checked.ok) return checked.number;
+      if (checked.code === "number_blocked") return "blocked";
+      throw new RunServiceError(400, "invalid_phone", "contactNumber is not a valid phone number");
+    }
+    const candidates = call.candidates ?? [];
+    const choice = input.numberChoice;
+    if (choice === undefined && candidates.length === 1) return candidates[0]!.number;
+    if (typeof choice !== "number" || !Number.isInteger(choice) || choice < 0 || choice >= candidates.length) {
+      throw new RunServiceError(400, "invalid_request", "numberChoice is required");
+    }
+    return candidates[choice]!.number;
+  }
+
+  private async execute(run: AgentRun, step: RunStep): Promise<void> {
+    const adapter = this.tools[step.tool];
+    step.status = "running";
+    this.record(run, "step_started", "system", step.purpose, step);
+    this.record(run, "tool_called", "ai", step.purpose, step);
+    this.persist(run);
+    this.log.info({ op: "agent_step", runId: run.id, stepId: step.id, tool: step.tool, risk: step.risk, status: "running" }, "Run step started");
+
+    const controller = this.controllerOf(run.id);
+    const stepAbort = new AbortController();
+    const onRunAbort = () => stepAbort.abort();
+    controller.signal.addEventListener("abort", onRunAbort, { once: true });
+    const call = step.confirm?.call;
+    const ctx: ToolContext = {
+      runId: run.id,
+      language: run.language,
+      signal: stepAbort.signal,
+      requesterName: this.requesterName ?? (run.language === "ko" ? "요청자" : "the requester"),
+      evidence: { placeholder: () => this.evidence.addPlaceholder(run.id) },
+      ...(call?.number && call.source && { phone: { number: call.number, source: call.source } }),
+      onCallTask: (callTaskId) => {
+        step.callTaskId = callTaskId;
+        this.persist(run);
+      },
+    };
+
+    let output: ToolOutput;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      if (!adapter) {
+        output = { ok: false, text: "", evidence: [], failure: "tool_failed" };
+      } else {
+        const work = adapter.run(step, ctx);
+        // Fake tools get the 10 s limit; phone.call waits for its call task (its own start timeout, REQ-004).
+        output =
+          adapter.kind === "fake"
+            ? await Promise.race([
+                work,
+                new Promise<ToolOutput>((resolve) => {
+                  timer = setTimeout(() => {
+                    stepAbort.abort();
+                    resolve({ ok: false, text: "", evidence: [], failure: "tool_failed" });
+                  }, this.toolTimeoutMs);
+                }),
+              ])
+            : await work;
+      }
+    } catch {
+      output = { ok: false, text: "", evidence: [], failure: "tool_failed" };
+    } finally {
+      clearTimeout(timer);
+      controller.signal.removeEventListener("abort", onRunAbort);
+    }
+    if (run.status !== "running" || this.store.get(run.id) !== run) return;
+
+    step.evidence.push(...output.evidence);
+    if (output.callTaskId) step.callTaskId = output.callTaskId;
+    if (output.text) {
+      step.output = { summary: maskRecordText(output.text, OUTPUT_CHARS) };
+      let texts = this.outputs.get(run.id);
+      if (!texts) this.outputs.set(run.id, (texts = new Map()));
+      texts.set(step.id, maskRecordText(output.text, TOOL_OUTPUT_CHARS));
+    }
+    const fallback = output.ok ? (run.language === "ko" ? "끝났어요." : "Done.") : output.failure ?? "tool_failed";
+    this.record(run, "tool_result", "ai", output.text || fallback, step, output.evidence[0]?.id);
+    this.processed(run, step);
+    this.log.info({ op: "agent_step", runId: run.id, stepId: step.id, tool: step.tool, risk: step.risk, status: output.ok ? "done" : "failed" }, "Run step ended");
+    if (!output.ok) {
+      step.status = "failed";
+      return this.fail(run, output.failure ?? "tool_failed");
+    }
+    step.status = "done";
+    this.persist(run);
+    // REQ-007: the only replan trigger is a replanAfter step of the approved plan finishing.
+    if (step.replanAfter) await this.replan(run);
+  }
+
+  private async summarize(run: AgentRun): Promise<void> {
+    this.transition(run, "summarizing");
+    this.persist(run);
+    let answer: ResultAnswer = { ok: false };
+    if (this.planner) {
+      try {
+        answer = await this.planner.summarize({
+          request: run.request,
+          language: run.language,
+          steps: run.steps.map((s) => ({ index: s.index, action: s.tool, purpose: s.purpose, status: s.status, ...(s.output && { output: s.output.summary }) })),
+        });
+      } catch {
+        answer = { ok: false };
+      }
+    }
+    if (run.status !== "summarizing" || this.store.get(run.id) !== run) return;
+    this.complete(run, answer);
+  }
+
+  /** REQ-017: doneSteps come from the records, never the model; the model's text is only shown. */
+  private complete(run: AgentRun, answer: ResultAnswer | undefined): void {
+    const value = answer?.ok && typeof answer.value === "object" && answer.value !== null ? (answer.value as Record<string, unknown>) : {};
+    const doneSteps = [
+      ...new Set(run.records.filter((r) => r.type === "tool_result" && r.stepId !== undefined).map((r) => r.stepId!)),
+    ].filter((id) => run.steps.find((s) => s.id === id)?.status === "done");
+    const fullySuccessful = run.steps.every((s) => s.status === "done" || (s.status === "handoff" && s.handoff?.reason === "identity_verification"));
+    const fallback =
+      run.language === "ko" ? `단계 ${run.steps.length}개 가운데 ${doneSteps.length}개를 마쳤어요.` : `Finished ${doneSteps.length} of ${run.steps.length} steps.`;
+    const followUps = Array.isArray(value.followUps) ? value.followUps.filter((f): f is string => typeof f === "string") : [];
+    run.result = {
+      outcome: fullySuccessful ? "success" : "partial",
+      summary: maskRecordText(typeof value.summary === "string" && value.summary.trim() !== "" ? value.summary : fallback, OUTPUT_CHARS),
+      doneSteps,
+      followUps: followUps.slice(0, RESULT_FOLLOW_UPS).map((f) => maskRecordText(f, 120)),
+    };
+    if (answer?.ok && answer.promptTag) run.promptTags = { ...run.promptTags, result: answer.promptTag };
+    this.finish(run, "completed");
+  }
+
+  // ── state helpers ─────────────────────────────────────────────────────────
+
+  private handOff(run: AgentRun, step: RunStep, reason: HandoffReason): void {
+    step.status = "handoff";
+    step.handoff = { reason };
+    this.processed(run, step);
+    this.record(run, "handoff_requested", "system", TEXT.handoff[reason][run.language], step);
+    this.transition(run, "waiting_user");
+    this.persist(run);
+  }
+
+  private failStep(run: AgentRun, step: RunStep, code: RunFailureCode): void {
+    step.status = "failed";
+    this.processed(run, step);
+    this.fail(run, code);
+  }
+
+  private processed(run: AgentRun, step: RunStep, declined = false): void {
+    if (run.approvedFingerprints) run.approvedFingerprints = markProcessed(run.approvedFingerprints, step.index, { declined });
+  }
+
+  private refuse(run: AgentRun, refusal: NonNullable<AgentRun["refusal"]>): void {
+    run.refusal = refusal;
+    this.record(run, "plan_refused", "system", refusal.message);
+    this.finish(run, "refused");
+  }
+
+  private fail(run: AgentRun, code: RunFailureCode): void {
+    run.failureCode = code;
+    this.finish(run, "failed");
+  }
+
+  private finish(run: AgentRun, status: Extract<RunStatus, "completed" | "failed" | "refused">): void {
+    this.transition(run, status);
+    run.endedAt = this.now();
+    this.record(run, "run_finished", "system", run.failureCode ? `${status}: ${run.failureCode}` : status);
+    this.persist(run);
+    this.cleanup(run.id);
+  }
+
+  private cleanup(runId: string): void {
+    this.clearConfirmTimer(runId);
+    this.controllers.delete(runId);
+  }
+
+  private clearConfirmTimer(runId: string): void {
+    clearTimeout(this.confirmTimers.get(runId));
+    this.confirmTimers.delete(runId);
+  }
+
+  private controllerOf(runId: string): AbortController {
+    let controller = this.controllers.get(runId);
+    if (!controller) this.controllers.set(runId, (controller = new AbortController()));
+    return controller;
+  }
+
+  /** Cancels the run's call tasks that have not ended (activeToo: also connected ones, which hang up at once). */
+  private async cancelCalls(run: AgentRun, { activeToo }: { activeToo: boolean }): Promise<void> {
+    if (!this.calls) return;
+    for (const step of run.steps) {
+      if (!step.callTaskId) continue;
+      const task = this.calls.get(step.callTaskId);
+      if (!task || ENDED_CALL.has(task.status) || (!activeToo && ACTIVE_CALL.has(task.status))) continue;
+      try {
+        await this.calls.cancel(task.id);
+      } catch {
+        this.log.warn({ op: "agent_run", runId: run.id, stepId: step.id, callTaskId: task.id }, "Run could not cancel its call task");
+      }
+    }
+  }
+
+  private transition(run: AgentRun, to: RunStatus): void {
+    assertRunTransition(run.status, to);
+    run.status = to;
+    this.logStatus(run);
+  }
+
+  private logStatus(run: AgentRun): void {
+    this.log.info(
+      { op: "agent_run", runId: run.id, status: run.status, ...(run.failureCode && { failureCode: run.failureCode }), ...(run.promptTags && { promptTags: run.promptTags }) },
+      "Run status",
+    );
+  }
+
+  /** REQ-012: who did it, which step, which tool, which risk; the text is masked and capped before it is kept. */
+  private record(run: AgentRun, type: RecordType, actor: ActionRecord["actor"], text: string, step?: RunStep, evidenceId?: string): void {
+    run.records.push({
+      id: randomUUID(),
+      at: this.now(),
+      actor,
+      type,
+      ...(step && { stepId: step.id, tool: step.tool, risk: step.risk }),
+      text: maskRecordText(text, RECORD_CHARS),
+      ...(evidenceId && { evidenceId }),
+    });
+  }
+
+  private persist(run: AgentRun): void {
+    run.version += 1;
+    run.updatedAt = this.now();
+    this.store.save(run);
+    this.emit({ type: "run.updated", run });
+  }
+
+  private emit(event: RunEvent): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(event);
+      } catch {
+        // A listener never stops the run.
+      }
+    }
+  }
+
+  private now(): string {
+    return this.clock().toISOString();
+  }
+}
