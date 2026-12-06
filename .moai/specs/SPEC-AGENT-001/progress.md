@@ -507,10 +507,90 @@ PR① 병합 기준(plan §D.1) 판정, HEAD `9873c94` 기준:
 
 남은 것: 4차에서 commit 행이 [1/2,2/2,1/2]·valid 2 오류(병합 기준 밖)로, PR② 전 지시문 개선 후보. 커버리지는 도구가 없어 재지 못함.
 
+### M6 입구와 앱(PR② 몫, live 제외), 2026-12-06
+
+브랜치 `feat/SPEC-AGENT-001`(소유자 지시로 PR①과 같은 브랜치에 이어서 커밋, PR① 브랜치 `feat/SPEC-AGENT-001-server`는 건드리지 않음). 시작 HEAD `0a355a3`. 증거: `.moai/state/verify/SPEC-AGENT-001/m6/`(gitignore 대상).
+
+커밋:
+
+| 커밋 | 내용 |
+|---|---|
+| `bdbaa10` | 서버: intake `task` 의도(`INTENTS`, 허용 표, 첨부만으로는 불가), `withAgentRuns`(맥락 `agentRuns` := 앱 값 && 서버 기능), 모델 메시지에는 둘 다 참일 때만 `"agentRuns": true`(기능 꺼진 서버는 바이트 그대로), `intake.md` 판 5, 계약 줄에 `"task"` |
+| `5fa591f` | **평가 자료 사전 등록**(live 전): `intent.jsonl` 25행(그룹 `task` 10, `task_ctx_call` 5, `task_ctx_lookup` 5, `task_off` 5) + 합성 통과 답 |
+| `488035b` | 앱: `kolbi_core`·`kolbi_ui`·`app` 실행 카드 |
+
+§F run 첫 확인 8~13(PR②):
+
+| # | 확인 | 결과 |
+|---|---|---|
+| 8 | 앱 시험 기준값 | `kolbi_core` `dart test` 533, `kolbi_ui` `flutter test` 96, `app` `flutter test` 858(모두 통과). `flutter analyze`(app) 기존 info 1개(`test/support/fakes.dart:69` `use_null_aware_elements`), `dart analyze packages` 0. 서버 `npm test` 1710 |
+| 9 | 모르는 저장 항목을 건너뛰는지 | `StoredChatEntry.fromJson`이 모르는 `kind`에 `null`, `decodeChatRecord`가 `?`로 거름. 기존 시험 `chat_store_test.dart` "version 1 keeps the known entries and skips unknown kinds and broken fields"가 이미 고정. 옛 앱은 `run`을 건너뜀 |
+| 10 | `ChatIntent` 값 개수 고정 시험 | 없음(`ChatIntent.values` 길이를 보는 시험 없음) |
+| 11 | `spokenApproveGate` `kind` 없음 변경으로 바뀌는 시험 | 예상(`chat_approval_rules_test.dart` "other kinds and no kind keep the old rule", 표 시험)보다 넓었다. 아래 "고친 기존 시험" 참고 |
+| 12 | 연락처 권한·`matchContacts` 흐름 | `ContactsPort.permission()`이 `granted`가 아니면 권한 없음(`contact_permission_denied`), 0개면 못 찾음, 1개 표시, 여럿이면 고르기 전 [보내기] 꺼짐 |
+| 13 | 연결 중 통화를 알아낼 자료 | 단계 `callTaskId` + 앱 통화 업무 목록 상태(`callsControllerProvider`)로 `runHasLiveCall`(`dialing`·`ringing`·`in_progress`) |
+
+새 파일: `packages/kolbi_core/lib/src/models/agent_models.dart`, `chat/run_gate.dart`, `data/runs_repository.dart`, `packages/kolbi_ui/lib/src/widgets/risk_chip.dart`·`run_card.dart`(`RunCard`·`HandoffCard`)·`run_confirm_card.dart`·`run_record_sheet.dart`, `app/lib/shell/run_feed.dart`, `app/lib/features/assistant/runs/chat_runs.dart`, 시험 `packages/kolbi_core/test/agent_runs_test.dart`·`support/runs.dart`, `packages/kolbi_ui/test/run_widgets_test.dart`, `app/test/run_flow_test.dart`, `server/src/http/intentTask.test.ts`.
+
+바뀐 기존 파일(더하기 위주): 서버 `domain/intent.ts`, `http/app.ts`, `brain/aiBrain.ts`, `brain/promptSafety.ts`, `prompts/intake.md`. 앱 `kolbi_core`(`chat_approval.dart` `kind` 없음 → 버튼만, `chat_entries.dart` `ChatRun`, `chat_retention.dart`, `conversation_store.dart` `update`·`replaceForStorage`, `chat_context.dart` `agentRuns`, `intake_models.dart` `ChatIntent.task`, `call_models.dart` `ApprovalRequest.risk`(읽기만), `api_client.dart` 오류 본문·`getBytes`, `chat_layout.dart`), `kolbi_ui.dart`, `app`(`assistant_screen.dart`, `chat_thread.dart`, `conversation.dart`, `intent_router.dart` `RunRoute`, `device_conversation_store.dart` `update`).
+
+고친 기존 시험(의도한 변경, acceptance AC-016d·AC-019b·design §8 PR② 목록에 더할 이름, manager-spec 반영 필요):
+- `server/src/brain/promptPins.test.ts`: `intake` 5판, `FIXED8`.
+- `server/src/brain/promptV2.test.ts` "the five rewritten files are version 2 or later …": `intake` 판 4 → 5.
+- `packages/kolbi_core/test/chat_approval_rules_test.dart`: "other kinds and no kind keep the old rule"(`null`을 버튼만 쪽으로), "spokenApproveGate (design.md §5.2)" 표 시험(말로 승인 가능한 `kind`를 넘김), risk 시험 추가.
+- `packages/kolbi_core/test/chat_layout_test.dart`, `app/test/chat_countdown_test.dart`: 봉인 클래스에 `ChatRun`이 늘어 시험 도우미 switch에 한 줄.
+- `packages/kolbi_core/test/support/conversation_store_contract.dart`: `update` 계약 시험 추가(두 저장소 모두에서 돎).
+- `app/test/chat_approval_test.dart`의 승인 꾸러미 `approval()`과 `app/test/chat_task_card_test.dart`의 `approval()`: `kind: booking_confirm` 기본값(말 승인 흐름 시험 8+1개가 `kind` 없는 승인을 썼음, D-D로 버튼만이 되어 실패 → 말 승인이 가능한 `kind`로 같은 동작을 계속 시험).
+- `app/test/srv_features_test.dart`: D-D 앱 시험 한 개 추가(`kind` 없음 + `risk` 없음·R2·R3 → 말 승인 안 됨).
+
+| 확인 | 명령 | 결과 |
+|---|---|---|
+| RED(서버) | `npx vitest run src/http/intentTask.test.ts`(구현 전) | `Tests 5 failed \| 2 passed (7)`(`withAgentRuns is not a function` 등), `red-server.txt` |
+| RED(core) | `dart test test/agent_runs_test.dart test/chat_approval_rules_test.dart`(구현 전) | 두 파일 모두 컴파일 실패(`loading … -2`), `red-core.txt` |
+| RED(ui) | `flutter test test/run_widgets_test.dart`(구현 전) | 컴파일 실패, `red-ui.txt` |
+| 서버 시험 | `npm test` | `Test Files 88 passed (88)`, `Tests 1717 passed (1717)`(1710 → 1717) |
+| 타입 | `npm run typecheck` | 0 오류 |
+| 지시문 | `evalCli.ts --check-prompts` | `prompts ok: 16 files`, `intake@5#7a8a0dc2`, `fixed8 1b35ab95`, `set8 f4c6d617`(이전 `ba7513c4`·`4df47dea`). intake 말고 15개 파일 태그 그대로 |
+| 평가 | `evalCli.ts --offline` | 모든 작업 통과. intent 148/148(`original rows 109/109 \| clarify 6/6 \| noclarify 5/5 \| twoturn 3/3 \| task 10/10 \| task_ctx_call 5/5 \| task_ctx_lookup 5/5 \| task_off 5/5`, 오판 모두 0), intake 25/27(이전과 같음), agent_plan·agent_inject merge PASS |
+| core | `dart test`(packages/kolbi_core) | `+579: All tests passed!`(533 → 579) |
+| ui | `flutter test`(packages/kolbi_ui) | `+113: All tests passed!`(96 → 113) |
+| app | `flutter test`(app) | `+882: All tests passed!`(858 → 882) |
+| 분석 | `flutter analyze`(app), `dart analyze packages` | app은 기존 info 1개 그대로(새 문제 0), packages `No issues found!` |
+| 서식 | `dart format`(바뀐 파일만) | 바꾸기 전에 서식이 맞던 파일과 새 파일만 서식. 프로젝트 전체 서식은 하지 않음 |
+| 의존 | `git diff --stat main -- server/package.json app/pubspec.yaml packages/*/pubspec.yaml` | 0줄 |
+
+[②] AC 판정(M6 몫):
+
+| AC | 시험 | 상태 |
+|---|---|---|
+| AC-014d | `agent_runs_test.dart` "ChatRun": 저장 JSON에 후보·번호 전체·카드번호 없음, `entriesToKeep` 7일, 2000자 자름, 제자리 갱신. `run_flow_test.dart` "the stored line": 저장소에 후보 번호 없음, 대화에서 지우면 서버 `DELETE`. 증거 이미지는 저장하지 않음(볼 때만 받음) | PASS |
+| AC-018(앱) | `run_flow_test.dart`: 요청 번호 전체+출처, 장소 후보 고르기 → `numberChoice`, 연락처 하나 → `contactNumber`, 둘 → 고르기, 못 찾음·권한 없음 → `handoff` + 사유 | PASS |
+| AC-019b | `chat_approval_rules_test.dart`(8행: 여섯·없음·모름, risk가 결과를 바꾸지 않음), `srv_features_test.dart` 화면 시험 | PASS |
+| AC-021a·b | `intentTask.test.ts` 7개 | PASS |
+| AC-021c | `--offline` intent 새 25행 기대대로 | PASS(live는 오케스트레이터) |
+| AC-022a | `run_flow_test.dart` "the intake path"(맥락 `agentRuns`, `POST /v1/runs`, 등급 칩·목적·`replanAfter` 문구, 기능 없으면 맥락에 없음), `agent_runs_test.dart` `parseEvent`(옛 경로 `null`) | PASS |
+| AC-022b | `run_widgets_test.dart` RiskChip(아이콘·글자·색 넷 모두 다름, 2.0배 넘침 없음), `run_flow_test.dart` 360x640 2.0배 | PASS |
+| AC-022c | `run_widgets_test.dart` RunRecordSheet(시각 차례, "AI가 함", [증거 보기], 지워진 증거), `run_flow_test.dart` 증거 받기·404 | PASS |
+| AC-022d | HandoffCard 위젯 시험, `run_flow_test.dart` [다 했어요] → `handoff-done` | PASS |
+| AC-022e | 위젯·화면 시험(번호 전체·출처, 후보 고르기 전 [보내기] 꺼짐, "연락처에서 번호를 찾지 못했어요", [직접 걸게요]) | PASS |
+| AC-022f | `run_flow_test.dart` 통화 `in_progress`면 "연결된 통화는 바로 끊겨요", `completed`면 없음, 확인해야 취소 | PASS |
+| AC-023a | `agent_runs_test.dart` R9·없음 → R3, 확인 카드 버튼만 | PASS |
+| AC-023b | `run_flow_test.dart` R3 "승인" → 보내지 않고 "돈이 걸린 단계는 버튼으로 확정해 주세요" | PASS |
+| AC-023c | R2 2초 뒤 "승인" → `via: spoken` + `confirmId`, 2초 전 → 너무 빠름, 연락처 고르기 전 "번호를 먼저 골라 주세요", 고른 뒤 `contactNumber` | PASS |
+| AC-023d | `run_flow_test.dart` [시작] `version`=카드 판, 409 `plan_changed` → "계획이 바뀌었어요", 다시 눌러야 새 판으로 확인 | PASS |
+| AC-012c(앱 쪽) | `agent_runs_test.dart`가 `server/src/agent/__fixtures__/mask-table.json` 20행을 `maskForStorage`로 실제 실행: 같은 구간 14행은 자리표시만 바꾼 서버 값과 같음, 차이 6행은 앱이 가리고(`••••`) 서버는 원문 유지 | PASS(PR① 때 정규식만 읽고 판단했던 부분을 실행으로 확인) |
+
+설계와 달라진 점·남은 것(M6):
+- 요청자 이름: 소유자 결정(2026-12-06)대로 `requesterName` 칸을 더하지 않음(통화 업무는 서버 기본값 '요청자'). 중복 요청 방지 표시는 메모리 그대로.
+- 계획 카드는 "지금 할 일" 자리와 대화 기록에 함께 보인다(기록 쪽은 [취소]·[기록 보기], 자리 쪽은 [시작]·[취소]).
+- 연락처 권한이 아직 없으면 묻지 않고 권한 없음으로 손 넘긴다(기존 연락처 동의 시트 흐름은 쓰지 않음).
+- 앱 화면 층(`app/`)의 시험은 구현 뒤에 썼다(RED 기록은 core·ui·서버만). 
+- 연습 서버 화면 확인(§D.1 PR② 행)과 KAT 회귀 통화, intent·intake live는 아직(오케스트레이터·소유자). 문서(M7)는 아직.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 - PR① (M1~M5) run_complete_at: 2026-12-06, HEAD 9873c94 위 live 4차 기록 커밋, 병합 기준 모두 PASS
-- PR② (M6~M7): 대기
+- PR② (M6~M7): M6 코드·시험 끝(2026-12-06, `488035b`), intent·intake live·연습 서버 화면·KAT 통화·M7 문서 대기
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
