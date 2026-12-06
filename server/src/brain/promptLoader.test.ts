@@ -167,6 +167,27 @@ describe("PROMPTS_DIR overrides (SPEC-PROMPT-001 AC-003)", () => {
     expect(set.setHash8).not.toBe(bundled.setHash8);
   });
 
+  // SPEC-AGENT-001 M6 live 1 diagnosis: `[flag]` … `[/flag]` lines are checked at start like everything else.
+  it("flag lines: only a known flag for the file, closed and not nested; the marker lines never reach the model", () => {
+    expect(errorsOf(() => loadPromptSet({ overrideDir: overrideWith(file("intake", "A.\n[agentRun]\nB.\n[/agentRun]")) }))).toEqual([
+      "intake.md (override): unknown flag line [agentRun]",
+      "intake.md (override): unknown flag line [/agentRun]",
+    ]);
+    expect(errorsOf(() => loadPromptSet({ overrideDir: overrideWith(file("intake", "A.\n[agentRuns]\nB.")) }))).toEqual([
+      "intake.md (override): [agentRuns] is never closed",
+    ]);
+    expect(errorsOf(() => loadPromptSet({ overrideDir: overrideWith(file("intake", "A.\n[/agentRuns]")) }))).toEqual([
+      "intake.md (override): [/agentRuns] without [agentRuns]",
+    ]);
+    expect(errorsOf(() => loadPromptSet({ overrideDir: overrideWith(file("plan", "A.\n[agentRuns]\nB.\n[/agentRuns]")) }))).toEqual([
+      "plan.md (override): unknown flag line [agentRuns]",
+      "plan.md (override): unknown flag line [/agentRuns]",
+    ]);
+    const set = loadPromptSet({ overrideDir: overrideWith(file("intake", "A.\n[agentRuns]\nB.\n[/agentRuns]\nC.")) });
+    expect(set.system("intake").startsWith("A.\nC.\n\n")).toBe(true);
+    expect(set.system("intake", { agentRuns: true }).startsWith("A.\nB.\nC.\n\n")).toBe(true);
+  });
+
   it("a bad override file fails like a bundled one (b), and a missing folder fails (c)", () => {
     expect(errorsOf(() => loadPromptSet({ overrideDir: overrideWith(file("intake", "Use {{gaol}}.")) }))).toEqual([
       "intake.md (override): unknown placeholder {{gaol}}",

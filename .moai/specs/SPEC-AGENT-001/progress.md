@@ -587,6 +587,29 @@ PR① 병합 기준(plan §D.1) 판정, HEAD `9873c94` 기준:
 - 앱 화면 층(`app/`)의 시험은 구현 뒤에 썼다(RED 기록은 core·ui·서버만). 
 - 연습 서버 화면 확인(§D.1 PR② 행)과 KAT 회귀 통화, intent·intake live는 아직(오케스트레이터·소유자). 문서(M7)는 아직.
 
+### M6 live 1차 결과와 진단·조치(intake 판 6), 2026-12-06
+
+live 1차(오케스트레이터, intake 판 5, set8 `f4c6d617`, 기록 커밋 `4c28af5`):
+
+| 작업 | 결과 | 판정 |
+|---|---|---|
+| intent | 139/148. `original rows 101/109 \| clarify 6/6 \| noclarify 5/5 \| twoturn 3/3 \| task 10/10 \| task_ctx_call 5/5 \| task_ctx_lookup 5/5 \| task_off 4/5`, guidance 오판 1(ic10), 나머지 오판 0 | **FAIL**: 기존 행 105 → 101(−4, 허용 −1), task_off 4/5, 오판 1(M-6: 다시 재기 대상 아님) |
+| intake | 26/27(기준 25/27) | PASS |
+
+진단(`.moai/state/verify/SPEC-AGENT-001/live/intent-diagnosis.md`, `--compare` 기준 대비): 기존 행 −4 = ap20(approval_reply → chitchat), at10(call → chitchat), ic10(chitchat → call_guidance, 오판), ap12(intent 같고 `decision` question → other). 이 행들은 `agentRuns`가 없어 사용자 메시지는 두 판이 같고, 달라진 입력은 판 5가 모든 요청에 보여 준 task 지시문(입력 설명 줄·task 항목·꺼짐 문장·계약 intent 줄)뿐이다. 과거 기록 5개(판 1~4)와 대조: ap20은 3회, at10은 1회 같은 쪽으로 뒤집힌 적이 있는 흔들림 행, ap12·ic10은 처음 보는 답(판 5 영향 배제 못 함). tn02(task_off)는 판 5의 꺼짐 문장이 판 4의 "call·lookup 둘 다 그럴듯하면 unclear" 문장을 이기지 못함.
+
+조치(판 6): task 관련 줄을 `intake.md`의 `[agentRuns]` … `[/agentRuns]` 줄 사이로 옮기고, 로더(`renderBody`, `PromptSet.system(id, { agentRuns })`)와 계약(`CONTRACTS_WITH_AGENT_RUNS.intake`)이 `"agentRuns": true`인 요청에만 넣는다. 그 밖의 요청은 M6 이전 지시문과 바이트까지 같음(본문 `5374cf3d` = intake@4, 지시문 전체 `c03fd440` = `0a355a3`에서 잰 값, 시험으로 고정). 판 4 문장은 그대로이고 새 규칙은 없다. 판 5의 꺼짐 문장은 보일 일이 없어 뺐다. 남는 위험: tn02는 판 4 지시문만으로 판단된다(판 4로 잰 기록 없음).
+
+| 확인 | 명령 | 결과 |
+|---|---|---|
+| 시험 | `npm test` | 88 files, 1720 passed |
+| 타입 | `npm run typecheck` | 오류 0 |
+| 지시문 | `npm run eval -- --check-prompts` | `prompts ok: 16 files`, intake@6#906b9e94, fixed8 `f0b201d6`, set8 `e7b199d9` |
+| offline | `npm run eval -- --offline` | intent 148/148(task_off 5/5, 오판 모두 0), intake 25/27(이전과 같음), agent_plan·agent_inject merge PASS |
+| 판 4 비교 폴더 | `--check-prompts --prompts /Users/jason/Documents/Jason-Danmuzi/eval-prompts-intake-v4` | intake@4#5374cf3d (override), set8 `cb351f98`; agentRuns 없는 지시문이 판 6과 같음(`c03fd440`) |
+
+증거: `.moai/state/verify/SPEC-AGENT-001/live/fix6_{test,typecheck,check_prompts,offline}.txt`. 다음: 판 6으로 intent·intake live 다시 재기(오케스트레이터), 필요하면 같은 날 판 4 폴더로 intent 한 번 더.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 - PR① (M1~M5) run_complete_at: 2026-12-06, HEAD 9873c94 위 live 4차 기록 커밋, 병합 기준 모두 PASS

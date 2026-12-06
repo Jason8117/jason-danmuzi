@@ -38,8 +38,8 @@ describe("version 2 files", () => {
   it("the five rewritten files are version 2 or later (call-agent 3, intake 4 after tuning); the other nine stay version 1", () => {
     for (const id of ["call-person", "plan", "summary"] as const) expect(set.get(id).version, id).toBe(2);
     expect(set.get("call-agent").version).toBe(5);
-    // SPEC-AGENT-001 M6 (REQ-021): version 5 adds the task intent.
-    expect(set.get("intake").version).toBe(5);
+    // SPEC-AGENT-001 M6 (REQ-021): version 5 adds the task intent; version 6 shows it only with agentRuns.
+    expect(set.get("intake").version).toBe(6);
     for (const id of ["entities", "relevance", "lookup-search", "lookup-organize", "vision", "opening-business-ko", "opening-business-en", "opening-person-ko", "opening-person-en"] as const) {
       expect(set.get(id).version, id).toBe(1);
     }

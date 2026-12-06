@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { TOOLS } from "../domain/realtimeTools.js";
 import type { CallTask } from "../domain/types.js";
-import { PROMPT_IDS, fill, hash8, loadPromptSet, normalizeValue, stripComments, testPromptSet } from "./promptFiles.js";
-import { CALL_SAFETY, CONTRACTS, JSON_PROMPT_IDS, SAFETY, SAFETY_HEADING } from "./promptSafety.js";
+import { PROMPT_IDS, fill, hash8, loadPromptSet, normalizeValue, renderBody, stripComments, testPromptSet } from "./promptFiles.js";
+import { CALL_SAFETY, CONTRACTS, CONTRACTS_WITH_AGENT_RUNS, JSON_PROMPT_IDS, SAFETY, SAFETY_HEADING } from "./promptSafety.js";
 import { buildAgentInstructions, openingLine } from "./prompts.js";
 
 const GOLDEN = new URL("./__fixtures__/v1-golden/", import.meta.url);
@@ -163,8 +163,12 @@ describe("assembly order (SPEC-PROMPT-001 AC-006a)", () => {
   it("each JSON prompt is tuning body, then contract, then safety block, the safety block last", () => {
     for (const id of JSON_PROMPT_IDS) {
       const text = set.system(id);
-      expect(text).toBe(`${fill(set.get(id), {})}\n\n${CONTRACTS[id]}\n\n${SAFETY[id]}`);
+      // SPEC-AGENT-001 M6 live 1 diagnosis: the body as rendered without flags (intake's [agentRuns] lines dropped).
+      expect(text).toBe(`${fill({ body: renderBody(set.get(id).body) }, {})}\n\n${CONTRACTS[id]}\n\n${SAFETY[id]}`);
       expect(text.endsWith(SAFETY[id])).toBe(true);
+      const flagged = set.system(id, { agentRuns: true });
+      const contract = CONTRACTS_WITH_AGENT_RUNS[id] ?? CONTRACTS[id];
+      expect(flagged).toBe(`${fill({ body: renderBody(set.get(id).body, { agentRuns: true }) }, {})}\n\n${contract}\n\n${SAFETY[id]}`);
     }
   });
 });

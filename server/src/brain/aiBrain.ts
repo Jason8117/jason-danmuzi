@@ -237,7 +237,9 @@ export class AiBrain implements CallBrain {
   async draftIntake(maskedText: string, language: Language, context: IntakeContext = {}): Promise<IntakeContent> {
     // SPEC-INTENT-001 REQ-001: the context goes only to this call (no search tool), already masked by the caller.
     const user = intakeUserMessage(maskedText, language, seoulIso(this.clock()), context);
-    const answer = await this.router.run("intake", { system: this.prompts.system("intake"), user, promptTag: this.prompts.get("intake").tag }, IntakeSchema);
+    // SPEC-AGENT-001 M6 live 1 diagnosis: the task lines and contract only with agentRuns; otherwise the pre-M6 prompt.
+    const system = this.prompts.system("intake", { agentRuns: context.agentRuns === true });
+    const answer = await this.router.run("intake", { system, user, promptTag: this.prompts.get("intake").tag }, IntakeSchema);
     if (!answer.ok) {
       // REQ-022: same rules as a server without a key, but the app says the AI did not answer.
       const rules = await this.fallback.draftIntake(maskedText, language);
