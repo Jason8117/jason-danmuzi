@@ -81,6 +81,11 @@ export interface ApprovalRequest {
   kind?: ApprovalKind;
   amountWon?: number;
   options?: string[];
+  /**
+   * SPEC-AGENT-001 REQ-019: the approval's risk level, derived from `kind` by the server (approvalRisk). Display only:
+   * the app gates R3 to buttons; the server's approval handling is unchanged. Absent on approvals saved before it.
+   */
+  risk?: "R2" | "R3";
 }
 
 export type ApprovalKind = "payment" | "fee" | "contract" | "booking_confirm" | "personal_info" | "other";

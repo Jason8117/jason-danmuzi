@@ -3,6 +3,14 @@ import type { ApprovalDetails, ApprovalKind } from "./types.js";
 
 export const APPROVAL_KINDS: readonly ApprovalKind[] = ["payment", "fee", "contract", "booking_confirm", "personal_info", "other"];
 
+/**
+ * SPEC-AGENT-001 REQ-019 (design.md §3.2): money and commitment kinds, a missing kind and an unknown kind are R3;
+ * booking_confirm, personal_info and other are R2. Closed side: anything not named as R2 is R3.
+ */
+export function approvalRisk(kind: ApprovalKind | undefined): "R2" | "R3" {
+  return kind === "booking_confirm" || kind === "personal_info" || kind === "other" ? "R2" : "R3";
+}
+
 const MAX_AMOUNT = 100_000_000;
 const MAX_OPTIONS = 3;
 const MAX_OPTION_CHARS = 30;

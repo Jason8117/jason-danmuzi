@@ -1,0 +1,122 @@
+[
+  {
+    "text": "1234567890123",
+    "server": "[민감정보 삭제]",
+    "sameSpanAsApp": true,
+    "note": "13 digits in a row"
+  },
+  {
+    "text": "123456789012",
+    "server": "123456789012",
+    "sameSpanAsApp": true,
+    "note": "12 digits stay"
+  },
+  {
+    "text": "카드 1234 5678 9012 3456",
+    "server": "카드 [민감정보 삭제]",
+    "sameSpanAsApp": true,
+    "note": "card number, single spaces"
+  },
+  {
+    "text": "카드 1234-5678-9012-3456 결제",
+    "server": "카드 [민감정보 삭제] 결제",
+    "sameSpanAsApp": true,
+    "note": "card number, single hyphens"
+  },
+  {
+    "text": "주민 900101-1234567",
+    "server": "주민 [민감정보 삭제]",
+    "sameSpanAsApp": true,
+    "note": "resident number"
+  },
+  {
+    "text": "계좌 110-123-456789",
+    "server": "계좌 110-123-456789",
+    "sameSpanAsApp": true,
+    "note": "12-digit account stays"
+  },
+  {
+    "text": "계좌 1002-123-4567890",
+    "server": "계좌 [민감정보 삭제]",
+    "sameSpanAsApp": true,
+    "note": "14-digit account"
+  },
+  {
+    "text": "번호 1234 5678 9012 3456 7890",
+    "server": "번호 [민감정보 삭제]",
+    "sameSpanAsApp": true,
+    "note": "20 digits"
+  },
+  {
+    "text": "a1234567890123b",
+    "server": "a[민감정보 삭제]b",
+    "sameSpanAsApp": true,
+    "note": "digits between letters"
+  },
+  {
+    "text": "7시 2명 12월 25일",
+    "server": "7시 2명 12월 25일",
+    "sameSpanAsApp": true,
+    "note": "times and counts stay"
+  },
+  {
+    "text": "금액 30000원",
+    "server": "금액 30000원",
+    "sameSpanAsApp": true,
+    "note": "amount stays"
+  },
+  {
+    "text": "123 4567 890 123",
+    "server": "[민감정보 삭제]",
+    "sameSpanAsApp": true,
+    "note": "13 digits in uneven groups"
+  },
+  {
+    "text": "1234-5678 9012-3456",
+    "server": "[민감정보 삭제]",
+    "sameSpanAsApp": true,
+    "note": "space and hyphen mixed"
+  },
+  {
+    "text": "카드 1234 5678 9012 3456, 010-1234-5678",
+    "server": "카드 [민감정보 삭제], 010-1234-5678",
+    "sameSpanAsApp": true,
+    "note": "comma splits a card number and a phone number"
+  },
+  {
+    "text": "1234.5678.9012.3456",
+    "server": "1234.5678.9012.3456",
+    "sameSpanAsApp": false,
+    "note": "dot separator: app masks, server keeps"
+  },
+  {
+    "text": "1234/5678/9012/3456",
+    "server": "1234/5678/9012/3456",
+    "sameSpanAsApp": false,
+    "note": "slash separator: app masks, server keeps"
+  },
+  {
+    "text": "연락 010-1234-5678 1234",
+    "server": "연락 010-1234-5678 1234",
+    "sameSpanAsApp": false,
+    "note": "hyphenated phone token: server keeps it, app joins 15 digits"
+  },
+  {
+    "text": "1234  5678  9012  3456",
+    "server": "1234  5678  9012  3456",
+    "sameSpanAsApp": false,
+    "note": "double spaces: app joins, server does not"
+  },
+  {
+    "text": "1234_5678_9012_3456",
+    "server": "1234_5678_9012_3456",
+    "sameSpanAsApp": false,
+    "note": "underscore: app joins, server does not"
+  },
+  {
+    "text": "1234–5678–9012–3456",
+    "server": "1234–5678–9012–3456",
+    "sameSpanAsApp": false,
+    "note": "en dash: app joins, server does not"
+  }
+]

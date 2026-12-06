@@ -19,8 +19,14 @@ const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
   "lookup-search": "1#696df4d7",
   "lookup-organize": "1#0e90d93c",
   vision: "1#21d80723",
+  // SPEC-AGENT-001 REQ-016.
+  // SPEC-AGENT-001 live 1 diagnosis: version 2 (whole errand at once, no dropped forbidden part, identity step, no repeated done step).
+  "agent-plan": "4#6f3d5cb0",
+  "agent-result": "1#4698046c",
 };
-const FIXED8 = "21bcc0cc";
+// SPEC-AGENT-001 (G-7): the agent-plan / agent-result contracts and safety blocks joined the fixed text (was 21bcc0cc).
+// SPEC-AGENT-001 live 1 diagnosis: the agent-plan contract no longer allows an empty first plan (was d43d9743).
+const FIXED8 = "ba7513c4";
 
 describe("prompt file pins (SPEC-PROMPT-001 REQ-005, OD-4 (A))", () => {
   const set = testPromptSet();

@@ -13,6 +13,8 @@ export const TASK_TIMEOUTS: Record<ModelTask, { first: number; next: number; bud
   relevance: { first: 2_500, next: 500, budget: 3_000, single: 3_000 },
   // SPEC-INTENT-001 design.md §4: LookupService keeps its own 40 s budget; these only shape the unused router route.
   lookup: { first: 25_000, next: 25_000, budget: 40_000, single: 40_000 },
+  // SPEC-AGENT-001: a plan or a result of a run (AI_ROUTE_AGENT); the run waits in "planning" meanwhile.
+  agent: { first: 25_000, next: 20_000, budget: 45_000, single: 40_000 },
 };
 
 /**

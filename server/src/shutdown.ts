@@ -21,6 +21,8 @@ export const DEFAULT_SHUTDOWN_BUDGETS: ShutdownBudgets = {
 export interface ShutdownDeps {
   /** SPEC-SCHED-001 REQ-007: the schedule runner, stopped before anything else. */
   scheduler?: { stop(): void };
+  /** SPEC-AGENT-001: agent runs (absent when the feature is off). No new run or step from step 0; the file is flushed at the end. */
+  runs?: { beginShutdown(): void; stop(): void; flush(): Promise<void> };
   calls: {
     beginShutdown(): void;
     terminateActiveCalls(options: TerminateActiveCallsOptions): Promise<void>;
@@ -96,6 +98,12 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => v
       logger.warn({ step: "stop_scheduler", err: (error as Error).message }, "Shutdown step failed");
     }
     try {
+      deps.runs?.beginShutdown();
+      deps.runs?.stop();
+    } catch (error) {
+      logger.warn({ step: "stop_runs", err: (error as Error).message }, "Shutdown step failed");
+    }
+    try {
       deps.calls.beginShutdown();
     } catch (error) {
       logger.warn({ step: "begin_shutdown", err: (error as Error).message }, "Shutdown step failed");
@@ -112,6 +120,10 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => v
     await step("app_close", () => deps.app.close(), budgets.appCloseMs);
     if (exited) return;
 
+    // SPEC-AGENT-001: the run file is flushed alongside, inside the same budget; a failure is logged by the run store
+    // and never changes the exit code, which follows the task store only.
+    const flushStartedAt = Date.now();
+    const runsFlushed = deps.runs ? deps.runs.flush().catch(() => {}) : Promise.resolve();
     let result: FinalFlushResult;
     try {
       const flushed = await withinBudget(() => deps.store.finalFlush(), budgets.finalFlushMs);
@@ -119,6 +131,7 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => v
     } catch (error) {
       result = { ok: false, reason: "error", error };
     }
+    await withinBudget(() => runsFlushed, Math.max(0, budgets.finalFlushMs - (Date.now() - flushStartedAt)));
     if (exited) return;
     if (!result.ok) {
       const code = (result.error as NodeJS.ErrnoException | undefined)?.code;

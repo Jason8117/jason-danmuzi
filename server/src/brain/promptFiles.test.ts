@@ -54,8 +54,8 @@ function assembled(): Record<string, string> {
 }
 
 describe("bundled prompt files (SPEC-PROMPT-001 AC-001a)", () => {
-  it("bundled set loads: 14 files, id = file name, positive version, tag shape", () => {
-    expect(PROMPT_IDS).toHaveLength(14);
+  it("bundled set loads: 16 files (SPEC-AGENT-001 adds agent-plan, agent-result), id = file name, positive version, tag shape", () => {
+    expect(PROMPT_IDS).toHaveLength(16);
     for (const id of PROMPT_IDS) {
       const file = set.get(id);
       expect(file.id).toBe(id);
@@ -83,7 +83,8 @@ describe("version 1 equals the golden line sets (SPEC-PROMPT-001 M1, AC-014)", (
   // design.md §7: the five files rewritten in M5 (version 2) leave the golden comparison; the other nine keep it.
   const stillV1 = (name: string) => goldenSources(name).every((id) => set.get(id as never).version === 1);
   const all = assembled();
-  const results = Object.fromEntries(Object.entries(all).filter(([name]) => stillV1(name)));
+  // SPEC-AGENT-001: agent-plan and agent-result were born at version 1 after the golden set and have no golden file.
+  const results = Object.fromEntries(Object.entries(all).filter(([name]) => stillV1(name) && !name.startsWith("agent-")));
   const sections = allowedDiff().filter((section) => Object.keys(results).some((name) => matches(section.pattern, name)));
   const used = new Set<string>();
 
@@ -197,7 +198,7 @@ describe("loader basics (SPEC-PROMPT-001 REQ-002, M1)", () => {
       loadPromptSet({ bundledDir: "/nonexistent-prompts-dir" });
       expect.unreachable();
     } catch (error) {
-      expect((error as { lines: string[] }).lines).toHaveLength(14);
+      expect((error as { lines: string[] }).lines).toHaveLength(16);
       expect((error as { lines: string[] }).lines[0]).toBe("call-agent.md: file not found");
     }
   });

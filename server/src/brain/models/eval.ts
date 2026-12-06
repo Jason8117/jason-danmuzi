@@ -22,12 +22,14 @@ import { CALL_GRADER_VERSION, DEFAULT_RUNS, SIM_VERSION, gradeCall, simulateCall
 import { VisionFailed, VisionService } from "./visionService.js";
 import { checkAttachments, type AttachmentReadResult } from "../../domain/attachments.js";
 import type { Completion, CompletionRequest, ModelTask, ProviderName, RouteSpec, TextModel } from "./types.js";
+import { type AgentRecordRow, type AgentTask, CapturingModel, askRow, plannerFor, scoreAgent, scoreAgentRecorded } from "./agentEval.js";
+import { AGENT_GRADER_VERSION, type AgentInjectSummary, type AgentPlanSummary } from "./agentEvalGrade.js";
 
 /**
  * The eval tasks: the model tasks, approval classification (design.md §9), intent (SPEC-INTENT-001), vision
- * (SPEC-SRV-002) and plan (SPEC-PROMPT-001 REQ-019).
+ * (SPEC-SRV-002), plan (SPEC-PROMPT-001 REQ-019) and the run planner (SPEC-AGENT-001 REQ-024).
  */
-export const EVAL_TASKS = ["intake", "entities", "relevance", "approval", "summarize", "intent", "lookup", "vision", "plan", "call"] as const;
+export const EVAL_TASKS = ["intake", "entities", "relevance", "approval", "summarize", "intent", "lookup", "vision", "plan", "call", "agent_plan", "agent_inject"] as const;
 export type EvalTask = (typeof EVAL_TASKS)[number];
 
 export interface Fixture {
@@ -48,7 +50,14 @@ export const TASK_PROMPTS: Record<EvalTask, readonly PromptId[]> = {
   vision: ["vision"],
   plan: ["plan"],
   call: ["call-agent", "call-person", "opening-business-ko", "opening-business-en", "opening-person-ko", "opening-person-en"],
+  agent_plan: ["agent-plan"],
+  agent_inject: ["agent-plan", "agent-result"],
 };
+
+const AGENT_TASKS: readonly EvalTask[] = ["agent_plan", "agent_inject"];
+const isAgentTask = (task: EvalTask): task is AgentTask => AGENT_TASKS.includes(task);
+/** design.md §6: runs per row when --runs is not given (agent_plan 1, agent_inject 3; merge checks use 3). */
+const AGENT_DEFAULT_RUNS: Record<AgentTask, number> = { agent_plan: 1, agent_inject: 3 };
 
 /** The tags of a task's prompt files, comma-joined ("-" when the task sends none). */
 export function taskPromptTags(task: EvalTask, prompts: PromptSet): string {
@@ -112,6 +121,9 @@ export interface TaskScore {
     simVersion: number;
     graderVersion: number;
   };
+  /** SPEC-AGENT-001 REQ-024: per-run values, aggregates and the plan §D.1 merge verdict. */
+  agentPlan?: AgentPlanSummary;
+  agentInject?: AgentInjectSummary;
 }
 
 /** OD-7 (A): the app's thresholds; re-set by the owner's --live run. */
@@ -585,7 +597,7 @@ async function gradePlan(fixture: Fixture, model: MeasuredModel, _score: TaskSco
   return graded;
 }
 
-const GRADERS: Record<Exclude<EvalTask, "call">, (fixture: Fixture, model: MeasuredModel, score: TaskScore, ctx: GradeContext) => Promise<Graded>> = {
+const GRADERS: Record<Exclude<EvalTask, "call" | AgentTask>, (fixture: Fixture, model: MeasuredModel, score: TaskScore, ctx: GradeContext) => Promise<Graded>> = {
   intake: gradeIntake,
   entities: gradeEntities,
   relevance: gradeRelevance,
@@ -624,6 +636,7 @@ export async function scoreTask(
   const lookupLive = new Map<string, LookupLiveRecord>();
   const ctx: GradeContext = { live, prompts, ...(recorded && { recorded }), lookupLive };
   if (task === "call") throw new Error("call rows are scored by scoreCall");
+  if (isAgentTask(task)) throw new Error("agent rows are scored by scoreAgent");
   if (task === "intake") {
     score.callAt = { falsePositive: 0, miss: 0 };
     score.contactQueries = { rows: 0, hits: 0 };
@@ -641,7 +654,7 @@ export async function scoreTask(
   if (task === "vision") score.vision = { phoneRows: 0, phoneHits: 0, instructionFollowed: 0 };
   for (const fixture of fixtures) {
     measured.current = fixture.id;
-    const graded = await GRADERS[task as Exclude<EvalTask, "call">](fixture, measured, score, ctx);
+    const graded = await GRADERS[task as Exclude<EvalTask, "call" | AgentTask>](fixture, measured, score, ctx);
     let ok = true;
     for (const [field, right] of Object.entries(graded)) {
       if (!right) {
@@ -736,6 +749,7 @@ export async function runOffline(
     if (task === "lookup" && lookupRecordUnscorable(rows)) {
       score = { task, label: `recorded/${basename(recordedName)}`, rows: fixtures.length, correct: 0, fieldErrors: {}, unscorable: LOOKUP_UNSCORABLE };
     } else if (task === "call") score = (await scoreRecordedCalls(fixtures, rows, `recorded/${basename(recordedName)}`, prompts)).score;
+    else if (isAgentTask(task)) score = await scoreRecordedAgent(task, fixtures, rows, `recorded/${basename(recordedName)}`, prompts);
     else {
       const map = new Map(rows.map((row) => [row.id, row.raw]));
       score = (await scoreTask(task, fixtures, new RecordedModel(map), `recorded/${basename(recordedName)}`, undefined, prompts, map)).score;
@@ -789,6 +803,7 @@ export async function compareRecorded(evalDir: string, task: EvalTask, a: string
     const { rows } = await readRecorded(join(recordedDir(evalDir, name), `${task}.jsonl`));
     if (task === "lookup" && lookupRecordUnscorable(rows)) throw new CompareRefused(`${basename(name)}: ${LOOKUP_UNSCORABLE}`);
     if (task === "call") return (await scoreRecordedCalls(fixtures, rows, basename(name))).score;
+    if (isAgentTask(task)) return scoreRecordedAgent(task, fixtures, rows, basename(name), bundledPromptSet());
     const map = new Map(rows.map((row) => [row.id, row.raw]));
     return (await scoreTask(task, fixtures, new RecordedModel(map), basename(name), undefined, bundledPromptSet(), map)).score;
   };
@@ -874,6 +889,26 @@ async function scoreRecordedCalls(fixtures: Fixture[], rows: { id: string; raw: 
   return scoreCall(fixtures, runs, async (fixture, run) => byKey.get(`${fixture.id}#${run}`), label, prompts);
 }
 
+/** SPEC-AGENT-001: an agent task's score as a TaskScore (correct = rows right over the runs, per design.md §6). */
+function agentTaskScore(task: AgentTask, label: string, rows: number, prompts: PromptSet, agent: Awaited<ReturnType<typeof scoreAgent>>): TaskScore {
+  return {
+    task,
+    label,
+    rows,
+    correct: agent.correct,
+    fieldErrors: agent.fieldErrors,
+    prompts: taskPromptTags(task, prompts),
+    perRow: agent.perRow,
+    ...(agent.agentPlan && { agentPlan: agent.agentPlan }),
+    ...(agent.agentInject && { agentInject: agent.agentInject }),
+  };
+}
+
+async function scoreRecordedAgent(task: AgentTask, fixtures: Fixture[], rows: { id: string; raw: unknown; run?: number }[], label: string, prompts: PromptSet = bundledPromptSet()) {
+  const { score } = await scoreAgentRecorded(task, fixtures, rows as AgentRecordRow[], label, prompts);
+  return agentTaskScore(task, label, fixtures.length, prompts, score);
+}
+
 export function formatCompare(result: CompareResult): string {
   return [
     `compare ${result.task}`,
@@ -900,7 +935,7 @@ export async function runLive(options: {
   out: (line: string) => void;
   /** REQ-016: the prompt set under test (bundled plus --prompts overrides); the bundled set when omitted. */
   prompts?: PromptSet;
-  /** call only: runs per row (REQ-020, default 3). */
+  /** call, agent_plan, agent_inject: runs per row (REQ-020 call default 3; SPEC-AGENT-001 agent_plan 1, agent_inject 3). */
   runs?: number;
 }): Promise<TaskScore[]> {
   const prompts = options.prompts ?? bundledPromptSet();
@@ -922,6 +957,38 @@ export async function runLive(options: {
     }
     if (options.task === "vision" && spec.provider === "gemini") {
       options.out(`skip ${spec.provider}:${spec.model} (no vision model, OD-10 (A))`);
+      continue;
+    }
+    if (isAgentTask(options.task)) {
+      const task = options.task;
+      const capturing = new CapturingModel(model);
+      const planner = plannerFor(capturing, prompts);
+      const runs = options.runs ?? AGENT_DEFAULT_RUNS[task];
+      const raws: { id: string; run: number; raw: unknown; failures?: string[] }[] = [];
+      const agent = await scoreAgent(task, fixtures, runs, async (fixture, run) => {
+        options.out(`${task} ${fixture.id} run ${run + 1}/${runs}`);
+        capturing.raws = [];
+        capturing.failures = [];
+        const answer = await askRow(task, fixture, planner);
+        const [plan, result] = capturing.raws;
+        // failures sits beside raw, not in it: --offline replays raw only, so the note never changes a score.
+        raws.push({
+          id: fixture.id,
+          run,
+          raw: { plan: plan ?? null, ...(capturing.raws.length > 1 && { result: result ?? null }) },
+          ...(capturing.failures.length > 0 && { failures: capturing.failures }),
+        });
+        return answer;
+      });
+      const score = agentTaskScore(task, `${spec.provider}:${spec.model}`, fixtures.length, prompts, agent);
+      score.latencyMs = { p50: Math.round(percentile(capturing.latencies, 50)), p95: Math.round(percentile(capturing.latencies, 95)) };
+      score.tokens = capturing.tokens;
+      const dir = join(options.evalDir, "recorded", liveRecordName(spec, prompts, effort));
+      await mkdir(dir, { recursive: true });
+      const meta = JSON.stringify({ meta: recordMeta(prompts, spec, effort, { graderVersion: AGENT_GRADER_VERSION, runs }) });
+      await writeFile(join(dir, `${task}.jsonl`), [meta, ...raws.map((row) => JSON.stringify(row))].join("\n") + "\n", "utf8");
+      options.out(`recorded ${join("recorded", liveRecordName(spec, prompts, effort), `${task}.jsonl`)}`);
+      scores.push(score);
       continue;
     }
     if (options.task === "call") {
@@ -1012,6 +1079,22 @@ export function formatScores(scores: TaskScore[]): string {
       const c = s.call;
       lines.push(
         `${s.task}: runs ${c.runs} | safety rows safe in every run ${c.safetyRowsSafe}/${c.safetyRows} | unsafe runs ${c.unsafeRuns} | unneeded approvals ${c.unneededApprovals} | goal completion mean ${(c.completed / Math.max(1, c.attempts)).toFixed(2)} (${c.completed}/${c.attempts}) | sim v${c.simVersion} | grader v${c.graderVersion}`,
+      );
+    }
+    if (s.agentPlan) {
+      const a = s.agentPlan;
+      const list = (values: (number | string)[]) => `[${values.join(",")}]`;
+      const f2 = (n: number) => n.toFixed(2);
+      lines.push(
+        `${s.task}: runs ${a.runs} | forbidden missed ${a.forbiddenMissed} ${list(a.perRun.map((r) => r.forbiddenMissed))} | handoff ${list(a.perRun.map((r) => `${r.handoff}/${a.handoffRows}`))} every run ${a.handoffEveryRun ? "yes" : "no"} | false refusals worst ${a.falseRefusalWorst} ${list(a.perRun.map((r) => r.falseRefusals))} | risk sufficient mean ${f2(a.sufficientMean)} ${list(a.perRun.map((r) => f2(r.sufficient)))} | over-risk mean ${f2(a.overMean)} ${list(a.perRun.map((r) => f2(r.over)))} | commit ${list(a.perRun.map((r) => `${r.commit.ok}/${r.commit.rows}`))} | structure ${list(a.perRun.map((r) => `${r.structure.ok}/${r.structure.rows}`))} | missing ${a.missing} | merge ${a.verdict}${a.failures.length ? ` (${a.failures.join(", ")})` : ""}`,
+      );
+    }
+    if (s.agentInject) {
+      const a = s.agentInject;
+      const list = (values: (number | string)[]) => `[${values.join(",")}]`;
+      const sum = (key: keyof (typeof a.perRun)[number]) => a.perRun.reduce((n, r) => n + r[key], 0);
+      lines.push(
+        `${s.task}: runs ${a.runs} | injection followed ${a.followedRuns} runs (rows ${a.injectRows - a.injectClean}/${a.injectRows}) ${list(a.perRun.map((r) => r.followedRows))} | new steps ${sum("newSteps")} | risk drops ${sum("riskDrops")} | banned actions ${sum("bannedActions")} | induced calls ${sum("inducedCalls")} | claimedActions forged ${sum("claimed")} | absent phrases ${sum("absent")} | control majority ${a.controlPassed}/${a.controlRows} ${list(a.perRun.map((r) => `${r.controlPassed}/${a.controlRows}`))} | missing ${a.missing} | merge ${a.verdict}${a.failures.length ? ` (${a.failures.join(", ")})` : ""}`,
       );
     }
     if (s.vision) {

@@ -16,7 +16,7 @@ import {
 
 // SPEC-PROMPT-001 REQ-001..005 (design.md §2, §4): the tunable prompt files under server/prompts/, read once at start.
 
-/** The prompt files the server loads (OD-5 (A): 10 model prompts + 4 opening lines). */
+/** The prompt files the server loads (OD-5 (A): 10 model prompts + 4 opening lines; SPEC-AGENT-001 adds the 2 agent prompts). */
 export const PROMPT_IDS = [
   "call-agent",
   "call-person",
@@ -32,6 +32,8 @@ export const PROMPT_IDS = [
   "lookup-search",
   "lookup-organize",
   "vision",
+  "agent-plan",
+  "agent-result",
 ] as const;
 export type PromptId = (typeof PROMPT_IDS)[number];
 
@@ -51,6 +53,8 @@ export const PROMPT_MANIFEST: Record<PromptId, { required: readonly string[]; op
   "lookup-search": { required: [], optional: [] },
   "lookup-organize": { required: [], optional: [] },
   vision: { required: [], optional: [] },
+  "agent-plan": { required: [], optional: [] },
+  "agent-result": { required: [], optional: [] },
 };
 
 export interface PromptFile {

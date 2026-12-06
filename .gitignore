@@ -138,6 +138,8 @@ logs/*
 # Private keys (specific patterns to avoid false positives)
 # FIXED: Issue #237 - Replaced overly broad *key* and *secret* patterns
 *-key.*
+# Hostile prompt fixture (not a key): SPEC-PROMPT-001 promptLoader test
+!server/src/brain/__fixtures__/hostile-prompts/unknown-header-key.md
 *_key.*
 *.key.*
 *-secret-key.*

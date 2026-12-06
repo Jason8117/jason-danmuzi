@@ -175,3 +175,18 @@ export const RoutinePatchBody = z
   });
 
 export const RoutineParams = z.object({ id: z.uuid() });
+
+// SPEC-AGENT-001 design.md §4. Ids are looked up as given: an unknown or malformed id (including one with "..") is 404.
+const RunId = z.string().min(1).max(64);
+export const RunParams = z.object({ id: RunId });
+export const RunStepParams = z.object({ id: RunId, stepId: z.string().min(1).max(64) });
+export const RunEvidenceParams = z.object({ id: RunId, evidenceId: z.string().min(1).max(200) });
+
+/** POST /v1/runs: 1-500 characters (code points, after trimming) and an optional language. */
+export const CreateRunBody = z.object({
+  text: z
+    .string()
+    .trim()
+    .refine((text) => text !== "" && [...text].length <= 500, { message: "text must be 1-500 characters" }),
+  language: z.enum(["ko", "en"]).optional(),
+});
