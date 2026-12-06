@@ -13,7 +13,7 @@ import { parseRouteValue } from "./routes.js";
  * no network; exit 0 with the tags, or 1 with one `<file>: <reason>` line per problem. Run it before restarting a server.
  */
 const USAGE = `usage: npm run eval -- --offline [--task <${EVAL_TASKS.join("|")}>] [--prompts <dir>] [--recorded <name|path>]
-       npm run eval -- --live --task <task> --route <provider:model,...> [--prompts <dir>] [--runs <n> (call, default 3)]
+       npm run eval -- --live --task <task> --route <provider:model,...> [--prompts <dir>] [--runs <n> (call and agent_inject default 3, agent_plan default 1)]
        npm run eval -- --compare <recordedA> <recordedB> --task <task>
        npm run eval -- --check-prompts [--prompts <dir>]`;
 
