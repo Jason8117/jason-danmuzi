@@ -80,7 +80,12 @@ async function phoneRun(args: object, opts: { provider?: CallProvider; text?: st
   run = h.service.get(run.id);
   if (run.status === "awaiting_plan_approval") {
     h.service.approvePlan(run.id, run.planVersion);
-    await h.service.settled(run.id);
+    // A request-number call is approved by [시작] (owner review 1) and its call task starts at once: wait until the
+    // step is running or the run stops for the user, not for the whole call.
+    await vi.waitFor(() => {
+      const now = h.service.get(run.id);
+      expect(now.status !== "running" || now.steps[0]!.status === "running").toBe(true);
+    });
   }
   return { ...svc, provider, run: h.service.get(run.id) };
 }
@@ -88,6 +93,8 @@ async function phoneRun(args: object, opts: { provider?: CallProvider; text?: st
 const confirmOf = (run: AgentRun) => run.steps[0]!.confirm!;
 
 async function approveCall(run: AgentRun, extra: object = {}) {
+  // Nothing to answer when [시작] already approved the call (a request number shown on the plan card).
+  if (confirmOf(run).approvedAtStart) return;
   h.service.confirmStep(run.id, run.steps[0]!.id, { confirmId: confirmOf(run).id, decision: "approve", via: "button", ...extra });
 }
 
@@ -97,12 +104,12 @@ async function finished(runId: string): Promise<AgentRun> {
 }
 
 describe("number sources (AC-018a)", () => {
-  it("request: the card shows the full number and its source; one existing-shape call task; result copied back", async () => {
+  it("request: the plan card shows the full number and its source; [시작] places it; one existing-shape call task; result copied back", async () => {
     const { calls, run } = await phoneRun({ numberSource: "request", numberRef: "request:1" });
-    expect(run.status).toBe("awaiting_confirm");
-    expect(publicRun(run).steps[0]!.confirm!.call).toMatchObject({ source: "request", sourceLabel: "요청에서", number: "+8221110000" });
-    expect(calls.list()).toHaveLength(0);
-    await approveCall(run);
+    // Owner review 1: the number from the request is on the plan card, so [시작] approves the call; no second card.
+    expect(publicRun(run).steps[0]!.startPreview).toMatchObject({ sourceLabel: "요청에서", number: "+8221110000", to: "라 파스타에 전화" });
+    expect(publicRun(run).steps[0]!.confirm).toMatchObject({ status: "approved", approvedAtStart: true, call: { source: "request", number: "+8221110000" } });
+    expect(run.records.some((r) => r.type === "confirm_requested")).toBe(false);
     const done = await finished(run.id);
     expect(done.status).toBe("completed");
     const [task] = calls.list();

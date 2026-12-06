@@ -186,7 +186,8 @@ describe("approve-plan (AC-006g HTTP)", () => {
 
 describe("step confirm (AC-006a~d HTTP)", () => {
   it("maps via_required, missing confirmId, ai_not_allowed and confirm_closed, then approves with a button", async () => {
-    const ctx = await setup([{ steps: [plan.send()] }]);
+    // An R2 send decided after a replanAfter read: [시작] does not approve it, so it waits for its own confirm (owner review 1).
+    const ctx = await setup([{ steps: [plan.read("shop.example.test", { replanAfter: true }), plan.send("엄마", { dependsOn: [0] })] }, { steps: [plan.send()] }]);
     const { run, step, confirmId } = await toConfirm(ctx);
     const url = `/v1/runs/${run.id}/steps/${step.id}/confirm`;
 
@@ -204,7 +205,7 @@ describe("step confirm (AC-006a~d HTTP)", () => {
     expect(wrongId.json().error).toBe("confirm_closed");
     const handoff = await post(ctx.app, url, { confirmId, decision: "handoff", via: "button", reason: "contact_not_found" });
     expect(handoff.statusCode).toBe(400);
-    expect(ctx.runs.get(run.id).steps[0]!.confirm!.status).toBe("pending");
+    expect(ctx.runs.get(run.id).steps[1]!.confirm!.status).toBe("pending");
     expect((await post(ctx.app, `/v1/runs/${run.id}/steps/nope/confirm`, { confirmId, decision: "approve", via: "button" })).statusCode).toBe(404);
 
     const ok = await post(ctx.app, url, { confirmId, decision: "approve", via: "spoken" });

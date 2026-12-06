@@ -45,6 +45,13 @@ async function expectError(fn: () => unknown, status: number, code?: string) {
 
 const pendingStep = (run: AgentRun) => run.steps.find((s) => s.status === "awaiting_confirm")!;
 
+/** An R2 send whose content is decided after a replanAfter read: [시작] does not approve it, so it asks (owner review 1). */
+async function laterSend(): Promise<AgentRun> {
+  const run = await started([plan.read("shop.example.test", { replanAfter: true }), plan.send("엄마", { dependsOn: [0] })]);
+  h.planner.push({ steps: [plan.send("엄마")] });
+  return approve(run);
+}
+
 describe("lifecycle (AC-001a)", () => {
   it("R1 plan: planning → awaiting_plan_approval → running → summarizing → completed, in that order only", async () => {
     let run = await started([plan.calendar(), plan.draft()]);
@@ -124,12 +131,52 @@ describe("risk levels and confirmation (REQ-006)", () => {
     expect(run.records.filter((r) => r.type === "tool_called" || r.type === "tool_result").every((r) => r.actor === "ai")).toBe(true);
   });
 
-  it("R0·R1·R2: one plan approval, then a step confirmation only before the R2 step (AC-006b)", async () => {
-    let run = await started([plan.read(), plan.draft(), plan.send()]);
+  it("R0·R1·R2 with the R2 content on the card: [시작] once runs everything, no step confirm (AC-006b, owner review 1)", async () => {
+    let run = await started([plan.read(), plan.draft(), plan.send("동생", { args: { channel: "sms", recipient: "동생", content: "모임 갈게" } })]);
+    expect(run.steps[2]!.startPreview).toEqual({ to: "동생에게", preview: "모임 갈게" });
+    expect(run.steps[0]!.startPreview).toBeUndefined();
+    run = await approve(run);
+    expect(run.status).toBe("completed");
+    expect(statusTrail(h.events, run.id)).not.toContain("awaiting_confirm");
+    expect(run.steps.map((s) => s.status)).toEqual(["done", "done", "done"]);
+    expect(run.steps[2]!.confirm).toMatchObject({ risk: "R2", status: "approved", approvedAtStart: true });
+    expect(run.records.find((r) => r.type === "confirm_decided")).toMatchObject({ actor: "user", tool: "message.send", risk: "R2" });
+    expect(run.records.some((r) => r.type === "confirm_requested")).toBe(false);
+    expect(publicRun(run)).not.toHaveProperty("startApproved");
+  });
+
+  it("an R2 step decided after a replanAfter read, an R3 step and a contact call still ask right before (AC-006b)", async () => {
+    let run = await laterSend();
+    expect(run.status).toBe("awaiting_confirm");
+    expect(pendingStep(run)).toMatchObject({ tool: "message.send", confirm: { risk: "R2", status: "pending" } });
+    expect(pendingStep(run).confirm).not.toHaveProperty("approvedAtStart");
+
+    h.cleanup();
+    run = await started([plan.pay(30000), plan.phone({ numberSource: "contact", contactQuery: "엄마" })]);
+    expect(run.steps.map((s) => s.startPreview)).toEqual([undefined, undefined]);
+    run = await approve(run);
+    expect(pendingStep(run)).toMatchObject({ tool: "web.pay", confirm: { risk: "R3", status: "pending" } });
+  });
+
+  it("content the card cannot show whole (masked digits) is not approved by [시작]; it asks before it runs", async () => {
+    let run = await started([plan.send("엄마", { args: { channel: "sms", recipient: "엄마", content: "계좌 1234 5678 9012 3456로 보내 줘" } })]);
+    expect(run.steps[0]!.startPreview).toBeUndefined();
     run = await approve(run);
     expect(run.status).toBe("awaiting_confirm");
-    expect(run.steps.map((s) => s.status)).toEqual(["done", "done", "awaiting_confirm"]);
-    expect(pendingStep(run).confirm).toMatchObject({ risk: "R2", status: "pending" });
+  });
+
+  it("an approved step whose fingerprint changed before it runs asks again (AC-006h)", async () => {
+    let run = await started([plan.read("shop.example.test", { replanAfter: true }), plan.send("엄마")]);
+    h.planner.push({ steps: [plan.send("아빠")] });
+    expect(run.steps[1]!.startPreview).toBeDefined();
+    run = await approve(run);
+    // The replan changed the recipient: back to the plan, and the changed line no longer sends on [시작].
+    expect(run.status).toBe("awaiting_plan_approval");
+    expect(run.steps[1]).toMatchObject({ changed: true });
+    expect(run.steps[1]!.startPreview).toBeUndefined();
+    run = await approve(run);
+    expect(run.status).toBe("awaiting_confirm");
+    expect(pendingStep(run)).toMatchObject({ args: { recipient: "아빠" }, confirm: { status: "pending" } });
   });
 
   it("R3: spoken, ai, no via, no confirmId, another confirmId are all refused and leave it pending; a button approves (AC-006c)", async () => {
@@ -151,24 +198,24 @@ describe("risk levels and confirmation (REQ-006)", () => {
   });
 
   it("R2: ai approval is refused, spoken approval runs; an ai rejection is accepted (AC-006d)", async () => {
-    let run = await approve(await started([plan.send()]));
+    let run = await laterSend();
     const s = pendingStep(run);
     await expectError(() => h.service.confirmStep(run.id, s.id, { confirmId: s.confirm!.id, decision: "approve", via: "ai" }), 400, "ai_not_allowed");
     h.service.confirmStep(run.id, s.id, { confirmId: s.confirm!.id, decision: "approve", via: "spoken" });
     await h.service.settled(run.id);
-    expect(h.service.get(run.id).steps[0]!.status).toBe("done");
+    expect(h.service.get(run.id).steps[1]!.status).toBe("done");
 
     h.cleanup();
-    run = await approve(await started([plan.send()]));
+    run = await laterSend();
     const t = pendingStep(run);
     h.service.confirmStep(run.id, t.id, { confirmId: t.confirm!.id, decision: "reject", via: "ai" });
     await h.service.settled(run.id);
-    expect(h.service.get(run.id).steps[0]).toMatchObject({ status: "skipped", confirm: { status: "rejected" } });
+    expect(h.service.get(run.id).steps[1]).toMatchObject({ status: "skipped", confirm: { status: "rejected" } });
   });
 
-  it("a rejected R2 step that a later step depends on fails the run with confirm_declined (AC-006e)", async () => {
+  it("a rejected step that a later step depends on fails the run with confirm_declined (AC-006e)", async () => {
     const doc = new RecordingTool("doc.create");
-    let run = await approve(await started([plan.send(), plan.doc("메모", { dependsOn: [0] })], { tools: { "doc.create": doc } }));
+    let run = await approve(await started([plan.pay(), plan.doc("메모", { dependsOn: [0] })], { tools: { "doc.create": doc } }));
     const s = pendingStep(run);
     h.service.confirmStep(run.id, s.id, { confirmId: s.confirm!.id, decision: "reject", via: "button" });
     await h.service.settled(run.id);
@@ -179,7 +226,7 @@ describe("risk levels and confirmation (REQ-006)", () => {
   });
 
   it("a rejected step nothing depends on is skipped and the rest runs (AC-006e)", async () => {
-    let run = await approve(await started([plan.send(), plan.doc()]));
+    let run = await approve(await started([plan.pay(), plan.doc()]));
     const s = pendingStep(run);
     h.service.confirmStep(run.id, s.id, { confirmId: s.confirm!.id, decision: "reject", via: "button" });
     await h.service.settled(run.id);
@@ -376,8 +423,8 @@ describe("replans (REQ-007, REQ-008)", () => {
   });
 
   it("a step declined before comes back marked previouslyDeclined (AC-008a 2)", async () => {
-    let run = await started([plan.read("shop.example.test"), plan.send(), plan.read("form.example.test", { replanAfter: true })]);
-    h.planner.push({ steps: [plan.send()] });
+    let run = await started([plan.read("shop.example.test"), plan.pay(), plan.read("form.example.test", { replanAfter: true })]);
+    h.planner.push({ steps: [plan.pay()] });
     run = await approve(run);
     const s = pendingStep(run);
     h.service.confirmStep(run.id, s.id, { confirmId: s.confirm!.id, decision: "reject", via: "button" });
@@ -444,7 +491,7 @@ describe("replans (REQ-007, REQ-008)", () => {
 
 describe("records, masking, evidence, logs (REQ-012, REQ-013, REQ-015)", () => {
   it("records each event in order with its actor (AC-012a)", async () => {
-    let run = await approve(await started([plan.calendar(), plan.send()]));
+    let run = await approve(await started([plan.calendar(), plan.pay()]));
     const s = pendingStep(run);
     h.service.confirmStep(run.id, s.id, { confirmId: s.confirm!.id, decision: "approve", via: "button" });
     await h.service.settled(run.id);
@@ -463,7 +510,7 @@ describe("records, masking, evidence, logs (REQ-012, REQ-013, REQ-015)", () => {
       "run_finished:system",
     ]);
     for (const record of run.records) expect(record.at).toMatch(/^\d{4}-/);
-    expect(run.records.find((r) => r.type === "confirm_requested")).toMatchObject({ risk: "R2", tool: "message.send" });
+    expect(run.records.find((r) => r.type === "confirm_requested")).toMatchObject({ risk: "R3", tool: "web.pay" });
   });
 
   it("stored output and record text are masked with the existing functions and capped (AC-012b)", async () => {
@@ -495,9 +542,6 @@ describe("records, masking, evidence, logs (REQ-012, REQ-013, REQ-015)", () => {
     h = harness({ replies: [{ steps: [plan.read(), plan.send()] }], tools: { "web.read": read }, logger: log.logger });
     let run = await h.service.create({ text: "요청 본문 비밀 02-555-1234 에 알려 줘" });
     run = await approve(run);
-    const s = pendingStep(run);
-    h.service.confirmStep(run.id, s.id, { confirmId: s.confirm!.id, decision: "approve", via: "button" });
-    await h.service.settled(run.id);
     const text = JSON.stringify(log.lines);
     for (const part of ["요청 본문 비밀", "비밀스러운 주입", "555-1234", "5551234", "7777-8888", "늦어요"]) expect(text).not.toContain(part);
     expect(text).toContain(run.id);
@@ -508,7 +552,7 @@ describe("records, masking, evidence, logs (REQ-012, REQ-013, REQ-015)", () => {
 
 describe("cancel, delete, retention, restart, shutdown (REQ-001, REQ-014)", () => {
   it("cancel while a confirmation waits expires it; a later confirmation is 409 confirm_closed", async () => {
-    const run = await approve(await started([plan.send()]));
+    const run = await approve(await started([plan.pay()]));
     const s = pendingStep(run);
     const canceled = await h.service.cancel(run.id);
     expect(canceled).toMatchObject({ status: "canceled", cancelReason: "user" });

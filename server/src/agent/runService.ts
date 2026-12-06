@@ -11,6 +11,7 @@ import type { PlanAnswer, PlanRequest, ResultAnswer, RunPlanner } from "./planne
 import { type GateOutcome, type GatedStep, gatePlan } from "./planGate.js";
 import { availableActions } from "./registry.js";
 import { type RunStore, retentionDecision } from "./runStore.js";
+import { startCovers, startPreview } from "./startCover.js";
 import { assertRunTransition, isTerminalRun } from "./stateMachine.js";
 import { createFakeTools } from "./tools/fakeTools.js";
 import { type CallStarter, createPhoneTool } from "./tools/phoneTool.js";
@@ -288,6 +289,8 @@ export class RunService {
     run.approvedFingerprints = state
       ? acceptReplan(state, run.steps.slice(state.usedUpTo).map(fingerprintOf), "user")
       : approveSteps(run.steps.map(fingerprintOf), "user");
+    // Owner review 1 (OD-2 revision): the R2 steps the card showed in full are approved by this [시작].
+    run.startApproved = run.steps.filter((step) => step.startPreview !== undefined && step.status === "pending").map((step) => fingerprintOf(step).fingerprint);
     for (const step of run.steps) delete step.changed;
     run.planApprovedAt = this.now();
     this.record(run, "plan_approved", "user", run.language === "ko" ? `계획 ${run.planVersion}판을 확인했어요.` : `Plan version ${run.planVersion} approved.`);
@@ -522,6 +525,7 @@ export class RunService {
         run.steps = outcome.steps.map((gated, i) => this.toStep(gated, i));
         this.record(run, "plan_created", "ai", run.language === "ko" ? `단계 ${run.steps.length}개를 계획했어요.` : `Planned ${run.steps.length} steps.`);
         if (outcome.status === "running") run.approvedFingerprints = approveSteps(outcome.steps, "auto_r0");
+        else this.presentPlan(run);
         this.transition(run, outcome.status);
         this.persist(run);
         if (outcome.status === "running") this.kick(run.id);
@@ -582,6 +586,10 @@ export class RunService {
         this.record(run, "plan_replanned", "ai", replanned(next.length));
         run.approvedFingerprints = acceptReplan(state, next);
         run.steps = rewriteSteps(processed, next.map((gated) => this.toStep(gated, 0)));
+        // The card keeps showing the [시작] content for the steps that are still exactly what was approved.
+        for (const step of run.steps) {
+          if (step.status === "pending" && run.startApproved?.includes(fingerprintOf(step).fingerprint)) this.showStart(run, step);
+        }
         this.persist(run);
         return;
       }
@@ -589,6 +597,7 @@ export class RunService {
         this.record(run, "plan_replanned", "ai", replanned(outcome.steps.length));
         run.steps = rewriteSteps(processed, outcome.steps.map((gated) => this.toStep(gated, 0)));
         run.planVersion += 1;
+        this.presentPlan(run);
         this.transition(run, "awaiting_plan_approval");
         this.persist(run);
     }
@@ -638,6 +647,7 @@ export class RunService {
       }
       if (step.category === "identity_verification") return this.handOff(run, step, "identity_verification");
 
+      if (step.confirm?.status !== "approved" && this.approvedAtStart(run, step)) this.confirmAtStart(run, step);
       if (step.confirm?.status !== "approved") {
         if (step.tool === "phone.call") return this.preparePhone(run, step);
         if (step.risk === "R2" || step.risk === "R3") return this.requestConfirm(run, step);
@@ -693,6 +703,61 @@ export class RunService {
         });
       }
     }
+  }
+
+  /** Owner review 1: sets what the plan card shows for each R2 step [시작] would approve; clears the rest. */
+  private presentPlan(run: AgentRun): void {
+    for (const step of run.steps) {
+      delete step.startPreview;
+      if (step.status === "pending" && startCovers(step, run.steps)) this.showStart(run, step);
+    }
+  }
+
+  private showStart(run: AgentRun, step: RunStep): void {
+    const preview = startPreview(step, confirmTexts(step, run.language).preview, run.requestNumbers ?? [], run.language);
+    // The card must show the whole content: masked digits or a cut-off text would not be what is sent, so such a
+    // step is asked right before it runs instead.
+    if (!preview || maskRecordText(preview.to, RECORD_CHARS) !== preview.to || maskRecordText(preview.preview, OUTPUT_CHARS) !== preview.preview) return;
+    step.startPreview = preview;
+  }
+
+  // @MX:WARN: [AUTO] The one path where an R2 step runs without its own confirm card (owner review 1, OD-2 revision).
+  // @MX:REASON: Only R2, only a step whose content the plan card showed, and only while its fingerprint is the one
+  // approved at [시작]; R3, a replanned (changed) step and a "decided after the read" step always get a confirm.
+  // @MX:SPEC: SPEC-AGENT-001 REQ-006
+  private approvedAtStart(run: AgentRun, step: RunStep): boolean {
+    return step.risk === "R2" && step.category === "general" && run.startApproved?.includes(fingerprintOf(step).fingerprint) === true;
+  }
+
+  /** Records the [시작] approval as this step's confirm; a call keeps its request number (the one the card showed). */
+  private confirmAtStart(run: AgentRun, step: RunStep): void {
+    let call: PhoneConfirm | undefined;
+    if (step.tool === "phone.call") {
+      const decision = decidePhoneSource(step.args, run.requestNumbers ?? []);
+      if (decision.kind !== "number") return;
+      call = { source: "request", sourceLabel: sourceLabel({ source: "request" }, run.language), number: decision.number };
+    }
+    const at = this.now();
+    const { question, preview } = confirmTexts(step, run.language);
+    step.confirm = {
+      id: randomUUID(),
+      risk: "R2",
+      question: maskRecordText(question, RECORD_CHARS),
+      preview: maskRecordText(preview, OUTPUT_CHARS),
+      ...(call && { call }),
+      status: "approved",
+      requestedAt: at,
+      expiresAt: at,
+      resolvedAt: at,
+      approvedAtStart: true,
+    };
+    this.record(
+      run,
+      "confirm_decided",
+      "user",
+      run.language === "ko" ? "시작할 때 확인한 내용 그대로 진행해요." : "Going ahead as approved at start.",
+      step,
+    );
   }
 
   private requestConfirm(run: AgentRun, step: RunStep, call?: PhoneConfirm): void {
