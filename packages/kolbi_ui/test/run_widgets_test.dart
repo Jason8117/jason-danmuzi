@@ -399,6 +399,84 @@ void main() {
     });
   });
 
+  group('one run, one card (owner review 1, AC-022g)', () {
+    testWidgets(
+      'a shown R2 step lists who, the whole text and "시작하면 이대로 보내요"',
+      (tester) async {
+        await pump(
+          tester,
+          RunCard(
+            run: run(
+              steps: [
+                {
+                  'id': 'c',
+                  'index': 0,
+                  'tool': 'message.send',
+                  'purpose': '문자 보내기',
+                  'risk': 'R2',
+                  'status': 'pending',
+                  'startPreview': {'to': '동생에게', 'preview': '오늘 모임 갈게'},
+                },
+              ],
+            ),
+            onStart: () {},
+          ),
+        );
+        expect(find.text('동생에게'), findsOneWidget);
+        expect(find.text('오늘 모임 갈게'), findsOneWidget);
+        expect(find.text('시작하면 이대로 보내요'), findsOneWidget);
+        expect(find.text('실행 전에 다시 물어요'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'a waiting confirm is drawn inside the run card with its own buttons',
+      (tester) async {
+        var approved = 0;
+        await pump(
+          tester,
+          RunCard(
+            run: run(status: 'awaiting_confirm'),
+            onCancel: () {},
+            confirm: RunConfirmCard(
+              key: const Key('in-card-confirm'),
+              step: step('R2'),
+              confirm: confirm(),
+              onApprove: () => approved++,
+              onReject: () {},
+            ),
+          ),
+        );
+        expect(find.byType(KolbiChatCard), findsOneWidget);
+        expect(find.byKey(const Key('in-card-confirm')), findsOneWidget);
+        expect(find.text('엄마에게 보낼까요?'), findsOneWidget);
+        expect(find.text('조금 늦어요'), findsOneWidget);
+        expect(find.widgetWithText(TextButton, '취소'), findsNothing);
+        await tester.tap(find.widgetWithText(FilledButton, '보내기'));
+        expect(approved, 1);
+      },
+    );
+
+    testWidgets('a hand-off is drawn inside the run card', (tester) async {
+      var done = 0;
+      await pump(
+        tester,
+        RunCard(
+          run: run(status: 'waiting_user'),
+          handoff: HandoffCard(
+            message: '본인 인증은 직접 해 주세요.',
+            onDone: () => done++,
+            onCancel: () {},
+          ),
+        ),
+      );
+      expect(find.byType(KolbiChatCard), findsOneWidget);
+      expect(find.text('본인 인증은 직접 해 주세요.'), findsOneWidget);
+      await tester.tap(find.text('다 했어요'));
+      expect(done, 1);
+    });
+  });
+
   group('HandoffCard (AC-022d)', () {
     testWidgets('"이 단계는 직접 해 주세요" with [다 했어요] and [취소]', (tester) async {
       var done = 0;

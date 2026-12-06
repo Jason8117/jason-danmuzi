@@ -179,6 +179,34 @@ class StepConfirm {
   bool get isPending => status == 'pending';
 }
 
+/// What the plan card shows for an R2 step that [시작] approves as it is (owner review 1, 2026-12-06): who it
+/// reaches and the whole content; a call also carries its full number from the request.
+@immutable
+class RunStartPreview {
+  const RunStartPreview({
+    required this.to,
+    required this.preview,
+    this.number,
+    this.sourceLabel,
+  });
+
+  static RunStartPreview? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final map = _map(json);
+    return RunStartPreview(
+      to: _str(map['to']),
+      preview: _str(map['preview']),
+      number: map['number'] as String?,
+      sourceLabel: map['sourceLabel'] as String?,
+    );
+  }
+
+  final String to;
+  final String preview;
+  final String? number;
+  final String? sourceLabel;
+}
+
 @immutable
 class RunStep {
   const RunStep({
@@ -194,6 +222,7 @@ class RunStep {
     this.handoffReason,
     this.previouslyDeclined = false,
     this.outputSummary,
+    this.startPreview,
   });
 
   factory RunStep.fromJson(Map<String, Object?> json) => RunStep(
@@ -211,6 +240,7 @@ class RunStep {
     handoffReason: _map(json['handoff'])['reason'] as String?,
     previouslyDeclined: json['previouslyDeclined'] == true,
     outputSummary: _map(json['output'])['summary'] as String?,
+    startPreview: RunStartPreview.fromJson(json['startPreview']),
   );
 
   final String id;
@@ -225,6 +255,9 @@ class RunStep {
   final String? handoffReason;
   final bool previouslyDeclined;
   final String? outputSummary;
+
+  /// Set while the plan is shown when [시작] approves this step with the content above (no second confirm).
+  final RunStartPreview? startPreview;
 }
 
 @immutable

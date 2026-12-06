@@ -138,11 +138,20 @@ bool runHasLiveCall(
 String runCancelText(bool liveCall) =>
     liveCall ? '이 일을 멈출까요? 연결된 통화는 바로 끊겨요.' : '이 일을 멈출까요? 아직 하지 않은 단계는 하지 않아요.';
 
-/// The step line note for a risk (design.md §7).
-String? runStepNote(RunStep step) =>
-    step.risk == RiskLevel.r2 || step.risk == RiskLevel.r3
-    ? '실행 전에 다시 물어요'
-    : null;
+/// The step line note for a risk (design.md §7). Owner review 1: a step whose whole content the card shows is
+/// approved by [시작] and goes as shown; an R2 step decided later and every R3 step still ask right before.
+String? runStepNote(RunStep step) {
+  if (step.startPreview != null) {
+    return switch (step.tool) {
+      'phone.call' => '시작하면 이대로 전화해요',
+      'web.submit' => '시작하면 이대로 제출해요',
+      _ => '시작하면 이대로 보내요',
+    };
+  }
+  return step.risk == RiskLevel.r2 || step.risk == RiskLevel.r3
+      ? '실행 전에 다시 물어요'
+      : null;
+}
 
 /// design.md §7: a step the AI marked to re-plan after.
 const runReplanNote = '알아본 뒤 다음 단계를 정해요';

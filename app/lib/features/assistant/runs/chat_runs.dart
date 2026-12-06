@@ -10,11 +10,11 @@ import '../../../shell/run_feed.dart';
 import '../contacts/contacts_port.dart';
 import '../conversation.dart';
 
-// SPEC-AGENT-001 design.md §7 (REQ-018, REQ-022, REQ-023): the run cards of the conversation — the slot card
-// (plan, step confirm, hand-off), the history card, the cancel confirmation and the record sheet. Every decision
-// goes through RunsRepository with confirmId and via; the cards never decide anything by themselves.
+// SPEC-AGENT-001 design.md §7 (REQ-018, REQ-022, REQ-023): the run card of the conversation (one per run: plan,
+// progress, step confirm, hand-off and result in the same card, owner review 1), the cancel confirmation and the
+// record sheet. Every decision goes through RunsRepository with confirmId and via; the card decides nothing.
 
-/// What a spoken approval needs to answer the confirm card that holds the slot.
+/// What a spoken approval needs to answer the focused run card's step confirm.
 @immutable
 class RunConfirmFocus {
   const RunConfirmFocus({
@@ -42,7 +42,7 @@ class RunConfirmFocus {
   final int? numberChoice;
 }
 
-/// Shared by the screen (spoken sentences) and the slot card (what it shows now). Not reactive on purpose: the
+/// Shared by the screen (spoken sentences) and the focused run card (what it shows now). Not reactive on purpose: the
 /// card writes it while drawing, the screen reads it when a sentence arrives.
 class RunConfirmLink {
   RunConfirmFocus? current;
@@ -65,7 +65,8 @@ class RunConfirmLink {
   }
 }
 
-/// The run the slot asks about: a confirm or hand-off first, then a plan; the newest of the conversation's runs.
+/// The run a spoken approval answers (the focused card): a confirm or hand-off first, then a plan; the newest of the
+/// conversation's runs.
 AgentRun? runForSlot(
   List<StoredChatEntry> entries,
   Map<String, AgentRun> runs,
@@ -169,10 +170,10 @@ Future<void> sendRunDecision(
   }
 }
 
-// @MX:NOTE: [AUTO] REQ-023 / AC-023b,c: a spoken "승인" for the slot's step confirm — R3 never, R2 through the call
+// @MX:NOTE: [AUTO] REQ-023 / AC-023b,c: a spoken "승인" for the focused card's step confirm — R3 never, R2 through the call
 // gate's rules, a contact call only with its number picked. Nothing is sent when the gate says no.
 // @MX:SPEC: SPEC-AGENT-001 REQ-023
-/// The spoken approval of the step confirm in the slot; false when the gate refused (its sentence was said).
+/// The spoken approval of the focused step confirm; false when the gate refused (its sentence was said).
 Future<bool> spokenRunApprove(
   WidgetRef ref,
   RunConfirmLink link,
@@ -322,52 +323,39 @@ String _handoffText(String? reason) => switch (reason) {
   _ => '이 단계는 직접 해 주세요.',
 };
 
-/// The history card of a [ChatRun]: the live run when the app has it, the stored line otherwise.
-class ChatRunEntryCard extends ConsumerWidget {
-  const ChatRunEntryCard({super.key, required this.entry, required this.say});
+// @MX:NOTE: [AUTO] Owner review 1 (2026-12-06): one run is one card in the conversation. The plan with [시작],
+// the progress, a step confirm or a hand-off with their buttons and the result all change inside this card; the
+// "지금 할 일" slot holds no second copy. Only the focused card (the newest run that asks something) answers a
+// spoken approval through [RunConfirmLink].
+// @MX:SPEC: SPEC-AGENT-001 REQ-022
+/// The conversation card of a [ChatRun]: the live run when the app has it, the stored line otherwise.
+class ChatRunEntryCard extends ConsumerStatefulWidget {
+  const ChatRunEntryCard({
+    super.key,
+    required this.entry,
+    required this.say,
+    this.link,
+    this.focused = false,
+    this.pendingCount = 0,
+  });
 
   final ChatRun entry;
   final void Function(String text) say;
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final live = ref.watch(
-      runsControllerProvider.select((runs) => runs[entry.runId]),
-    );
-    final run = live ?? runFromStored(entry);
-    return RunCard(
-      key: Key('chat-run-${entry.runId}'),
-      run: run,
-      onCancel: live == null || run.status.isTerminal
-          ? null
-          : () => confirmRunCancel(context, ref, run, say: say),
-      onRecords: run.status.isTerminal
-          ? () => showRunRecords(context, run)
-          : null,
-    );
-  }
-}
+  /// The screen's spoken-approval link; only the [focused] card writes it.
+  final RunConfirmLink? link;
 
-/// The run card in the "지금 할 일" slot: its plan with [시작], a step confirm, or a hand-off.
-class ChatRunSlot extends ConsumerStatefulWidget {
-  const ChatRunSlot({
-    super.key,
-    required this.run,
-    required this.link,
-    required this.pendingCount,
-    required this.say,
-  });
+  /// This run is the one a spoken approval answers ([runForSlot]).
+  final bool focused;
 
-  final AgentRun run;
-  final RunConfirmLink link;
+  /// Runs with a confirm waiting (the voice gate's queue length).
   final int pendingCount;
-  final void Function(String text) say;
 
   @override
-  ConsumerState<ChatRunSlot> createState() => _ChatRunSlotState();
+  ConsumerState<ChatRunEntryCard> createState() => _ChatRunEntryCardState();
 }
 
-class _ChatRunSlotState extends ConsumerState<ChatRunSlot> {
+class _ChatRunEntryCardState extends ConsumerState<ChatRunEntryCard> {
   final _lookups = <String, ContactLookup>{};
   final _started = <String>{};
   ({String confirmId, int index})? _pick;
@@ -376,8 +364,23 @@ class _ChatRunSlotState extends ConsumerState<ChatRunSlot> {
 
   @override
   void dispose() {
-    widget.link.current = null;
+    final link = widget.link;
+    if (link != null && link.current?.runId == widget.entry.runId) {
+      link.current = null;
+    }
     super.dispose();
+  }
+
+  void _setFocus(RunConfirmFocus? focus) {
+    final link = widget.link;
+    if (link == null) return;
+    if (!widget.focused || focus == null) {
+      // A card that no longer asks, or lost the focus, never leaves its old confirm behind for a spoken approval.
+      if (link.current?.runId == widget.entry.runId) link.current = null;
+      return;
+    }
+    link.current = focus;
+    link.shown(focus.confirmId);
   }
 
   Future<void> _lookupContact(StepConfirm confirm) async {
@@ -403,11 +406,11 @@ class _ChatRunSlotState extends ConsumerState<ChatRunSlot> {
   Future<void> _guard(Future<void> Function() action) async {
     if (_busy) return;
     setState(() => _busy = true);
-    widget.link.busy = true;
+    widget.link?.busy = true;
     try {
       await action();
     } finally {
-      widget.link.busy = false;
+      widget.link?.busy = false;
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -432,47 +435,61 @@ class _ChatRunSlotState extends ConsumerState<ChatRunSlot> {
 
   @override
   Widget build(BuildContext context) {
-    final run = widget.run;
+    final entry = widget.entry;
+    final live = ref.watch(
+      runsControllerProvider.select((runs) => runs[entry.runId]),
+    );
+    final run = live ?? runFromStored(entry);
     final say = widget.say;
     void cancel() => confirmRunCancel(context, ref, run, say: say);
-    switch (runSlotOf(run)) {
-      case RunSlot.plan || RunSlot.none:
-        widget.link.current = null;
-        return RunCard(
-          key: Key('chat-run-slot-plan-${run.id}'),
-          run: run,
-          busy: _busy,
-          planChanged:
-              _changedPlan == (runId: run.id, planVersion: run.planVersion),
-          onStart: () => _start(run),
-          onCancel: cancel,
-        );
-      case RunSlot.handoff:
-        widget.link.current = null;
-        return HandoffCard(
-          key: Key('chat-run-slot-handoff-${run.id}'),
-          message: _handoffText(run.handoffStep?.handoffReason),
-          busy: _busy,
-          onDone: () => _guard(() async {
-            try {
-              ref
-                  .read(runsControllerProvider.notifier)
-                  .upsert(
-                    await ref.read(runsRepositoryProvider).handoffDone(run.id),
-                  );
-            } on ApiException catch (e) {
-              say(e.userMessage);
-            }
-          }),
-          onCancel: cancel,
-        );
-      case RunSlot.confirm:
-        final (:step, :confirm) = run.pendingConfirm!;
-        return _confirm(run, step, confirm);
+    RunConfirmCard? confirm;
+    HandoffCard? handoff;
+    if (live != null) {
+      switch (runSlotOf(live)) {
+        case RunSlot.confirm:
+          final (:step, confirm: stepConfirm) = live.pendingConfirm!;
+          confirm = _confirm(live, step, stepConfirm);
+        case RunSlot.handoff:
+          handoff = HandoffCard(
+            message: _handoffText(live.handoffStep?.handoffReason),
+            busy: _busy,
+            onDone: () => _guard(() async {
+              try {
+                ref
+                    .read(runsControllerProvider.notifier)
+                    .upsert(
+                      await ref
+                          .read(runsRepositoryProvider)
+                          .handoffDone(live.id),
+                    );
+              } on ApiException catch (e) {
+                say(e.userMessage);
+              }
+            }),
+            onCancel: cancel,
+          );
+        case RunSlot.plan || RunSlot.none:
+          break;
+      }
     }
+    if (confirm == null) _setFocus(null);
+    return RunCard(
+      key: Key('chat-run-${entry.runId}'),
+      run: run,
+      busy: _busy,
+      planChanged:
+          _changedPlan == (runId: run.id, planVersion: run.planVersion),
+      onStart: live == null ? null : () => _start(live),
+      onCancel: live == null || run.status.isTerminal ? null : cancel,
+      onRecords: run.status.isTerminal
+          ? () => showRunRecords(context, run)
+          : null,
+      confirm: confirm,
+      handoff: handoff,
+    );
   }
 
-  Widget _confirm(AgentRun run, RunStep step, StepConfirm confirm) {
+  RunConfirmCard _confirm(AgentRun run, RunStep step, StepConfirm confirm) {
     final call = confirm.call;
     final picked = _pick?.confirmId == confirm.id ? _pick!.index : null;
     RunPhoneView? phone;
@@ -551,8 +568,7 @@ class _ChatRunSlotState extends ConsumerState<ChatRunSlot> {
       contactNumber: contactNumber,
       numberChoice: numberChoice,
     );
-    widget.link.current = focus;
-    widget.link.shown(confirm.id);
+    _setFocus(focus);
     void decide(RunDecision decision, {ContactLookupKind? handoff}) => _guard(
       () => sendRunDecision(
         ref,
@@ -564,7 +580,7 @@ class _ChatRunSlotState extends ConsumerState<ChatRunSlot> {
       ),
     );
     return RunConfirmCard(
-      key: Key('chat-run-slot-confirm-${confirm.id}'),
+      key: Key('chat-run-confirm-${confirm.id}'),
       step: step,
       confirm: confirm,
       phone: phone,

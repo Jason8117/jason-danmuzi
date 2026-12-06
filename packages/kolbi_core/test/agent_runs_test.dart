@@ -221,6 +221,49 @@ void main() {
     });
   });
 
+  group('startPreview and the step note (owner review 1, AC-022g)', () {
+    RunStep parsed(
+      Map<String, Object?> extra, {
+      String risk = 'R2',
+      String tool = 'message.send',
+    }) => RunStep.fromJson({...stepJson(risk: risk, tool: tool), ...extra});
+
+    test('reads who it reaches, the whole text and a call\'s number', () {
+      final s = parsed({
+        'startPreview': {
+          'to': '라 파스타에 전화',
+          'preview': '금요일 7시 예약 문의',
+          'number': '+8221110000',
+          'sourceLabel': '요청에서',
+        },
+      }, tool: 'phone.call');
+      expect(s.startPreview!.to, '라 파스타에 전화');
+      expect(s.startPreview!.preview, '금요일 7시 예약 문의');
+      expect(s.startPreview!.number, '+8221110000');
+      expect(s.startPreview!.sourceLabel, '요청에서');
+      expect(parsed({'startPreview': 'x'}).startPreview, isNull);
+      expect(parsed(const {}).startPreview, isNull);
+    });
+
+    test('a shown step goes as shown; the others still ask right before', () {
+      const shown = {
+        'startPreview': {'to': '동생에게', 'preview': '모임 갈게'},
+      };
+      expect(runStepNote(parsed(shown)), '시작하면 이대로 보내요');
+      expect(runStepNote(parsed(shown, tool: 'phone.call')), '시작하면 이대로 전화해요');
+      expect(runStepNote(parsed(shown, tool: 'web.submit')), '시작하면 이대로 제출해요');
+      expect(runStepNote(parsed(const {})), '실행 전에 다시 물어요');
+      expect(
+        runStepNote(parsed(const {}, risk: 'R3', tool: 'web.pay')),
+        '실행 전에 다시 물어요',
+      );
+      expect(
+        runStepNote(parsed(const {}, risk: 'R1', tool: 'calendar.read')),
+        isNull,
+      );
+    });
+  });
+
   group('runSlotOf and runHasLiveCall (AC-022d, AC-022f)', () {
     test('what the slot shows for each state', () {
       RunSlot slot(String status, {List<Map<String, Object?>>? steps}) =>

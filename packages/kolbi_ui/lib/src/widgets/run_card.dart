@@ -4,9 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/tokens.dart';
 import 'chat_card.dart';
 import 'risk_chip.dart';
+import 'run_confirm_card.dart';
 
 // SPEC-AGENT-001 design.md §7 (REQ-022): the run card in the conversation and the hand-off card. Pure widgets:
-// every button is a callback; nothing is sent from here.
+// every button is a callback; nothing is sent from here. Owner review 1 (2026-12-06): one run is one card — the
+// plan, its progress, a step confirm or a hand-off and the result all change inside the same card.
 
 String _title(RunStatus status) => switch (status) {
   RunStatus.planning => '할 일 계획 중',
@@ -33,7 +35,8 @@ String _stepState(RunStepStatus status) => switch (status) {
   RunStepStatus.handoff => '직접 할 단계',
 };
 
-/// The run in the conversation: its steps with level chips, then [시작]/[취소] or the result and [기록 보기].
+/// The run in the conversation: its steps with level chips, then [시작]/[취소], a step confirm or a hand-off with
+/// its own buttons, or the result and [기록 보기].
 class RunCard extends StatelessWidget {
   const RunCard({
     super.key,
@@ -43,6 +46,8 @@ class RunCard extends StatelessWidget {
     this.onRecords,
     this.planChanged = false,
     this.busy = false,
+    this.confirm,
+    this.handoff,
   });
 
   final AgentRun run;
@@ -56,6 +61,12 @@ class RunCard extends StatelessWidget {
   final bool planChanged;
   final bool busy;
 
+  /// The step confirm waiting now, drawn inside this card with its buttons (they replace [취소]).
+  final RunConfirmCard? confirm;
+
+  /// The step the user does now, drawn inside this card with [취소]/[다 했어요].
+  final HandoffCard? handoff;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -64,6 +75,9 @@ class RunCard extends StatelessWidget {
     );
     final terminal = run.status.isTerminal;
     final summary = run.resultSummary;
+    final planning = run.status == RunStatus.awaitingPlanApproval;
+    final confirm = this.confirm;
+    final handoff = this.handoff;
     return Semantics(
       container: true,
       label: '할 일: ${_title(run.status)}',
@@ -101,8 +115,11 @@ class RunCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(step.purpose, style: theme.textTheme.bodyMedium),
-                          if (runStepNote(step) case final note?)
-                            Text(note, style: muted),
+                          if (planning && step.startPreview != null)
+                            _StartContent(step.startPreview!),
+                          if (planning)
+                            if (runStepNote(step) case final note?)
+                              Text(note, style: muted),
                           if (step.replanAfter)
                             Text(runReplanNote, style: muted),
                           if (step.previouslyDeclined)
@@ -115,6 +132,28 @@ class RunCard extends StatelessWidget {
                   ],
                 ),
               ),
+            if (confirm != null) ...[
+              const Divider(),
+              Row(
+                children: [
+                  RiskChip(confirm.risk),
+                  const SizedBox(width: AppSpace.sm),
+                  Expanded(
+                    child: Text(
+                      confirm.confirm.question,
+                      style: theme.textTheme.titleSmall,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpace.xs),
+              KeyedSubtree(key: confirm.key, child: confirm.buildBody(context)),
+            ],
+            if (handoff != null) ...[
+              const Divider(),
+              Text('이 단계는 직접 해 주세요', style: theme.textTheme.titleSmall),
+              Text(handoff.message, style: theme.textTheme.bodyMedium),
+            ],
             if (run.refusalMessage case final message?)
               Text(message, style: theme.textTheme.bodyMedium),
             if (terminal && summary != null) ...[
@@ -126,18 +165,57 @@ class RunCard extends StatelessWidget {
           ],
         ),
         actions: [
-          if (!terminal && onCancel != null)
-            TextButton(
-              onPressed: busy ? null : onCancel,
-              child: const Text('취소'),
+          if (confirm != null)
+            ...confirm.buildActions()
+          else if (handoff != null)
+            ...handoff.buildActions()
+          else ...[
+            if (!terminal && onCancel != null)
+              TextButton(
+                onPressed: busy ? null : onCancel,
+                child: const Text('취소'),
+              ),
+            if (terminal && onRecords != null)
+              TextButton(onPressed: onRecords, child: const Text('기록 보기')),
+            if (run.status == RunStatus.awaitingPlanApproval && onStart != null)
+              FilledButton(
+                onPressed: busy ? null : onStart,
+                child: const Text('시작'),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Owner review 1: the whole content an R2 step will send when [시작] approves it — who it reaches, the full text,
+/// and a call's number with its source.
+class _StartContent extends StatelessWidget {
+  const _StartContent(this.content);
+  final RunStartPreview content;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: AppSpace.xs),
+      padding: const EdgeInsets.all(AppSpace.sm),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(AppSpace.sm),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(content.to, style: theme.textTheme.labelLarge),
+          if (content.number case final number?)
+            Text(
+              [?content.sourceLabel, number].join(' · '),
+              style: theme.textTheme.bodyMedium,
             ),
-          if (terminal && onRecords != null)
-            TextButton(onPressed: onRecords, child: const Text('기록 보기')),
-          if (run.status == RunStatus.awaitingPlanApproval && onStart != null)
-            FilledButton(
-              onPressed: busy ? null : onStart,
-              child: const Text('시작'),
-            ),
+          if (content.preview.isNotEmpty)
+            Text(content.preview, style: theme.textTheme.bodyMedium),
         ],
       ),
     );
@@ -159,6 +237,12 @@ class HandoffCard extends StatelessWidget {
   final VoidCallback? onCancel;
   final bool busy;
 
+  /// [취소] and [다 했어요]; the run card embeds them (owner review 1).
+  List<Widget> buildActions() => [
+    TextButton(onPressed: busy ? null : onCancel, child: const Text('취소')),
+    FilledButton(onPressed: busy ? null : onDone, child: const Text('다 했어요')),
+  ];
+
   @override
   Widget build(BuildContext context) => Semantics(
     container: true,
@@ -166,13 +250,7 @@ class HandoffCard extends StatelessWidget {
     child: KolbiChatCard(
       title: '이 단계는 직접 해 주세요',
       body: Text(message, style: Theme.of(context).textTheme.bodyMedium),
-      actions: [
-        TextButton(onPressed: busy ? null : onCancel, child: const Text('취소')),
-        FilledButton(
-          onPressed: busy ? null : onDone,
-          child: const Text('다 했어요'),
-        ),
-      ],
+      actions: buildActions(),
     ),
   );
 }

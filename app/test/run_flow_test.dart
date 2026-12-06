@@ -202,7 +202,8 @@ Future<(ChatApp, FakeRunsRepository)> start(
 Future<void> ask(WidgetTester tester) =>
     sendText(tester, '노트북 가격 알아보고 주문 직전까지 해 줘');
 
-Finder slotConfirm(String id) => find.byKey(Key('chat-run-slot-confirm-$id'));
+/// The step confirm drawn inside the run's one card (owner review 1).
+Finder slotConfirm(String id) => find.byKey(Key('chat-run-confirm-$id'));
 
 void main() {
   group('the intake path (AC-022a, AC-021)', () {
@@ -213,8 +214,11 @@ void main() {
         await ask(tester);
         expect(app.calls.intakeContexts.single['agentRuns'], isTrue);
         expect(runs.log, ['create:노트북 가격 알아보고 주문 직전까지 해 줘']);
-        final slot = find.byKey(const Key('chat-run-slot-plan-r-1'));
+        // Owner review 1: one card for the run, in the conversation only (no copy in the "지금 할 일" slot).
+        final slot = find.byKey(const Key('chat-run-r-1'));
         expect(slot, findsOneWidget);
+        expect(find.byType(RunCard), findsOneWidget);
+        expect(find.text('할 일 계획'), findsOneWidget);
         expect(
           find.descendant(of: slot, matching: find.byType(RiskChip)),
           findsNWidgets(2),
@@ -227,8 +231,13 @@ void main() {
           find.descendant(of: slot, matching: find.text('실행 전에 다시 물어요')),
           findsOneWidget,
         );
-        // The history keeps the run's line (and its live card).
-        expect(find.byKey(const Key('chat-run-r-1')), findsOneWidget);
+        expect(
+          find.descendant(
+            of: slot,
+            matching: find.widgetWithText(FilledButton, '시작'),
+          ),
+          findsOneWidget,
+        );
       },
     );
 
@@ -269,6 +278,117 @@ void main() {
         await ask(tester);
         expect(find.text('이 일은 콜비가 대신하지 않아요'), findsOneWidget);
         expect(find.text('투자 거래는 콜비가 대신하지 않아요.'), findsOneWidget);
+      },
+    );
+  });
+
+  group('one card per run (owner review 1, AC-022a, AC-022g)', () {
+    Map<String, Object?> shownSend({String status = 'pending'}) => {
+      ...step(
+        id: 'b',
+        index: 1,
+        tool: 'message.send',
+        purpose: '동생에게 문자 보내기',
+        risk: 'R2',
+        status: status,
+      ),
+      'startPreview': {'to': '동생에게', 'preview': '오늘 모임 갈게'},
+    };
+
+    testWidgets(
+      'the plan shows the whole text the R2 step sends and "시작하면 이대로 보내요"; [시작] is the only press',
+      (tester) async {
+        final (_, runs) = await start(
+          tester,
+          created: run(steps: [step(), shownSend()]),
+        );
+        runs.next = run(
+          version: 9,
+          status: 'completed',
+          steps: [
+            step(status: 'done'),
+            shownSend(status: 'done'),
+          ],
+        );
+        await ask(tester);
+        final card = find.byKey(const Key('chat-run-r-1'));
+        for (final text in ['동생에게', '오늘 모임 갈게', '시작하면 이대로 보내요']) {
+          expect(
+            find.descendant(of: card, matching: find.text(text)),
+            findsOneWidget,
+          );
+        }
+        expect(find.text('실행 전에 다시 물어요'), findsNothing);
+        await tapAndSettle(tester, find.widgetWithText(FilledButton, '시작'));
+        expect(runs.log, ['create:노트북 가격 알아보고 주문 직전까지 해 줘', 'approve']);
+        expect(runs.confirms, isEmpty);
+        expect(find.byType(RunCard), findsOneWidget);
+        expect(find.text('할 일 끝남'), findsOneWidget);
+        expect(find.widgetWithText(FilledButton, '보내기'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'a step confirm and a hand-off change the same card; nothing is drawn in the slot',
+      (tester) async {
+        final (app, _) = await start(
+          tester,
+          created: run(
+            status: 'awaiting_confirm',
+            steps: [
+              step(
+                id: 's',
+                tool: 'message.send',
+                purpose: '보내기',
+                risk: 'R2',
+                status: 'awaiting_confirm',
+                confirm: confirm(),
+              ),
+            ],
+          ),
+        );
+        await ask(tester);
+        final card = find.byKey(const Key('chat-run-r-1'));
+        expect(find.byType(RunCard), findsOneWidget);
+        expect(
+          find.descendant(of: card, matching: slotConfirm('cf-1')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: card,
+            matching: find.widgetWithText(FilledButton, '보내기'),
+          ),
+          findsOneWidget,
+        );
+        app.calls.live.emit({
+          'type': 'run.updated',
+          'run': {
+            'id': 'r-1',
+            'version': 8,
+            'planVersion': 1,
+            'status': 'waiting_user',
+            'request': '노트북 가격 알아봐 줘',
+            'steps': [
+              step(
+                status: 'handoff',
+                risk: 'R2',
+                handoff: 'identity_verification',
+              ),
+            ],
+            'records': <Object>[],
+            'createdAt': '2026-11-26T03:00:00Z',
+          },
+        });
+        await settle(tester);
+        expect(find.byType(RunCard), findsOneWidget);
+        expect(
+          find.descendant(
+            of: card,
+            matching: find.widgetWithText(FilledButton, '다 했어요'),
+          ),
+          findsOneWidget,
+        );
       },
     );
   });
@@ -413,7 +533,8 @@ void main() {
         );
         await ask(tester);
         final sendButton = find.descendant(
-          of: slotConfirm('cf-1'),
+          // The confirm's buttons are the run card's own buttons (one card).
+          of: find.byKey(const Key('chat-run-r-1')),
           matching: find.widgetWithText(FilledButton, '보내기'),
         );
         expect(tester.widget<FilledButton>(sendButton).onPressed, isNull);
@@ -670,7 +791,7 @@ void main() {
       ) async {
         final (app, _) = await start(tester, created: run());
         await ask(tester);
-        expect(find.byKey(const Key('chat-run-slot-plan-r-1')), findsOneWidget);
+        expect(find.widgetWithText(FilledButton, '시작'), findsOneWidget);
         app.calls.live.emit({
           'type': 'run.updated',
           'run': {
@@ -691,7 +812,8 @@ void main() {
           },
         });
         await settle(tester);
-        expect(find.byKey(const Key('chat-run-slot-plan-r-1')), findsNothing);
+        expect(find.widgetWithText(FilledButton, '시작'), findsNothing);
+        expect(find.byType(RunCard), findsOneWidget);
         expect(find.text('끝났어요'), findsOneWidget);
         // The stored line follows the run, in place (REQ-014).
         final stored = app.store.entries.whereType<ChatRun>().single;

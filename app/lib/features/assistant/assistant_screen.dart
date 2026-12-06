@@ -2404,6 +2404,11 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   ) {
     final registry = ref.watch(chatCardRegistryProvider);
     final view = chat.pendingView;
+    final runs = ref.watch(runsControllerProvider);
+    final runFocus = runForSlot(chat.entries, runs);
+    final runPending = runs.values
+        .where((r) => runSlotOf(r) == RunSlot.confirm)
+        .length;
     Widget? card;
     if (queue.firstOrNull case final head?) {
       final controller = _chat;
@@ -2428,19 +2433,6 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
               ? () => _scroller.showTask(head.taskId)
               : null,
         ),
-      );
-    } else if (runForSlot(chat.entries, ref.watch(runsControllerProvider))
-        case final run?) {
-      // SPEC-AGENT-001 design.md §7: after a call approval, a run's step confirm, hand-off or plan.
-      final runs = ref.watch(runsControllerProvider);
-      card = ChatRunSlot(
-        key: Key('chat-run-slot-${run.id}'),
-        run: run,
-        link: _runLink,
-        pendingCount: runs.values
-            .where((r) => runSlotOf(r) == RunSlot.confirm)
-            .length,
-        say: _chat.say,
       );
     } else if (_routineForm case final request?) {
       // SPEC-CHAT-003 REQ-021: a waiting card like the others; an approval takes the slot first.
@@ -2517,8 +2509,15 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       entitiesFor: ref.watch(chatEntitySourceProvider),
       onEntity: _onEntity,
       routineCard: registry.routineCard,
-      runCard: (context, entry) =>
-          ChatRunEntryCard(entry: entry, say: _chat.say),
+      // SPEC-AGENT-001 owner review 1: one card per run, in the conversation only; the newest run that asks
+      // something is the focused one a spoken approval answers.
+      runCard: (context, entry) => ChatRunEntryCard(
+        entry: entry,
+        say: _chat.say,
+        link: _runLink,
+        focused: entry.runId == runFocus?.id,
+        pendingCount: runPending,
+      ),
       attachmentReading: (context, entry) => AttachmentReadingBlock(
         key: ValueKey('attachment-reading-${entry.id}'),
         entry: entry,
