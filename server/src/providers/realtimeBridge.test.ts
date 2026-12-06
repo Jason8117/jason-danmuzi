@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import type { ApprovalDecision, CallTask } from "../domain/types.js";
+import { TOOLS } from "../domain/realtimeTools.js";
 import { bridgeToRealtime } from "./realtimeBridge.js";
 import type { CallSession, GuidanceDelivery, GuidanceNote } from "./types.js";
 
@@ -36,6 +37,7 @@ class FakeSocket extends EventEmitter {
 }
 
 const INSTRUCTIONS = "INSTRUCTIONS-FROM-THE-SESSION-7f3a";
+const CALL_TAG = "call-agent@2#0a1b2c3d,call-person@2#4e5f6a7b";
 
 function setup(decision: ApprovalDecision = { approved: true, reason: "user_approved" }) {
   const controller = new AbortController();
@@ -45,6 +47,7 @@ function setup(decision: ApprovalDecision = { approved: true, reason: "user_appr
     taskId: "t-1",
     task: () => task,
     agentInstructions: vi.fn(() => INSTRUCTIONS),
+    promptTag: vi.fn(() => CALL_TAG),
     signal: controller.signal,
     markRinging: vi.fn(),
     markConnected: vi.fn(),
@@ -100,6 +103,18 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("prompt tags on the session-open log (SPEC-PROMPT-001 AC-005c, AC-009)", () => {
+  it("logs the call prompt tags, never the instructions, and sends the domain tools unchanged", () => {
+    const { ai, infos } = setup();
+    ai().open();
+    const opened = infos.find((line) => line.msg === "Realtime socket open");
+    expect(opened?.obj).toMatchObject({ taskId: "t-1", prompt: CALL_TAG });
+    expect(JSON.stringify(infos)).not.toContain(INSTRUCTIONS);
+    const update = ai().sent[0] as { session: { tools: unknown } };
+    expect(update.session.tools).toEqual(TOOLS);
+  });
 });
 
 describe("bridgeToRealtime (SPEC-ARCH-001 AC-015)", () => {

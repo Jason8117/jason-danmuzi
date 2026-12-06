@@ -1,4 +1,5 @@
 import type { CallOutcome, CallPlan, CallTask, CallTaskInput, IntakeContent, Language } from "../domain/types.js";
+import { bundledPromptSet, type PromptSet } from "./promptFiles.js";
 import { openingLine } from "./prompts.js";
 import { PHONE_PLACEHOLDER } from "../domain/intake.js";
 import { heuristicIntent } from "../domain/intent.js";
@@ -23,23 +24,27 @@ export function isFiller(text: string): boolean {
 export class HeuristicBrain implements CallBrain {
   readonly name = "heuristic" as const;
 
+  /** SPEC-PROMPT-001: the opening line comes from the opening-* prompt files. */
+  constructor(private readonly prompts: PromptSet = bundledPromptSet()) {}
+
   async createPlan(input: CallTaskInput): Promise<CallPlan> {
     // SPEC-SCHED-001 REQ-012: a call to someone the requester knows only delivers the message.
     if (input.targetKind === "person") {
       const ko = input.language === "ko";
       return {
-        openingLine: openingLine(input),
+        openingLine: openingLine(this.prompts, input),
         steps: ko
           ? ["인사하고 AI 비서임을 밝힘", "전할 말을 전함", "들었는지 확인하고 끝냄"]
           : ["Greet them and say you are an AI assistant", "Deliver the message", "Check they heard it, then end the call"],
         questionsToAsk: [],
         approvalPoints: [],
         fallback: ko ? "받지 않거나 통화가 어려우면 정중히 마무리합니다." : "If they cannot talk, close politely.",
+        doneWhen: [],
       };
     }
     const template = SCENARIO_TEMPLATES[input.language][detectScenario(input.goal)];
     return {
-      openingLine: openingLine(input),
+      openingLine: openingLine(this.prompts, input),
       steps: template.steps,
       questionsToAsk: template.questions,
       approvalPoints: template.approvalPoints,
@@ -47,6 +52,7 @@ export class HeuristicBrain implements CallBrain {
         input.language === "ko"
           ? "목표를 달성할 수 없으면 이유와 가능한 대안을 확인하고 정중히 마무리합니다."
           : "If the goal can't be met, note the reason and any alternative, then close politely.",
+      doneWhen: [],
     };
   }
 

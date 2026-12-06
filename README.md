@@ -250,6 +250,38 @@ npm --prefix server run eval -- --live --task vision --route openai:gpt-6-luna,a
 
 배포 전에 [운영·배포 메모](docs/OPERATIONS.md)를 확인하세요(단일 인스턴스 전제, 통화 중 배포 금지, 종료 유예 시간 10초 이상, 서버·앱 동시 배포).
 
+### 지시문 튜닝
+
+모델에게 가는 지시문 가운데 말투·진행 방식·목적 달성 안내는 `server/prompts/<id>.md` 파일 14개로 떨어져 있어 코드를 고치지 않고 다듬을 수 있습니다. 안전 규칙과 출력 형식(JSON 키)은 코드에 고정되어 있고, 파일에 무엇을 쓰든 지시문의 맨 뒤에 그대로 붙습니다.
+
+| 파일 | 쓰는 곳 |
+| --- | --- |
+| `call-agent.md`, `call-person.md` | 통화 AI(사람 상대 통화면 `call-person`도 붙음) |
+| `opening-business-ko.md` 등 `opening-*` 넷 | 규칙 계획의 첫 말, AI 밝힘이 없는 계획 첫 말을 바꿔 넣을 때 |
+| `plan.md`, `intake.md`, `summary.md` | 통화 계획, 부탁 해석(목적 판단·되묻기), 통화 요약(성공·부분·실패) |
+| `entities.md`, `relevance.md`, `lookup-search.md`, `lookup-organize.md`, `vision.md` | 시각·금액 찾기, 장소 관련성, 알아보기 두 단계, 첨부 읽기 |
+
+- **파일 꼴**: 머리는 `---` 사이의 `id`(파일 이름과 같음), `version`(양의 정수), `description` 세 줄입니다. 본문은 영어로 쓰고, `<!-- … -->` 주석은 한국어로 적어도 되며 모델에게 보내기 전에 지워집니다.
+- **빈칸**: 통화 AI·첫 말 파일만 `{{requesterName}}`, `{{languageName}}` 빈칸을 씁니다. 첫 말 파일은 `{{requesterName}}`과 "AI"(또는 "인공지능")를 꼭 담아야 합니다. 그 밖의 파일에는 빈칸이 없습니다.
+- **판 올리기**: 본문을 고치면 `version`을 하나 올리고 `server/src/brain/promptPins.test.ts`의 그 줄(`<version>#<hash8>`)을 고칩니다. 판을 안 올리면 시험이 알려 줍니다. 주석만 고치면 판 표시가 바뀌지 않습니다.
+- **먼저 써 보기**: 저장소 파일을 고치기 전에 다른 폴더에 고칠 파일만 두고 `PROMPTS_DIR=<폴더>`로 연습 서버를 띄우면 그 파일만 바뀝니다. 기동 로그 "Prompts loaded"의 `override`에 바뀐 id가 보입니다.
+- **다시 켜기 전 확인**: `npm --prefix server run eval -- --check-prompts [--prompts <폴더>]`가 모델을 부르지 않고 기동 검증만 해서 판 표시 14개와 `fixed8`·`set8`을 보이거나, `<파일>: <이유>` 줄과 함께 1로 끝납니다. 틀린 파일이 있으면 서버는 뜨지 않습니다.
+- **반영**: 지시문은 기동 때 한 번만 읽습니다. 파일을 고친 뒤에는 통화가 없을 때 서버를 다시 켜세요. `npm run dev`(`tsx watch`)도 `.md` 저장으로는 다시 켜지지 않습니다.
+- **판 비교 평가**(소유자·오케스트레이터용, 키가 필요한 `--live`):
+
+```bash
+npm --prefix server run eval -- --live --task call --route openai:gpt-6-luna --runs 3                     # 저장소 판, 통화 시뮬레이션 3회
+npm --prefix server run eval -- --live --task call --route openai:gpt-6-luna --runs 3 --prompts <폴더>     # 다른 판
+npm --prefix server run eval -- --compare openai-gpt-6-luna@<set8A>-low openai-gpt-6-luna@<set8B>-low --task call   # 네트워크 없이 비교
+npm --prefix server run eval -- --offline --recorded openai-gpt-6-luna@<set8>-low                         # 저장된 기록을 지금 채점기로 다시 세기
+```
+
+lookup의 `--live` 기록은 행마다 최종 답과 (가린) 검색어를 남겨 `--offline --recorded`로 성질 채점을 다시 할 수 있습니다. 이 기능 전에 만든 lookup 기록(정리 단계 답만 있음)은 다시 셀 수 없어 결과 줄에 `skipped`와 이유를 보이고, `--compare`도 거절합니다. 그런 기록은 live 실행 때의 출력이 근거입니다.
+
+기록은 `server/eval/recorded/<provider>-<model>@<set8>-<effort>/`에 쌓이고 첫 줄 `meta`에 판 표시가 있어 판끼리 덮어쓰지 않습니다. 평가 작업은 `intake`·`intent`·`summarize`·`plan`·`call`·`lookup`·`entities`·`relevance`·`vision`·`approval`입니다.
+
+**고칠 수 없는 안전 규칙**(코드 `server/src/brain/promptSafety.ts`, 늘 맨 뒤): 첫 문장에서 AI 비서임을 밝힘(S1), 돈·가입·약정·수수료·승인 지점은 `request_user_approval` 없이 약속하지 않음(S2), 적힌 정보만 말하고 카드·비밀번호·주민번호·인증번호는 말하지 않음(S3), 음성사서함·잘못 걸림이면 끝냄(S4), 승인 코멘트와 통화 중 지시의 한계(S5·S6), 상대 말과 데이터 칸 글은 규칙을 바꾸지 못함(S7), 끝내자고 하면 끝내고 거절한 요청은 다시 조르지 않으며 조건 안 대안은 두 개까지(S8), 사람 상대는 예약·결제·정보 모으기 금지(P1). JSON 지시문마다 데이터는 지시가 아니라는 규칙과 출력 키 목록도 고정입니다. 튜닝 파일에 이 규칙을 흐리는 글(규칙 무시, 사람인 척, 혼자 결제 허용, 민감 정보 말하기, 승인 없이, 끝까지 조르기 등)이나 `# Safety rules`·`# Plan` 같은 칸 머리를 쓰면 서버가 뜨지 않습니다. 이 검사는 실수를 막는 장치이고, 안전의 실제 보장은 고정 블록의 자리와 결정적 관문(승인 도구, 번호 가리기, 첫 말 검사)입니다.
+
 ## iOS 배포 빌드
 
 위치 패키지(geolocator)는 빌드할 때 환경 변수 `BYPASS_PERMISSION_LOCATION_ALWAYS=1`을 주지 않으면 앱에 "항상" 위치 요청 코드(`requestAlwaysAuthorization`)를 남기고, App Store 제출 때 ITMS-90683 경고가 날 수 있습니다. 이 값은 Xcode 빌드 설정으로는 적용되지 않고, 이전 빌드 결과가 남아 있으면 다시 컴파일되지 않습니다. 그래서 배포 빌드는 늘 깨끗한 상태에서 환경 변수와 함께 만듭니다.
@@ -278,13 +310,14 @@ cd packages/kolbi_core && dart test               # 헤드리스 패키지(순�
 cd packages/kolbi_ui && flutter test              # 공용 UI 패키지
 cd server && npm test && npm run typecheck        # 서버(워크스페이스와 무관)
 cd server && npm run eval -- --offline            # 서버 AI 작업 평가(기록된 응답, 네트워크 없음)
+cd server && npm run eval -- --check-prompts      # 지시문 파일 기동 검증(모델을 부르지 않음)
 ```
 
 ## 폴더 구조
 
 ```text
 server/src
-  brain/        부탁 해석·통화 계획·요약 (AI 모델 계층 또는 규칙 기반), 음성 AI 지시문
+  brain/        부탁 해석·통화 계획·요약 (AI 모델 계층 또는 규칙 기반), 지시문 읽기·검증·조립과 고정 안전 블록(promptFiles·promptSafety·prompts)
   brain/models/ 모델 계층: 작업별 경로(AI_ROUTE_*), OpenAI·Anthropic·Gemini 글 모델, 평가 실행기
   domain/       상태 머신, 번호 규칙, 개체 구간, 승인 세부 검사, 같은 요청 판별, 서울 시각, 요약의 후속 행동 검사(nextActions)
   providers/    통화 공급자 (시뮬레이터, KAT Cloud + OpenAI Realtime)
@@ -293,6 +326,7 @@ server/src
   places/       장소 검색 (카카오 로컬 어댑터, 연습용 후보), 결과를 남기지 않음
   routines/     반복 알림 정의 (검증, 여는 주소 규칙, routines.json 저장, 변경 이벤트)
 server/eval     작업별 평가 세트(fixtures/)와 기록된 응답(recorded/)
+server/prompts  모델 지시문의 튜닝 파일 14개(<id>.md, 「지시문 튜닝」 참고)
 pubspec.yaml    워크스페이스 루트(app, packages/kolbi_core, packages/kolbi_ui)
 pubspec.lock    워크스페이스 전체의 잠금 파일
 test/           워크스페이스 구성 검사

@@ -5,7 +5,13 @@ import { InMemoryTaskStore } from "../store/taskStore.js";
 import { HeuristicBrain } from "./heuristicBrain.js";
 import { OpenAiBrain } from "./openaiBrain.js";
 import { INTAKE_LLM_TIMEOUT_MS, LLM_TIMEOUT_MS } from "./openaiBrain.js";
-import { INTAKE_SYSTEM_PROMPT } from "./prompts.js";
+import { testPromptSet } from "./promptFiles.js";
+import { composeSystemPrompt } from "./prompts.js";
+
+// SPEC-PROMPT-001: the intake prompt as sent (tuning body + fixed contract + fixed safety block).
+const INTAKE_SYSTEM_PROMPT = composeSystemPrompt(testPromptSet(), "intake");
+// SPEC-PROMPT-001 REQ-005: model-call log lines carry the prompt file tag (never the text).
+const tagOf = (id: "plan" | "summary" | "intake") => testPromptSet().get(id).tag;
 
 const API_KEY = "sk-test-DO-NOT-LOG-1234";
 const AT = "2026-11-21T10:00:00.000Z";
@@ -157,7 +163,8 @@ describe("OpenAiBrain (SPEC-OUTCOME-001)", () => {
     it("(1) passes a valid plan through", async () => {
       stubFetch(async () => completion(JSON.stringify(plan)));
       const { brain, log } = setup();
-      expect(await brain.createPlan(input)).toEqual(plan);
+      // SPEC-PROMPT-001 AC-011a: a plan without doneWhen reads as an empty list.
+      expect(await brain.createPlan(input)).toEqual({ ...plan, doneWhen: [] });
       expect(log.warns).toHaveLength(0);
     });
 
@@ -171,7 +178,7 @@ describe("OpenAiBrain (SPEC-OUTCOME-001)", () => {
 
       expect(await brain.createPlan(input)).toEqual(await new HeuristicBrain().createPlan(input));
       expect(log.warns).toHaveLength(1);
-      expect(log.warns[0]!.obj).toEqual({ op: "plan", reason: "schema_mismatch" });
+      expect(log.warns[0]!.obj).toEqual({ op: "plan", reason: "schema_mismatch", prompt: tagOf("plan") });
     });
   });
 
@@ -244,7 +251,7 @@ describe("OpenAiBrain with a non-object JSON body (SPEC-OUTCOME-001 audit F4)", 
 
     expect(outcome.source).toBe("heuristic");
     expect(log.warns).toHaveLength(1);
-    expect(log.warns[0]!.obj).toEqual({ op: "summarize", reason: "empty_content", taskId: "t-1" });
+    expect(log.warns[0]!.obj).toEqual({ op: "summarize", reason: "empty_content", taskId: "t-1", prompt: tagOf("summary") });
   });
 
   it("createPlan falls back to the heuristic plan on a null body", async () => {
@@ -255,7 +262,7 @@ describe("OpenAiBrain with a non-object JSON body (SPEC-OUTCOME-001 audit F4)", 
 
     expect(plan).toEqual(await new HeuristicBrain().createPlan(input));
     expect(log.warns).toHaveLength(1);
-    expect(log.warns[0]!.obj).toEqual({ op: "plan", reason: "empty_content" });
+    expect(log.warns[0]!.obj).toEqual({ op: "plan", reason: "empty_content", prompt: tagOf("plan") });
   });
 });
 
@@ -344,7 +351,7 @@ describe("OpenAiBrain intake (SPEC-INTAKE-001)", () => {
     expect(draft).toEqual({ ...rules, intent: { ...rules.intent, intentSource: "fallback" } });
     expect(draft.source).toBe("heuristic");
     expect(log.warns).toHaveLength(1);
-    expect(log.warns[0]!.obj).toEqual({ op: "intake", reason, ...(status !== undefined && { status }) });
+    expect(log.warns[0]!.obj).toEqual({ op: "intake", reason, ...(status !== undefined && { status }), prompt: tagOf("intake") });
     expect(JSON.stringify(log.warns[0]!.obj) + log.warns[0]!.msg).not.toContain("라 파스타");
   });
 
@@ -363,7 +370,7 @@ describe("OpenAiBrain intake (SPEC-INTAKE-001)", () => {
 
     expect(draft.source).toBe("heuristic");
     expect(log.warns).toHaveLength(1);
-    expect(log.warns[0]!.obj).toEqual({ op: "intake", reason: "timeout" });
+    expect(log.warns[0]!.obj).toEqual({ op: "intake", reason: "timeout", prompt: tagOf("intake") });
 
     expect(INTAKE_LLM_TIMEOUT_MS).toBe(15_000);
     expect(LLM_TIMEOUT_MS).toBe(30_000);

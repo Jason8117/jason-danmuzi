@@ -6,7 +6,11 @@ import { ModelRouter } from "../brain/models/router.js";
 import { taskRoute } from "../brain/models/routes.js";
 import type { Completion, CompletionRequest, TextModel } from "../brain/models/types.js";
 import type { CallBrain } from "../brain/types.js";
-import { INTAKE_SYSTEM_PROMPT } from "../brain/prompts.js";
+import { testPromptSet } from "../brain/promptFiles.js";
+import { composeSystemPrompt } from "../brain/prompts.js";
+
+// SPEC-PROMPT-001: the intake prompt as sent (tuning body + fixed contract + fixed safety block).
+const INTAKE_SYSTEM_PROMPT = composeSystemPrompt(testPromptSet(), "intake");
 import { EventBus } from "../events/eventBus.js";
 import type { CallProvider, CallSession } from "../providers/types.js";
 import { CallService } from "../services/callService.js";

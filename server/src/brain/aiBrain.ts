@@ -19,14 +19,20 @@ import type { IntakeContext } from "../domain/intent.js";
 import { HeuristicBrain } from "./heuristicBrain.js";
 import type { ModelRouter } from "./models/router.js";
 import type { ModelLogger } from "./models/types.js";
-import {
-  ENTITIES_SYSTEM_PROMPT,
-  INTAKE_SYSTEM_PROMPT,
-  PLAN_SYSTEM_PROMPT,
-  RELEVANCE_SYSTEM_PROMPT,
-  SUMMARY_SYSTEM_PROMPT,
-} from "./prompts.js";
+import { bundledPromptSet, type PromptSet } from "./promptFiles.js";
 import type { CallBrain } from "./types.js";
+
+/** REQ-011 (AC-011a): missing or null is [], more than 3 keeps the first 3, each cut at 80 characters; a bad one costs only itself. */
+const DoneWhen = z
+  .array(z.unknown())
+  .nullish()
+  .transform((items) =>
+    (items ?? [])
+      .filter((item): item is string => typeof item === "string" && item.trim() !== "")
+      .slice(0, 3)
+      .map((item) => Array.from(item.trim()).slice(0, 80).join("")),
+  )
+  .catch([]);
 
 const PlanSchema = z.object({
   openingLine: z.string().min(1),
@@ -34,6 +40,7 @@ const PlanSchema = z.object({
   questionsToAsk: z.array(z.string()).max(8),
   approvalPoints: z.array(z.string()).max(5),
   fallback: z.string(),
+  doneWhen: DoneWhen,
 });
 
 /** A list the model may omit or send as null when it has nothing to report; both mean "none". */
@@ -195,6 +202,8 @@ export interface AiBrainOptions {
   name?: "ai" | "openai";
   /** Injectable clock for the `now` the prompts carry (SPEC-SRV-001 REQ-007). */
   clock?: () => Date;
+  /** SPEC-PROMPT-001: the loaded prompt set; the repository set when omitted (tests, eval). */
+  prompts?: PromptSet;
 }
 
 /**
@@ -203,8 +212,9 @@ export interface AiBrainOptions {
  */
 export class AiBrain implements CallBrain {
   readonly name: "ai" | "openai";
-  protected readonly fallback = new HeuristicBrain();
+  protected readonly fallback: HeuristicBrain;
   protected readonly clock: () => Date;
+  protected readonly prompts: PromptSet;
 
   constructor(
     protected readonly router: ModelRouter,
@@ -213,6 +223,8 @@ export class AiBrain implements CallBrain {
   ) {
     this.name = options.name ?? "ai";
     this.clock = options.clock ?? (() => new Date());
+    this.prompts = options.prompts ?? bundledPromptSet();
+    this.fallback = new HeuristicBrain(this.prompts);
   }
 
   /**
@@ -222,7 +234,7 @@ export class AiBrain implements CallBrain {
   async draftIntake(maskedText: string, language: Language, context: IntakeContext = {}): Promise<IntakeContent> {
     // SPEC-INTENT-001 REQ-001: the context goes only to this call (no search tool), already masked by the caller.
     const user = intakeUserMessage(maskedText, language, seoulIso(this.clock()), context);
-    const answer = await this.router.run("intake", { system: INTAKE_SYSTEM_PROMPT, user }, IntakeSchema);
+    const answer = await this.router.run("intake", { system: this.prompts.system("intake"), user, promptTag: this.prompts.get("intake").tag }, IntakeSchema);
     if (!answer.ok) {
       // REQ-022: same rules as a server without a key, but the app says the AI did not answer.
       const rules = await this.fallback.draftIntake(maskedText, language);
@@ -285,7 +297,7 @@ export class AiBrain implements CallBrain {
       now: seoulIso(this.clock()),
       timezone: SEOUL_TIMEZONE,
     });
-    const answer = await this.router.run("plan", { system: PLAN_SYSTEM_PROMPT, user }, PlanSchema);
+    const answer = await this.router.run("plan", { system: this.prompts.system("plan"), user, promptTag: this.prompts.get("plan").tag }, PlanSchema);
     return answer.ok ? answer.value : this.fallback.createPlan(input);
   }
 
@@ -296,6 +308,9 @@ export class AiBrain implements CallBrain {
       referenceTime: new Date(referenceTime).toISOString(),
       timezone: SUMMARY_TIMEZONE,
       goal: task.goal,
+      // SPEC-PROMPT-001 REQ-011/013: the result is judged against the purpose: its conditions and done-when facts.
+      conditions: task.conditions ?? [],
+      doneWhen: task.plan?.doneWhen ?? [],
       approvals: task.approvals.map((a) => ({
         question: a.question,
         status: a.status,
@@ -303,7 +318,7 @@ export class AiBrain implements CallBrain {
       })),
       transcript: task.transcript.map((t) => `${t.speaker}: ${t.text}`),
     });
-    const answer = await this.router.run("summarize", { system: SUMMARY_SYSTEM_PROMPT, user }, OutcomeSchema, { taskId: task.id });
+    const answer = await this.router.run("summarize", { system: this.prompts.system("summary"), user, promptTag: this.prompts.get("summary").tag }, OutcomeSchema, { taskId: task.id });
     if (!answer.ok) return this.fallback.summarize(task);
     const { appointment: raw, summaryMentions, nextActions: rawActions, ...rest } = answer.value;
     const appointment = rest.result === "failed" ? undefined : confirmedAppointment(raw, referenceTime, task.targetName);
@@ -335,7 +350,7 @@ export class AiBrain implements CallBrain {
       referenceTime: seoulIso(new Date(referenceTime)),
       lines: lines.map((entry, i) => ({ i, text: entry.text.slice(0, ENTITY_LINE_CHARS) })),
     });
-    const answer = await this.router.run("entities", { system: ENTITIES_SYSTEM_PROMPT, user }, EntitiesSchema, { taskId: task.id });
+    const answer = await this.router.run("entities", { system: this.prompts.system("entities"), user, promptTag: this.prompts.get("entities").tag }, EntitiesSchema, { taskId: task.id });
     if (!answer.ok) return undefined;
     const spans = new Map<string, EntitySpan[]>();
     lines.forEach((entry, i) => {
@@ -347,11 +362,15 @@ export class AiBrain implements CallBrain {
     return spans;
   }
 
+  promptTag(prompt: "plan" | "summary"): string {
+    return this.prompts.get(prompt).tag;
+  }
+
   /** SPEC-SRV-001 REQ-013: relevant only when the model says both relevant and located; any failure is unknown. */
   async judgePlace(input: PlaceJudgeInput): Promise<PlaceRelevance> {
     if (!this.router.has("relevance")) return "unknown";
     const user = JSON.stringify({ query: input.query, usedNear: input.usedNear, first: input.first });
-    const answer = await this.router.run("relevance", { system: RELEVANCE_SYSTEM_PROMPT, user }, RelevanceSchema);
+    const answer = await this.router.run("relevance", { system: this.prompts.system("relevance"), user, promptTag: this.prompts.get("relevance").tag }, RelevanceSchema);
     if (!answer.ok) return "unknown";
     return answer.value.relevant && answer.value.located ? "relevant" : "not_relevant";
   }

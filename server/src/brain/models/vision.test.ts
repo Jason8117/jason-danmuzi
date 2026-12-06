@@ -146,3 +146,21 @@ describe("VisionService (AC-014 b, AC-015 b)", () => {
     expect(model.requests).toHaveLength(100);
   });
 });
+
+describe("vision prompt tag in the logs (SPEC-PROMPT-001 AC-005b, e)", () => {
+  it("success and failure lines carry the vision tag, never the prompt text", async () => {
+    const { testPromptSet } = await import("../promptFiles.js");
+    const set = testPromptSet();
+    const lines: object[] = [];
+    const sink = { warn: (obj: object) => lines.push(obj), info: (obj: object) => lines.push(obj) };
+    const failing = new FakeVision("openai", "a", { ok: false, reason: "http_status", status: 500 });
+    const working = new FakeVision("anthropic", "b", { ok: true, value: reading });
+    await new VisionService([failing, working], { dailyLimit: 5, log: sink, prompts: set }).read({ text: "", items });
+    expect(lines).toEqual([
+      expect.objectContaining({ outcome: "failed", prompt: set.get("vision").tag }),
+      expect.objectContaining({ outcome: "ok", prompt: set.get("vision").tag }),
+    ]);
+    expect(working.requests[0]!.system).toBe(set.system("vision"));
+    expect(JSON.stringify(lines)).not.toContain(set.get("vision").body.split("\n")[0]!);
+  });
+});

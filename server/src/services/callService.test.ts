@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildAgentInstructions } from "../brain/prompts.js";
+import { testPromptSet } from "../brain/promptFiles.js";
 import { openingLine } from "../brain/prompts.js";
 import { HeuristicBrain } from "../brain/heuristicBrain.js";
 import { OpenAiBrain } from "../brain/openaiBrain.js";
@@ -166,7 +167,7 @@ describe("CallService session instructions (SPEC-ARCH-001 AC-007)", () => {
     await calls.approvePlan("t-1");
     const session = provider.sessions.get("t-1")!;
 
-    expect(session.agentInstructions()).toBe(buildAgentInstructions(calls.get("t-1"), now));
+    expect(session.agentInstructions()).toBe(buildAgentInstructions(testPromptSet(), calls.get("t-1"), now));
     expect(session.agentInstructions()).toContain("2명, 창가 자리 선호");
   });
 });
@@ -783,7 +784,7 @@ describe("CallService auto start (SPEC-INTAKE-001 AC-014)", () => {
 
     const auto = calls.create(input, { autoStart: true });
     await vi.waitFor(() => expect(starts).toContain(auto.id));
-    expect(calls.get(auto.id).plan?.openingLine).toBe(openingLine(input));
+    expect(calls.get(auto.id).plan?.openingLine).toBe(openingLine(testPromptSet(), input));
     expect(calls.get(auto.id).plan?.openingLine).toContain("AI 비서");
 
     const manual = calls.create(input);

@@ -69,9 +69,16 @@ type RequestWithRawBody = FastifyRequest & { rawBody?: string };
 
 // @MX:ANCHOR: [AUTO] Every task that leaves the server (eight exits, design.md §2.2) goes through publicTask.
 // @MX:REASON: The Idempotency-Key, request fingerprint and busy ranges are internal (SPEC-SRV-001 REQ-004, SPEC-INTG-001 REQ-019).
-/** The task as clients see it: without the internal idempotency fields and busy ranges. */
+/** The task as clients see it: without the internal idempotency fields, busy ranges and prompt records (SPEC-PROMPT-001). */
 export function publicTask(task: CallTask): CallTask {
-  const { idempotencyKey: _key, requestFingerprint: _fingerprint, busyTimes: _busy, ...rest } = task;
+  const {
+    idempotencyKey: _key,
+    requestFingerprint: _fingerprint,
+    busyTimes: _busy,
+    promptTags: _tags,
+    openingLineReplaced: _replaced,
+    ...rest
+  } = task;
   return rest;
 }
 

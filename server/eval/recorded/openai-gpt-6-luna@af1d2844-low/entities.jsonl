@@ -1,0 +1,11 @@
+{"meta":{"prompts":{"call-agent":"call-agent@2#24fd8c18","call-person":"call-person@2#9e347bb6","opening-business-ko":"opening-business-ko@1#4b026bc0","opening-business-en":"opening-business-en@1#2ebdb0a0","opening-person-ko":"opening-person-ko@1#fbf054f2","opening-person-en":"opening-person-en@1#71eaea7e","plan":"plan@2#e2dd9d95","intake":"intake@2#8a27863c","summary":"summary@2#069d5f04","entities":"entities@1#17f41518","relevance":"relevance@1#da08fc25","lookup-search":"lookup-search@1#696df4d7","lookup-organize":"lookup-organize@1#0e90d93c","vision":"vision@1#21d80723"},"fixed8":"ee9e4a90","set8":"af1d2844","model":"openai:gpt-6-luna","effort":"low","at":"2026-12-05T08:34:28.256Z"}}
+{"id":"e01","raw":{"items":[{"i":1,"kind":"amount","text":"1만 원","value":10000}]}}
+{"id":"e02","raw":{"items":[{"i":0,"kind":"amount","text":"5천 원","value":5000}]}}
+{"id":"e03","raw":{"items":[]}}
+{"id":"e04","raw":{"items":[{"i":0,"kind":"time","text":"내일 오후 3시","value":"2026-12-02T15:00:00+09:00"}]}}
+{"id":"e05","raw":{"items":[{"i":0,"kind":"amount","text":"44,000원","value":44000},{"i":1,"kind":"time","text":"12개월","value":"2027-12-01T14:05:00+09:00"}]}}
+{"id":"e06","raw":{"items":[]}}
+{"id":"e07","raw":{"items":[{"i":0,"kind":"time","text":"토요일 오전 11시","value":"2026-12-05T11:00:00+09:00"},{"i":1,"kind":"amount","text":"2만 5천 원","value":25000}]}}
+{"id":"e08","raw":{"items":[{"i":0,"kind":"time","text":"모레 저녁 6시 30분","value":"2026-12-03T18:30:00+09:00"}]}}
+{"id":"e09","raw":{"items":[{"i":0,"kind":"amount","text":"10만 원","value":100000}]}}
+{"id":"e10","raw":{"items":[{"i":0,"kind":"time","text":"다음 주 월요일 오전 9시","value":"2026-12-07T09:00:00+09:00"}]}}

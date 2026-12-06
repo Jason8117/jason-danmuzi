@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { HeuristicBrain } from "../brain/heuristicBrain.js";
 import { openingLine } from "../brain/prompts.js";
+import { testPromptSet } from "../brain/promptFiles.js";
 import type { CallBrain } from "../brain/types.js";
 import type { CallPlan, CallTask, CallTaskInput, ProviderId } from "../domain/types.js";
 import { EventBus } from "../events/eventBus.js";
@@ -86,7 +87,7 @@ describe("fast plan for auto start (SPEC-SRV-001 AC-008, OD-4 (A))", () => {
     const dialing = calls.get(task.id);
     expect(dialing.status).toBe("dialing");
     expect(dialing.plan!.questionsToAsk).toEqual(rule.questionsToAsk);
-    expect(dialing.plan!.openingLine).toBe(openingLine(INPUT));
+    expect(dialing.plan!.openingLine).toBe(openingLine(testPromptSet(), INPUT));
     expect(waiting).toHaveLength(1);
 
     provider.sessions.get(task.id)!.markRinging();
@@ -94,7 +95,8 @@ describe("fast plan for auto start (SPEC-SRV-001 AC-008, OD-4 (A))", () => {
     await vi.waitFor(() => expect(calls.get(task.id).plan!.questionsToAsk).toEqual(AI_PLAN.questionsToAsk));
 
     const swapped = calls.get(task.id).plan!;
-    expect(swapped).toEqual({ ...AI_PLAN, openingLine: openingLine(INPUT) });
+    // The rule plan's empty doneWhen stays when the AI plan brings none (SPEC-PROMPT-001 REQ-011).
+    expect(swapped).toEqual({ ...AI_PLAN, doneWhen: [], openingLine: openingLine(testPromptSet(), INPUT) });
     expect(provider.sessions.get(task.id)!.agentInstructions()).toContain("AI 질문: 창가 자리가 있나요?");
   });
 

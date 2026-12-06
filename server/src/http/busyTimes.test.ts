@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { HeuristicBrain } from "../brain/heuristicBrain.js";
 import { buildAgentInstructions } from "../brain/prompts.js";
+import { testPromptSet } from "../brain/promptFiles.js";
 import { requestFingerprint } from "../domain/idempotency.js";
 import type { CallTask, ProviderId } from "../domain/types.js";
 import { EventBus } from "../events/eventBus.js";
@@ -224,7 +225,7 @@ describe("clearing busyTimes (AC-019 clearing rows)", () => {
     const res = await app.inject({ method: "POST", url: `/v1/tasks/${id}/reschedule`, payload: { callAt: "2026-12-03T11:00:00+09:00" } });
     expect(res.statusCode).toBe(200);
     expect(parts.store.get(id)).not.toHaveProperty("busyTimes");
-    expect(buildAgentInstructions(parts.calls.get(id), new Date("2026-12-03T11:00:00+09:00"))).not.toContain("# User is unavailable");
+    expect(buildAgentInstructions(testPromptSet(), parts.calls.get(id), new Date("2026-12-03T11:00:00+09:00"))).not.toContain("# User is unavailable");
   });
 
   it("restart recovery fails an in-progress task and drops its busyTimes", async () => {

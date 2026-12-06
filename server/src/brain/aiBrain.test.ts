@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OpenAiBrain } from "./openaiBrain.js";
 import { buildAgentInstructions } from "./prompts.js";
+import { testPromptSet } from "./promptFiles.js";
 import type { CallTask } from "../domain/types.js";
 import { AiBrain } from "./aiBrain.js";
 import { HeuristicBrain } from "./heuristicBrain.js";
@@ -64,10 +65,11 @@ describe("AiBrain prompt inputs (SPEC-SRV-001 AC-006, AC-007)", () => {
       createdAt: "",
       updatedAt: "",
     } as CallTask;
-    const plain = buildAgentInstructions(task, FIXED);
+    const plain = buildAgentInstructions(testPromptSet(), task, FIXED);
     expect(plain).toContain("# Today\n2026-12-01 (Tue) 14:05, Asia/Seoul");
-    expect(plain).not.toContain("# Conditions");
-    const withConditions = buildAgentInstructions({ ...task, conditions: ["8시도 괜찮음", "창가"] }, FIXED);
+    // The section heading line; the fixed safety block (S7, S8) names # Conditions inside its sentences.
+    expect(plain).not.toContain("\n# Conditions\n");
+    const withConditions = buildAgentInstructions(testPromptSet(), { ...task, conditions: ["8시도 괜찮음", "창가"] }, FIXED);
     expect(withConditions).toContain("# Conditions\n- 8시도 괜찮음\n- 창가");
   });
 });

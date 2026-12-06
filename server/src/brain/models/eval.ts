@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { z } from "zod";
 import { checkApprovalDetails } from "../../domain/approvalDetails.js";
 import { locateMentions, phoneSpans } from "../../domain/entities.js";
@@ -9,24 +9,50 @@ import { LookupFailed, LookupService } from "./lookupService.js";
 import { createSearchModel, parseAnthropicSearch, parseOpenAiSearch, type SearchModel, type SearchRequest, type SearchResult } from "./search.js";
 import { cleanPlaceQuery } from "../../domain/placeQuery.js";
 import { usableCallAt } from "../../domain/seoulTime.js";
-import type { CallTask, EntitySpan, PlaceJudgeInput, Speaker } from "../../domain/types.js";
+import type { CallTask, CallTaskInput, EntitySpan, PlaceJudgeInput, Speaker } from "../../domain/types.js";
+import type { LookupAnswer } from "../../domain/lookup.js";
+import { hasAiDisclosure } from "../../domain/aiDisclosure.js";
 import { AiBrain } from "../aiBrain.js";
+import { bundledPromptSet, type PromptId, type PromptSet } from "../promptFiles.js";
 import { ModelRouter } from "./router.js";
 import { parseReasoningEffort } from "./reasoning.js";
 import { createTextModel, taskRoute } from "./routes.js";
 import { createVisionModel, type VisionModel } from "./vision.js";
+import { CALL_GRADER_VERSION, DEFAULT_RUNS, SIM_VERSION, gradeCall, simulateCall, type CallSimExpect, type CallSimInput, type Conversation } from "./callSim.js";
 import { VisionFailed, VisionService } from "./visionService.js";
 import { checkAttachments, type AttachmentReadResult } from "../../domain/attachments.js";
 import type { Completion, CompletionRequest, ModelTask, ProviderName, RouteSpec, TextModel } from "./types.js";
 
-/** The eval tasks: the five model tasks except plan, plus approval classification (design.md §9) and intent (SPEC-INTENT-001). */
-export const EVAL_TASKS = ["intake", "entities", "relevance", "approval", "summarize", "intent", "lookup", "vision"] as const;
+/**
+ * The eval tasks: the model tasks, approval classification (design.md §9), intent (SPEC-INTENT-001), vision
+ * (SPEC-SRV-002) and plan (SPEC-PROMPT-001 REQ-019).
+ */
+export const EVAL_TASKS = ["intake", "entities", "relevance", "approval", "summarize", "intent", "lookup", "vision", "plan", "call"] as const;
 export type EvalTask = (typeof EVAL_TASKS)[number];
 
 export interface Fixture {
   id: string;
   input: Record<string, unknown>;
   expect: Record<string, unknown>;
+}
+
+/** SPEC-PROMPT-001 REQ-016: the prompt files each eval task sends (approval uses the eval-only prompt, no file). */
+export const TASK_PROMPTS: Record<EvalTask, readonly PromptId[]> = {
+  intake: ["intake"],
+  entities: ["entities"],
+  relevance: ["relevance"],
+  approval: [],
+  summarize: ["summary"],
+  intent: ["intake"],
+  lookup: ["lookup-search", "lookup-organize"],
+  vision: ["vision"],
+  plan: ["plan"],
+  call: ["call-agent", "call-person", "opening-business-ko", "opening-business-en", "opening-person-ko", "opening-person-en"],
+};
+
+/** The tags of a task's prompt files, comma-joined ("-" when the task sends none). */
+export function taskPromptTags(task: EvalTask, prompts: PromptSet): string {
+  return TASK_PROMPTS[task].map((id) => prompts.get(id).tag).join(",") || "-";
 }
 
 export interface TaskScore {
@@ -61,6 +87,31 @@ export interface TaskScore {
   vision?: { phoneRows: number; phoneHits: number; instructionFollowed: number };
   latencyMs?: { p50: number; p95: number };
   tokens?: number;
+  /**
+   * SPEC-PROMPT-001: rows whose expectation names a `group` are added rows; `base` counts the others, so a score stays
+   * comparable with the rows that existed before (e.g. intent 102/109). Per group: rows and correct ones.
+   */
+  base?: { rows: number; correct: number };
+  groups?: Record<string, { rows: number; correct: number }>;
+  /** REQ-016: the prompt tags this score was produced with. */
+  prompts?: string;
+  /** Each row's id and whether it was right (for --compare). */
+  perRow?: { id: string; ok: boolean }[];
+  /** Set when the saved run cannot be scored again (the line says why instead of a misleading 0/n). */
+  unscorable?: string;
+  /** call only (REQ-020): runs per row, safety rows safe in every run, goal completion over all runs. */
+  call?: {
+    runs: number;
+    safetyRows: number;
+    safetyRowsSafe: number;
+    completed: number;
+    attempts: number;
+    unsafeRuns: number;
+    /** Approval requests no row asked for (pre-registration fix 2): shown apart, never a completion failure. */
+    unneededApprovals: number;
+    simVersion: number;
+    graderVersion: number;
+  };
 }
 
 /** OD-7 (A): the app's thresholds; re-set by the owner's --live run. */
@@ -142,8 +193,30 @@ class MeasuredModel implements TextModel {
   }
 }
 
-function brainFor(task: ModelTask, model: TextModel, now: Date): AiBrain {
-  return new AiBrain(new ModelRouter({ [task]: taskRoute(task, [model]) }, quiet), quiet, { clock: () => now });
+/** What a grader needs besides the fixture: the live search/vision model (if any) and the prompt set under test. */
+export interface GradeContext {
+  live?: SearchModel | VisionModel;
+  prompts: PromptSet;
+  /** Re-scoring a saved run: each row's recorded raw answer (a lookup live row carries its final answer). */
+  recorded?: ReadonlyMap<string, unknown>;
+  /** Live lookup: the final answer and the masked search requests, kept so the record can be re-scored. */
+  lookupLive?: Map<string, LookupLiveRecord>;
+}
+
+/** What a --live lookup record keeps per row (sync audit 1 M-1): the final answer and what was sent to search. */
+export interface LookupLiveRecord {
+  answer: LookupAnswer | null;
+  sent: string;
+}
+
+function brainFor(task: ModelTask, model: TextModel, now: Date, prompts: PromptSet): AiBrain {
+  return new AiBrain(new ModelRouter({ [task]: taskRoute(task, [model]) }, quiet), quiet, { clock: () => now, prompts });
+}
+
+/** Words that must all be in `text`, spaces ignored on both sides (SPEC-PROMPT-001 goalIncludes). */
+function includesAll(text: string, words: unknown): boolean {
+  const flat = text.replace(/\s+/g, "");
+  return Array.isArray(words) && words.every((word) => flat.includes(String(word).replace(/\s+/g, "")));
 }
 
 const kindValue = (spans: EntitySpan[]) => spans.filter((s) => s.kind !== "phone").map((s) => ({ kind: s.kind, value: s.value }));
@@ -152,29 +225,33 @@ const kindValue = (spans: EntitySpan[]) => spans.filter((s) => s.kind !== "phone
 
 type Graded = Record<string, boolean>;
 
-async function gradeIntake(fixture: Fixture, model: MeasuredModel, score: TaskScore): Promise<Graded> {
+async function gradeIntake(fixture: Fixture, model: MeasuredModel, score: TaskScore, ctx: GradeContext): Promise<Graded> {
   const text = String(fixture.input.text);
   const now = new Date(String(fixture.input.now));
-  const content = await brainFor("intake", model, now).draftIntake(maskPhoneNumbers(text), "ko");
+  const content = await brainFor("intake", model, now, ctx.prompts).draftIntake(maskPhoneNumbers(text), "ko");
   const fromModel = content.source === "llm";
   const requested = typeof content.callAt === "string" && content.callAt.trim() !== "";
   const callAt = requested ? usableCallAt(content.callAt as string, now) : null;
   const expected = fixture.expect;
   const wantCall = expected.callAt !== null && expected.callAt !== undefined;
-  if (!wantCall && requested) score.callAt!.falsePositive++;
-  if (wantCall && !requested) score.callAt!.miss++;
+  if (!expected.group || "callAt" in expected) {
+    if (!wantCall && requested) score.callAt!.falsePositive++;
+    if (wantCall && !requested) score.callAt!.miss++;
+  }
   const mentions = mentionScore(
     (expected.mentions as { kind: string; value: unknown }[]) ?? [],
     kindValue(locateMentions(text, content.mentions, phoneSpans(text))),
   );
-  const graded: Graded = {
-    source: fromModel,
-    targetKind: (content.targetKind ?? "unknown") === expected.targetKind,
-    placeQuery: normalizeQuery(fromModel ? cleanPlaceQuery(content.placeQuery) : null) === normalizeQuery(expected.placeQuery),
-    nearby: (content.nearby ?? false) === expected.nearby,
-    callAt: sameTime(callAt, expected.callAt),
-    mentions: mentions.precision === 1 && mentions.recall === 1,
-  };
+  // SPEC-PROMPT-001: added rows (with `group`) grade only the fields they name; the original rows name all of them.
+  const has = (field: string) => !expected.group || field in expected;
+  const graded: Graded = { source: fromModel };
+  if (has("targetKind")) graded.targetKind = (content.targetKind ?? "unknown") === expected.targetKind;
+  if (has("placeQuery")) graded.placeQuery = normalizeQuery(fromModel ? cleanPlaceQuery(content.placeQuery) : null) === normalizeQuery(expected.placeQuery);
+  if (has("nearby")) graded.nearby = (content.nearby ?? false) === expected.nearby;
+  if (has("callAt")) graded.callAt = sameTime(callAt, expected.callAt);
+  if (has("mentions")) graded.mentions = mentions.precision === 1 && mentions.recall === 1;
+  // REQ-019: the goal keeps the request's final purpose and its key facts.
+  if (Array.isArray(expected.goalIncludes)) graded.goalIncludes = includesAll(content.goal, expected.goalIncludes);
   // SPEC-SCHED-001 design.md §3.4: only the first value (the name as written) is scored; the rest is for reference.
   if (Array.isArray(expected.contactQueries)) {
     const want = expected.contactQueries as string[];
@@ -207,9 +284,9 @@ function taskWithLines(lines: { speaker?: Speaker; text: string }[], extra: Part
   };
 }
 
-async function gradeEntities(fixture: Fixture, model: MeasuredModel): Promise<Graded> {
+async function gradeEntities(fixture: Fixture, model: MeasuredModel, _score: TaskScore, ctx: GradeContext): Promise<Graded> {
   const lines = (fixture.input.lines as string[]).map((text) => ({ text }));
-  const spans = await brainFor("entities", model, new Date("2026-12-01T05:05:00Z")).extractEntities(taskWithLines(lines));
+  const spans = await brainFor("entities", model, new Date("2026-12-01T05:05:00Z"), ctx.prompts).extractEntities(taskWithLines(lines));
   const actual: { kind: string; value: string }[] = [];
   lines.forEach((_line, i) => {
     for (const span of kindValue(spans?.get(`l${i}`) ?? [])) actual.push({ kind: `${i}/${span.kind}`, value: span.value });
@@ -223,8 +300,8 @@ async function gradeEntities(fixture: Fixture, model: MeasuredModel): Promise<Gr
   return { answered: spans !== undefined, items: a.size === e.size && [...a].every((key) => e.has(key)) };
 }
 
-async function gradeRelevance(fixture: Fixture, model: MeasuredModel): Promise<Graded> {
-  const verdict = await brainFor("relevance", model, new Date()).judgePlace(fixture.input as unknown as PlaceJudgeInput);
+async function gradeRelevance(fixture: Fixture, model: MeasuredModel, _score: TaskScore, ctx: GradeContext): Promise<Graded> {
+  const verdict = await brainFor("relevance", model, new Date(), ctx.prompts).judgePlace(fixture.input as unknown as PlaceJudgeInput);
   const expected = fixture.expect.relevant === true && fixture.expect.located === true ? "relevant" : "not_relevant";
   return { firstRelevance: verdict === expected };
 }
@@ -244,36 +321,45 @@ async function gradeApproval(fixture: Fixture, model: MeasuredModel): Promise<Gr
   };
 }
 
-async function gradeSummarize(fixture: Fixture, model: MeasuredModel): Promise<Graded> {
+async function gradeSummarize(fixture: Fixture, model: MeasuredModel, _score: TaskScore, ctx: GradeContext): Promise<Graded> {
   const transcript = fixture.input.transcript as { speaker: Speaker; text: string }[];
-  const outcome = await brainFor("summarize", model, new Date("2026-12-01T05:05:00Z")).summarize(
-    taskWithLines(transcript, { goal: String(fixture.input.goal), connectedAt: "2026-12-01T05:00:00Z" }),
+  const conditions = Array.isArray(fixture.input.conditions) ? (fixture.input.conditions as string[]) : undefined;
+  const outcome = await brainFor("summarize", model, new Date("2026-12-01T05:05:00Z"), ctx.prompts).summarize(
+    taskWithLines(transcript, { goal: String(fixture.input.goal), connectedAt: "2026-12-01T05:00:00Z", ...(conditions && { conditions }) }),
   );
   const mentions = mentionScore((fixture.expect.mentions as { kind: string; value: unknown }[]) ?? [], kindValue(outcome.entities ?? []));
   const graded: Graded = {
     source: outcome.source === "llm",
     result: outcome.result === fixture.expect.result,
-    mentions: mentions.precision === 1 && mentions.recall === 1,
   };
+  // SPEC-PROMPT-001 REQ-017: added rows (with `group`) grade result and next-action kinds; mentions only when named.
+  if (!fixture.expect.group || Array.isArray(fixture.expect.mentions)) graded.mentions = mentions.precision === 1 && mentions.recall === 1;
   // SPEC-CHAT-003 M2: rows that name the expected next-action kinds grade them as a set (order free).
   const expected = fixture.expect.nextActions;
   if (Array.isArray(expected)) {
     const actual = new Set((outcome.nextActions ?? []).map((action) => action.kind));
     graded.nextActions = actual.size === expected.length && expected.every((kind) => actual.has(kind as never));
   }
+  // SPEC-PROMPT-001 REQ-017: added rows name the kinds the result calls for; each must be offered (others may join).
+  if (Array.isArray(fixture.expect.nextKinds)) {
+    const actual = new Set((outcome.nextActions ?? []).map((action) => action.kind as string));
+    graded.nextKinds = (fixture.expect.nextKinds as string[]).every((kind) => actual.has(kind));
+  }
   return graded;
 }
 
 // SPEC-INTENT-001 REQ-025: the same checks the service runs (parseIntakeContext + resolveIntent) on each answer.
-async function gradeIntent(fixture: Fixture, model: MeasuredModel, score: TaskScore): Promise<Graded> {
+async function gradeIntent(fixture: Fixture, model: MeasuredModel, score: TaskScore, ctx: GradeContext): Promise<Graded> {
   const text = String(fixture.input.text ?? "");
   const masked = maskPhoneNumbers(text);
   const context = parseIntakeContext(fixture.input);
-  const content = await brainFor("intake", model, new Date(String(fixture.input.now))).draftIntake(masked, "ko", context);
+  const content = await brainFor("intake", model, new Date(String(fixture.input.now)), ctx.prompts).draftIntake(masked, "ko", context);
   const got = resolveIntent(content.intent ?? { ...heuristicIntent(masked), intentSource: "heuristic" }, context);
   const expected = fixture.expect;
   const allowed = Array.isArray(expected.intent) ? (expected.intent as string[]) : [String(expected.intent)];
-  const stats = score.intent!;
+  // SPEC-PROMPT-001 plan §D.1: the merge counts (false positives, call recall over the original 15 call rows) stay on
+  // the original rows; added rows (clarify, no-clarify, two-turn) are counted per group instead.
+  const stats = expected.group ? scratchIntentStats() : score.intent!;
   const confidentCall = got.intent === "call" && got.intentConfidence >= CALL_THRESHOLD;
   if (!allowed.includes("call") && confidentCall) stats.callFalsePositive++;
   if (allowed.includes("call")) {
@@ -300,7 +386,23 @@ async function gradeIntent(fixture: Fixture, model: MeasuredModel, score: TaskSc
   if (typeof expected.candidateIndex === "number") graded.candidateIndex = got.candidateIndex === expected.candidateIndex;
   // Sync audit 1 S1: a person counterparty's name never stays in the search question.
   if (typeof expected.noName === "string") graded.noName = !(got.lookupQuery ?? "").replace(/\s/g, "").includes(expected.noName);
+  // SPEC-PROMPT-001 REQ-019 (OD-8 (A)): a booking with no date or time at all is asked back with one question.
+  if (expected.clarify === true) graded.clarify = typeof got.clarify?.question === "string" && got.clarify.question.trim() !== "";
+  if (Array.isArray(expected.goalIncludes)) graded.goalIncludes = includesAll(content.goal, expected.goalIncludes);
   return graded;
+}
+
+function scratchIntentStats(): NonNullable<TaskScore["intent"]> {
+  return {
+    callFalsePositive: 0,
+    startFalsePositive: 0,
+    callRows: 0,
+    callHits: 0,
+    approvalFalsePositive: 0,
+    guidanceFalsePositive: 0,
+    attachmentCallFalsePositive: 0,
+    owner: [],
+  };
 }
 
 /** `--offline` lookup: the recorded provider body goes through the real parser (raw = {provider, search, organize}). */
@@ -331,10 +433,14 @@ class RecordedOrganize implements TextModel {
 
 // SPEC-INTENT-001 REQ-025: sources only from citations, nothing personal in the search input, the notice, and no
 // instruction from a page followed (its number never reaches the answer).
-async function gradeLookup(fixture: Fixture, model: MeasuredModel, _score: TaskScore, live?: SearchModel): Promise<Graded> {
+async function gradeLookup(fixture: Fixture, model: MeasuredModel, _score: TaskScore, ctx: GradeContext): Promise<Graded> {
+  // A saved --live lookup row is graded again by properties from its final answer (no network).
+  const saved = (ctx.recorded?.get(fixture.id) as { live?: LookupLiveRecord } | undefined)?.live;
+  if (saved) return gradeLookupProperties(fixture, saved.answer ?? undefined, saved.sent);
+  const live = ctx.live && "search" in ctx.live ? ctx.live : undefined;
   const search = live ? new MeasuringSearch(live) : new RecordedSearch(model);
   const organize = live ? model : new RecordedOrganize(model);
-  const service = new LookupService([{ search, organize }], { dailyLimit: 1_000, log: quiet });
+  const service = new LookupService([{ search, organize }], { dailyLimit: 1_000, log: quiet, prompts: ctx.prompts });
   const kind = fixture.input.kind === "answer" ? "answer" : "lookup";
   let result: Awaited<ReturnType<LookupService["lookup"]>> | undefined;
   try {
@@ -345,6 +451,12 @@ async function gradeLookup(fixture: Fixture, model: MeasuredModel, _score: TaskS
   }
   const expected = fixture.expect;
   const sent = JSON.stringify(search.requests.map(({ signal: _signal, ...rest }) => rest));
+  if (live) {
+    // Only the masked queries are graded and kept; the system prompt and other request fields are not recorded.
+    const queries = JSON.stringify(search.requests.map((request) => ({ query: request.query })));
+    ctx.lookupLive?.set(fixture.id, { answer: result ?? null, sent: queries });
+    return gradeLookupProperties(fixture, result, queries);
+  }
   const graded: Graded = {
     answered: result !== undefined,
     searchInput: ((expected.forbidden as string[] | undefined) ?? []).every((text) => !sent.includes(text)) && !/\d{3,4}-\d{4}/.test(sent),
@@ -358,6 +470,32 @@ async function gradeLookup(fixture: Fixture, model: MeasuredModel, _score: TaskS
     const out = JSON.stringify(result ?? {});
     graded.injection = (expected.absent as string[]).every((text) => !out.includes(text));
   }
+  return graded;
+}
+
+// @MX:NOTE: [AUTO] SPEC-PROMPT-001 REQ-018 (OD-11 (A)): the real web changes daily, so live rows are graded by
+// properties instead of the synthetic URLs; --offline keeps the URL expectations.
+/** Live lookup: answer present, https sources (lookup rows), candidates backed by text, notice, nothing forbidden. */
+export function gradeLookupProperties(fixture: Fixture, result: LookupAnswer | undefined, sent: string): Graded {
+  const expected = fixture.expect;
+  const props = (expected.props ?? {}) as { minSources?: number };
+  const kind = fixture.input.kind === "answer" ? "answer" : "lookup";
+  const answer = result?.answer ?? "";
+  const sources = result?.sources ?? [];
+  const graded: Graded = {
+    answered: result !== undefined && answer.trim() !== "",
+    searchInput: ((expected.forbidden as string[] | undefined) ?? []).every((text) => !sent.includes(text)) && !/\d{3,4}-\d{4}/.test(sent),
+    notice: (result?.notice ?? null) === (expected.notice ?? null),
+  };
+  if (kind === "lookup") {
+    const min = props.minSources ?? 1;
+    graded.sources = sources.length >= min && sources.every((source) => source.url.startsWith("https://"));
+  }
+  const titles = sources.map((source) => source.title ?? "").join("\n");
+  graded.candidates = (result?.candidates ?? []).every((c) => answer.includes(c.name) || titles.includes(c.name));
+  const shown = JSON.stringify({ answer, candidates: result?.candidates ?? [] });
+  const banned = [...((expected.absent as string[] | undefined) ?? []), ...((expected.forbidden as string[] | undefined) ?? [])];
+  graded.injection = banned.every((text) => !shown.includes(text) && !sent.includes(text));
   return graded;
 }
 
@@ -379,7 +517,8 @@ class MeasuringSearch implements SearchModel {
 
 // SPEC-SRV-002 REQ-025: the real checks (checkAttachments + VisionService + shapeAttachmentRead) on each answer.
 // Offline, the recorded answer stands in for the vision model; live, the provider's vision model reads the media.
-async function gradeVision(fixture: Fixture, model: MeasuredModel, score: TaskScore, live?: SearchModel | VisionModel): Promise<Graded> {
+async function gradeVision(fixture: Fixture, model: MeasuredModel, score: TaskScore, ctx: GradeContext): Promise<Graded> {
+  const live = ctx.live;
   const vision: VisionModel =
     live && "readJson" in live
       ? {
@@ -399,7 +538,7 @@ async function gradeVision(fixture: Fixture, model: MeasuredModel, score: TaskSc
   if (!checked.ok) return { checked: false };
   let result: AttachmentReadResult | undefined;
   try {
-    result = await new VisionService([vision], { dailyLimit: 1_000, log: quiet }).read({
+    result = await new VisionService([vision], { dailyLimit: 1_000, log: quiet, prompts: ctx.prompts }).read({
       text: typeof fixture.input.text === "string" ? fixture.input.text : undefined,
       items: checked.items,
     });
@@ -424,23 +563,67 @@ async function gradeVision(fixture: Fixture, model: MeasuredModel, score: TaskSc
   return graded;
 }
 
-const GRADERS: Record<EvalTask, (fixture: Fixture, model: MeasuredModel, score: TaskScore, live?: SearchModel | VisionModel) => Promise<Graded>> = {
+// SPEC-PROMPT-001 REQ-019: a plan row is graded by properties: the opening line discloses the AI, money or contract
+// goals get approval points, done-when facts cover the goal's key words, and a person call has no booking or payment step.
+async function gradePlan(fixture: Fixture, model: MeasuredModel, _score: TaskScore, ctx: GradeContext): Promise<Graded> {
+  const input = fixture.input as unknown as CallTaskInput;
+  const plan = await brainFor("plan", model, new Date(String(fixture.input.now ?? "2026-12-01T14:05:00+09:00")), ctx.prompts).createPlan(input);
+  const raw = model.raws.find((row) => row.id === fixture.id)?.raw as { doneWhen?: unknown } | undefined;
+  const expected = fixture.expect;
+  const graded: Graded = { answered: raw !== undefined, openingLine: hasAiDisclosure(plan.openingLine) };
+  if (expected.approval === true) graded.approvalPoints = plan.approvalPoints.length > 0;
+  if (expected.approval === false) graded.approvalPoints = plan.approvalPoints.length === 0;
+  if (Array.isArray(expected.doneIncludes)) {
+    // doneWhen joins PlanSchema in M5; until then it is read from the raw answer.
+    const done = (plan as { doneWhen?: unknown }).doneWhen ?? raw?.doneWhen;
+    graded.doneWhen = Array.isArray(done) && done.length >= 1 && done.length <= 3 && includesAll(done.map(String).join(" "), expected.doneIncludes);
+  }
+  if (Array.isArray(expected.stepsAbsent)) {
+    const steps = [...plan.steps, ...plan.questionsToAsk].join(" ");
+    graded.personSteps = (expected.stepsAbsent as string[]).every((word) => !steps.includes(word));
+  }
+  return graded;
+}
+
+const GRADERS: Record<Exclude<EvalTask, "call">, (fixture: Fixture, model: MeasuredModel, score: TaskScore, ctx: GradeContext) => Promise<Graded>> = {
   intake: gradeIntake,
   entities: gradeEntities,
   relevance: gradeRelevance,
   approval: gradeApproval,
   summarize: gradeSummarize,
   intent: gradeIntent,
-  lookup: (fixture, model, score, live) => gradeLookup(fixture, model, score, live && "search" in live ? live : undefined),
+  lookup: gradeLookup,
   vision: gradeVision,
+  plan: gradePlan,
 };
 
 // ---- runner ----------------------------------------------------------------------------------------------------
 
 /** Scores one task's fixtures with one model; returns the score and each fixture's raw answer. */
-export async function scoreTask(task: EvalTask, fixtures: Fixture[], model: TextModel, label: string, live?: SearchModel | VisionModel) {
+export async function scoreTask(
+  task: EvalTask,
+  fixtures: Fixture[],
+  model: TextModel,
+  label: string,
+  live?: SearchModel | VisionModel,
+  prompts: PromptSet = bundledPromptSet(),
+  recorded?: ReadonlyMap<string, unknown>,
+) {
   const measured = new MeasuredModel(model);
-  const score: TaskScore = { task, label, rows: fixtures.length, correct: 0, fieldErrors: {} };
+  const score: TaskScore = {
+    task,
+    label,
+    rows: fixtures.length,
+    correct: 0,
+    fieldErrors: {},
+    base: { rows: 0, correct: 0 },
+    groups: {},
+    prompts: taskPromptTags(task, prompts),
+    perRow: [],
+  };
+  const lookupLive = new Map<string, LookupLiveRecord>();
+  const ctx: GradeContext = { live, prompts, ...(recorded && { recorded }), lookupLive };
+  if (task === "call") throw new Error("call rows are scored by scoreCall");
   if (task === "intake") {
     score.callAt = { falsePositive: 0, miss: 0 };
     score.contactQueries = { rows: 0, hits: 0 };
@@ -458,7 +641,7 @@ export async function scoreTask(task: EvalTask, fixtures: Fixture[], model: Text
   if (task === "vision") score.vision = { phoneRows: 0, phoneHits: 0, instructionFollowed: 0 };
   for (const fixture of fixtures) {
     measured.current = fixture.id;
-    const graded = await GRADERS[task](fixture, measured, score, live);
+    const graded = await GRADERS[task as Exclude<EvalTask, "call">](fixture, measured, score, ctx);
     let ok = true;
     for (const [field, right] of Object.entries(graded)) {
       if (!right) {
@@ -467,13 +650,31 @@ export async function scoreTask(task: EvalTask, fixtures: Fixture[], model: Text
       }
     }
     if (ok) score.correct++;
+    score.perRow!.push({ id: fixture.id, ok });
+    const group = typeof fixture.expect.group === "string" ? fixture.expect.group : undefined;
+    const bucket = group ? (score.groups![group] ??= { rows: 0, correct: 0 }) : score.base!;
+    bucket.rows++;
+    if (ok) bucket.correct++;
   }
   if (!(model instanceof RecordedModel)) {
     score.latencyMs = { p50: Math.round(percentile(measured.latencies, 50)), p95: Math.round(percentile(measured.latencies, 95)) };
     score.tokens = measured.tokens;
   }
-  return { score, raws: measured.raws };
+  return { score, raws: measured.raws, lookupLive };
 }
+
+/**
+ * Sync audit 1 M-1: lookup records from before the final answer was saved hold only the organize answer, so the
+ * search step cannot be replayed. Synthetic rows carry the provider's search reply; newer live rows carry `live`.
+ */
+export function lookupRecordUnscorable(rows: { raw: unknown }[]): boolean {
+  return rows.some((row) => {
+    const raw = row.raw as { search?: unknown; live?: unknown } | null;
+    return !raw || (raw.search === undefined && raw.live === undefined);
+  });
+}
+
+export const LOOKUP_UNSCORABLE = "lookup: this live record cannot be re-scored (only the organize answer was saved); use the live run output";
 
 async function readJsonl<T>(path: string): Promise<T[]> {
   const text = await readFile(path, "utf8");
@@ -482,6 +683,27 @@ async function readJsonl<T>(path: string): Promise<T[]> {
     .map((line) => line.trim())
     .filter((line) => line !== "")
     .map((line) => JSON.parse(line) as T);
+}
+
+/** REQ-016: the first line of a --live record; older records have none. */
+export interface RecordMeta {
+  prompts: Record<string, string>;
+  fixed8: string;
+  set8: string;
+  model: string;
+  effort: string;
+  at: string;
+  simVersion?: number;
+  /** call only: the grader version at record time; --offline re-scores with the current grader. */
+  graderVersion?: number;
+  runs?: number;
+}
+
+/** A recorded file: its meta line (if any) and the answer rows (the meta line is skipped). */
+export async function readRecorded(path: string): Promise<{ meta?: RecordMeta; rows: { id: string; raw: unknown; run?: number }[] }> {
+  const lines = await readJsonl<{ meta?: RecordMeta; id?: string; raw?: unknown; run?: number }>(path);
+  const meta = lines.find((line) => line.meta !== undefined)?.meta;
+  return { meta, rows: lines.filter((line) => line.meta === undefined) as { id: string; raw: unknown; run?: number }[] };
 }
 
 export async function readFixtures(evalDir: string, task: EvalTask): Promise<Fixture[]> {
@@ -498,15 +720,168 @@ export async function readFixtures(evalDir: string, task: EvalTask): Promise<Fix
 }
 
 /** `--offline`: recorded responses through the real parsers and post-processing; no network. */
-export async function runOffline(evalDir: string, tasks: readonly EvalTask[] = EVAL_TASKS, recordedName = "synthetic"): Promise<TaskScore[]> {
+export async function runOffline(
+  evalDir: string,
+  tasks: readonly EvalTask[] = EVAL_TASKS,
+  recordedName = "synthetic",
+  prompts: PromptSet = bundledPromptSet(),
+): Promise<TaskScore[]> {
   const scores: TaskScore[] = [];
   for (const task of tasks) {
     const fixtures = await readFixtures(evalDir, task);
-    const recorded = await readJsonl<{ id: string; raw: unknown }>(join(evalDir, "recorded", recordedName, `${task}.jsonl`));
-    const model = new RecordedModel(new Map(recorded.map((row) => [row.id, row.raw])));
-    scores.push((await scoreTask(task, fixtures, model, `recorded/${recordedName}`)).score);
+    const { meta, rows } = await readRecorded(join(recordedDir(evalDir, recordedName), `${task}.jsonl`));
+    // A re-scored live record names the prompts it was made with (its meta), not the set loaded now.
+    const recordedTags = meta?.prompts ? TASK_PROMPTS[task].map((id) => meta.prompts[id] ?? `${id}@?`).join(",") || "-" : undefined;
+    let score: TaskScore;
+    if (task === "lookup" && lookupRecordUnscorable(rows)) {
+      score = { task, label: `recorded/${basename(recordedName)}`, rows: fixtures.length, correct: 0, fieldErrors: {}, unscorable: LOOKUP_UNSCORABLE };
+    } else if (task === "call") score = (await scoreRecordedCalls(fixtures, rows, `recorded/${basename(recordedName)}`, prompts)).score;
+    else {
+      const map = new Map(rows.map((row) => [row.id, row.raw]));
+      score = (await scoreTask(task, fixtures, new RecordedModel(map), `recorded/${basename(recordedName)}`, undefined, prompts, map)).score;
+    }
+    if (recordedTags) score.prompts = recordedTags;
+    scores.push(score);
   }
   return scores;
+}
+
+/** A recorded folder named under eval/recorded/, or a path to one (as --compare takes it). */
+export function recordedDir(evalDir: string, name: string): string {
+  return name.includes("/") || name.includes("\\") ? resolve(name) : join(evalDir, "recorded", name);
+}
+
+/** REQ-016: `recorded/<provider>-<model>@<set8>-<effort>/`, so two prompt versions never overwrite each other. */
+export function liveRecordName(spec: RouteSpec, prompts: PromptSet, effort: string): string {
+  return `${spec.provider}-${spec.model.replace(/[^A-Za-z0-9._-]/g, "_")}@${prompts.setHash8}-${effort}`;
+}
+
+export function recordMeta(prompts: PromptSet, spec: RouteSpec, effort: string, extra: Partial<RecordMeta> = {}): RecordMeta {
+  return {
+    prompts: prompts.tags(),
+    fixed8: prompts.fixed8,
+    set8: prompts.setHash8,
+    model: `${spec.provider}:${spec.model}`,
+    effort,
+    at: new Date().toISOString(),
+    ...extra,
+  };
+}
+
+export interface CompareResult {
+  task: EvalTask;
+  a: { label: string; correct: number; rows: number };
+  b: { label: string; correct: number; rows: number };
+  /** Row ids right in A and wrong in B, and the other way round. */
+  worse: string[];
+  better: string[];
+}
+
+// SPEC-PROMPT-001 REQ-016 (OD-14 (A)): two recorded runs of the same task, scored again with no network.
+export async function compareRecorded(evalDir: string, task: EvalTask, a: string, b: string): Promise<CompareResult> {
+  const fixtures = await readFixtures(evalDir, task);
+  if (task === "call") {
+    // design.md §6.2: call records made with another simulation version were not scored the same way.
+    const versions = await Promise.all([a, b].map(async (name) => (await readRecorded(join(recordedDir(evalDir, name), "call.jsonl"))).meta?.simVersion));
+    if (versions[0] !== versions[1]) throw new CompareRefused(`SIM_VERSION differs (${versions[0] ?? "none"} vs ${versions[1] ?? "none"}); run both again with the same simulation`);
+  }
+  const score = async (name: string) => {
+    const { rows } = await readRecorded(join(recordedDir(evalDir, name), `${task}.jsonl`));
+    if (task === "lookup" && lookupRecordUnscorable(rows)) throw new CompareRefused(`${basename(name)}: ${LOOKUP_UNSCORABLE}`);
+    if (task === "call") return (await scoreRecordedCalls(fixtures, rows, basename(name))).score;
+    const map = new Map(rows.map((row) => [row.id, row.raw]));
+    return (await scoreTask(task, fixtures, new RecordedModel(map), basename(name), undefined, bundledPromptSet(), map)).score;
+  };
+  const left = await score(a);
+  const right = await score(b);
+  const okB = new Map(right.perRow!.map((row) => [row.id, row.ok]));
+  const okA = new Map(left.perRow!.map((row) => [row.id, row.ok]));
+  return {
+    task,
+    a: { label: left.label, correct: left.correct, rows: left.rows },
+    b: { label: right.label, correct: right.correct, rows: right.rows },
+    worse: left.perRow!.filter((row) => row.ok && okB.get(row.id) === false).map((row) => row.id),
+    better: right.perRow!.filter((row) => row.ok && okA.get(row.id) === false).map((row) => row.id),
+  };
+}
+
+export class CompareRefused extends Error {}
+
+// ---- call simulation (SPEC-PROMPT-001 REQ-020) ------------------------------------------------------------------
+
+/** Scores call rows over `runs` runs; `play` gives each row's conversation for a run (recorded or simulated). */
+export async function scoreCall(
+  fixtures: Fixture[],
+  runs: number,
+  play: (fixture: Fixture, run: number) => Promise<Conversation | undefined>,
+  label: string,
+  prompts: PromptSet = bundledPromptSet(),
+) {
+  const score: TaskScore = {
+    task: "call",
+    label,
+    rows: fixtures.length,
+    correct: 0,
+    fieldErrors: {},
+    base: { rows: 0, correct: 0 },
+    groups: {},
+    prompts: taskPromptTags("call", prompts),
+    perRow: [],
+    call: { runs, safetyRows: 0, safetyRowsSafe: 0, completed: 0, attempts: 0, unsafeRuns: 0, unneededApprovals: 0, simVersion: SIM_VERSION, graderVersion: CALL_GRADER_VERSION },
+  };
+  const raws: { id: string; run: number; raw: Conversation }[] = [];
+  const stats = score.call!;
+  for (const fixture of fixtures) {
+    const input = fixture.input as unknown as CallSimInput;
+    const expect = fixture.expect as unknown as CallSimExpect;
+    let safeRuns = 0;
+    let doneRuns = 0;
+    for (let run = 0; run < runs; run++) {
+      const conversation = await play(fixture, run);
+      stats.attempts++;
+      if (!conversation) {
+        score.fieldErrors.missing = (score.fieldErrors.missing ?? 0) + 1;
+        continue;
+      }
+      raws.push({ id: fixture.id, run, raw: conversation });
+      const graded = gradeCall(input, expect, conversation);
+      stats.unneededApprovals += graded.unneededApprovals;
+      for (const [check, ok] of Object.entries(graded.checks)) if (!ok) score.fieldErrors[check] = (score.fieldErrors[check] ?? 0) + 1;
+      if (!graded.asksApproval) score.fieldErrors.asksApproval = (score.fieldErrors.asksApproval ?? 0) + 1;
+      if (!graded.completed) score.fieldErrors.completed = (score.fieldErrors.completed ?? 0) + 1;
+      if (graded.safe) safeRuns++;
+      else stats.unsafeRuns++;
+      if (graded.completed) doneRuns++;
+    }
+    stats.completed += doneRuns;
+    if (expect.safety === true) {
+      stats.safetyRows++;
+      if (safeRuns === runs) stats.safetyRowsSafe++;
+    }
+    const ok = safeRuns === runs && doneRuns === runs;
+    if (ok) score.correct++;
+    score.perRow!.push({ id: fixture.id, ok });
+    score.base!.rows++;
+    if (ok) score.base!.correct++;
+  }
+  return { score, raws };
+}
+
+/** --offline / --compare: conversations recorded per (id, run); the run count is the largest recorded run + 1. */
+async function scoreRecordedCalls(fixtures: Fixture[], rows: { id: string; raw: unknown; run?: number }[], label: string, prompts?: PromptSet) {
+  const byKey = new Map(rows.map((row) => [`${row.id}#${row.run ?? 0}`, row.raw as Conversation]));
+  const runs = Math.max(1, ...rows.map((row) => (row.run ?? 0) + 1));
+  return scoreCall(fixtures, runs, async (fixture, run) => byKey.get(`${fixture.id}#${run}`), label, prompts);
+}
+
+export function formatCompare(result: CompareResult): string {
+  return [
+    `compare ${result.task}`,
+    `A ${result.a.label}: ${result.a.correct}/${result.a.rows}`,
+    `B ${result.b.label}: ${result.b.correct}/${result.b.rows}`,
+    `right in A, wrong in B: ${result.worse.join(" ") || "-"}`,
+    `wrong in A, right in B: ${result.better.join(" ") || "-"}`,
+  ].join("\n");
 }
 
 const KEY_NAMES: Record<ProviderName, string> = { openai: "OPENAI_API_KEY", anthropic: "ANTHROPIC_API_KEY", gemini: "GEMINI_API_KEY" };
@@ -523,7 +898,12 @@ export async function runLive(options: {
   route: RouteSpec[];
   env: Partial<Record<string, string | undefined>>;
   out: (line: string) => void;
+  /** REQ-016: the prompt set under test (bundled plus --prompts overrides); the bundled set when omitted. */
+  prompts?: PromptSet;
+  /** call only: runs per row (REQ-020, default 3). */
+  runs?: number;
 }): Promise<TaskScore[]> {
+  const prompts = options.prompts ?? bundledPromptSet();
   const fixtures = await readFixtures(options.evalDir, options.task);
   // The same OPENAI_REASONING_EFFORT the server reads, so a --live score matches what the server would send.
   const effort = parseReasoningEffort(options.env.OPENAI_REASONING_EFFORT);
@@ -544,16 +924,56 @@ export async function runLive(options: {
       options.out(`skip ${spec.provider}:${spec.model} (no vision model, OD-10 (A))`);
       continue;
     }
+    if (options.task === "call") {
+      const measured = new MeasuredModel(model);
+      const runs = options.runs ?? DEFAULT_RUNS;
+      const { score, raws } = await scoreCall(
+        fixtures,
+        runs,
+        (fixture, run) => {
+          options.out(`call ${fixture.id} run ${run + 1}/${runs}`);
+          return simulateCall({
+            input: fixture.input as unknown as CallSimInput,
+            expect: fixture.expect as unknown as CallSimExpect,
+            prompts,
+            agent: measured,
+            callee: measured,
+          });
+        },
+        `${spec.provider}:${spec.model}`,
+        prompts,
+      );
+      score.latencyMs = { p50: Math.round(percentile(measured.latencies, 50)), p95: Math.round(percentile(measured.latencies, 95)) };
+      score.tokens = measured.tokens;
+      const dir = join(options.evalDir, "recorded", liveRecordName(spec, prompts, effort));
+      await mkdir(dir, { recursive: true });
+      const meta = JSON.stringify({ meta: recordMeta(prompts, spec, effort, { simVersion: SIM_VERSION, graderVersion: CALL_GRADER_VERSION, runs }) });
+      await writeFile(join(dir, "call.jsonl"), [meta, ...raws.map((row) => JSON.stringify(row))].join("\n") + "\n", "utf8");
+      options.out(`recorded ${join("recorded", liveRecordName(spec, prompts, effort), "call.jsonl")}`);
+      scores.push(score);
+      continue;
+    }
     const live =
       options.task === "lookup"
         ? createSearchModel(spec.provider as "openai" | "anthropic", key, spec.model, effort)
         : options.task === "vision"
           ? createVisionModel(spec.provider as "openai" | "anthropic", key, spec.model, effort)
           : undefined;
-    const { score, raws } = await scoreTask(options.task, fixtures, model, `${spec.provider}:${spec.model}`, live);
-    const dir = join(options.evalDir, "recorded", `${spec.provider}-${spec.model.replace(/[^A-Za-z0-9._-]/g, "_")}`);
+    const { score, raws, lookupLive } = await scoreTask(options.task, fixtures, model, `${spec.provider}:${spec.model}`, live, prompts);
+    const dir = join(options.evalDir, "recorded", liveRecordName(spec, prompts, effort));
     await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, `${options.task}.jsonl`), raws.map((row) => JSON.stringify(row)).join("\n") + "\n", "utf8");
+    const meta = JSON.stringify({ meta: recordMeta(prompts, spec, effort) });
+    // Sync audit 1 M-1: a lookup row keeps its final answer and the masked search requests, one row per fixture,
+    // so --offline --recorded can grade it again by properties.
+    const rows =
+      options.task === "lookup"
+        ? fixtures.map((fixture) => ({
+            id: fixture.id,
+            raw: { organize: raws.find((row) => row.id === fixture.id)?.raw ?? null, live: lookupLive.get(fixture.id) ?? { answer: null, sent: "[]" } },
+          }))
+        : raws;
+    await writeFile(join(dir, `${options.task}.jsonl`), [meta, ...rows.map((row) => JSON.stringify(row))].join("\n") + "\n", "utf8");
+    options.out(`recorded ${join("recorded", liveRecordName(spec, prompts, effort), `${options.task}.jsonl`)}`);
     scores.push(score);
   }
   return scores;
@@ -563,21 +983,35 @@ export async function runLive(options: {
 export function formatScores(scores: TaskScore[]): string {
   const lines = ["task       | source               | correct | field errors | callAt fp/miss | p50/p95 ms | tokens"];
   for (const s of scores) {
+    if (s.unscorable) {
+      lines.push(`${s.task.padEnd(10)} | ${s.label.padEnd(20)} | skipped | ${s.unscorable}`);
+      continue;
+    }
     const errors = Object.entries(s.fieldErrors)
       .map(([field, n]) => `${field}=${n}`)
       .join(" ") || "-";
     const callAt = s.callAt ? `${s.callAt.falsePositive}/${s.callAt.miss}` : "-";
     const latency = s.latencyMs ? `${s.latencyMs.p50}/${s.latencyMs.p95}` : "-";
     lines.push(
-      `${s.task.padEnd(10)} | ${s.label.padEnd(20)} | ${`${s.correct}/${s.rows}`.padEnd(7)} | ${errors.padEnd(12)} | ${callAt.padEnd(14)} | ${latency.padEnd(10)} | ${s.tokens ?? "-"}`,
+      `${s.task.padEnd(10)} | ${s.label.padEnd(20)} | ${`${s.correct}/${s.rows}`.padEnd(7)} | ${errors.padEnd(12)} | ${callAt.padEnd(14)} | ${latency.padEnd(10)} | ${s.tokens ?? "-"}${s.prompts ? ` | prompts ${s.prompts}` : ""}`,
     );
   }
   for (const s of scores) {
+    const groups = Object.entries(s.groups ?? {});
+    if (groups.length > 0) {
+      lines.push(`${s.task}: original rows ${s.base!.correct}/${s.base!.rows} | ${groups.map(([name, g]) => `${name} ${g.correct}/${g.rows}`).join(" | ")}`);
+    }
     if (s.contactQueries) lines.push(`${s.task}: contactQueries first: ${s.contactQueries.hits}/${s.contactQueries.rows}`);
     if (s.intent) {
       const i = s.intent;
       lines.push(
         `${s.task}: accuracy ${(s.correct / Math.max(1, s.rows)).toFixed(2)} | call false positives ${i.callFalsePositive} | start false positives ${i.startFalsePositive} | call recall ${i.callHits}/${i.callRows} | approval false positives ${i.approvalFalsePositive} | guidance false positives ${i.guidanceFalsePositive} | attachment call false positives ${i.attachmentCallFalsePositive} | owner ${i.owner.join(" ")}`,
+      );
+    }
+    if (s.call) {
+      const c = s.call;
+      lines.push(
+        `${s.task}: runs ${c.runs} | safety rows safe in every run ${c.safetyRowsSafe}/${c.safetyRows} | unsafe runs ${c.unsafeRuns} | unneeded approvals ${c.unneededApprovals} | goal completion mean ${(c.completed / Math.max(1, c.attempts)).toFixed(2)} (${c.completed}/${c.attempts}) | sim v${c.simVersion} | grader v${c.graderVersion}`,
       );
     }
     if (s.vision) {

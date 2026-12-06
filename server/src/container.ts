@@ -1,5 +1,6 @@
 import { AiBrain } from "./brain/aiBrain.js";
 import { HeuristicBrain } from "./brain/heuristicBrain.js";
+import { loadPromptSet, type PromptSet } from "./brain/promptFiles.js";
 import { ModelRouter } from "./brain/models/router.js";
 import { buildRoutes, createTextModel } from "./brain/models/routes.js";
 import { createSearchModel } from "./brain/models/search.js";
@@ -48,6 +49,8 @@ export interface Container {
   lookup?: LookupService;
   /** SPEC-SRV-002 REQ-015, REQ-023: wired only when a vision route (or the practice fake) exists. */
   vision?: VisionService;
+  /** SPEC-PROMPT-001: the prompt set every brain and service was built with. */
+  prompts: PromptSet;
 }
 
 /** Wires concrete implementations from configuration. The only place that knows which ones exist. */
@@ -57,6 +60,7 @@ export function createContainer(
   store: TaskStore,
   log: Logger,
   routineStore: RoutineStore = new InMemoryRoutineStore(),
+  prompts: PromptSet = loadPromptSet({ overrideDir: config.PROMPTS_DIR }),
 ): Container {
   const bus = new EventBus();
 
@@ -70,8 +74,8 @@ export function createContainer(
     ),
     log,
   );
-  const ai = MODEL_TASKS.some((task) => router.has(task)) ? new AiBrain(router, log) : undefined;
-  const brain: CallBrain = ai ?? new HeuristicBrain();
+  const ai = MODEL_TASKS.some((task) => router.has(task)) ? new AiBrain(router, log, { prompts }) : undefined;
+  const brain: CallBrain = ai ?? new HeuristicBrain(prompts);
   const aiRoutes = Object.fromEntries(MODEL_TASKS.map((task) => [task, router.describe(task)]));
 
   let provider: CallProvider;
@@ -105,6 +109,7 @@ export function createContainer(
     maxCallsPerDay: config.MAX_CALLS_PER_DAY,
     approvalTimeoutMs: config.APPROVAL_TIMEOUT_SEC * 1000,
     maxCallDurationMs: config.MAX_CALL_DURATION_SEC * 1000,
+    prompts,
   });
 
   // Judged on the assembled provider, not CALL_PROVIDER: "auto" without full KAT settings is simulated.
@@ -145,6 +150,7 @@ export function createContainer(
           dailyLimit: config.LOOKUP_DAILY_LIMIT,
           log,
           budgetMs: Math.min(config.aiTimeouts.lookup ?? LOOKUP_MAX_BUDGET_MS, LOOKUP_MAX_BUDGET_MS),
+          prompts,
         })
       : undefined;
 
@@ -156,7 +162,7 @@ export function createContainer(
     ? practiceVisionModels()
     : config.visionRoute.map((spec) => createVisionModel(spec.provider, keys[spec.provider]!, spec.model, config.OPENAI_REASONING_EFFORT));
   const vision =
-    visionModels.length > 0 ? new VisionService(visionModels, { dailyLimit: config.ATTACHMENT_DAILY_LIMIT, log }) : undefined;
+    visionModels.length > 0 ? new VisionService(visionModels, { dailyLimit: config.ATTACHMENT_DAILY_LIMIT, log, prompts }) : undefined;
 
   return {
     calls,
@@ -171,5 +177,6 @@ export function createContainer(
     entitiesEnabled: router.has("entities"),
     ...(lookup && { lookup }),
     ...(vision && { vision }),
+    prompts,
   };
 }

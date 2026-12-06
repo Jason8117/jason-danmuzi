@@ -49,6 +49,12 @@ export interface CallPlan {
   /** Decisions the agent must not make alone; it pauses the call and asks the user. */
   approvalPoints: string[];
   fallback: string;
+  /**
+   * SPEC-PROMPT-001 REQ-011 (OD-9 (A)): the facts that, once confirmed on the call, mean it is done (0-3, each at most
+   * 80 characters). The call instructions show them under # Done when and the summary judges against them. Absent on
+   * plans saved before this field existed; empty for rule plans. Clients may ignore it.
+   */
+  doneWhen?: string[];
 }
 
 export type ApprovalStatus = "pending" | "approved" | "rejected" | "expired";
@@ -183,6 +189,19 @@ export interface CallTask extends CallTaskInput {
    * clients; pruned on every save and removed once the task finishes or is rescheduled.
    */
   busyTimes?: BusyTime[];
+  /**
+   * Internal, SPEC-PROMPT-001 REQ-005 (OD-13 (A)): the prompt tags ("<id>@<version>#<hash8>") the plan, the call and
+   * the summary used. Never sent to clients.
+   */
+  promptTags?: PromptTags;
+  /** Internal, SPEC-PROMPT-001 REQ-008: the call used the opening-* file line because the plan's did not disclose the AI. */
+  openingLineReplaced?: boolean;
+}
+
+export interface PromptTags {
+  plan?: string;
+  call?: string;
+  summary?: string;
 }
 
 /** design.md §8.1. The app reads unknown values as "전화를 마치지 못했어요". */

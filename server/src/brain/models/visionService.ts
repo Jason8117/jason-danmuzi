@@ -1,4 +1,4 @@
-import { VISION_SYSTEM_PROMPT } from "../prompts.js";
+import { bundledPromptSet, type PromptSet } from "../promptFiles.js";
 import { ATTACHMENT_LIMIT_REACHED, shapeAttachmentRead, type AttachmentReadResult, type CheckedAttachment } from "../../domain/attachments.js";
 import { maskPhoneNumbers } from "../../domain/intake.js";
 import { seoulIso } from "../../domain/seoulTime.js";
@@ -15,6 +15,8 @@ export interface VisionOptions {
   clock?: () => Date;
   budgetMs?: number;
   attemptMs?: number;
+  /** SPEC-PROMPT-001: the loaded prompt set; the repository set when omitted. */
+  prompts?: PromptSet;
 }
 
 /** The app waits 45 s for /v1/attachments/read, so the server never spends more than 35 s. */
@@ -41,6 +43,7 @@ export class VisionService {
   private readonly clock: () => Date;
   private readonly budgetMs: number;
   private readonly attemptMs: number;
+  private readonly prompts: PromptSet;
   private day = "";
   private started = 0;
 
@@ -51,6 +54,7 @@ export class VisionService {
     this.clock = options.clock ?? (() => new Date());
     this.budgetMs = Math.min(options.budgetMs ?? VISION_BUDGET_MS, VISION_BUDGET_MS);
     this.attemptMs = options.attemptMs ?? VISION_ATTEMPT_MS;
+    this.prompts = options.prompts ?? bundledPromptSet();
   }
 
   /** `provider:model` per step, names only. */
@@ -87,6 +91,8 @@ export class VisionService {
     });
     const parts = input.items.map((item) => ({ kind: item.kind, mime: item.mime, base64: item.base64 }));
     const begin = Date.now();
+    // SPEC-PROMPT-001 REQ-005: the prompt file version, as a tag only.
+    const prompt = this.prompts.get("vision").tag;
     const budget = deadline(this.budgetMs);
     const outer = signal ? AbortSignal.any([budget.signal, signal]) : budget.signal;
     let lastReason: FailureReason = "timeout";
@@ -96,19 +102,19 @@ export class VisionService {
         if (remaining <= 0 || outer.aborted) break;
         const limit = deadline(Math.min(this.attemptMs, remaining));
         const attempt = AbortSignal.any([limit.signal, outer]);
-        const answer = await model.readJson({ system: VISION_SYSTEM_PROMPT, user, parts, signal: attempt }).finally(limit.clear);
+        const answer = await model.readJson({ system: this.prompts.system("vision"), user, parts, signal: attempt }).finally(limit.clear);
         if (signal?.aborted) break;
         if (!answer.ok) {
           lastReason = answer.reason;
           log.warn(
-            { op: "vision", provider: model.provider, model: model.model, outcome: "failed", reason: answer.reason, ...(answer.status && { status: answer.status }) },
+            { op: "vision", provider: model.provider, model: model.model, outcome: "failed", reason: answer.reason, ...(answer.status && { status: answer.status }), prompt },
             "Attachment read failed",
           );
           continue;
         }
         const result = shapeAttachmentRead(answer.value, kinds);
         log.info?.(
-          { op: "vision", provider: model.provider, model: model.model, ms: Date.now() - begin, items: kinds.length, bytes, outcome: "ok", read: result.items.length },
+          { op: "vision", provider: model.provider, model: model.model, ms: Date.now() - begin, items: kinds.length, bytes, outcome: "ok", read: result.items.length, prompt },
           "Attachment read",
         );
         return result;
@@ -119,7 +125,7 @@ export class VisionService {
 
     const aborted = signal?.aborted === true;
     log.warn(
-      { op: "vision", outcome: aborted ? "aborted" : "failed", reason: aborted ? "aborted" : lastReason, items: kinds.length, bytes, ms: Date.now() - begin },
+      { op: "vision", outcome: aborted ? "aborted" : "failed", reason: aborted ? "aborted" : lastReason, items: kinds.length, bytes, ms: Date.now() - begin, prompt },
       aborted ? "Attachment read aborted by the client" : "Attachment read failed",
     );
     throw new VisionFailed(aborted ? "aborted" : lastReason);

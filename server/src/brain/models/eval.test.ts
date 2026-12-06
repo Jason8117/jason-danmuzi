@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatScores, mentionScore, readFixtures, runLive, runOffline, sameTime } from "./eval.js";
 import { main } from "./evalCli.js";
+import { testPromptSet } from "../promptFiles.js";
 
 const EVAL_DIR = fileURLToPath(new URL("../../../eval/", import.meta.url));
 
@@ -91,7 +92,7 @@ describe("scoring rules (design.md §9)", () => {
 });
 
 describe("--live (owner only; here with a fake fetch)", () => {
-  it("skips providers without a key, saves answers under recorded/<provider>-<model>/, never writes keys or request text", async () => {
+  it("skips providers without a key, saves answers under recorded/<provider>-<model>@<set8>-<effort>/, never writes keys or request text", async () => {
     const dir = mkdtempSync(join(tmpdir(), "srv001-eval-"));
     const KEY = "sk-live-DO-NOT-LOG-9917";
     try {
@@ -118,14 +119,30 @@ describe("--live (owner only; here with a fake fetch)", () => {
         out: (line) => out.push(line),
       });
 
-      expect(out).toEqual(["skip anthropic:m-a (ANTHROPIC_API_KEY is not set)"]);
+      // SPEC-PROMPT-001 AC-016c: the folder carries the prompt set hash and the effort; the first line is the meta.
+      const set = testPromptSet();
+      const folder = `openai-m-o@${set.setHash8}-low`;
+      expect(out).toEqual(["skip anthropic:m-a (ANTHROPIC_API_KEY is not set)", `recorded recorded/${folder}/relevance.jsonl`]);
       expect(scores).toHaveLength(1);
       expect(scores[0]!.tokens).toBe(420);
       expect(scores[0]!.latencyMs).toBeDefined();
+      expect(scores[0]!.prompts).toBe(set.get("relevance").tag);
       expect(fetchMock).toHaveBeenCalledTimes(10);
-      expect(readdirSync(join(dir, "recorded"))).toEqual(["openai-m-o"]);
-      const saved = readFileSync(join(dir, "recorded", "openai-m-o", "relevance.jsonl"), "utf8");
-      expect(saved.trim().split("\n")).toHaveLength(10);
+      expect(readdirSync(join(dir, "recorded"))).toEqual([folder]);
+      const saved = readFileSync(join(dir, "recorded", folder, "relevance.jsonl"), "utf8");
+      const lines = saved.trim().split("\n");
+      expect(lines).toHaveLength(11);
+      expect(JSON.parse(lines[0]!).meta).toMatchObject({
+        prompts: set.tags(),
+        fixed8: set.fixed8,
+        set8: set.setHash8,
+        model: "openai:m-o",
+        effort: "low",
+      });
+      // --offline reads a record with a meta line.
+      cpSync(join(dir, "recorded", folder), join(dir, "recorded", "synthetic"), { recursive: true });
+      const [again] = await runOffline(dir, ["relevance"]);
+      expect(again!.rows).toBe(10);
       const everything = saved + out.join("\n") + formatScores(scores);
       expect(everything).not.toContain(KEY);
       expect(everything).not.toContain("강남역 파스타집");
@@ -247,5 +264,40 @@ describe("lookup eval set (SPEC-INTENT-001 AC-025b)", () => {
     const out: string[] = [];
     expect(await main(["--live", "--task", "lookup", "--route", "openai:gpt-5-nano"], {}, (line) => out.push(line))).toBe(0);
     expect(out[0]).toBe("skip openai:gpt-5-nano (OPENAI_API_KEY is not set)");
+  });
+});
+
+describe("--check-prompts (SPEC-PROMPT-001 AC-016e)", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("checks the bundled set without any model client: exit 0, 14 tags, fixed8 and set8", async () => {
+    const lines: string[] = [];
+    // No key in the environment and no network: the check must never reach a provider.
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const code = await main(["--check-prompts"], {}, (line) => lines.push(line));
+    expect(code).toBe(0);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+    expect(lines.filter((line) => /^[a-z-]+@\d+#[0-9a-f]{8}$/.test(line))).toHaveLength(14);
+    expect(lines).toContainEqual(expect.stringMatching(/^fixed8 [0-9a-f]{8}$/));
+    expect(lines).toContainEqual(expect.stringMatching(/^set8 [0-9a-f]{8}$/));
+  });
+
+  it("a bad --prompts folder exits 1 with one line per problem; an override is marked", async () => {
+    const bad = mkdtempSync(join(tmpdir(), "check-prompts-"));
+    dirs.push(bad);
+    cpSync(new URL("../__fixtures__/hostile-prompts/unknown-placeholder.md", import.meta.url), join(bad, "call-agent.md"));
+    const lines: string[] = [];
+    expect(await main(["--check-prompts", "--prompts", bad], {}, (line) => lines.push(line))).toBe(1);
+    expect(lines).toEqual(["call-agent.md (override): unknown placeholder {{gaol}}", "prompts invalid"]);
+
+    const good: string[] = [];
+    const overrideDir = fileURLToPath(new URL("../__fixtures__/override-prompts/", import.meta.url));
+    expect(await main(["--check-prompts", "--prompts", overrideDir], {}, (line) => good.push(line))).toBe(0);
+    expect(good).toContainEqual(expect.stringMatching(/^intake@9#[0-9a-f]{8}  \(override\)$/));
+    expect(await main(["--check-prompts", "--prompts"], {}, () => {})).toBe(2);
   });
 });
