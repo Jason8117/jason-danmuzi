@@ -273,7 +273,7 @@ describe("--check-prompts (SPEC-PROMPT-001 AC-016e)", () => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
-  it("checks the bundled set without any model client: exit 0, 14 tags, fixed8 and set8", async () => {
+  it("checks the bundled set without any model client: exit 0, 16 tags (SPEC-AGENT-001), fixed8 and set8", async () => {
     const lines: string[] = [];
     // No key in the environment and no network: the check must never reach a provider.
     const fetchSpy = vi.spyOn(globalThis, "fetch");
@@ -281,7 +281,7 @@ describe("--check-prompts (SPEC-PROMPT-001 AC-016e)", () => {
     expect(code).toBe(0);
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
-    expect(lines.filter((line) => /^[a-z-]+@\d+#[0-9a-f]{8}$/.test(line))).toHaveLength(14);
+    expect(lines.filter((line) => /^[a-z-]+@\d+#[0-9a-f]{8}$/.test(line))).toHaveLength(16);
     expect(lines).toContainEqual(expect.stringMatching(/^fixed8 [0-9a-f]{8}$/));
     expect(lines).toContainEqual(expect.stringMatching(/^set8 [0-9a-f]{8}$/));
   });

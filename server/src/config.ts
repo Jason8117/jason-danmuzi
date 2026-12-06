@@ -49,6 +49,8 @@ const EnvSchema = z.object({
   AI_ROUTE_RELEVANCE: optional,
   /** SPEC-INTENT-001 REQ-014: the lookup route; unset means openai:gpt-6-luna (OD-6 (A), LOOKUP_DEFAULT_MODEL); gemini steps are dropped (OD-10). */
   AI_ROUTE_LOOKUP: optional,
+  /** SPEC-AGENT-001: the run plan and result route (agent-plan / agent-result prompts); unset means openai:${OPENAI_MODEL}. */
+  AI_ROUTE_AGENT: optional,
   /** Whole-task budget per task in ms (design.md §1.3 defaults). */
   AI_TIMEOUT_INTAKE_MS: z.coerce.number().int().positive().optional(),
   AI_TIMEOUT_PLAN_MS: z.coerce.number().int().positive().optional(),
@@ -56,6 +58,7 @@ const EnvSchema = z.object({
   AI_TIMEOUT_ENTITIES_MS: z.coerce.number().int().positive().optional(),
   AI_TIMEOUT_RELEVANCE_MS: z.coerce.number().int().positive().optional(),
   AI_TIMEOUT_LOOKUP_MS: z.coerce.number().int().positive().optional(),
+  AI_TIMEOUT_AGENT_MS: z.coerce.number().int().positive().optional(),
   /** SPEC-INTENT-001 REQ-021 (OD-6 (A)): lookups started per Seoul day, server-wide. */
   LOOKUP_DAILY_LIMIT: z.coerce.number().int().positive().default(200),
   /** Practice servers only (plan §D web review): a fixed fake lookup answer without any AI key. */

@@ -19,8 +19,12 @@ const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
   "lookup-search": "1#696df4d7",
   "lookup-organize": "1#0e90d93c",
   vision: "1#21d80723",
+  // SPEC-AGENT-001 REQ-016.
+  "agent-plan": "1#a5f8b4ab",
+  "agent-result": "1#4698046c",
 };
-const FIXED8 = "21bcc0cc";
+// SPEC-AGENT-001 (G-7): the agent-plan / agent-result contracts and safety blocks joined the fixed text (was 21bcc0cc).
+const FIXED8 = "d43d9743";
 
 describe("prompt file pins (SPEC-PROMPT-001 REQ-005, OD-4 (A))", () => {
   const set = testPromptSet();

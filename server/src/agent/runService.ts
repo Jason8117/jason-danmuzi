@@ -504,7 +504,18 @@ export class RunService {
     const outputs = this.outputs.get(run.id);
     const answer = await this.askPlan(run, {
       kind: "replan",
-      approvedPlan: run.steps.map((s) => ({ index: s.index, action: s.tool, purpose: s.purpose, risk: s.risk, status: s.status, replanAfter: s.replanAfter === true })),
+      approvedPlan: run.steps.map((s) => ({
+        index: s.index,
+        action: s.tool,
+        args: s.args,
+        purpose: s.purpose,
+        risk: s.risk,
+        category: s.category,
+        dependsOn: s.dependsOn ?? [],
+        status: s.status,
+        replanAfter: s.replanAfter === true,
+      })),
+      processed: state.usedUpTo,
       toolOutputs: run.steps
         .filter((s) => s.status === "done")
         .map((s) => ({ stepIndex: s.index, tool: s.tool, text: outputs?.get(s.id) ?? s.output?.summary ?? "" })),
