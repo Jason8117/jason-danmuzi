@@ -1,6 +1,6 @@
 # SPEC-AGENT-001 진행 기록
 
-판 0.1.2(draft, 계획 감사 2차 반영, 소유자 결정 OD-1~OD-11 모두 결정됨, 열린 결정 없음). 작업 트리 `wt-agent-001`, 브랜치 `feat/SPEC-AGENT-001`, base `c4b6a8e`(PR #18 병합 직후 main).
+판 0.1.3(draft, 계획 감사 3차 minor 반영, 소유자 결정 OD-1~OD-11 모두 결정됨, 열린 결정 없음). 작업 트리 `wt-agent-001`, 브랜치 `feat/SPEC-AGENT-001`, base `c4b6a8e`(PR #18 병합 직후 main).
 
 ## §A 계획 단계 기록
 
@@ -15,6 +15,8 @@
 | 2026-12-06 | 계획 감사 2차: **PASS_WITH_FINDINGS(조화평균 0.86 ≥ Tier L 0.85, must-pass 7개 모두 통과)**, 1차 major 8건 중 7건 해소·F-5 일부 해소, 새 major 2(N-1·N-2), minor 13(N-3~N-15). 조건: M1 전에 N-1·N-2를 고치고 차이만 확인. 보고서 `Jason-Danmuzi/.moai/reports/plan-audit/SPEC-AGENT-001-audit-2.md` | 감사 보고서 |
 | 2026-12-06 | 소유자 결정 받음: OD-1~OD-9 모두 결정, N-3·N-7 결정(아래 §B.2) | 오케스트레이터 전달 |
 | 2026-12-06 | 판 0.1.2로 6개 문서 고침(아래 §D). 코드 사실 다시 확인(`research.md` R8) | — |
+| 2026-12-06 | 계획 감사 3차: **PASS_WITH_FINDINGS(0.90)**, major 0, minor M-1~M-7. 보고서 `Jason-Danmuzi/.moai/reports/plan-audit/SPEC-AGENT-001-audit-3.md` | 감사 보고서 |
+| 2026-12-06 | run M0: 의존 설치·기준값 측정(아래 §F.1), 판 0.1.3으로 M-1~M-7 반영(아래 §D.2) | manager-develop |
 
 검증하지 못한 것: 작업 트리에 `server/node_modules`가 없어 서버 시험·평가 기준값을 재지 못했다(`npm test` → `vitest: command not found`). plan §F에서 잰다.
 
@@ -89,6 +91,50 @@ D-A~D-D(§B)는 유지한다.
 | N-15 작은 불일치 | PR별 REQ 목록을 spec §2와 plan §A.0에서 같게(REQ-014·018의 앱 부분, REQ-025 시험 부분), 줄 번호 `chat_approval.dart:145`·`app.ts:447`·`callService.ts:801-802`(spec §1.2, design §4, research R2·R3·R1·R7·R8), AC-002c "숫자 번호"를 `maskPhoneNumbers`가 찾는 꼴로 정의(REQ-002, design §2.6) |
 
 개수: REQ 25 → 25, AC 25 → 25(하위 행 추가: AC-001c·d, AC-006g, AC-007d, AC-008e, AC-011d, AC-018f·g, AC-019c, AC-022f. 옛 AC-008c는 AC-006g로 옮기고 그 자리에 목록 다시 쓰기 행, 옛 AC-018d(4)는 AC-001d로). 열린 결정: 없음.
+
+## §D.2 감사 3차 minor 반영 내역(판 0.1.3, run M0)
+
+| 지적 | 반영 위치 |
+|---|---|
+| M-1 짝지은 단계의 범주·등급 약해짐 | spec REQ-008(강한 쪽 규칙), design §2.4(새 항목)·§2.5.1 ⑤ 행, acceptance AC-008a 행 (3)(4), plan M1 행(`fingerprint.ts`) |
+| M-2 `steps` 배열과 목록 자리 | spec REQ-008, design §2.4(새 항목: `steps := 처리한 단계 + N`, 뺀 단계는 기록에만, `index` 다시 매김, 목록 자리 = `index`), acceptance AC-008c, plan M1 행 |
+| M-3 첫 계획 관문 차례 | design §1 그림(① 계획 검사 → ② 범주 → ③ 허용 목록 → ④ 등급, §2.5.1과 같음), acceptance AC-009(금지 범주 + 허용 목록 밖 → `refusal.category`는 범주) |
+| M-4 본인 인증 문구·다시 계획 본인 인증 행·손 넘긴 단계의 `dependsOn` | spec REQ-008(본인 인증은 거절 아님을 떼어 씀), spec REQ-006(손 넘긴 단계에 기대는 뒤 단계는 실행하지 않음: 본인 인증은 [다 했어요] 뒤 충족, 출력 없는 손 넘기기는 뒤 단계 `skipped` + 기대지 않는 단계만 실행 + `completed`(`outcome: partial`)), design §2.3 표 아래 문단, acceptance AC-008e (7)·AC-010·AC-018f |
+| M-5 옛 문구 "첫 계획에서" | spec §1.3(:78)·§4 표(:192)를 "사용자가 마지막으로 확인한 계획 판"으로 |
+| M-6 오판 정의·다시 재기 | plan §D.1 intent 행, design §6.3, acceptance AC-024d("오판은 어느 측정에서든 1이면 실패, 다시 재기 대상 아님") |
+| M-7 명시 `true` + KAT | spec REQ-020(기동 경고 한 줄), design §4 설정 절(경고, 도구 목록 `phone.call`뿐, `LOOKUP_PRACTICE_FAKE`는 선례가 아닌 비교 대상·동작 반대, KAT에서 실행 `phone.call` 확인은 후속 범위), acceptance AC-020b 새 행, research R8 표 |
+| 사소한 것 G-11·G-12 순서 | spec §6 위험 표 |
+
+개수: REQ 25 → 25, AC 25 → 25(하위 행만 늘어남). spec `version: "0.1.3"`, HISTORY 한 줄.
+
+## §F Phase 4 Mode Selection
+
+**Decision: serial**
+
+| 입력 | 값 |
+|---|---|
+| 작업 성격 | coding-heavy(서버 TypeScript 새 모듈 + 기존 서버 연결) |
+| Tier | L(REQ 25, AC 25, 마일스톤 7, PR 둘) |
+| 이번 범위 | PR① 서버 M1~M5 |
+| 마일스톤 의존 | M1(순수 관문) → M2(실행기·저장, M1 함수 사용) → M3(지시문·AI 계획, M2 실행기 사용) → M4(API, M2·M3 사용) → M5(평가, M3 계약 사용) |
+| 공유 파일 | `server/src/agent/*`, `container.ts`, `promptSafety.ts`·`promptFiles.ts`(M3·M5가 함께 건드림) |
+| 위임 방식 | 오케스트레이터가 마일스톤마다 manager-develop에 하나씩 위임하고, 검증 뒤 다음을 위임 |
+
+근거: 마일스톤마다 앞 단계의 순수 함수·포트를 그대로 부르는 사슬이라 동시에 돌릴 독립 묶음이 없다. 같은 파일(`container.ts`, 지시문 파일 목록)을 여러 마일스톤이 고치므로 병렬이면 충돌만 늘어난다. 안전 관문(M1)을 먼저 시험으로 굳히고 그 위에 쌓는 plan §A의 차례를 지키려면 순차가 맞다.
+
+## §F.1 run 첫 확인 결과(PR①, 2026-12-06, 코드 변경 전, HEAD `3a028bc`)
+
+증거 파일: `.moai/state/verify/SPEC-AGENT-001/m0/`(gitignore 대상, 커밋하지 않음).
+
+| # | 확인 | 결과 |
+|---|---|---|
+| 1 | `npm ci` 뒤 서버 시험·`eval --offline` 기준값 | `npm ci` 성공(취약점 0). `npm test`: 시험 파일 63(1 실패), 시험 1262(1 실패·1261 통과). 실패 하나는 이 SPEC과 무관한 기존 결함: `promptLoader.test.ts` "the set covers each pattern family…"가 `hostile-prompts/EXPECTED.json`의 `unknown-header-key.md`를 기대하지만 그 파일은 루트 `.gitignore:140`의 `*-key.*`에 걸려 한 번도 커밋되지 않았다(`git log --all`에 없음, 주 체크아웃에도 없음). 새로 딴 작업 트리에서는 늘 실패한다. `typecheck` 0 오류. lint 스크립트 없음. `--check-prompts` 통과(14 파일, `fixed8 21bcc0cc`, `set8 95a93eb9`). `eval --offline` 모든 작업 통과: intake 25/27(합성 기록 기준, 기존 값), entities 10/10, relevance 10/10, approval 13/13, summarize 24/24, intent 123/123(오판 모두 0), lookup 7/7, vision 9/9, plan 11/11, call 13/13 |
+| 2 | `fixedText()`를 바꾸면 깨지는 시험 | `promptPins.test.ts`(`FIXED8 = "21bcc0cc"` 고정, 새 두 줄), `promptFiles.test.ts:57-58`("bundled set loads: 14 files", `PROMPT_IDS` 길이 14)·`:200`(오류 줄 14개), `brain/models/eval.test.ts:276-284`("checks the bundled set … 14 tags", 태그 줄 14개). 앞의 둘은 AC-016d 예상과 같고, **`eval.test.ts`의 "14 tags" 시험은 AC-016d에 없으므로 M3에서 이름을 더해야 한다**. `promptLoader.test.ts:221-226`·`eval.test.ts:124-138`·`evalPrompt.test.ts:279`·`callSim.test.ts:329-332`는 값을 계산해 쓰므로 그대로 통과할 것으로 본다. golden은 통화 지시문만이라 영향 없음 |
+| 3 | `/v1/stream`에 `run.updated` 정제를 더해도 기존 스트림 시험이 그대로인지 | 핸들러는 `app.ts:442-453`, 정제는 `:447`(`task.updated`만). 스트림 시험은 `app.test.ts:337-352`(`snapshot`·`task.updated` 종류만 봄)와 `routines.test.ts:312`·`:328`(**스냅샷 키가 정확히 `["tasks","type"]`, `features` 목록 정확 일치**). 이 두 시험은 `buildApp`을 직접 부르므로 실행 서비스를 넘기지 않으면 그대로다. 따라서 M4는 `buildApp`의 실행 의존을 선택값으로 두고 넘겼을 때만 경로·`features`·스냅샷 `runs`를 더해야 한다. `createContainer`를 쓰는 시험(`lookup.test.ts`·`attachments.test.ts`)은 `features`를 `arrayContaining`으로 봐서 시뮬레이션 기본 켜짐에도 그대로다 |
+| 4 | `PlaceSearch`를 실행 서비스가 받을 수 있는지, `AGENT_RUNS_ENABLED ?? !realCalls` 자리 | `container.ts:82-104`에서 `realCalls`가 정해지고 `:117-123`에서 `places`(`PlaceSearch`)가 만들어진다. 그 뒤에 실행 서비스를 조립하면 둘 다 받을 수 있다. 기본값은 `realCalls`가 정해진 뒤(`:104` 다음) `container.ts`에서 정한다(`config.ts`는 `undefined` 유지) |
+| 5 | 재시작 순서 | `index.ts:25`에서 `await calls.recoverInterruptedTasks()`. 실행 복구는 그 다음 줄에 둔다. `recoverInterruptedTasks`는 `awaiting_approval`을 건너뛴다(`callService.ts:196`). 실행 쪽 취소는 실행이 만든 업무 id에만 `cancel`을 부르므로 기존 복구 시험(`callService.test.ts:336·366·382·908·1159`)은 실행 저장소가 없어 영향 없음 |
+| 6 | `runs.json`에서 `PhoneConfirm.candidates`를 빼는 자리 | 통화 저장소는 `taskStore.ts:181` `JSON.stringify(this.list(), …)` 한 곳에서 직렬화한다. 실행 저장소도 같은 꼴로 직렬화 함수 하나(`serializeRun`)에서 `candidates`를 지우고, `publicRun`은 `confirm.status === "pending"`일 때만 후보를 싣는다(M2) |
+| 7 | `maskPhoneNumbers` 꼴 검사에서 `goal`의 시각·인원·금액이 걸리지 않는지 | `maskPhoneNumbers`(`domain/intake.ts:31`)는 국내 꼴(`+82` 또는 `0`으로 시작, 1-3·3-4·4자리), 8자리 이상 국제 꼴, 15xx·16xx·18xx 대표번호만 잡는다. "금요일 저녁 7시 2명", "예산 30000원", "12월 25일 19:30"은 걸리지 않는다. M1의 `planCheck` 시험에 대조 행으로 넣어 확인(AC-002c) |
 
 ## §E.1 Plan-phase Audit-Ready Signal
 

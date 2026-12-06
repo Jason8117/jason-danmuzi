@@ -120,7 +120,7 @@
 | 확인 | 명령 | 결과 | 반영 |
 |---|---|---|---|
 | `realCalls` 정하는 곳 | `sed -n 80,106p server/src/container.ts` | `config.provider === "kat"`이면 `realCalls = true`, 아니면 `SimulatedCallProvider`와 `false`(`:82-104`) | `AGENT_RUNS_ENABLED` 기본값 `!realCalls`는 `container.ts`에서 정함(REQ-020, 감사 N-9) |
-| 제공자에 기대는 설정 선례 | `grep -n LOOKUP_PRACTICE_FAKE server/src/config.ts` | `:62` 정의, `:150-151` KAT이면 기동 실패 | 같은 꼴의 선례로 인용 |
+| 제공자에 기대는 설정 선례 | `grep -n LOOKUP_PRACTICE_FAKE server/src/config.ts` | `:62` 정의, `:150-151` KAT이면 기동 실패 | 제공자에 기대는 설정이라는 점만 같고 동작 방향은 반대(KAT에서 거절 ↔ 이번은 명시하면 켜짐 + 경고). 0.1.3에서 선례가 아닌 비교 대상으로 정정(감사 3차 M-7) |
 | 말 승인 관문 줄 | `grep -n needsButton packages/kolbi_core/lib/src/chat/chat_approval.dart` | `:145` `if (kind != null && kind.needsButton)` | 0.1.1의 `:146`을 `:145`로 정정(감사 N-15) |
 | 스트림 정제 줄 | `grep -n publicTask server/src/http/app.ts` | `:446` 스냅샷, `:447` `task.updated`만 정제 | `:448` → `:447`(감사 N-15) |
 | 자동 시작 실패 주석 | `sed -n 799,803p server/src/services/callService.ts` | 주석은 `:801-802` | `:800-802` → `:801-802`(감사 N-15) |

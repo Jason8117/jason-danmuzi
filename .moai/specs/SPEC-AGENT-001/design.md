@@ -1,6 +1,6 @@
 # SPEC-AGENT-001 설계
 
-판 0.1.2(2026-12-06, 계획 감사 2차와 소유자 결정 OD-1~OD-9 반영). 요구사항은 `spec.md`, 조사는 `research.md`, 결정 표는 `plan.md` §B(모두 결정됨). PR 경계는 plan §A.0(§1~§6은 PR①, §4의 `/v1/intake` 부분과 §7은 PR②).
+판 0.1.3(2026-12-06, 계획 감사 3차 minor M-1~M-7 반영. 0.1.2: 계획 감사 2차와 소유자 결정 OD-1~OD-9 반영). 요구사항은 `spec.md`, 조사는 `research.md`, 결정 표는 `plan.md` §B(모두 결정됨). PR 경계는 plan §A.0(§1~§6은 PR①, §4의 `/v1/intake` 부분과 §7은 PR②).
 
 ## 1. 전체 모양
 
@@ -11,9 +11,9 @@
  ──POST /v1/runs {text, language}───────▶ RunService.create
                                             번호 뽑기(요청 번호 → [전화번호1]…, 원래 번호는 서버 안에만)
                                             → agent_plan 모델(agent-plan.md + 계약 + 안전 A)
-                                            → 계획 검사(등록부·인자·dependsOn·상한·빈 계획·허용 목록과 사이트별 행동)
-                                            → 등급 = max(AI, 행동 바닥, 인자 바닥)
-                                            → 범주: 금지 → refused / 본인 인증 → 손 넘기기 자리
+                                            → 관문 차례(§2.5.1과 같음): ① 계획 검사(등록부·인자·dependsOn·상한·빈 계획·모르는 범주)
+                                              → ② 범주: 금지 → refused / 본인 인증 → 손 넘기기 자리
+                                              → ③ 허용 목록과 사이트별 행동 → ④ 등급 = max(AI, 행동 바닥, 인자 바닥)
                                             → R0뿐 → 지문 자동 확인 → running, 아니면 awaiting_plan_approval
       ◀── run.updated (publicRun) ─────────
  [시작] ──POST …/approve-plan {version}─▶ planVersion 대조(다르면 409 plan_changed) → 지문 순서 목록 저장 → running
@@ -234,6 +234,8 @@ finalRisk(step) = max(
 | (끝나지 않은 모든 상태) | canceled | 취소(이 실행이 만든 끝나지 않은 통화 업무도 취소) |
 | running·awaiting_confirm | failed(`interrupted`) | 서버 재시작 때 |
 
+손 넘긴 단계와 `dependsOn`(REQ-006, 감사 3차 M-4): 본인 인증 손 넘기기(`handoff.reason: identity_verification`)는 사용자가 그 단계를 직접 한 것이므로 `handoff-done` 뒤 기대는 뒤 단계의 조건을 채운다. 출력이 없는 손 넘기기(`found_number`·`contact_not_found`·`contact_permission_denied`)는 채우지 않는다: `handoff-done` 뒤 거기에 기대는 뒤 단계는 실행하지 않고 `skipped`로 두며, 기대지 않는 단계만 이어서 실행한 다음 실행은 `summarizing → completed`(`result.outcome: "partial"`, `failureCode` 없음)로 끝난다. 거절·만료로 건너뛴 단계에 기대는 경우(`failed`(`confirm_declined`))와 다르다.
+
 ### 2.4 단계 지문(`fingerprint.ts`)
 
 `sha256(tool + "\n" + canonicalJson(normalize(args)) + "\n" + (replanAfter ? "1" : "0"))`. 정규화: 문자열 앞뒤 공백 제거·연속 공백 하나로·도메인 소문자·전화번호 E.164·금액 정수. `phone.call`은 번호 출처(`numberSource`, `numberRef`·`contactQuery`·`placeQuery`)가 인자에 들어 있으므로 출처가 바뀌면 지문이 바뀐다.
@@ -241,8 +243,10 @@ finalRisk(step) = max(
 - 계획 확인 때(또는 R0뿐인 계획의 자동 시작 때) 모든 단계 지문을 **순서 있는 목록**(중복 포함)으로 `approvedFingerprints.list`에 저장하고 `usedUpTo = 0`, `declined = []`로 둔다.
 - **`usedUpTo`의 정의**: 마지막으로 처리한 항목의 다음 자리. 처리는 실행(성공·실패), 건너뜀, 거절, 만료, 손 넘기기를 모두 포함한다. 단계 하나가 처리될 때마다 그 단계의 목록 자리 + 1로 옮긴다(앞으로만 감). 거절·만료로 건너뛴 단계의 지문은 `declined`에도 넣는다.
 - 다시 계획 결과의 남은 단계 지문 목록 `N`과 확인 목록의 처리하지 않은 부분 `A = list[usedUpTo..]`를 대조한다: `N`이 `A`의 부분열(같은 차례, `A`의 항목마다 한 번만 짝지음, `A`의 항목을 빼는 것은 허용)이고, 짝지은 단계마다 최종 등급이 확인 때보다 높지 않을 때만 그대로 실행한다. 처리한 단계는 `A`에 없으므로, 처리한 단계를 다시 내는 계획은 자동으로 지문 밖이다.
+- **짝지은 단계는 약해지지 않음(감사 3차 M-1)**: 부분열로 짝지은 단계마다 범주와 최종 등급을 "확인 때 값과 새 값 가운데 강한 쪽"으로 둔다. 범주의 세기는 금지 범주 > `identity_verification` > `general`, 등급은 max다. 그래서 다시 계획이 확인 때 손 넘기기였던 단계를 같은 인자에 `general`로 내도 그 단계는 손 넘기기로 남고, R3로 확인한 단계를 R2로 내도 R3로 남는다(확인 강도가 사용자가 본 판보다 내려가지 않음). 지문(`tool + args + replanAfter`)에는 범주를 넣지 않는다.
 - 아니면(새 지문, 차례 바뀜, 같은 지문 반복, 등급 오름, 처리한 단계를 다시 냄) 실행을 `awaiting_plan_approval`로 되돌리고 `planVersion`을 올린다. 바뀐 단계는 공개 응답에 표시하고, 지문이 `declined`에 있는 단계는 `previouslyDeclined: true`로 "앞에서 하지 않기로 한 단계"를 표시한다.
 - **받아들인 다시 계획의 목록 다시 쓰기**: 관문을 그대로 지났든 사용자가 다시 확인했든, 받아들이면 `list := list[0..usedUpTo] + N`으로 다시 쓰고 `usedUpTo`는 그대로 둔다. 사용자 재확인이면 `approvedBy = "user"`.
+- **`steps` 배열과 목록 자리(감사 3차 M-2)**: 받아들이면 `steps := 처리한 단계(차례 그대로) + N의 단계`로 함께 다시 쓰고, 모델이 뺀 단계는 `steps`에서 지우고 `plan_replanned` 기록에만 남긴다. `index`는 0부터 다시 매기고, 단계의 목록 자리 = `index`다. 그래서 `list`와 `steps`는 늘 같은 길이·같은 차례이고, 관문 ①의 상한 셈(처리한 단계 수 + 남은 단계 수)은 `steps.length`와 같다.
 - 빼기 때문에 남은 단계의 `dependsOn`이 빠진 단계를 가리키면 계획 검사 실패(`plan_invalid`)다(관문 ①).
 
 예 1: 확인 목록 `[a, b, c]`, `a` 끝(`usedUpTo = 1`). 다시 계획 `[b, c]` → 그대로, `[c]` → 그대로, `[c, b]` → 다시 확인, `[b, b, c]` → 다시 확인, `[b, d]` → 다시 확인.
@@ -271,7 +275,7 @@ finalRisk(step) = max(
 | ② | 본인 인증 범주(REQ-010) | 거절 아님. 그 단계를 손 넘기기 자리로 두고 계속 | — | — |
 | ③ | 허용 목록 밖 사이트·사이트별 허용 밖 행동(REQ-011) | `site_not_allowed`·`site_action_not_allowed` | `running → refused` | `plan_refused` |
 | ④ | 최종 등급 계산(REQ-005) | 걸리지 않음(값만 정함) | — | — |
-| ⑤ | 지문 대조(§2.4) | 지문 밖 | `running → awaiting_plan_approval`(`planVersion` + 1) | `plan_replanned` |
+| ⑤ | 지문 대조(§2.4). 짝지은 단계의 범주·등급은 확인 때 값과 새 값 가운데 강한 쪽(M-1) | 지문 밖 | `running → awaiting_plan_approval`(`planVersion` + 1) | `plan_replanned` |
 | — | 남은 단계 0개(모두 뺌) | — | `running → summarizing` | `plan_replanned` |
 
 `refused`·`failed`가 되어도 이미 실행한 단계의 상태·출력·증거·기록은 남고, 결과 요약(`agent_result`)은 부르지 않는다(첫 계획의 거절과 같음). 확인 대기 중인 단계는 다시 계획 때 없다(다시 계획은 `replanAfter` 단계가 `done`일 때만 불림).
@@ -388,7 +392,7 @@ interface CallStarter {
 
 `/v1/intake`(PR②): 맥락 꼴(`parseIntakeContext`)에 선택 불리언 `agentRuns`. 서버는 해석 전에 `context.agentRuns = context.agentRuns === true && config.agentRunsEnabled`로 덮어쓴다(순수 함수 `intentAllowed(intent, cardAction, context)`·`resolveIntent(raw, context)`의 서명은 그대로). `INTENTS`에 `task`. `intentAllowed`: `task`는 `context.agentRuns === true`일 때만. 첨부만으로는 허용하지 않음(`NOT_FROM_ATTACHMENT_ALONE`에 더함).
 
-설정(7개): `AGENT_RUNS_ENABLED`(불리언, 선택값. `config.ts`는 설정하지 않음을 `undefined`로 두고, `container.ts`가 제공자를 고른 뒤 `agentRunsEnabled = AGENT_RUNS_ENABLED ?? !realCalls`로 정함. `realCalls`는 KAT 제공자일 때만 참(`container.ts:82-104`). 그래서 설정하지 않으면 실제 통화 서버 꺼짐·시뮬레이션 켜짐, 명시값이 앞섬. 선례는 제공자에 기대는 설정 검사 `LOOKUP_PRACTICE_FAKE`(`config.ts:150-151`)), `AGENT_CONFIRM_TIMEOUT_SEC`(기본 600), `AGENT_CALL_START_TIMEOUT_SEC`(기본 600, 60~3600), `AGENT_RECORD_DAYS`(기본 30, 1~365), `AGENT_IDLE_DAYS`(기본 7, 1~30), `RUNS_FILE`(기본 `DATA_FILE` 옆 `runs.json`, `DATA_FILE`·`ROUTINES_FILE`과 달라야 함), `AI_ROUTE_AGENT`(기본은 `plan` 경로).
+설정(7개): `AGENT_RUNS_ENABLED`(불리언, 선택값. `config.ts`는 설정하지 않음을 `undefined`로 두고, `container.ts`가 제공자를 고른 뒤 `agentRunsEnabled = AGENT_RUNS_ENABLED ?? !realCalls`로 정함. `realCalls`는 KAT 제공자일 때만 참(`container.ts:82-104`). 그래서 설정하지 않으면 실제 통화 서버 꺼짐·시뮬레이션 켜짐, 명시값이 앞섬. 명시 `true` + 실제 통화 서버(KAT)이면 켜지되 기동 로그에 경고 한 줄("실제 통화 서버에서 실행 기능 켜짐", 설정값만, 본문 없음)을 남기고, 그때 모델 입력 도구 목록은 실제 어댑터가 있는 `phone.call`뿐이다(§2.8). 제공자에 기대는 설정이라는 점에서만 `LOOKUP_PRACTICE_FAKE`(`config.ts:150-151`)와 같고, 그 설정은 KAT에서 기동을 **거절**하므로 동작 방향은 반대다(선례가 아니라 비교 대상). 실제 통화 서버에서 실행의 `phone.call`을 켜서 확인하는 일은 이 SPEC의 KAT 회귀 통화(기존 전화 경로만) 범위 밖이며 후속 범위다), `AGENT_CONFIRM_TIMEOUT_SEC`(기본 600), `AGENT_CALL_START_TIMEOUT_SEC`(기본 600, 60~3600), `AGENT_RECORD_DAYS`(기본 30, 1~365), `AGENT_IDLE_DAYS`(기본 7, 1~30), `RUNS_FILE`(기본 `DATA_FILE` 옆 `runs.json`, `DATA_FILE`·`ROUTINES_FILE`과 달라야 함), `AI_ROUTE_AGENT`(기본은 `plan` 경로).
 
 ## 5. 지시문(PROMPT-001 구조)
 
@@ -459,7 +463,7 @@ A7. Use only the listed tools and sites. For phone.call never write a phone numb
 
 ### 6.3 intent 행(PR②)
 
-병합 판정(OD-9 결정): intent·intake live는 `--runs` 없이 1회 재고, 기존 행 점수가 비교 기준(`@091fb2ae-low`)보다 1행 넘게 낮으면 한 번 더 잰다. 두 번째도 1행 넘게 낮으면 실패, 아니면 통과이며 두 기록을 모두 progress에 남긴다(골라 쓰지 않음).
+병합 판정(OD-9 결정): intent·intake live는 `--runs` 없이 1회 재고, 기존 행 점수가 비교 기준(`@091fb2ae-low`)보다 1행 넘게 낮으면 한 번 더 잰다. 두 번째도 1행 넘게 낮으면 실패, 아니면 통과이며 두 기록을 모두 progress에 남긴다(골라 쓰지 않음). 다시 재기는 점수(정답 행 수)에만 적용한다. 오판(PROMPT-001 plan §D.1의 전화·start·승인·지시·첨부 전화 오판)은 어느 측정에서든 1 이상이면 실패이며 다시 재기 대상이 아니다(OD-9의 "모든 실행에서 0"과 같은 취지).
 
 `server/eval/fixtures/intent.jsonl`에 더한다(사전 등록): 맥락 `agentRuns: true` + 여러 단계·전화 밖 도구 부탁 → `task`(8 이상), 맥락 있음 + 전화 하나 → `call`(4 이상), 맥락 있음 + 검색 하나 → `lookup`(4 이상, `task`/`lookup` 경계), 맥락 없음 + 여러 단계 부탁 → 기대 `call` 또는 `lookup`(4 이상, 기능 꺼진 실제 통화 서버의 회귀를 직접 잼).
 
