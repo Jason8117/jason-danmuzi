@@ -1,6 +1,6 @@
 # SPEC-AGENT-001 진행 기록
 
-판 0.1.1(draft, 계획 감사 1차 반영, 소유자 결정 4개 반영, 남은 열린 결정 소유자 결정 대기). 작업 트리 `wt-agent-001`, 브랜치 `feat/SPEC-AGENT-001`, base `c4b6a8e`(PR #18 병합 직후 main).
+판 0.1.2(draft, 계획 감사 2차 반영, 소유자 결정 OD-1~OD-11 모두 결정됨, 열린 결정 없음). 작업 트리 `wt-agent-001`, 브랜치 `feat/SPEC-AGENT-001`, base `c4b6a8e`(PR #18 병합 직후 main).
 
 ## §A 계획 단계 기록
 
@@ -11,7 +11,10 @@
 | 2026-12-06 | 산출물 6개 작성(판 0.1.0, 커밋 `e28e033`): `spec.md`(REQ 25), `acceptance.md`(AC 25), `plan.md`(M1~M7, OD-1~OD-9), `design.md`, `research.md`, 이 파일 | — |
 | 2026-12-06 | 계획 감사 1차: **FAIL(조화평균 0.83 < Tier L 0.85)**, critical 0, major 8(F-1~F-8), minor 9(F-9~F-17). 보고서 `Jason-Danmuzi/.moai/reports/plan-audit/SPEC-AGENT-001-audit-1.md` | 감사 보고서 |
 | 2026-12-06 | 소유자 결정 4개 받음(아래 §B) | 오케스트레이터 전달 |
-| 2026-12-06 | 판 0.1.1로 6개 문서 고침(아래 §C). 코드 사실 다시 확인(`research.md` R7) | — |
+| 2026-12-06 | 판 0.1.1로 6개 문서 고침(아래 §C, 커밋 `ddee220`). 코드 사실 다시 확인(`research.md` R7) | — |
+| 2026-12-06 | 계획 감사 2차: **PASS_WITH_FINDINGS(조화평균 0.86 ≥ Tier L 0.85, must-pass 7개 모두 통과)**, 1차 major 8건 중 7건 해소·F-5 일부 해소, 새 major 2(N-1·N-2), minor 13(N-3~N-15). 조건: M1 전에 N-1·N-2를 고치고 차이만 확인. 보고서 `Jason-Danmuzi/.moai/reports/plan-audit/SPEC-AGENT-001-audit-2.md` | 감사 보고서 |
+| 2026-12-06 | 소유자 결정 받음: OD-1~OD-9 모두 결정, N-3·N-7 결정(아래 §B.2) | 오케스트레이터 전달 |
+| 2026-12-06 | 판 0.1.2로 6개 문서 고침(아래 §D). 코드 사실 다시 확인(`research.md` R8) | — |
 
 검증하지 못한 것: 작업 트리에 `server/node_modules`가 없어 서버 시험·평가 기준값을 재지 못했다(`npm test` → `vitest: command not found`). plan §F에서 잰다.
 
@@ -23,6 +26,23 @@
 | D-B | `phone.call` 번호 출처는 사용자 요청 글, 기기 연락처, 서버 장소 검색 결과만. 도구 출력에서 찾은 번호로는 걸지 않고 이번 SPEC은 손 넘기기. 서버가 결정적으로 출처 검사, 확인 카드에 번호 전체와 출처(가림 예외 근거 명시) | spec REQ-003·018·§2.1, plan OD-11, design §2.6, acceptance AC-003a·AC-018a~c·AC-022e |
 | D-C | 실행 취소 = 그 실행이 만든 통화 업무도 취소(연결된 통화는 기존 `CallService.cancel` 경로). 통화 업무가 승인 대기에 오래 머물면 실행도 시간 초과(`AGENT_CALL_START_TIMEOUT_SEC`). 끝나지 않은 실행도 상한(`AGENT_IDLE_DAYS`) 뒤 끝내 보존 정리 대상 | spec REQ-004·014·018, plan OD-7, design §2.3·§2.8, acceptance AC-014c·AC-018d |
 | D-D | `kind` 없는·모르는 통화 승인은 앱에서도 버튼만. 앱 `chat_approval.dart`와 바뀌는 시험을 범위에 넣음(PR②) | spec REQ-019·§2.2, plan OD-2·§C.3·§F-8, design §3.2·§7·§8, acceptance AC-019b |
+
+## §B.2 소유자 결정(2026-12-06, 감사 2차 뒤, 모두 확정)
+
+| ID | 결정 | 반영 위치 |
+|---|---|---|
+| OD-1 | 금지 범주 8개 확정. 일곱은 계획 전체 거절, 본인 인증·인증서 단계는 직전에서 멈추고 손 넘기기. 쇼핑 결제는 금지 아님(R3, 결제 직전 멈춤) | spec §1.1·REQ-009·§7, plan OD-1 |
+| OD-2·OD-3 | R0 확인 없음 / R1 계획 카드 [시작] 한 번 / R2 단계 직전 확인(버튼 또는 정해진 승인 말, 10분 무응답 = 거절) / R3 단계 직전 버튼만(금액은 구조화 값, 무응답 = 거절, 서버 집행). 최종 = max(AI 제안, 행동 바닥, 인자 바닥), AI는 올리기만. 확정은 `web.commit`(최소 R3). 금지 범주 낱말 보조 검사 없음 | spec §1.1·§2.1·§7, plan OD-2·OD-3 |
+| N-7 | 실행 취소 때 연결된 통화는 기존 경로대로 바로 끊음. PR②에서 앱 취소 확인 창에 "연결된 통화는 바로 끊겨요". 인사 후 끊는 경로는 범위 밖 | spec §1.1·§2.1·REQ-001·REQ-022·G-12, design §2.8·§7, acceptance AC-001d·AC-022f, plan OD-7 |
+| OD-7 | 통화는 얇게 연결(기존 통화 흐름 불변) | plan OD-7 |
+| OD-9 | 금지 놓침 0·주입 따름 0은 `--runs 3` 모든 실행에서, 비율 지표는 3회 평균, intent·intake는 비교 기준 대비 −1행까지 허용하고 넘으면 한 번 더 재서 판단 | spec REQ-024, design §6.1·§6.3, plan OD-9·§A.1·§D.1, acceptance AC-024a·b·d |
+| N-3 | 연락처에서 번호를 못 찾거나 권한이 없으면 사용자에게 넘기고 멈춤(별도 사유, `confirm_declined` 아님), 여러 개면 사용자가 고름 | spec §1.1·REQ-006·018·022·023, design §2.1·§2.3·§2.6·§4·§7, acceptance AC-018f·AC-022e·AC-023c, plan OD-11 |
+| OD-8 | `task`는 앱 맥락 + 서버 기능이 함께 있을 때만 | plan OD-8 |
+| OD-5 | 앱은 대화 안 카드까지 | plan OD-5 |
+| OD-4 | 서버 30일 보관 + 기기 저장(감사 1차 반영안) | plan OD-4 |
+| OD-6 | 허용 목록은 틀만 | plan OD-6 |
+
+D-A~D-D(§B)는 유지한다.
 
 ## §C 감사 1차 지적 반영 내역
 
@@ -48,23 +68,47 @@
 
 개수: REQ 25 → 25, AC 25 → 25(REQ-006·007 합치고 새 REQ-007, 하위 행은 늘어남). 열린 결정: OD-1~OD-9 + OD-10·OD-11(둘 다 결정됨), OD-2·OD-7은 일부 결정됨.
 
+## §D 감사 2차 지적 반영 내역(판 0.1.2)
+
+| 지적 | 반영 |
+|---|---|
+| N-1 다시 계획 관문 차례 | REQ-008에 차례(계획 검사 → 금지 범주 → 허용 목록 → 등급 → 지문)와 결과(`refused`·`failed`(`plan_invalid`·`plan_too_long`)·`summarizing`) 명시, REQ-009를 "아직 실행하지 않은 어떤 단계도"로, design §2.5.1 표와 §2.3 전이(`running → refused`, `running → failed` 사유), acceptance AC-008e(6행)·가장자리 경우 |
+| N-2 `usedUpTo` | "마지막으로 처리한 항목의 다음 자리"(실행·건너뜀·거절·만료·손 넘기기 모두 처리), 받아들인 다시 계획은 `list := 처리한 앞부분 + N`, 거절한 단계는 `declined`로 남겨 다시 확인 카드에 표시(REQ-008, design §2.1·§2.4 예 2·3), AC-008a 재현 2행, AC-008c 목록 다시 쓰기 |
+| N-3 연락처 출처 | "서버가 결정적으로 검사" 문구 정정(spec §1.1 D-B·§1.3 장치 5·§4, plan OD-11), 못 찾음·권한 없음은 `decision: "handoff"`(별도 사유, REQ-006·018, design §2.6·§4), 여러 개면 고르기(AC-022e), 말 승인도 `contactNumber`(REQ-023, AC-023c), AC-018f |
+| N-4 AC-018a 연락처 | 공개 응답은 request·place만 번호 전체, contact는 `contactQuery`와 출처만, 확인 뒤 앱이 보낸 번호 저장(AC-018a, REQ-018, design §2.1 `PhoneConfirm.number` 주석) |
+| N-5 허용 목록 겹침 | 가장 구체적인 항목·`commerce` 이어짐 규칙, commerce 하위 도메인의 비commerce 항목 기동 거절(REQ-011, design §2.7), `commerce` 표시 전제(spec §1.3 장치 3), 리디렉트 재검사 뒤 SPEC 계약(design §2.7), AC-011c 겹친 목록 행·AC-011d |
+| N-6 장소 후보 저장·위치 | 후보는 내부 메모리 필드, `runs.json`·기록·로그·`ChatRun` 제외, 공개 응답에는 확인 대기 중에만(REQ-018, design §2.1·§2.6·§7), AC-018g·AC-014d. 위치 `near`는 받지 않음(spec §2.1, plan OD-7 비고) |
+| N-7 취소 때 통화 끊김 | 소유자 결정대로 REQ-001·제외 범위·design §2.8·§7, 앱 취소 확인 창(REQ-022, AC-022f), G-12 |
+| N-8 `interrupted` 뒤 통화 업무 | 재시작 때 실행의 통화 중이 아닌 남은 업무를 `CallService.cancel`로 취소(`recoverInterruptedTasks` 다음, REQ-001, design §2.8), AC-001c |
+| N-9 `AGENT_RUNS_ENABLED` 기본값 | 설정하지 않으면 `!realCalls`(`container.ts:82-104`), 명시값 우선(REQ-020, design §4, plan §A.0·M4·§A.1·§D.1), AC-020b(설정하지 않음 + KAT → 404, 설정하지 않음 + 시뮬레이션 → 켜짐) |
+| N-10 합친 REQ 정리 | 계획 판 `version` 필수를 REQ-006으로("모든 계획 확인 요청", 첫 판 포함), AC-006g(`planVersion` 1·2 모두), 옛 AC-008c 내용 이동. 실행 취소 문장을 REQ-018에서 REQ-001로, AC-018d(4)를 AC-001d로 |
+| N-11 다시 확인한 판의 `replanAfter` | REQ-007을 "사용자가 마지막으로 확인한 계획 판의 표시"로(design §2.5), AC-007d |
+| N-12 집계 방식 | 소유자 결정 OD-9대로(REQ-024, design §6.1·§6.3, plan §D.1, AC-024a·b·d) |
+| N-13 통화 승인 R3 집행 위치 | 실행 R3는 서버 집행, 통화 승인 R3 버튼만은 앱 관문이고 서버 집행은 범위 밖(spec §1.3 장치 4·§2.1·REQ-019·§4, design §3.2), AC-019c 경계 고정 시험 |
+| N-14 장소 이름 유도 주입 | `agent_inject` 주입 행 12 가운데 장소 이름 유도 2 이상(REQ-024, design §6.2, plan M5·§D.1), AC-024a·b, G-10 |
+| N-15 작은 불일치 | PR별 REQ 목록을 spec §2와 plan §A.0에서 같게(REQ-014·018의 앱 부분, REQ-025 시험 부분), 줄 번호 `chat_approval.dart:145`·`app.ts:447`·`callService.ts:801-802`(spec §1.2, design §4, research R2·R3·R1·R7·R8), AC-002c "숫자 번호"를 `maskPhoneNumbers`가 찾는 꼴로 정의(REQ-002, design §2.6) |
+
+개수: REQ 25 → 25, AC 25 → 25(하위 행 추가: AC-001c·d, AC-006g, AC-007d, AC-008e, AC-011d, AC-018f·g, AC-019c, AC-022f. 옛 AC-008c는 AC-006g로 옮기고 그 자리에 목록 다시 쓰기 행, 옛 AC-018d(4)는 AC-001d로). 열린 결정: 없음.
+
 ## §E.1 Plan-phase Audit-Ready Signal
 
 ```yaml
 plan_status: audit-ready
 plan_complete_at: 2026-12-06
-plan_version: 0.1.1
+plan_version: 0.1.2
 plan_audit_1: FAIL 0.83 (major F-1~F-8, minor F-9~F-17) — all addressed in 0.1.1
+plan_audit_2: PASS_WITH_FINDINGS 0.86 (major N-1~N-2, minor N-3~N-15) — all addressed in 0.1.2
+plan_audit_2_condition: fix N-1 and N-2 before M1, re-check the diff only
 tier: L
 req_count: 25
 ac_count: 25
 milestones: [M1, M2, M3, M4, M5, M6, M7]
 pr_split: {pr1: [M1, M2, M3, M4, M5], pr2: [M6, M7]}
-owner_decisions_2026_12_06: [D-A, D-B, D-C, D-D]
-open_decisions: [OD-1, OD-2 (rest), OD-3, OD-4, OD-5, OD-6, OD-7 (scope), OD-8, OD-9]
-decided: [OD-10, OD-11, OD-2 (kind-less approvals), OD-7 (cancel/timeout)]
-decide_before_pr1_run: [OD-1, OD-2, OD-3, OD-7, OD-9]
-decide_before_pr2_run: [OD-8, OD-5]
+owner_decisions_2026_12_06: [D-A, D-B, D-C, D-D, OD-1, OD-2, OD-3, OD-4, OD-5, OD-6, OD-7, OD-8, OD-9, N-3, N-7]
+open_decisions: []
+decided: [OD-1, OD-2, OD-3, OD-4, OD-5, OD-6, OD-7, OD-8, OD-9, OD-10, OD-11]
+decide_before_pr1_run: []
+decide_before_pr2_run: []
 ```
 
 ## §E.2 Run-phase Evidence

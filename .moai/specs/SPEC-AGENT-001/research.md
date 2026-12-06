@@ -1,6 +1,6 @@
 # SPEC-AGENT-001 조사 기록
 
-판 0.1.1(2026-12-06, 계획 감사 1차 반영). base `c4b6a8e`(main, PROMPT-001 PR #18 병합 직후), 작업 트리 HEAD `47dbddd`. 코드 주장은 이 작업 트리(`wt-agent-001`)에서 grep·읽기로 확인했다. 서버·평가·시험은 돌리지 않았다(작업 트리에 `server/node_modules`가 없어 `npm test`가 `vitest: command not found`로 멈춤, 기준값은 run 첫 확인 plan §F에서 잰다). 0.1.1에서 다시 연 곳은 R7에 따로 적었다.
+판 0.1.2(2026-12-06, 계획 감사 2차 반영). base `c4b6a8e`(main, PROMPT-001 PR #18 병합 직후), 작업 트리 HEAD `47dbddd`. 코드 주장은 이 작업 트리(`wt-agent-001`)에서 grep·읽기로 확인했다. 서버·평가·시험은 돌리지 않았다(작업 트리에 `server/node_modules`가 없어 `npm test`가 `vitest: command not found`로 멈춤, 기준값은 run 첫 확인 plan §F에서 잰다). 0.1.1에서 다시 연 곳은 R7, 0.1.2에서 다시 연 곳은 R8에 따로 적었다.
 
 ## R1. 실행 단위와 승인(서버)
 
@@ -15,7 +15,7 @@
 | `callService.ts:983-1012` | `resolveApproval`: 코멘트가 있으면 통화 글에 시스템 줄로 넣음 | 실행 확인에는 코멘트를 받지 않음 |
 | `callService.ts:653-668` | `respondToApproval`: 닫힌 승인이면 409 `approval_closed` | 실행 확인도 같은 409 꼴(`confirm_closed`) |
 | `callService.ts:637-651` | `cancel(id)`: 끝났거나 요약 중이면 그대로, 통화 중이면 `provider.hangup(id)` 뒤 연결된 통화는 요약(`endSession`), 아니면 `finishWithoutCall(task, "canceled")` | 실행 취소 때 이 경로를 그대로 부름(D-C). 새 끊기 경로 없음 |
-| `callService.ts:800-802`(주석) | 자동 시작 실패는 `autoStartBlocked`로 남고 업무는 `awaiting_approval`에 머묾 | 실행이 끝없이 기다리지 않게 통화 시작 시간 초과를 둠(REQ-018, `AGENT_CALL_START_TIMEOUT_SEC`) |
+| `callService.ts:801-802`(주석) | 자동 시작 실패는 `autoStartBlocked`로 남고 업무는 `awaiting_approval`에 머묾 | 실행이 끝없이 기다리지 않게 통화 시작 시간 초과를 둠(REQ-018, `AGENT_CALL_START_TIMEOUT_SEC`) |
 | `server/src/config.ts:83` | `APPROVAL_TIMEOUT_SEC` 기본 90 | 통화 밖 확인은 사용자가 곧바로 보지 못할 수 있어 별도 값 10분(REQ-004) |
 | `server/src/http/schemas.ts:94-126` | `ApprovalDecisionBody`는 `via`(`button`·`spoken`·`ai`)를 선택값으로 받고 `via: "ai"`면 코멘트를 막지만 `transform`(`:118-124`)이 `via`를 버림 | 통화 승인이 `via`를 선택값으로 둔 것은 옛 앱 호환 때문. 새 경로 `/v1/runs`에는 옛 클라이언트가 없으므로 `via`를 필수로 하고 서비스까지 넘김(REQ-006, 감사 F-1) |
 | `schemas.ts:7-28` | `CreateTaskBody`: `targetName`·`phoneNumber`(32자)·`goal`·`conditions`·`autoStart` 등 | `phone.call` 확인 뒤 같은 꼴로 통화 업무를 만듦. 번호는 출처 세 곳에서만(design §2.6) |
@@ -30,8 +30,8 @@
 
 | 위치 | 사실 | 영향 |
 |---|---|---|
-| `packages/kolbi_core/lib/src/models/call_models.dart:149-179` | `ApprovalKind`, 모르는 문자열은 `unrecognized`, `needsButton` = `payment`·`fee`·`contract`·`unrecognized` | R3 = 지금 버튼만 받는 범위로 맞춤(OD-2 (A)) |
-| `packages/kolbi_core/lib/src/chat/chat_approval.dart:137-150`(`:146`) | `spokenApproveGate`: `kind != null && kind.needsButton`일 때만 버튼 요구. `kind`가 없으면 말 승인 허용 | 소유자 결정 D-D로 `kind` 없음도 버튼만(PR②) |
+| `packages/kolbi_core/lib/src/models/call_models.dart:149-179` | `ApprovalKind`, 모르는 문자열은 `unrecognized`, `needsButton` = `payment`·`fee`·`contract`·`unrecognized` | R3 = 지금 버튼만 받는 범위로 맞춤(OD-2 결정) |
+| `packages/kolbi_core/lib/src/chat/chat_approval.dart:137-150`(`:145`) | `spokenApproveGate`: `kind != null && kind.needsButton`일 때만 버튼 요구. `kind`가 없으면 말 승인 허용 | 소유자 결정 D-D로 `kind` 없음도 버튼만(PR②) |
 | `packages/kolbi_core/test/chat_approval_rules_test.dart:253-276`, `:328-338` | "spokenApproveGate (design.md §5.2)" 표 시험은 `kind`를 넘기지 않고 `allowed` 등을 기대. "other kinds and no kind keep the old rule"은 `null`에 `allowed`를 기대 | D-D로 뒤 시험은 반드시 바뀌고, 앞 시험은 `kind`를 받는 방식에 따라 바뀔 수 있음(acceptance AC-019b) |
 | `app/lib/features/assistant/assistant_screen.dart:621`, `:737` | `spokenApproveGate` 호출 자리 | `kind` 없음 처리를 바꿀 때 호출 쪽 영향 확인 |
 | `packages/kolbi_core/lib/src/kinds/task_kind.dart:30-47`, `:60-66` | 모르는 `kind`는 `UnknownTaskKind`("알 수 없는 작업", 단계 없음). 값이 없으면 `call` | 실행을 `/v1/tasks`에 섞으면 옛 앱 목록에 "알 수 없는 작업"이 생김 → `/v1/runs`로 분리 |
@@ -63,7 +63,7 @@
 | `server/eval/recorded/` | 기록 폴더 8개. `openai-gpt-6-luna@95a93eb9-low`에는 `call.jsonl`만, `@091fb2ae-low`에는 `call`·`entities`·`intake`·`intent`·`lookup`·`summarize` | intent·intake 비교 기준은 `@091fb2ae-low`, call은 `@95a93eb9-low`(감사 F-6) |
 | `.moai/specs/SPEC-PROMPT-001/progress.md:676` | `live_final`: "아래 작업은 파일이 같은 091fb2ae 기록 … intent 119/123(original 105/109, clarify 6/6, 모든 오판 0) / intake 25/27(original 17/19)", lookup은 같은 지시문으로 3/7·4/7로 흔들림 | PR② 병합 기준의 수치. 흔들림 때문에 금지·주입 판정은 `--runs 3` |
 | `server/src/http/app.ts:223-253` | `GET /v1/config` `features` 목록(조건부 항목 포함) | `agent_runs`를 조건부로 |
-| `app.ts:442-453`(`:448`) | `/v1/stream`: 연결 때 `snapshot{tasks}` 한 번, 이후 버스 이벤트. `task.updated`에만 `publicTask`를 씌우고 다른 이벤트는 그대로 보냄 | `run.updated`에도 `publicRun`을 씌우고 스냅샷 `runs`도 정제(REQ-020, 감사 F-9) |
+| `app.ts:442-453`(`:447`) | `/v1/stream`: 연결 때 `snapshot{tasks}` 한 번, 이후 버스 이벤트. `task.updated`에만 `publicTask`를 씌우고 다른 이벤트는 그대로 보냄 | `run.updated`에도 `publicRun`을 씌우고 스냅샷 `runs`도 정제(REQ-020, 감사 F-9) |
 | `server/src/architecture.test.ts:16-92` | 모듈 경계 시험 | 새 `server/src/agent/`의 경계 시험 추가 |
 
 ## R4. 기획 문서의 정의
@@ -111,6 +111,20 @@
 | 기록 폴더 | `ls server/eval/recorded/*95a93eb9* *091fb2ae*` | 95a93eb9: `call.jsonl`만, 091fb2ae: 6개 작업 |
 | PROMPT-001 최종 수치 | `grep -n "119/123\|25/27" .moai/specs/SPEC-PROMPT-001/progress.md` | `:676` live_final(091fb2ae 기록 intent 119/123, intake 25/27) |
 | 12 R1 정의, WEB-002 등급 | `grep -n "연결할 때 한 번 허락\|예매·주문 확정과 결제 R3" docs/product/12_IMPLEMENTATION_PLAN.md` | `:210`, `:319` |
-| 스트림 정제 | `sed -n 440,455p server/src/http/app.ts` | `:448` `task.updated`에만 `publicTask` |
+| 스트림 정제 | `sed -n 440,455p server/src/http/app.ts` | `:447` `task.updated`에만 `publicTask`(0.1.1의 `:448`은 0.1.2에서 정정) |
 | 통화 취소 경로 | `sed -n 637,652p server/src/services/callService.ts` | `provider.hangup` 뒤 연결 통화 요약, 아니면 `finishWithoutCall` |
 | 말 승인 관문 시험 | `grep -rln spokenApproveGate packages app \| grep _test` | `packages/kolbi_core/test/chat_approval_rules_test.dart` 하나 |
+
+## R8. 0.1.2에서 다시 확인한 것(2026-12-06, 감사 2차)
+
+| 확인 | 명령 | 결과 | 반영 |
+|---|---|---|---|
+| `realCalls` 정하는 곳 | `sed -n 80,106p server/src/container.ts` | `config.provider === "kat"`이면 `realCalls = true`, 아니면 `SimulatedCallProvider`와 `false`(`:82-104`) | `AGENT_RUNS_ENABLED` 기본값 `!realCalls`는 `container.ts`에서 정함(REQ-020, 감사 N-9) |
+| 제공자에 기대는 설정 선례 | `grep -n LOOKUP_PRACTICE_FAKE server/src/config.ts` | `:62` 정의, `:150-151` KAT이면 기동 실패 | 같은 꼴의 선례로 인용 |
+| 말 승인 관문 줄 | `grep -n needsButton packages/kolbi_core/lib/src/chat/chat_approval.dart` | `:145` `if (kind != null && kind.needsButton)` | 0.1.1의 `:146`을 `:145`로 정정(감사 N-15) |
+| 스트림 정제 줄 | `grep -n publicTask server/src/http/app.ts` | `:446` 스냅샷, `:447` `task.updated`만 정제 | `:448` → `:447`(감사 N-15) |
+| 자동 시작 실패 주석 | `sed -n 799,803p server/src/services/callService.ts` | 주석은 `:801-802` | `:800-802` → `:801-802`(감사 N-15) |
+| 통화 재시작 처리 | `sed -n 185,240p server/src/services/callService.ts` | `recoverInterruptedTasks`(`:187-237`): 예약 업무 유지, 예약에서 온 미시작 업무는 예약으로 되돌림, 끝난 업무와 `awaiting_approval`은 그대로, 통화 중이 아닌 다른 업무는 `interrupted`, 통화 중이면 끊고 `interrupted` | 실행 재시작 때 남는 `awaiting_approval` 통화 업무를 실행 쪽에서 취소(REQ-001, 감사 N-8) |
+| 연락처 찾기 반환 | `grep -n matchContacts packages/kolbi_core/lib/src/contacts/contact_match.dart` | `:76` `List<ContactCandidate> matchContacts(` | 여러 후보 고르기·못 찾음 손 넘기기(REQ-018, 감사 N-3) |
+| 장소 검색 위치 | `grep -n near server/src/places/placeSearch.ts` | `:6` `near?: { lat; lng }`(선택값) | 실행은 위치를 받지 않고 `placeQuery`만 씀(OD-7 비고, 감사 N-6) |
+| 통화 승인 `via` | research R1(`schemas.ts:118-124`) | `transform`이 `via`를 버림 | 통화 승인 R3 버튼만은 앱 관문, 서버 집행은 후속(REQ-019, 감사 N-13) |
