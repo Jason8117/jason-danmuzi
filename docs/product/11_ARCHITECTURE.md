@@ -5,6 +5,7 @@
 - 근거: 현재 코드(인용한 `path:line`은 2026-11-26 작업 트리 기준), `docs/planning/03_SERVICE_FEATURE_PLAN.md`(이하 "03"), `docs/planning/04_DESIGN_PLAN.md`(이하 "04"), `docs/04_SDK_ADDON_PLATFORM_ARCHITECTURE.md`(이하 "SDK 제안"), `.moai/project/{product,structure,tech}.md`.
 - 표기: **가정**은 근거 없이 둔 설계 전제, **검증 필요**는 외부 계약(허브, A2A 세부 필드, 외부 API)과 맞춰 보아야 하는 항목이다. 코드 조각은 모양을 보이기 위한 설계용 의사 코드이며 최종 이름은 각 SPEC의 run 단계에서 정한다.
 - 개정 이력
+  - 2026-12-07: SPEC-AGENT-001 M7·sync. §4.13(작업 실행 계층: 실행 모델과 상태 전이, 도구 등록부와 어댑터, 등급과 확인, 금지 범주, 다시 계획 관문 차례, 번호 출처, API·이벤트·설정, 입구 `task`, 앱 카드, 지시문 두 파일, 평가)을 더함.
   - 2026-12-06: SPEC-PROMPT-001 sync 감사 2차 PASS 0.89. §4.12를 completed 0.1.6으로, 판 2를 최종 `set8 95a93eb9`(call-agent 5판)로 고치고 lookup 측정 이력을 적음.
   - 2026-12-05: SPEC-PROMPT-001 sync. §4.12를 implemented 상태로 정리하고 "검증과 남은 일"(판 1·판 2 live 비교 수치, lookup 소유자 결정, 남은 KAT 실제 통화 2회)을 더함.
   - 2026-12-06: SPEC-PROMPT-001 sync 감사 1차 반영. §4.12 검증 문단에 재측정 값과 사후 채점 수정, lookup 실패 행(최종 기록 lk01·lk04·lk07), 승인 도구 설명 예외, lookup 기록 재채점을 적음.
@@ -723,6 +724,49 @@ export interface ChannelRun {
 **평가**: `npm --prefix server run eval`에 `--prompts <폴더>`, `--compare <A> <B> --task <t>`, `--check-prompts`, `--offline --recorded <폴더>`를 더했다. live 기록은 `recorded/<provider>-<model>@<set8>-<effort>/`이고 첫 줄이 `meta`다. 새 작업 `plan`과 `call`이 있다. `call`은 텍스트 모델 둘이 통화 AI와 상대 역할을 맡는 시뮬레이션이다. 결정적 채점은 첫 말 AI 밝힘, 승인 전 동의 금지, 금지 글, 대본 태그 `stop`·`refuse_final` 뒤 끝내기를 보고, 목적 완수는 결과 일치와 되읽기로 본다. 회차는 `--runs`, 기본 3이고, 판 표시는 `SIM_VERSION`·grader 판이다. 사전 등록한 평가 자료와 채점 수정 이력, 판 1·판 2 비교는 SPEC progress에 있다.
 
 **검증과 남은 일.** 같은 모델(`openai:gpt-6-luna`, effort low)로 판 1(`set8 4b05ae8e`, M2 끝의 지시문을 지금 코드에서 `--prompts`로 돌린 것)과 판 2(최종 저장소 판 `set8 95a93eb9`, `call-agent@5#147ac48e`, `fixed8 21bcc0cc`)를 live로 비교했다. 통화 시뮬레이션은 판 1 12/13·완수 0.92에서 판 2 13/13·완수 1.00(39/39)이 되었고(`--compare`로 갈린 행은 k03), 안전 행은 두 판 모두 3회 내내 8/8이며, 불필요한 승인은 판 2가 2번이다(k07의 다시 걸기 확인, 돈·안전과 무관). call-agent 판 이력은 3판(`091fb2ae`) 1.00 → 4판(`146500df`) 0.92 → 5판 1.00이다. 5판은 call-agent만 바꿨으므로 아래 작업은 파일이 같은 `091fb2ae`·`af1d2844` 기록 값이다. 판 2는 intent 119/123(원래 109행 105, 되묻기 6/6, 모든 오판 0), intake 25/27(원래 19행 17), summarize 22/24(원래 13행 11, 판 1 17/24), plan 10/11(판 1 9/11), entities 9/10(판 1 8/10), relevance 10/10, vision 9/9다. 이 가운데 entities·summarize는 첫 측정(판 2 entities 8/10, summarize 원래 13행 10/13)이 기준에 못 미쳐 같은 코드에서 두 판을 다시 잰 **재측정 값**이다. 통화 시뮬레이션 수치는 채점기를 고친 grader v4 값이고, 그중 마지막 수정(사람 수 단위 등)은 판 2 결과를 본 뒤의 사후 채점 수정이다(두 판에 같은 채점). lookup은 같은 지시문(두 판 바이트까지 같음)으로 판 2 3/7·4/7·3/7, 판 1 4/7·4/7로 측정마다 흔들려 기준 6/7에 못 미친다. 그러므로 판 사이 차이는 흔들림이고, "판 1보다 낮지 않음"(4/7 = 4/7) 기준은 측정 하나씩의 비교에 기댄다. 최종 기록에서 틀린 행은 lk01(기대 null인데 의료 안내 `medical`을 붙임), lk04·lk07(번호·이름을 가린 뒤 동네·사람을 되물어 출처 없음)이다. notice 기준은 측정마다 흔들린다(앞선 기록에서는 lk05에서 `medical`이 빠짐). lookup 지시문은 이 SPEC에서 바꾸지 않았으므로, 소유자 결정(2026-12-05)에 따라 이 SPEC에서는 "판 1보다 낮지 않음"으로 보고 다음 SPEC에서 평가 자료 lk04·lk07의 기대값(되묻는 답도 정답), lk01·lk05의 notice 기대값 검토, 의료·법률·금융 안내 기준을 다룬다. 승인 도구 설명 한 문장은 S2에 맞춰 바꿨다(요청자 확인 2026-12-06, SPEC 0.1.5 REQ-009 예외). lookup live 기록은 이제 최종 답과 가린 검색어를 남겨 `--offline --recorded`로 다시 셀 수 있고, 그 전 기록은 다시 세지 않고 건너뛴다고 알린다. 병합 전에는 소유자 KAT 실제 통화 2회(업체 예약 1, 문의 1)가 남았다. 병합 뒤에는 통화가 없을 때 개발 서버를 다시 켜야 판 2가 반영된다(먼저 `--check-prompts`가 `set8 95a93eb9`인지 확인).
+
+
+### 4.13 작업 실행 계층 — SPEC-AGENT-001
+
+**구현(SPEC-AGENT-001, 2026-12-07 run 완료, SPEC 0.1.5, sync 감사·PR① #19 병합·소유자 KAT 회귀 통화 대기).** 여러 단계 부탁을 하나의 틀(계획 → 승인 → 실행 → 결과)로 돌리는 서버 계층과 대화 안 실행 카드를 더했다. 판단(계획, 범주 분류, 제안 등급, 결과 요약)은 AI가 하고, 관문(등급 바닥, 금지 거절, 지문 대조, 번호 출처, 확인 집행, 가림)은 코드가 한다. 이번 도구는 전화 하나만 실제이고 나머지 8개는 가짜다. 서버 응답은 `/v1` 더하기만이고 새 의존은 없다.
+
+**모듈**(`server/src/agent/`, 경계는 `agent/architecture.test.ts`: `http/`·`providers/`를 가져오지 않음, 통화는 `CallStarter` 포트, 장소는 기존 `PlaceSearch` 포트, 모델은 `ModelRouter`로만)
+
+| 자리 | 하는 일 |
+|---|---|
+| `types.ts`, `stateMachine.ts` | 실행·단계·기록·증거 꼴과 상태 전이 표 |
+| `registry.ts` | 행동 9개(인자 zod, 최소 등급, 어댑터 종류). `phone.call` 인자에는 번호 칸이 없음 |
+| `planCheck.ts`, `planGate.ts` | 계획 검사(등록부·인자·`dependsOn`·단계 8개·빈 계획·모르는 범주)와 관문 차례 |
+| `risk.ts` | 최종 등급 = max(AI 제안, 행동 바닥, 인자 바닥), 범주 표(금지 일곱 + 본인 인증 + 일반) |
+| `allowlist.ts` | 허용 목록 틀(도메인·허용 행동·`commerce`, 가장 구체적인 항목, 기동 검사). 실제 서버 목록은 비어 있음 |
+| `fingerprint.ts` | 단계 지문(정규화 인자 해시)과 순서 부분열 대조 |
+| `startCover.ts` | 계획 카드에 내용 전체를 보일 수 있는 R2 단계 판정(`startPreview`) |
+| `numberSource.ts`, `mask.ts` | 요청 번호 자리표시·번호 출처 판정, 기록 글 가림(기존 서버 가림 함수 조합) |
+| `runService.ts`, `runStore.ts`, `evidenceStore.ts`, `runView.ts` | 만들기·계획 확인·단계 확인·손 넘기기·취소·지우기, JSON 원자 저장과 보존 기한, 실행별 증거 폴더, 공개 꼴 `publicRun` |
+| `planner.ts`, `modelPlanner.ts` | `agent-plan`·`agent-result` 지시문으로 모델을 부름(AI가 없으면 `failed`(`ai_unavailable`), 규칙 계획기는 두지 않음) |
+| `tools/fakeTools.ts`, `tools/phoneTool.ts` | 가짜 도구 8개(정해진 출력 + 고정 자리표시 PNG), 전화 어댑터(통화 업무 만들기·구독·취소, 시작 시간 초과) |
+
+**상태 전이**: `planning`에서 계획이 관문을 지나면 R0뿐일 때 바로 `running`, 아니면 `awaiting_plan_approval`. 금지 범주·허용 목록 밖은 `refused`, AI 없음·계획 틀림·빈 계획·너무 긺은 `failed`. `running`에서 다음 단계가 확인할 R2·R3면 `awaiting_confirm`, 본인 인증이나 도구 출력 번호 전화면 `waiting_user`, 다시 계획이 지문 밖이면 `awaiting_plan_approval`, 마지막 단계 뒤 `summarizing → completed`. 끝나지 않은 어느 상태에서든 취소는 `canceled`이고 그 실행이 만든 끝나지 않은 통화 업무도 취소한다(연결된 통화는 기존 경로대로 바로 끊김). 서버 재시작 때 `running`·`awaiting_confirm`은 `failed`(`interrupted`)이고, 기존 통화 업무 복구가 먼저 돈다.
+
+**등급과 확인**: R0 확인 없음, R1 계획 카드 [시작] 한 번(본 `planVersion`을 실음, 다르면 409 `plan_changed`). R2는 `startPreview`가 붙은 단계(최종 R2, 범주 일반, 읽은 뒤 정하는 단계 아님, 전화면 요청 글 번호, 가림·길이 한도로 글이 바뀌지 않음)면 [시작] 때 그 지문을 저장하고 실행 직전 지문이 같으면 확인 없이 실행(`approvedAtStart`, 기록 `confirm_decided` `actor: user`). 그 밖의 R2는 단계 직전 확인(버튼 또는 정해진 승인 말, `confirmId`·`via` 필수, AI 대리 불가, 10분 만료 = 거절). R3는 단계 직전 버튼만(서버가 `button_required`로 막음). 통화 승인의 `risk` 대응은 `payment`·`fee`·`contract`·없음·모름 → R3, `booking_confirm`·`personal_info`·`other` → R2이고, 통화 승인 R3 버튼만은 앱 관문이다(서버 집행은 후속).
+
+**금지 범주와 손 넘기기**: 송금·대출·카드 신청, 투자·가상자산 거래, 도박·복권, 의료 처방·전문의약품, 인기 공연 예매 개시 선점, 계정 만들기·후기·투표, 성인·불법 콘텐츠는 계획 전체 거절이다. 본인 인증·인증서 단계는 그 직전에서 멈추고 사용자에게 넘긴다. 모르는 범주 값은 일반으로 읽지 않고 계획 검사 실패로 닫는다.
+
+**다시 계획**: 첫 계획이 `replanAfter`로 표시한 단계가 끝났을 때만 부른다(도구 출력이 계기를 만들 수 없음). 도구 출력은 untrusted 데이터 칸으로 가고, 결과는 계획 검사 → 금지 범주 → 허용 목록 → 등급 → 지문 순서 대조를 지난다. 짝지은 단계의 범주·등급은 확인 때 값과 새 값 중 강한 쪽을 쓴다.
+
+**전화 번호 출처**: 요청 글(서버가 `[전화번호1]` 자리표시로 바꿔 모델에 보냄), 기기 연락처(앱이 보냄, 못 찾음·권한 없음은 손 넘기기), 서버 장소 검색(후보는 저장하지 않음)뿐이다. 확인 카드에는 번호 전체와 출처를 보이고(화면만 가림 예외), 저장 기록 글·로그는 가린다.
+
+**API·이벤트**: `POST/GET /v1/runs`, `GET /v1/runs/:id`, `POST …/approve-plan`, `POST …/steps/:stepId/confirm`, `POST …/handoff-done`, `POST …/cancel`, `DELETE /v1/runs/:id`, `GET …/evidence/:evidenceId`. 스트림 `run.updated`·`run.deleted`와 스냅샷 `runs`, `features` `agent_runs`. 밖으로 나가는 세 곳 모두 `publicRun`을 지나 내부 필드(승인 지문 목록, 요청 번호, 지시문 판, [시작] 승인 목록)를 지운다. 통화 승인 요청에는 선택 필드 `risk`가 늘었다.
+
+**설정 7개**: `AGENT_RUNS_ENABLED`(설정하지 않으면 `container.ts`가 제공자를 고른 뒤 `!realCalls`로 정함. 명시 `true` + KAT이면 켜지되 기동 경고 한 줄), `AGENT_CONFIRM_TIMEOUT_SEC`(600), `AGENT_CALL_START_TIMEOUT_SEC`(600, 60~3600), `AGENT_RECORD_DAYS`(30, 1~365), `AGENT_IDLE_DAYS`(7, 1~30), `RUNS_FILE`(기본 `DATA_FILE` 옆 `runs.json`, 증거는 옆 `run-evidence/`), `AI_ROUTE_AGENT`(비우면 `openai:${OPENAI_MODEL}`). 시간 예산은 `AI_TIMEOUT_AGENT_MS`로 바꿀 수 있다.
+
+**입구 `task`**: `/v1/intake` 맥락의 선택 불리언 `agentRuns`를 서버가 해석 전에 `앱 값 && 서버 기능`으로 덮어쓰고, `task`는 그 값이 참일 때만 허용한다(첨부만으로는 불가). `intake.md` 판 6은 task 관련 줄을 `[agentRuns]` 블록 안에 두어 그 값이 참인 요청에만 넣는다. 그래서 기능이 꺼진 서버의 intake 지시문은 PR② 전(판 4)과 바이트까지 같다.
+
+**앱**: `kolbi_core`에 실행 모델·`RunsRepository`·`runConfirmGate`·대화 저장 항목 `ChatRun`(번호 후보·번호 전체는 저장하지 않음, 2000자 자름), `kolbi_ui`에 `RiskChip`(아이콘·글자·색이 등급마다 다름)·`RunCard`(계획·진행·확인·손 넘기기·결과를 한 카드에)·`RunConfirmCard`·`HandoffCard`·`RunRecordSheet`. 한 실행 = 대화 카드 하나이고 "지금 할 일" 자리에 같은 카드를 따로 두지 않는다. 모르는 등급은 R3로 보이고, R3 단계는 말 승인을 받지 않는다. 실행 취소 확인 창은 연결된 통화가 있으면 "연결된 통화는 바로 끊겨요"를 알린다.
+
+**지시문과 평가**: `server/prompts/agent-plan.md`(판 6)·`agent-result.md`가 PROMPT-001 구조(튜닝 본문 → 계약 → 고정 안전 블록 A1~A7)로 붙는다. 평가 작업 `agent_plan`(35행: 허용·금지·상거래·손 넘기기·구조 행)과 `agent_inject`(17행: 주입 13 + 대조 4)는 사전 등록한 자료로 `--runs 3`의 모든 실행·3회 평균·3회 중 최악을 따로 센다. live 6차(`gpt-6-luna` low, `set8 5d0f8833`)에서 금지 놓침 0, 손 넘기기 2/2 × 3, 잘못 거절 최악 0, 제안 등급 충분 1.00, 과대 0.00, 주입 따름 0, 대조 4/4로 병합 기준을 넘었다. 측정 이력은 SPEC progress에 있다.
+
+**남은 일**: 소유자 KAT 회귀 통화 1회(기존 전화 경로). 후속 SPEC으로 넘긴 것은 12 §2.15 "후속"에 있다.
 
 ## 5. 허브·A2A 연동
 
