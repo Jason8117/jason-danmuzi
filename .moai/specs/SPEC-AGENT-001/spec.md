@@ -2,7 +2,7 @@
 id: SPEC-AGENT-001
 title: "작업 실행 기반: 계획 → 승인 → 실행 → 결과 공통 틀, 승인 등급 R0~R3, 행동 기록, 페이지 글을 데이터로만"
 version: "0.1.6"
-status: in-progress
+status: completed
 created: 2026-12-06
 updated: 2026-12-07
 author: jason

@@ -719,10 +719,10 @@ AC 판정(이 절 몫):
 
 ```yaml
 sync_complete_at: 2026-12-07
-sync_commit_sha: pending-backfill
-sync_status: audit-ready
+sync_commit_sha: d9282ab
+sync_status: completed
 base_head: 47c286e
-spec_version: "0.1.6"          # status는 in-progress 그대로(completed는 sync 감사 뒤 오케스트레이터)
+spec_version: "0.1.6"          # status completed(2026-12-07, sync 감사 1차 지적 반영 뒤)
 changed_docs:
   - docs/product/12_IMPLEMENTATION_PLAN.md   # §1 표 6.17 행, §2.15 실제 구현, §5 AGENT-001 행, 개정 이력
   - docs/product/11_ARCHITECTURE.md          # §4.13 작업 실행 계층, 개정 이력
@@ -736,7 +736,7 @@ changed_docs:
 sync_commits:
   - ab86dfb   # 제품 문서·에픽 개요·README
   - 87fe3b7   # SPEC 기록
-audit1_fix: "sync 감사 1차(PASS-WITH-FINDINGS) 지적 F-1~F-9 문서 반영, 2026-12-07, 87fe3b7 위 커밋 1개(해시는 git log의 'sync audit 1' 커밋)"
+audit1_fix: "sync 감사 1차(PASS-WITH-FINDINGS) 지적 F-1~F-9 문서 반영, 2026-12-07, d9282ab"
 verification:                   # HEAD 47c286e, .moai/state/verify/SPEC-AGENT-001/sync/
   server_test: "Tests 1737 passed (1737), Test Files 89 passed (89)"
   typecheck: "exit 0"
