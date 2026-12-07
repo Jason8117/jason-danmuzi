@@ -1,5 +1,5 @@
 import { loadConfig } from "./config.js";
-import { createContainer } from "./container.js";
+import { agentRunsEnabledFor, createContainer } from "./container.js";
 import { startPromptSet } from "./brain/promptFiles.js";
 import { buildApp } from "./http/app.js";
 import { logger } from "./logger.js";
@@ -7,6 +7,8 @@ import { JsonFileRoutineStore } from "./routines/routineStore.js";
 import { ScheduleRunner, schedulerStartInfo } from "./services/scheduler.js";
 import { createShutdownHandler } from "./shutdown.js";
 import { JsonFileTaskStore } from "./store/taskStore.js";
+import { JsonFileRunStore } from "./agent/runStore.js";
+import { recoverAfterRestart } from "./startup.js";
 
 const config = loadConfig();
 // SPEC-PROMPT-001 REQ-002/003: a bad prompt file (or PROMPTS_DIR) stops the start before anything else opens.
@@ -14,15 +16,28 @@ const prompts = startPromptSet({ overrideDir: config.PROMPTS_DIR, log: logger, e
 const store = await JsonFileTaskStore.open(config.DATA_FILE, { logger });
 // Written through on every change, so shutdown needs no extra flush (SPEC-ROUTINE-001 design.md D2).
 const routineStore = await JsonFileRoutineStore.open(config.routinesFile, { logger });
-const { calls, bus, providerRoutes, realCalls, places, routines, intakeRoute, aiRoutes, placeJudge, entitiesEnabled, lookup, vision } = createContainer(
-  config,
-  store,
-  logger,
-  routineStore,
-  prompts,
-);
-// Before listen(): hangs up calls a previous process left behind (bounded to 10 s).
-await calls.recoverInterruptedTasks();
+// SPEC-AGENT-001: opened only when agent runs are on (AGENT_RUNS_ENABLED, default !realCalls); the container decides,
+// so a real-call server without the setting never opens runs.json.
+const runStore = agentRunsEnabledFor(config) ? await JsonFileRunStore.open(config.runsFile, { logger }) : undefined;
+const {
+  calls,
+  bus,
+  providerRoutes,
+  realCalls,
+  places,
+  routines,
+  intakeRoute,
+  aiRoutes,
+  placeJudge,
+  entitiesEnabled,
+  lookup,
+  vision,
+  agentRunsEnabled,
+  runs,
+} = createContainer(config, store, logger, routineStore, prompts, { runStore });
+// Before listen(): hangs up calls a previous process left behind (bounded to 10 s), then marks runs that were
+// running as interrupted and cancels the call tasks they made (SPEC-AGENT-001 AC-001c).
+await recoverAfterRestart({ calls, runs });
 
 const app = await buildApp({
   config,
@@ -38,6 +53,7 @@ const app = await buildApp({
   schedulerEnabled: config.SCHEDULER_ENABLED,
   lookup,
   vision,
+  runs,
 });
 
 if (!config.API_TOKEN) {
@@ -64,6 +80,8 @@ logger.info(
     placeSearch: places?.source ?? "off",
     // The count only, never titles or urls (SPEC-ROUTINE-001 REQ-008).
     routines: routines.list().length,
+    // SPEC-AGENT-001: on/off and the count only, never requests.
+    agentRuns: agentRunsEnabled ? (runs?.list().length ?? 0) : "off",
     // On/off and the count only, never names or times (SPEC-SCHED-001 REQ-007).
     ...schedulerStartInfo(config.SCHEDULER_ENABLED, calls),
     // Host only — so we can catch stale tunnel URLs without logging secrets.
@@ -75,6 +93,7 @@ logger.info(
 // Live calls are hung up before app.close(), which also closes the media sockets; total budget 9 s.
 const onSignal = createShutdownHandler({
   scheduler,
+  runs,
   calls,
   app,
   store,

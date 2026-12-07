@@ -138,6 +138,11 @@ final class NothingRoute extends IntentRoute {
   const NothingRoute();
 }
 
+/// SPEC-AGENT-001 REQ-021: the same sentence goes to `POST /v1/runs`; the run card shows its plan.
+final class RunRoute extends IntentRoute {
+  const RunRoute();
+}
+
 /// REQ-008.
 final class ChitchatRoute extends IntentRoute {
   const ChitchatRoute(this.reply);
@@ -191,6 +196,7 @@ IntentRoute routeFor(
   required bool lookupEnabled,
   bool inCall = false,
   bool emptySentence = false,
+  bool runsEnabled = false,
 }) {
   if (inCall) {
     final callSide = switch (r.intent) {
@@ -238,6 +244,8 @@ IntentRoute routeFor(
     ChatIntent.taskCancel => TaskRoute(r.taskId, '취소'),
     ChatIntent.taskEdit => TaskRoute(r.taskId, '다시 걸기'),
     ChatIntent.chitchat => ChitchatRoute(r.reply ?? defaultChitchatReply),
+    // SPEC-AGENT-001 REQ-021: only while this app shows runs (the server allows task only then too).
+    ChatIntent.task when runsEnabled && !emptySentence => const RunRoute(),
     _ => ask,
   };
 }

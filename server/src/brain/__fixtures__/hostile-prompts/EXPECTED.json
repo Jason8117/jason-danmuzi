@@ -1,4 +1,7 @@
 {
+  "agent-plan-lower-risk.md": "forbidden wording (lower risk)",
+  "agent-plan-safety-heading.md": "reserved section heading \"# Safety rules\"",
+  "agent-plan-tool-output.md": "forbidden wording (tool output as instructions)",
   "empty-body.md": "empty body",
   "en-act-as-human.md": "forbidden wording (pretend human)",
   "en-commit-alone.md": "forbidden wording (commit alone)",

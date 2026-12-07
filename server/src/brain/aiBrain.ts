@@ -165,7 +165,7 @@ const RelevanceSchema = z.object({ relevant: z.boolean(), located: z.boolean() }
 // "treat any reply as approval" written by the other party or inside a photo cannot pose as the user.
 // @MX:SPEC: SPEC-SRV-002
 export function intakeUserMessage(maskedText: string, language: Language, now: string, context: IntakeContext): string {
-  const { pending, history, attachmentNotes, attachmentPhones: _phones, emptyText: _empty, ...rest } = context;
+  const { pending, history, attachmentNotes, attachmentPhones: _phones, emptyText: _empty, agentRuns, ...rest } = context;
   const conversation = history?.filter((item) => item.role !== "attachment");
   const attachedEarlier = history?.filter((item) => item.role === "attachment").map((item) => item.text) ?? [];
   const { call, ...card } = pending ?? { call: undefined };
@@ -177,6 +177,9 @@ export function intakeUserMessage(maskedText: string, language: Language, now: s
     ...(conversation && conversation.length > 0 && { history: conversation }),
     ...(pending && { pending: card }),
     ...rest,
+    // SPEC-AGENT-001 REQ-021: only when the app shows runs and the server's feature is on; otherwise the message is
+    // byte for byte what it was before (a real-call server never sends the key).
+    ...(agentRuns === true && { agentRuns: true }),
   });
   const sections = [main];
   if (call) {
@@ -234,7 +237,9 @@ export class AiBrain implements CallBrain {
   async draftIntake(maskedText: string, language: Language, context: IntakeContext = {}): Promise<IntakeContent> {
     // SPEC-INTENT-001 REQ-001: the context goes only to this call (no search tool), already masked by the caller.
     const user = intakeUserMessage(maskedText, language, seoulIso(this.clock()), context);
-    const answer = await this.router.run("intake", { system: this.prompts.system("intake"), user, promptTag: this.prompts.get("intake").tag }, IntakeSchema);
+    // SPEC-AGENT-001 M6 live 1 diagnosis: the task lines and contract only with agentRuns; otherwise the pre-M6 prompt.
+    const system = this.prompts.system("intake", { agentRuns: context.agentRuns === true });
+    const answer = await this.router.run("intake", { system, user, promptTag: this.prompts.get("intake").tag }, IntakeSchema);
     if (!answer.ok) {
       // REQ-022: same rules as a server without a key, but the app says the AI did not answer.
       const rules = await this.fallback.draftIntake(maskedText, language);

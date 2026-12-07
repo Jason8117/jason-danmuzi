@@ -169,6 +169,25 @@ StoredChatEntry sanitizeForStorage(StoredChatEntry entry) => switch (entry) {
       ],
       combined: _clean(maskPhonesForStorage(combined)),
     ),
+  // SPEC-AGENT-001 REQ-014: every text masked and cut like any other line (no candidates or numbers are kept).
+  ChatRun() => ChatRun(
+    id: entry.id,
+    createdAt: entry.createdAt,
+    runId: entry.runId,
+    request: _clean(entry.request),
+    status: entry.status,
+    steps: [
+      for (final s in entry.steps)
+        ChatRunStep(purpose: _clean(s.purpose), risk: s.risk, status: s.status),
+    ],
+    resultSummary: entry.resultSummary == null
+        ? null
+        : _clean(entry.resultSummary!),
+    records: [
+      for (final r in entry.records)
+        ChatRunRecord(at: r.at, actor: r.actor, text: _clean(r.text)),
+    ],
+  ),
   // SPEC-CHAT-005 design.md §11.3: the names are masked and cut like any other text.
   UserAttachment(:final items) => UserAttachment(
     id: entry.id,

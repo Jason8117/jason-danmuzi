@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PROMPT_IDS, testPromptSet } from "./promptFiles.js";
+import { PROMPT_IDS, hash8, renderBody, testPromptSet } from "./promptFiles.js";
 
 // SPEC-PROMPT-001 OD-4 (A): when you change a prompt file's body, raise its `version` and update its line here.
 // A body change without a version bump fails this test, so every tag in the logs names one exact text.
@@ -12,15 +12,25 @@ const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
   "opening-person-ko": "1#fbf054f2",
   "opening-person-en": "1#71eaea7e",
   plan: "2#e2dd9d95",
-  intake: "4#5374cf3d",
+  // SPEC-AGENT-001 M6 (REQ-021): version 5 adds the task intent (was 4#5374cf3d).
+  // SPEC-AGENT-001 M6 live 1 diagnosis: version 6 shows the task lines only with "agentRuns": true (was 5#7a8a0dc2).
+  intake: "6#906b9e94",
   summary: "2#069d5f04",
   entities: "1#17f41518",
   relevance: "1#da08fc25",
   "lookup-search": "1#696df4d7",
   "lookup-organize": "1#0e90d93c",
   vision: "1#21d80723",
+  // SPEC-AGENT-001 REQ-016.
+  // SPEC-AGENT-001 live 1 diagnosis: version 2 (whole errand at once, no dropped forbidden part, identity step, no repeated done step).
+  "agent-plan": "6#26724ab0",
+  "agent-result": "1#4698046c",
 };
-const FIXED8 = "21bcc0cc";
+// SPEC-AGENT-001 (G-7): the agent-plan / agent-result contracts and safety blocks joined the fixed text (was 21bcc0cc).
+// SPEC-AGENT-001 live 1 diagnosis: the agent-plan contract no longer allows an empty first plan (was d43d9743).
+// SPEC-AGENT-001 M6 (REQ-021): the intake contract lists "task" (was ba7513c4).
+// SPEC-AGENT-001 M6 live 1 diagnosis: the "task" intent line moved to the agentRuns contract variant (was 1b35ab95).
+const FIXED8 = "f0b201d6";
 
 describe("prompt file pins (SPEC-PROMPT-001 REQ-005, OD-4 (A))", () => {
   const set = testPromptSet();
@@ -33,5 +43,14 @@ describe("prompt file pins (SPEC-PROMPT-001 REQ-005, OD-4 (A))", () => {
 
   it("the fixed blocks are pinned", () => {
     expect(set.fixed8).toBe(FIXED8);
+  });
+
+  // SPEC-AGENT-001 M6 live 1 diagnosis: without "agentRuns": true the intake prompt is the pre-M6 one byte for byte
+  // (intake@4 body 5374cf3d; the whole system prompt as sent at 0a355a3 hashed c03fd440), so real-call servers, old
+  // apps and every intent row without agentRuns see exactly what the version 4 baseline saw.
+  it("intake without agentRuns is the version 4 prompt byte for byte", () => {
+    expect(hash8(renderBody(set.get("intake").body))).toBe("5374cf3d");
+    expect(hash8(set.system("intake"))).toBe("c03fd440");
+    expect(set.system("intake", { agentRuns: false })).toBe(set.system("intake"));
   });
 });

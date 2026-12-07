@@ -25,6 +25,15 @@ import { practiceVisionModels } from "./services/practiceVision.js";
 import { createVisionModel } from "./brain/models/vision.js";
 import { VisionService } from "./brain/models/visionService.js";
 import type { TaskStore } from "./store/taskStore.js";
+import { existsSync } from "node:fs";
+import { PRACTICE_ALLOWLIST, SERVER_ALLOWLIST } from "./agent/allowlist.js";
+import { EvidenceStore, PLACEHOLDER_PNG } from "./agent/evidenceStore.js";
+import { ModelRunPlanner } from "./agent/modelPlanner.js";
+import type { RunPlanner } from "./agent/planner.js";
+import { InMemoryRunStore, type RunStore } from "./agent/runStore.js";
+import { RunService } from "./agent/runService.js";
+import { callStarterFor } from "./services/runCallStarter.js";
+import { bridgeRunEvents } from "./services/runEvents.js";
 
 export interface Container {
   calls: CallService;
@@ -51,6 +60,25 @@ export interface Container {
   vision?: VisionService;
   /** SPEC-PROMPT-001: the prompt set every brain and service was built with. */
   prompts: PromptSet;
+  /** SPEC-AGENT-001 REQ-020: `AGENT_RUNS_ENABLED ?? !realCalls`. */
+  agentRunsEnabled: boolean;
+  /** SPEC-AGENT-001: wired only when agent runs are on; absent means no /v1/runs routes (404) and no "agent_runs". */
+  runs?: RunService;
+}
+
+/** Test seams for the agent run wiring; index.ts passes the JSON file store. */
+export interface AgentWiring {
+  runStore?: RunStore;
+  /** Replaces the model planner (tests). Without it the model planner is used when an agent route exists. */
+  planner?: RunPlanner;
+}
+
+/**
+ * SPEC-AGENT-001 REQ-020: `AGENT_RUNS_ENABLED ?? !realCalls`. `realCalls` is true exactly when the assembled provider
+ * is KAT (below), which loadConfig already decided as `config.provider`; index.ts asks this before opening runs.json.
+ */
+export function agentRunsEnabledFor(config: Pick<AppConfig, "AGENT_RUNS_ENABLED" | "provider">): boolean {
+  return config.AGENT_RUNS_ENABLED ?? config.provider !== "kat";
 }
 
 /** Wires concrete implementations from configuration. The only place that knows which ones exist. */
@@ -61,6 +89,7 @@ export function createContainer(
   log: Logger,
   routineStore: RoutineStore = new InMemoryRoutineStore(),
   prompts: PromptSet = loadPromptSet({ overrideDir: config.PROMPTS_DIR }),
+  agent: AgentWiring = {},
 ): Container {
   const bus = new EventBus();
 
@@ -164,6 +193,40 @@ export function createContainer(
   const vision =
     visionModels.length > 0 ? new VisionService(visionModels, { dailyLimit: config.ATTACHMENT_DAILY_LIMIT, log, prompts }) : undefined;
 
+  // SPEC-AGENT-001 REQ-020: decided on the assembled provider, like places above; an explicit setting wins.
+  const agentRunsEnabled = config.AGENT_RUNS_ENABLED ?? !realCalls;
+  if (agentRunsEnabled !== agentRunsEnabledFor(config)) throw new Error("agent runs: provider and realCalls disagree");
+  let runs: RunService | undefined;
+  if (agentRunsEnabled) {
+    if (config.AGENT_RUNS_ENABLED === true && realCalls) {
+      // Audit 3 M-7: setting values only; a real-call server plans phone.call only (the registry's real adapter).
+      log.warn({ AGENT_RUNS_ENABLED: true, provider: config.provider }, "Agent runs are on with real phone calls");
+    }
+    // Fake tools leave this file as evidence; it is read from server/src like the bundled prompts (../../prompts).
+    if (!existsSync(PLACEHOLDER_PNG)) {
+      throw new Error("Agent runs need src/agent/fixtures/placeholder.png next to the server build (or AGENT_RUNS_ENABLED=false)");
+    }
+    runs = new RunService({
+      store: agent.runStore ?? new InMemoryRunStore(),
+      evidence: new EvidenceStore(config.runEvidenceDir),
+      // REQ-003: no rule planner; without an agent route every run ends failed(ai_unavailable).
+      planner: agent.planner ?? (router.has("agent") ? new ModelRunPlanner(router, { prompts }) : undefined),
+      calls: callStarterFor(calls, bus),
+      places,
+      realCalls,
+      // REQ-011 (OD-6): checked by assertAllowlist in the constructor, so a bad list stops the start here.
+      allowlist: realCalls ? SERVER_ALLOWLIST : PRACTICE_ALLOWLIST,
+      confirmTimeoutMs: config.AGENT_CONFIRM_TIMEOUT_SEC * 1000,
+      callStartTimeoutMs: config.AGENT_CALL_START_TIMEOUT_SEC * 1000,
+      recordDays: config.AGENT_RECORD_DAYS,
+      idleDays: config.AGENT_IDLE_DAYS,
+      logger: log,
+    });
+    bridgeRunEvents(runs, bus);
+    // REQ-014: hourly retention and idle sweep (unref'd timer).
+    runs.start();
+  }
+
   return {
     calls,
     bus,
@@ -178,5 +241,7 @@ export function createContainer(
     ...(lookup && { lookup }),
     ...(vision && { vision }),
     prompts,
+    agentRunsEnabled,
+    ...(runs && { runs }),
   };
 }

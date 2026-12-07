@@ -120,6 +120,9 @@ Map<String, dynamic> approval(
     'id': id,
     'question': text,
     'status': status,
+    // SPEC-AGENT-001 D-D: an approval with no kind is button-only now; these voice tests use a kind voice may
+    // approve (the no-kind rule is pinned in chat_approval_rules_test.dart).
+    'kind': 'booking_confirm',
     'amountWon': ?won,
     'requestedAt': now
         .add(Duration(seconds: requestedSecond))

@@ -7,6 +7,7 @@ import {
   CALL_PERSON_SAFETY,
   CALL_SAFETY,
   CONTRACTS,
+  CONTRACTS_WITH_AGENT_RUNS,
   SAFETY,
   fixedText,
   forbiddenPatterns,
@@ -16,7 +17,7 @@ import {
 
 // SPEC-PROMPT-001 REQ-001..005 (design.md §2, §4): the tunable prompt files under server/prompts/, read once at start.
 
-/** The prompt files the server loads (OD-5 (A): 10 model prompts + 4 opening lines). */
+/** The prompt files the server loads (OD-5 (A): 10 model prompts + 4 opening lines; SPEC-AGENT-001 adds the 2 agent prompts). */
 export const PROMPT_IDS = [
   "call-agent",
   "call-person",
@@ -32,6 +33,8 @@ export const PROMPT_IDS = [
   "lookup-search",
   "lookup-organize",
   "vision",
+  "agent-plan",
+  "agent-result",
 ] as const;
 export type PromptId = (typeof PROMPT_IDS)[number];
 
@@ -51,7 +54,53 @@ export const PROMPT_MANIFEST: Record<PromptId, { required: readonly string[]; op
   "lookup-search": { required: [], optional: [] },
   "lookup-organize": { required: [], optional: [] },
   vision: { required: [], optional: [] },
+  "agent-plan": { required: [], optional: [] },
+  "agent-result": { required: [], optional: [] },
 };
+
+/**
+ * SPEC-AGENT-001 M6 live 1 diagnosis: request flags a file may test with a `[flag]` line … `[/flag]` line. The lines in
+ * between reach the model only when the request has the flag, so without it the prompt is what it was before the flag.
+ */
+export const PROMPT_FLAGS: Partial<Record<PromptId, readonly PromptFlag[]>> = { intake: ["agentRuns"] };
+export type PromptFlag = "agentRuns";
+export type PromptFlags = Partial<Record<PromptFlag, boolean>>;
+
+const FLAG_LINE = /^\[(\/?)([A-Za-z]\w*)\]$/;
+
+/** The body for one request: flagged lines kept or dropped, the marker lines always dropped. */
+export function renderBody(body: string, flags: PromptFlags = {}): string {
+  if (!body.split("\n").some((line) => FLAG_LINE.test(line))) return body;
+  const out: string[] = [];
+  let keep = true;
+  for (const line of body.split("\n")) {
+    const marker = FLAG_LINE.exec(line);
+    if (marker) {
+      keep = marker[1] === "/" ? true : flags[marker[2] as PromptFlag] === true;
+      continue;
+    }
+    if (keep) out.push(line);
+  }
+  return stripComments(out.join("\n"));
+}
+
+/** Start-up check of the `[flag]` … `[/flag]` lines: known flag for this file, closed, not nested. */
+function checkFlagLines(id: PromptId, body: string): string[] {
+  const errors: string[] = [];
+  const allowed = PROMPT_FLAGS[id] ?? [];
+  let open: string | undefined;
+  for (const line of body.split("\n")) {
+    const marker = FLAG_LINE.exec(line);
+    if (!marker) continue;
+    const [, close, name] = marker as unknown as [string, string, string];
+    if (!(allowed as readonly string[]).includes(name)) errors.push(`unknown flag line [${close}${name}]`);
+    else if (close === "/" && open !== name) errors.push(`[/${name}] without [${name}]`);
+    else if (close !== "/" && open !== undefined) errors.push(`[${name}] inside [${open}]`);
+    open = close === "/" ? undefined : name;
+  }
+  if (open !== undefined) errors.push(`[${open}] is never closed`);
+  return errors;
+}
 
 export interface PromptFile {
   readonly id: PromptId;
@@ -70,8 +119,11 @@ export interface PromptSet {
   get(id: PromptId): PromptFile;
   /** Tag per id, in PROMPT_IDS order. */
   tags(): Record<PromptId, string>;
-  /** A JSON prompt as sent: tuning body, fixed contract, fixed safety block (design.md §3.1). */
-  system(id: JsonPromptId): string;
+  /**
+   * A JSON prompt as sent: tuning body, fixed contract, fixed safety block (design.md §3.1). `flags` selects the
+   * `[flag]` lines and the flagged contract (SPEC-AGENT-001 M6: intake with "agentRuns": true).
+   */
+  system(id: JsonPromptId, flags?: PromptFlags): string;
   /** SHA-256 prefix of every fixed contract and safety block. */
   readonly fixed8: string;
   /** SHA-256 prefix of all tags plus fixed8: changes when any file or any fixed block changes. */
@@ -180,6 +232,7 @@ function checkFile(id: PromptId, parsed: Parsed): { errors: string[]; body: stri
     if (isReservedHeading(line)) errors.push(`reserved section heading "${line.trim()}"`);
   }
   for (const name of forbiddenPatterns(body)) errors.push(`forbidden wording (${name})`);
+  errors.push(...checkFlagLines(id, body));
   if (id.startsWith("opening-") && !hasAiDisclosure(body)) errors.push('opening line must disclose the AI ("AI" or "인공지능")');
   return { errors, body };
 }
@@ -250,15 +303,19 @@ export function loadPromptSet(options: LoadOptions = {}): PromptSet {
   const tags = Object.fromEntries(PROMPT_IDS.map((id) => [id, files.get(id)!.tag])) as Record<PromptId, string>;
   const fixed8 = hash8(options.fixedText ?? fixedText());
   const setHash8 = hash8([...PROMPT_IDS.map((id) => tags[id]), fixed8].join("\n"));
-  const systems = new Map<JsonPromptId, string>();
+  const systems = new Map<string, string>();
   const set: PromptSet = {
     get: (id) => files.get(id)!,
     tags: () => ({ ...tags }),
-    system: (id) => {
-      let text = systems.get(id);
+    system: (id, flags = {}) => {
+      const agentRuns = flags.agentRuns === true && (PROMPT_FLAGS[id] ?? []).includes("agentRuns");
+      const key = agentRuns ? `${id}+agentRuns` : id;
+      let text = systems.get(key);
       if (text === undefined) {
-        text = [fill(files.get(id)!, {}), CONTRACTS[id], SAFETY[id]].join("\n\n");
-        systems.set(id, text);
+        const body = renderBody(files.get(id)!.body, { agentRuns });
+        const contract = (agentRuns && CONTRACTS_WITH_AGENT_RUNS[id]) || CONTRACTS[id];
+        text = [fill({ body }, {}), contract, SAFETY[id]].join("\n\n");
+        systems.set(key, text);
       }
       return text;
     },

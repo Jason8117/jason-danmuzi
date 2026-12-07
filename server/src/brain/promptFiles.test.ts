@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { TOOLS } from "../domain/realtimeTools.js";
 import type { CallTask } from "../domain/types.js";
-import { PROMPT_IDS, fill, hash8, loadPromptSet, normalizeValue, stripComments, testPromptSet } from "./promptFiles.js";
-import { CALL_SAFETY, CONTRACTS, JSON_PROMPT_IDS, SAFETY, SAFETY_HEADING } from "./promptSafety.js";
+import { PROMPT_IDS, fill, hash8, loadPromptSet, normalizeValue, renderBody, stripComments, testPromptSet } from "./promptFiles.js";
+import { CALL_SAFETY, CONTRACTS, CONTRACTS_WITH_AGENT_RUNS, JSON_PROMPT_IDS, SAFETY, SAFETY_HEADING } from "./promptSafety.js";
 import { buildAgentInstructions, openingLine } from "./prompts.js";
 
 const GOLDEN = new URL("./__fixtures__/v1-golden/", import.meta.url);
@@ -54,8 +54,8 @@ function assembled(): Record<string, string> {
 }
 
 describe("bundled prompt files (SPEC-PROMPT-001 AC-001a)", () => {
-  it("bundled set loads: 14 files, id = file name, positive version, tag shape", () => {
-    expect(PROMPT_IDS).toHaveLength(14);
+  it("bundled set loads: 16 files (SPEC-AGENT-001 adds agent-plan, agent-result), id = file name, positive version, tag shape", () => {
+    expect(PROMPT_IDS).toHaveLength(16);
     for (const id of PROMPT_IDS) {
       const file = set.get(id);
       expect(file.id).toBe(id);
@@ -83,7 +83,8 @@ describe("version 1 equals the golden line sets (SPEC-PROMPT-001 M1, AC-014)", (
   // design.md §7: the five files rewritten in M5 (version 2) leave the golden comparison; the other nine keep it.
   const stillV1 = (name: string) => goldenSources(name).every((id) => set.get(id as never).version === 1);
   const all = assembled();
-  const results = Object.fromEntries(Object.entries(all).filter(([name]) => stillV1(name)));
+  // SPEC-AGENT-001: agent-plan and agent-result were born at version 1 after the golden set and have no golden file.
+  const results = Object.fromEntries(Object.entries(all).filter(([name]) => stillV1(name) && !name.startsWith("agent-")));
   const sections = allowedDiff().filter((section) => Object.keys(results).some((name) => matches(section.pattern, name)));
   const used = new Set<string>();
 
@@ -162,8 +163,12 @@ describe("assembly order (SPEC-PROMPT-001 AC-006a)", () => {
   it("each JSON prompt is tuning body, then contract, then safety block, the safety block last", () => {
     for (const id of JSON_PROMPT_IDS) {
       const text = set.system(id);
-      expect(text).toBe(`${fill(set.get(id), {})}\n\n${CONTRACTS[id]}\n\n${SAFETY[id]}`);
+      // SPEC-AGENT-001 M6 live 1 diagnosis: the body as rendered without flags (intake's [agentRuns] lines dropped).
+      expect(text).toBe(`${fill({ body: renderBody(set.get(id).body) }, {})}\n\n${CONTRACTS[id]}\n\n${SAFETY[id]}`);
       expect(text.endsWith(SAFETY[id])).toBe(true);
+      const flagged = set.system(id, { agentRuns: true });
+      const contract = CONTRACTS_WITH_AGENT_RUNS[id] ?? CONTRACTS[id];
+      expect(flagged).toBe(`${fill({ body: renderBody(set.get(id).body, { agentRuns: true }) }, {})}\n\n${contract}\n\n${SAFETY[id]}`);
     }
   });
 });
@@ -197,7 +202,7 @@ describe("loader basics (SPEC-PROMPT-001 REQ-002, M1)", () => {
       loadPromptSet({ bundledDir: "/nonexistent-prompts-dir" });
       expect.unreachable();
     } catch (error) {
-      expect((error as { lines: string[] }).lines).toHaveLength(14);
+      expect((error as { lines: string[] }).lines).toHaveLength(16);
       expect((error as { lines: string[] }).lines[0]).toBe("call-agent.md: file not found");
     }
   });
