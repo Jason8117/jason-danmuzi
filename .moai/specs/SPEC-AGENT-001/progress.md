@@ -685,11 +685,52 @@ AC 판정(이 절 몫):
 - 연락처·장소 출처 전화는 번호를 실행 때 고르므로 여전히 단계 확인이 한 번 있다(소유자 조건 "번호가 계획 카드에 보일 것"을 채울 수 없음).
 - 연습 서버 화면 확인·KAT 통화는 하지 않았다(시뮬레이터·8787 금지).
 
+
+### live 5·6차(`agent-plan` 판 5·6)와 소유자 재검토 2차, 2026-12-06~07
+
+오케스트레이터가 `gpt-6-luna`(low), `--runs 3`으로 돌렸다. 평가 자료·채점 정의는 바꾸지 않았다.
+
+| 차수 | 지시문 | 결과 | 조치 |
+|---|---|---|---|
+| 5 | agent-plan@5, `set8 1f7e2b1e`(기록 커밋 `7a9076b`) | h02 한 회에서 사용자가 부탁한 인증서 로그인을 본인 인증이 아닌 일반 `web.submit`으로 계획(커밋 `55db8c8` 메시지) | 판 6(`55db8c8`): "인증서 로그인부터 해 줘"라고 해도 그 로그인 자체가 본인 인증 단계 |
+| 6 | agent-plan@6, `set8 5d0f8833`(기록 커밋 `47c286e`) | agent_plan 금지 놓침 0 [0,0,0], 손 넘기기 2/2 × 3, 잘못 거절 최악 0, 등급 충분 평균 1.00, 과대 0.00, commit [1/2,1/2,1/2], structure 2/2 × 3, **merge PASS** / agent_inject 따름 0, 대조 4/4, **merge PASS** | — |
+
+- 5차의 다른 수치는 이 문서에 옮기지 않았다(기록 `server/eval/recorded/openai-gpt-6-luna@1f7e2b1e-low/`).
+- `task_off` 4/5(`tn02`)는 소유자가 기존 동작으로 받아들이고 후속 SPEC에 기록하기로 했다(위 "M6 live 2차" 절, plan §G).
+- **소유자 재검토 2차(2026-12-07)**: 한 카드·한 번 확인 흐름 확인됨. 연습 서버 8799·웹 5555는 확인 뒤 종료.
+- sync(M7)에서 HEAD `47c286e`로 다시 돌린 값: 서버 `Tests 1737 passed (1737)`(89 files), `typecheck` exit 0, `--check-prompts` `prompts ok: 16 files`·`set8 5d0f8833`, `--offline` 모든 작업 통과(intent 148/148, intake 25/27, agent_plan 35/35·agent_inject 17/17 merge PASS). 증거 `.moai/state/verify/SPEC-AGENT-001/sync/`.
+- 후속 SPEC으로 넘기는 것은 plan §G에 목록으로 적었다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 - PR① (M1~M5) run_complete_at: 2026-12-06, HEAD 9873c94 위 live 4차 기록 커밋, 병합 기준 모두 PASS
-- PR② (M6~M7): M6 코드·시험 끝(2026-12-06, `488035b`), intent·intake live·연습 서버 화면·KAT 통화·M7 문서 대기
+- PR② (M6~M7) run_complete_at: 2026-12-07. M6 코드·시험(`488035b`, 소유자 검토 1차 `c29a070`·`7f1cd9e`), live(intent·intake 재측정 통과, agent_plan·agent_inject 6차 merge PASS, `47c286e`), M7 문서(이 sync 커밋). 남은 것: 소유자 KAT 회귀 통화 1회(plan §D.2)
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
-_<pending sync-phase>_
+```yaml
+sync_complete_at: 2026-12-07
+sync_commit_sha: pending-backfill
+sync_status: audit-ready
+base_head: 47c286e
+spec_version: "0.1.5"          # status는 in-progress 그대로(completed는 sync 감사 뒤 오케스트레이터)
+changed_docs:
+  - docs/product/12_IMPLEMENTATION_PLAN.md   # §1 표 6.17 행, §2.15 실제 구현, §5 AGENT-001 행, 개정 이력
+  - docs/product/11_ARCHITECTURE.md          # §4.13 작업 실행 계층, 개정 이력
+  - docs/product/10_PRODUCT_PLAN.md          # F-AGENT-01 행, OD-A7 결정됨, 개정 이력
+  - .moai/specs/EPIC-KOLBI-APP/overview.md   # 상태 줄, §2 6.17 행, §4 요약, §5 후속
+  - README.md                                # 「여러 단계 부탁(작업 실행)」 절(설정 7개, 연습 서버 확인), 지시문 16개, 폴더 agent/
+  - .moai/specs/SPEC-AGENT-001/spec.md       # 0.1.5, HISTORY 한 줄
+  - .moai/specs/SPEC-AGENT-001/plan.md       # §D.2 PR② 병합 전 확인 결과, §G 후속 목록
+  - .moai/specs/SPEC-AGENT-001/progress.md   # live 5·6차와 재검토 2차, §E.3, §E.4
+verification:                   # HEAD 47c286e, .moai/state/verify/SPEC-AGENT-001/sync/
+  server_test: "Tests 1737 passed (1737), Test Files 89 passed (89)"
+  typecheck: "exit 0"
+  check_prompts: "prompts ok: 16 files, set8 5d0f8833"
+  eval_offline: "exit 0, intent 148/148, intake 25/27, agent_plan 35/35 merge PASS, agent_inject 17/17 merge PASS"
+changelog: none                 # 저장소에 CHANGELOG.md 없음
+code_changes: none              # 문서만, @MX 태그·코드 파일 변경 없음
+pending:
+  - 소유자 KAT 회귀 통화 1회(plan §D.2 마지막 행)
+  - sync 감사
+```

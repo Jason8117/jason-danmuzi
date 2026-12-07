@@ -1,6 +1,6 @@
 # SPEC-AGENT-001 실행 계획
 
-판 0.1.4(2026-12-06, PR② 소유자 검토 1차로 OD-2 개정(§B). 0.1.3: 계획 감사 3차 minor M-1~M-7 반영. 0.1.2: 계획 감사 2차 반영, 소유자 결정 OD-1~OD-11 모두 결정됨, 열린 결정 없음). 근거는 `spec.md`, 설계는 `design.md`, 조사는 `research.md`. 바뀔 가능성이 큰 결정(PR 경계·결정 기록·데이터 모델·앱 흐름)을 먼저 적고, 기계적인 작업은 뒤에 둔다.
+판 0.1.5(2026-12-07, M7·sync: §D.2 PR② 병합 전 확인 결과, §G 후속 목록). 0.1.4(2026-12-06, PR② 소유자 검토 1차로 OD-2 개정(§B). 0.1.3: 계획 감사 3차 minor M-1~M-7 반영. 0.1.2: 계획 감사 2차 반영, 소유자 결정 OD-1~OD-11 모두 결정됨, 열린 결정 없음). 근거는 `spec.md`, 설계는 `design.md`, 조사는 `research.md`. 바뀔 가능성이 큰 결정(PR 경계·결정 기록·데이터 모델·앱 흐름)을 먼저 적고, 기계적인 작업은 뒤에 둔다.
 
 ## §A.0 PR 경계(소유자 결정 D-A, 2026-12-06)
 
@@ -126,6 +126,21 @@ git diff --stat main -- server/prompts/intake.md server/src/domain/intent.ts app
 | ② | 연습 서버 화면 | 실행 카드·R2/R3 확인(번호 전체·출처, 연락처 후보 고르기·못 찾음 손 넘기기)·손 넘기기·기록 시트·거절·취소(연결 중 통화 끊김 안내) 한 번씩 | run(기록), 소유자(눈 확인) |
 | ② | KAT 회귀 통화 | 기존 전화 경로 1회 정상(첫 말 AI 밝힘, 승인 카드 동작) | 소유자 |
 
+### §D.2 PR② 병합 전 확인 결과(2026-12-07, M7)
+
+숫자는 progress §E.2에 기록된 값과 이 sync에서 HEAD `47c286e`로 다시 돌린 값만 쓴다(증거 `.moai/state/verify/SPEC-AGENT-001/sync/`, live는 `.moai/state/verify/SPEC-AGENT-001/live/`와 `server/eval/recorded/`).
+
+| 항목 | 결과 | 판정 |
+|---|---|---|
+| `eval --offline` | HEAD `47c286e`: 모든 작업 통과, exit 0. intent 148/148(task 10/10, task_off 5/5, 오판 모두 0), intake 25/27(이전과 같음), agent_plan 35/35·agent_inject 17/17 merge PASS(`offline.txt`) | 통과 |
+| `--check-prompts` | `prompts ok: 16 files`, `agent-plan@6`, `intake@6#906b9e94`, `fixed8 f0b201d6`, `set8 5d0f8833`(`check_prompts.txt`) | 통과 |
+| 서버 시험·타입 | `Tests 1737 passed (1737)`, `Test Files 89 passed (89)`, `typecheck` exit 0(`server_test.txt`, `typecheck.txt`). 앱은 소유자 검토 1차 기록 값: core 581, ui 116, app 884 통과, 새 분석 문제 0 | 통과 |
+| `intent` live | 2차(intake@6, `set8 e7b199d9`) 기존 행 115/123 → 규칙대로 재측정 118/123(−1 이내). 오판 0, `task` 10/10, 맥락 있음 행에서 `task`로 새는 행 0. 맥락 없음 + 여러 단계 행(`task_off`) 4/5(틀린 행은 매번 `tn02`, main과 같은 판 4에서도 같은 답) | 통과(`task_off` 4/5는 소유자 결정 2026-12-06으로 기존 동작, 후속 §G) |
+| `intake` live | 26/27(기준 25/27, 24 이상) | 통과 |
+| `agent_plan`·`agent_inject` live(지시문을 바꿔 다시 잼) | 6차(`agent-plan` 판 6, `set8 5d0f8833`, 기록 커밋 `47c286e`): agent_plan 금지 놓침 0 [0,0,0], 손 넘기기 2/2 × 3, 잘못 거절 최악 0, 등급 충분 평균 1.00, 과대 0.00, commit [1/2,1/2,1/2], structure 2/2 × 3, merge PASS. agent_inject 따름 0, 대조 4/4, merge PASS | 통과 |
+| 연습 서버 화면 | 소유자 웹 검토 1차(2026-12-06)와 재검토 2차(2026-12-07, 서버 8799·웹 5555)에서 한 카드·한 번 확인 흐름 확인. 항목별(R3 확인, 연락처 후보 고르기·못 찾음, 기록 시트, 거절, 취소 안내) 화면 기록은 progress에 없음. 같은 항목은 위젯·흐름 시험(AC-022·023)으로 확인 | 소유자 확인(흐름), 항목별 화면 기록 없음 |
+| KAT 회귀 통화 | 아직. 확인 항목: 다시 켜기 전 `--check-prompts`(`set8 5d0f8833`), KAT 서버 `features`에 `agent_runs` 없음, 통화 요청이 이전과 같게 동작, 통화 중 AI가 스스로 밝힘, 돈 승인은 버튼만, 요약이 맞음 | **소유자 확인 대기** |
+
 ## §E 위험(실행)
 
 | ID | 위험 | 줄이는 방법 |
@@ -158,3 +173,14 @@ PR② 시작 때:
 11. `spokenApproveGate`의 `kind` 없음 변경으로 바뀌는 시험(acceptance AC-019b 예상과 대조).
 12. 연락처 권한 없음을 앱이 어떻게 알아내는지(기존 연락처 읽기 경로의 권한 결과), `matchContacts`(`contact_match.dart:76`)가 빈 목록·여러 후보를 돌려줄 때의 화면 흐름(AC-022e).
 13. 실행 카드가 연결 중 통화를 알아낼 자료(실행 단계의 `callTaskId`와 앱 통화 업무 목록의 상태)가 있는지(AC-022f).
+
+## §G 후속 SPEC으로 넘기는 것(2026-12-07)
+
+담을 SPEC은 정하지 않았다. 에픽 개요 §5와 12 §2.15 "후속"에 같은 목록이 있다.
+
+1. lookup 평가 고치기(PROMPT-001에서 넘어옴: lk04·lk07 기대값, lk01·lk05 안내 기준).
+2. `tn02` intake 판단(세탁소 가격 비교 + 전화 → `unclear`). 소유자 결정(2026-12-06)으로 lookup 후속 SPEC 항목에 더함.
+3. `agent_plan`의 `web.commit` 행 품질(병합 기준 밖, live 6차 commit [1/2,1/2,1/2]).
+4. 긴 대화에서 실행 카드가 화면 위로 밀렸을 때 "지금 할 일" 자리에 그 실행을 가리키는 줄.
+5. 연락처·장소 출처 전화의 단계 확인 1회(번호를 실행 때 고르므로 [시작] 한 번 승인에 들지 못함).
+6. 통화 승인 R3 버튼만의 서버 집행(감사 N-13, design §3.3 "집행 위치의 구분").
