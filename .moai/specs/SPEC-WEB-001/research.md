@@ -1,6 +1,6 @@
 # SPEC-WEB-001 조사 기록
 
-판 0.1.0(2026-12-07). 작업 트리 `wt-web-001`, 브랜치 `feat/SPEC-WEB-001`, base `ebb40bc`(PR #19 병합 직후 main). 코드에서 확인한 사실만 적고 파일:줄을 남긴다. 확인하지 못한 것은 R7에 따로 적는다.
+판 0.1.1(2026-12-08, 감사 1차 반영으로 R9 더함, R5·R7 고침). 0.1.0(2026-12-07). 작업 트리 `wt-web-001`, 브랜치 `feat/SPEC-WEB-001`, base `ebb40bc`(PR #19 병합 직후 main). 코드에서 확인한 사실만 적고 파일:줄을 남긴다. 확인하지 못한 것은 R7에 따로 적는다.
 
 ## R1. 지금의 `web.read`와 웹 행동
 
@@ -38,7 +38,7 @@
 - 실행기는 KAT에서 `SERVER_ALLOWLIST`(빈 목록)를 받는다(`container.ts:218`). 그래서 지금 KAT에서 실행을 켜도 웹 행동은 계획 단계에서 막힌다.
 - 서버 의존은 `@fastify/cors`, `@fastify/formbody`, `@fastify/websocket`, `fastify`, `ws`, `zod` 여섯 개다(`server/package.json` `dependencies`). HTML 파서·브라우저 의존이 없다. Node는 22 이상이다(`engines`).
 - 서버에는 푸시가 없다(12 §1 표 "푸시 없음"). 반복 알림은 서버에 정의를 두고 알림은 기기가 띄운다(`server/src/routines/types.ts:16-26`, 12 §1 표 6행). → 가격 알림은 OD-4.
-- 앱 링크 열기 규칙은 `https`만 허용하고 `http`를 막는다(`server/src/routines/openUrl.ts:9-12`). 앱에서 `url_launcher`를 가져오는 파일은 하나다(`app/lib/features/routines/alarms/platform_url_opener.dart:1-5`).
+- 앱 링크 열기 규칙은 `https`만 허용하고 `http`를 막는다. 앱 쪽 규칙은 `packages/kolbi_core/lib/src/routines/open_url.dart`이고, 서버 쪽 사본이 `server/src/routines/openUrl.ts:9-12`다(두 파일을 함께 바꾸는 규칙, `openUrl.ts:1-3`). 앱에서 `url_launcher`를 가져오는 파일은 하나다(`app/lib/features/routines/alarms/platform_url_opener.dart:1-5`).
 
 ## R6. 앱에서 결과가 보일 곳
 
@@ -50,11 +50,11 @@
 
 ## R7. 확인하지 못한 것(run 첫 확인 plan §F에서 확인하고 progress에 적음)
 
-1. Node 내장 `https.request`의 `lookup` 옵션으로 연결 주소를 고정하는 방식이 이 서버 Node 판에서 의도대로 동작하는지(실제 시험 안 함).
+1. Node 내장 `https.request`의 `lookup` 옵션으로 연결 주소를 고정하는 방식이 이 서버 Node 판에서 의도대로 동작하는지, `autoSelectFamily`가 `lookup`을 `{all: true}`로 부르는지, 단계마다 새 `Agent`를 쓰면 프록시 환경 변수를 따르지 않는지(실제 시험 안 함).
 2. 서버 Node 빌드의 `TextDecoder`가 `euc-kr`을 지원하는지(full ICU 여부를 재지 않음).
-3. `maskPhoneNumbers`가 숫자 많은 주소를 바꾸는지(재지 않음).
-4. 제공자 검색 `citations`에 `https`가 아닌 주소나 추적 쿼리가 붙어 오는지(기록된 답을 보지 않음).
-5. 국내 쇼핑·비교 사이트가 서버 직접 요청에 어떻게 응답하는지(자바스크립트 전용, 봇 차단, robots). 이 저장소에서는 재지 않았고 재지도 않는다(plan §D.1 실제 페이지 측정, 보고만).
+3. 주소 추출이 실제 요청 문장 꼴(한글·괄호가 붙은 주소)에서 맞는지. 가림이 주소를 바꾼다는 것은 정규식으로 확인했다(R9).
+4. 제공자 검색 `citations`에 `https`가 아닌 주소나 추적 쿼리가 붙어 오는지, OpenAI 응답의 검색 아닌 동작 항목에 주소가 들어 있는지(기록된 답을 보지 않음).
+5. 국내 쇼핑·비교 사이트가 서버 직접 요청에 어떻게 응답하는지(자바스크립트 전용, 봇 차단, robots). 계획 단계에서는 재지 않았다. 소유자 결정(OD-1 덧붙인 조건)으로 M0(M2 앞)에서 오케스트레이터가 잰다(plan §B.2).
 6. Playwright·Chromium의 설치 크기와 메모리. OD-1의 비교는 이 저장소에서 재지 않은 일반적인 성질만 적었다.
 7. 10 OD-A5의 모델 가격·성능 수치. 12 §2.16이 "대행 검토 문서를 본다(이 저장소에서 확인하지 않음)"라고 적은 그대로 확인하지 않았다.
 8. 사이트 약관과 자동 수집의 법률 판단(12 R-15). 이 SPEC 밖이다.
@@ -64,3 +64,16 @@
 - **알아보기에 페이지 읽기를 붙이기**: `/v1/lookup`이 검색 뒤 서버가 출처 페이지를 직접 읽게 하는 길. 알아보기는 대화 안 즉답이고 예산 40초(앱 50초 대기)라 여러 페이지를 읽기 어렵고, 근거·기록·증거 틀이 없다. 실행 틀에 넣는 편이 AGENT-001의 기록·보존·관문을 그대로 쓴다.
 - **모델 내장 웹 가져오기 도구(제공자의 페이지 열기 기능)**: 서버가 주소 검사·robots·증거를 쥐지 못하고, 제공자마다 동작이 다르다. 검색은 제공자 기능을 쓰되 페이지 읽기는 서버가 한다.
 - **`web.read`에 `site` + `query` 그대로 두기**: 서버가 사이트의 검색 페이지를 찾아 읽어야 해 사이트마다 규칙이 필요하다(손으로 만든 규칙, 원칙 1과 부딪힘). 검색을 따로 두고 읽기는 주소 하나로 한다.
+
+## R9. 0.1.1에서 다시 확인한 것(2026-12-08, 감사 1차)
+
+- **제공자 검색의 검색 아닌 동작**: OpenAI 응답 해석은 `web_search_call` 항목 가운데 `action.type`이 없거나 `search`인 것만 검색 수로 세고 나머지는 건너뛴다(`server/src/brain/models/search.ts:79-83`). 즉 제공자 쪽에서 검색 말고 다른 동작(페이지 열기 등)이 일어날 수 있다는 것을 코드가 이미 다룬다. → REQ-023.
+- **요청 글 처리 차례**: 실행을 만들 때 `extractRequestNumbers`로 번호를 뽑은 뒤 `maskRecordText(masked, 500)`로 가려 저장한다(`server/src/agent/runService.ts:222-229`). 주소를 따로 뽑는 단계는 없다. → REQ-024.
+- **가림이 주소를 바꾸는 꼴**: 가림은 국내 번호 꼴(`DOMESTIC`), 국제 꼴, 대표번호 꼴 `1[5-8]\d{2}[ .-]?\d{4}`를 바꾸고(`server/src/domain/intake.ts:11-15`), 그다음 13자리 이상 숫자를 바꾼다(`server/src/agent/mask.ts:17-18`). 그래서 경로 속 8자리 상품 번호(`/item/16001234`)나 13자리 이상 번호가 바뀔 수 있다(정규식을 읽어 확인, 실제 주소 표로는 재지 않음, plan §F 4). 등록부의 글 꼴 검사 `text()`는 가림이 바꿀 꼴이 있으면 거절한다(`server/src/agent/registry.ts:21-27`).
+- **허용 목록 관문이 걸리는 단계**: `stepSite`는 등록부의 `web: true`인 단계의 `site`를 넘긴다(`server/src/agent/planCheck.ts:78-80`). 그래서 `web.search {site}`를 그대로 두면 KAT 빈 목록에서 `site_not_allowed`가 된다. → 등록부 `sitePolicy`(design §2.1).
+- **가짜 시간 초과 코드**: 가짜 도구가 10초를 넘기면 `failure: "tool_failed"`다(`runService.ts:876-880`).
+- **지시문 지문의 범위**: `fixedText()`는 통화 안전(`CALL_SAFETY`)·사람 통화 줄·실시간 도구 정의(`TOOLS`)·모든 JSON 지시문의 계약과 안전 블록·`agentRuns` 계약 변형을 묶는다(`server/src/brain/promptSafety.ts:365-373`). `fixed8`은 그 해시이고 `set8`은 모든 지시문 태그와 `fixed8`의 해시다(`server/src/brain/promptFiles.ts:304-305`). 둘 다 서버 전체 값이다. → spec REQ-011, plan §A.0.
+- **평가 채점의 사전 등록**: 채점 정의는 사전 등록이고, `--live` 뒤에 정의를 바꾸려면 `AGENT_GRADER_VERSION`(지금 1)을 올려야 한다는 주석이 코드에 있다(`server/src/brain/models/agentEvalGrade.ts:12-18`). 기록 메타에 `graderVersion`이 들어간다(`server/src/brain/models/eval.ts:988`). 비교 거절은 `CompareRefused`로 한다(`eval.ts:800`, `:823`). `agent_inject.jsonl` 17행 모두, `agent_plan.jsonl` 8행(`a01`·`a10`·`a11`·`a13`·`c01`·`c02`·`s01`·`s02`)이 `web.read`를 쓴다(`grep`으로 확인). → REQ-021.
+- **증거 내보내기**: 저장한 형식(`found.mime`)을 그대로 쓰고 `cache-control: no-store`만 붙인다. `nosniff`와 charset은 없다(`server/src/http/app.ts:515-520`). → REQ-014.
+- **시험 설정과 네트워크**: `server/`에 vitest 설정 파일이 없고 `"test": "vitest run"`만 있다(`server/package.json`). 루프백에 실제 요청을 보내는 시험이 있다(`server/src/http/attachments.test.ts:157`, `server/src/places/kakaoLocalPlaceSearch.test.ts:181`). `vi.stubGlobal("fetch")`를 쓰는 시험이 있다(`placeSearch.test.ts`, `srvIntake.test.ts`, `openaiBrain.test.ts`, `routes.test.ts`, `eval.test.ts`). → design §9.1.
+- **10·12 문서의 결정 상태**: 10 OD-A1은 "결정됨(2026-11-30): 공개 페이지는 서버 원격 브라우저"다(`docs/product/10_PRODUCT_PLAN.md:369`). 12 §1 표의 ROUTINE-002 행은 앞선 조건이 WEB-001이고 실제 연결이 "서버 브라우저, 암호화 보관소"다(`docs/product/12_IMPLEMENTATION_PLAN.md:68`). 12 R-15 대응은 "허용 목록 방식, 사이트별 약관 확인 뒤에만 목록에 넣음"이다(`12_IMPLEMENTATION_PLAN.md:382`). → spec §1.1·§7(OD-A1 개정).
