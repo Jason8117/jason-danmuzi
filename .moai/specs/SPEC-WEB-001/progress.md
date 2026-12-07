@@ -1,6 +1,6 @@
 # SPEC-WEB-001 진행 기록
 
-판 0.1.2(draft, 계획 감사 2차 지적 반영, OD-11 소유자 확인 필요). 0.1.1(소유자 결정 OD-1~OD-10 모두 (A), 계획 감사 1차 지적 반영). 작업 트리 `wt-web-001`, 브랜치 `feat/SPEC-WEB-001`, base `ebb40bc`(PR #19 병합 직후 main).
+판 0.1.3(draft, 계획 감사 3차 지적 반영, OD-11 소유자 확인 필요, 권장 (A′)). 0.1.2(계획 감사 2차 지적 반영). 0.1.1(소유자 결정 OD-1~OD-10 모두 (A), 계획 감사 1차 지적 반영). 작업 트리 `wt-web-001`, 브랜치 `feat/SPEC-WEB-001`, base `ebb40bc`(PR #19 병합 직후 main).
 
 ## §A 계획 단계 기록
 
@@ -15,6 +15,8 @@
 | 2026-12-08 | 판 0.1.1로 6개 문서 고침(아래 §C, 커밋 `ab639ac`). 코드 사실 다시 확인(`research.md` R9) | — |
 | 2026-12-08 | 계획 감사 2차: **PASS-WITH-FINDINGS(조화평균 0.86 ≥ Tier L 0.85, must-pass 7개 통과)**, 1차 지적 모두 반영 확인, 새 major 3(N-1~N-3), minor 8(m-1~m-8). M1 전에 0.1.2로 고칠 것을 권함. 보고서 `Jason-Danmuzi/.moai/reports/plan-audit/SPEC-WEB-001-audit-2.md` | 감사 보고서 |
 | 2026-12-08 | 판 0.1.2로 6개 문서 고침(아래 §D). 코드 사실 다시 확인(`research.md` R10). OD-11을 새로 열어 소유자 확인 필요로 둠(plan §B.3) | — |
+| 2026-12-08 | 계획 감사 3차(마지막): **PASS-WITH-FINDINGS(0.88)**, 2차 지적 모두 반영 확인, 새 major 2(P-1 OD-11 (A) 대가 축소, P-2 M0 읽힘 판정이 후함), minor 4(m-1~m-4). 다시 감사는 필요 없고 sync 감사에서 확인. 보고서 `Jason-Danmuzi/.moai/reports/plan-audit/SPEC-WEB-001-audit-3.md` | 감사 보고서 |
+| 2026-12-08 | 판 0.1.3으로 문서 고침(아래 §E), OD-11 선택지를 (A)·(A′)·(B)·(C)·(D)로 다시 쓰고 권장을 (A′)로 바꿈(여전히 열림) | — |
 
 검증하지 못한 것: 서버 시험·평가 기준값을 재지 않았다(이 단계는 문서만, 서버를 띄우지 않음). `research.md` R7의 항목은 plan §F에서 확인한다. 실제 페이지 측정은 M0에서 오케스트레이터가 한다.
 
@@ -32,7 +34,7 @@
 | OD-8 (A) | robots 엄격(RFC 9309의 "닿지 않음"이면 읽지 않음, 4xx는 허용) | — | spec REQ-009, design §3.4 |
 | OD-9 (A) | PR 둘 | — | plan §A.0 |
 | OD-10 (A) | plan §D.1 병합 기준 그대로 | — | plan §D.1 |
-| OD-11(감사 2차 N-2) | **열림 — 소유자 확인 필요.** 다시 계획 뒤 새 검색어 처리: (A) 요청 글·앞 검색어 낱말로만(권장, 문서는 이 안으로 그림) / (B) 검색만 경로 / (C) 지금 수준 감수 | — | plan §B·§B.3, spec REQ-023·§1.4 |
+| OD-11(감사 2차 N-2, 3차 P-1) | **열림 — 소유자 확인 필요.** 다시 계획 뒤 새 검색어 처리: (A) 요청 낱말만 엄격히 / (A′) 요청 낱말 + 고정 일반 낱말 + 조사 떼기(권장, 문서는 이 안으로 그림) / (B) 검색만 경로 / (C) 지금 수준 감수 / (D) R1로 올려 한 번 더 확인. M1 전에 결정(늦어도 M5 사전 등록 전) | — | plan §B·§B.3, spec REQ-023·§1.4, design §4.5 |
 | OD-A1 개정 | 10 OD-A1(서버 원격 브라우저, 결정됨 2026-11-30)을 OD-1 (A)로 개정. ROUTINE-002 전제(서버 브라우저)는 그 SPEC 계획 때 따로 다룸, R-15 대응은 읽기에서 관문 방식으로 바뀜. 10·12 문서는 M7에서 고침 | — | spec §1.1·§7, plan §B OD-1·OD-2, §C.4 |
 
 ## §C 감사 1차 지적 반영 내역(판 0.1.1)
@@ -80,14 +82,27 @@ REQ·AC 수: 22 → 24(REQ-023 검색어 관문, REQ-024 주소 추출·가림 �
 | m-7 robots 429 | spec REQ-009, design §3.4, AC-009b |
 | m-8 KAT 합의 기록 | plan §A.0·§D.1에 AGENT-001 progress 남은 항목에도 새 기준 값을 적는다고 씀 |
 
+## §E 감사 3차 지적 반영 내역(판 0.1.3)
+
+| 지적 | 고친 곳 |
+|---|---|
+| P-1 OD-11 (A) 대가를 작게 적음 | plan §B OD-11 행을 (A)·(A′)·(B)·(C)·(D)로 다시 씀((A)의 실제 대가: 흔한 낱말·조사 붙은 꼴까지 막혀 요청 낱말 재배열만 가능, (A′) 일반 낱말 목록 + 조사 떼기와 통과·막힘 예, (D) R1 한 번 더 확인과 "한 번 확인" 원칙 충돌), 권장을 (A′)로 다시 판단(원칙 3·1과 안전), §B.3, spec §1.4·REQ-023 Where 절·§5, design §4.5(`generalWords.ts`, 조사 목록, 예), AC-023d 표("텀블러 최저가" 통과, "스탠리" 막힘) |
+| P-2 M0 읽힘 판정이 후함 | plan §B.2: (3)을 `script`(ld+json 제외)·`style`·`template`·`noscript` 밖 본문으로 좁힘, (4) "script에만 있음"을 따로 기록하고 읽힘으로 세지 않음 |
+| m-1 주소 꼴 문자 빈칸 | spec REQ-023, design §4.5(NFKC, U+3002·U+FF0E·U+FF61 → `.`, 마지막 라벨 `domainToASCII` 뒤 punycode 목록과 대조), AC-023a에 "evil.한국"·"evil。com" 막힘 행 |
+| m-2 연습 맨 도메인 추출 | spec REQ-024, design §4.1 표(연습 설정에서 연습 호스트 목록도 맨 도메인으로 뽑음), AC-024a 행 |
+| m-3 검색어 통로 상한 | spec §1.4·W-4, design §4.5, plan OD-11 (C): 첫 계획에 검색이 있으면 400자, 요청 주소만 읽으면 600자 |
+| m-4 다시 계획 문구 | spec §7 표에 AGENT-001 REQ-007 예외 행, spec REQ-023·design §4.5·AC-023b를 "입력은 평소 다시 계획과 같고 서버 사유 한 줄을 더함"으로 고침 |
+
 ## §E.1 Plan-phase Audit-Ready Signal
 
 ```yaml
 plan_status: audit-ready
 plan_complete_at: 2026-12-08
-plan_version: 0.1.2
+plan_version: 0.1.3
 plan_audit_1: FAIL 0.80 (critical C-1~C-2, major M-1~M-8, minor m-1~m-12) — all addressed in 0.1.1
 plan_audit_2: PASS_WITH_FINDINGS 0.86 (major N-1~N-3, minor m-1~m-8) — all addressed in 0.1.2
+plan_audit_3: PASS_WITH_FINDINGS 0.88 (major P-1~P-2, minor m-1~m-4) — all addressed in 0.1.3; final audit, no re-audit
+od_11_recommendation: "A-prime (request words + fixed general words + Korean particle stripping)"
 tier: L
 req_count: 24
 ac_count: 24
