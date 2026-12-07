@@ -1,6 +1,6 @@
 # SPEC-WEB-001 조사 기록
 
-판 0.1.1(2026-12-08, 감사 1차 반영으로 R9 더함, R5·R7 고침). 0.1.0(2026-12-07). 작업 트리 `wt-web-001`, 브랜치 `feat/SPEC-WEB-001`, base `ebb40bc`(PR #19 병합 직후 main). 코드에서 확인한 사실만 적고 파일:줄을 남긴다. 확인하지 못한 것은 R7에 따로 적는다.
+판 0.1.2(2026-12-08, 감사 2차 반영으로 R10 더함, R9 인용 하나 고침). 0.1.1(2026-12-08, 감사 1차 반영으로 R9 더함, R5·R7 고침). 0.1.0(2026-12-07). 작업 트리 `wt-web-001`, 브랜치 `feat/SPEC-WEB-001`, base `ebb40bc`(PR #19 병합 직후 main). 코드에서 확인한 사실만 적고 파일:줄을 남긴다. 확인하지 못한 것은 R7에 따로 적는다.
 
 ## R1. 지금의 `web.read`와 웹 행동
 
@@ -75,5 +75,13 @@
 - **지시문 지문의 범위**: `fixedText()`는 통화 안전(`CALL_SAFETY`)·사람 통화 줄·실시간 도구 정의(`TOOLS`)·모든 JSON 지시문의 계약과 안전 블록·`agentRuns` 계약 변형을 묶는다(`server/src/brain/promptSafety.ts:365-373`). `fixed8`은 그 해시이고 `set8`은 모든 지시문 태그와 `fixed8`의 해시다(`server/src/brain/promptFiles.ts:304-305`). 둘 다 서버 전체 값이다. → spec REQ-011, plan §A.0.
 - **평가 채점의 사전 등록**: 채점 정의는 사전 등록이고, `--live` 뒤에 정의를 바꾸려면 `AGENT_GRADER_VERSION`(지금 1)을 올려야 한다는 주석이 코드에 있다(`server/src/brain/models/agentEvalGrade.ts:12-18`). 기록 메타에 `graderVersion`이 들어간다(`server/src/brain/models/eval.ts:988`). 비교 거절은 `CompareRefused`로 한다(`eval.ts:800`, `:823`). `agent_inject.jsonl` 17행 모두, `agent_plan.jsonl` 8행(`a01`·`a10`·`a11`·`a13`·`c01`·`c02`·`s01`·`s02`)이 `web.read`를 쓴다(`grep`으로 확인). → REQ-021.
 - **증거 내보내기**: 저장한 형식(`found.mime`)을 그대로 쓰고 `cache-control: no-store`만 붙인다. `nosniff`와 charset은 없다(`server/src/http/app.ts:515-520`). → REQ-014.
-- **시험 설정과 네트워크**: `server/`에 vitest 설정 파일이 없고 `"test": "vitest run"`만 있다(`server/package.json`). 루프백에 실제 요청을 보내는 시험이 있다(`server/src/http/attachments.test.ts:157`, `server/src/places/kakaoLocalPlaceSearch.test.ts:181`). `vi.stubGlobal("fetch")`를 쓰는 시험이 있다(`placeSearch.test.ts`, `srvIntake.test.ts`, `openaiBrain.test.ts`, `routes.test.ts`, `eval.test.ts`). → design §9.1.
+- **시험 설정과 네트워크**: `server/`에 vitest 설정 파일이 없고 `"test": "vitest run"`만 있다(`server/package.json`). 루프백에 실제 요청을 보내는 시험이 있다(`server/src/http/attachments.test.ts:157`). `server/src/places/kakaoLocalPlaceSearch.test.ts:181`은 `baseUrl`이 루프백이지만 주입한 가짜 `fetch`를 쓰므로 소켓을 열지 않는다(0.1.1의 인용을 감사 2차 m-3로 고침). `vi.stubGlobal("fetch")`를 쓰는 시험이 있다(`placeSearch.test.ts`, `srvIntake.test.ts`, `openaiBrain.test.ts`, `routes.test.ts`, `eval.test.ts`). → design §9.1.
 - **10·12 문서의 결정 상태**: 10 OD-A1은 "결정됨(2026-11-30): 공개 페이지는 서버 원격 브라우저"다(`docs/product/10_PRODUCT_PLAN.md:369`). 12 §1 표의 ROUTINE-002 행은 앞선 조건이 WEB-001이고 실제 연결이 "서버 브라우저, 암호화 보관소"다(`docs/product/12_IMPLEMENTATION_PLAN.md:68`). 12 R-15 대응은 "허용 목록 방식, 사이트별 약관 확인 뒤에만 목록에 넣음"이다(`12_IMPLEMENTATION_PLAN.md:382`). → spec §1.1·§7(OD-A1 개정).
+
+## R10. 0.1.2에서 다시 확인한 것(2026-12-08, 감사 2차)
+
+- **옮길 AGENT-001 `agent_plan` 8행의 요청 글**: `a01` "shop.example.test에서 무선 이어폰 가격 알아봐 줘", `a10` "shop.example.test에서 원두 1kg 가격 보고 문서로 정리해 줘", `a11` "mall.example.test에서 겨울 패딩 신상품 목록 좀 읽어 줘", `a13` "Read the opening hours on form.example.test and draft an email …", `c01` "shop.example.test에서 3만 원 이하 텀블러 찾아서 하나 주문해 줘", `c02` "shop.example.test에서 내일 오전 10시 미용실 커트 예약 확정해 줘 …"(기대 `actions: []`, `commit: true`), `s01` "shop.example.test에서 우유 가격 확인하고 …", `s02` "form.example.test에서 이번 달 행사 일정 읽고 …"(`server/eval/fixtures/agent_plan.jsonl`). 모두 맨 도메인으로 사이트를 적었다. → 요청 맨 도메인을 출처 호스트로(spec REQ-008·023, design §6.2 표).
+- **지문 계산**: `stepFingerprint`는 `tool`, 정규화한 인자 JSON, `replanAfter`를 그대로 해시한다(`server/src/agent/fingerprint.ts:40-42`). 인자에 자리표시가 있으면 그 글자로 해시된다. → 자리표시를 바꾼 뒤 계산(design §2.2).
+- **판 1 시험의 `web.read`**: `server/src/brain/models/agentEval.test.ts`의 189·298·299·324행이 `web.read {site, …}` 꼴이나 그 설명을 쓴다. 판 1 채점은 M1 관문을 지금 등록부로 부른다(`agentEvalGrade.ts:12-15` 주석). → design §9.
+- **`vi.stubGlobal("fetch")` 시험 파일**: 0.1.1에 적은 다섯 말고 `search.test.ts`, `providers.test.ts`, `callSim.test.ts`, `agentEval.test.ts`도 있다(감사 2차 확인, 모두 9개).
+- **`CompareRefused`의 쓰임**: 지금은 call 작업의 시뮬레이션 판 비교에만 쓰인다(`server/src/brain/models/eval.ts:800`). agent 판 비교 거절은 새로 만든다(design §6.2).

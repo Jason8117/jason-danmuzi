@@ -1,6 +1,6 @@
 # SPEC-WEB-001 진행 기록
 
-판 0.1.1(draft, 소유자 결정 OD-1~OD-10 모두 (A), 계획 감사 1차 지적 반영). 작업 트리 `wt-web-001`, 브랜치 `feat/SPEC-WEB-001`, base `ebb40bc`(PR #19 병합 직후 main).
+판 0.1.2(draft, 계획 감사 2차 지적 반영, OD-11 소유자 확인 필요). 0.1.1(소유자 결정 OD-1~OD-10 모두 (A), 계획 감사 1차 지적 반영). 작업 트리 `wt-web-001`, 브랜치 `feat/SPEC-WEB-001`, base `ebb40bc`(PR #19 병합 직후 main).
 
 ## §A 계획 단계 기록
 
@@ -12,7 +12,9 @@
 | 2026-12-07 | 산출물 6개 작성(판 0.1.0, 커밋 `a2bc14c`): `spec.md`(REQ 22), `acceptance.md`(AC 22), `plan.md`(M1~M7, OD-1~OD-10 열림), `design.md`, `research.md`, 이 파일 | — |
 | 2026-12-07 | 계획 감사 1차: **FAIL(조화평균 0.80 < Tier L 0.85)**, critical 2(C-1·C-2), major 8(M-1~M-8), minor 12(m-1~m-12). 보고서 `Jason-Danmuzi/.moai/reports/plan-audit/SPEC-WEB-001-audit-1.md` | 감사 보고서 |
 | 2026-12-08 | 소유자 결정 받음: OD-1~OD-10 모두 (A), 덧붙인 조건 둘(아래 §B) | 오케스트레이터 전달 |
-| 2026-12-08 | 판 0.1.1로 6개 문서 고침(아래 §C). 코드 사실 다시 확인(`research.md` R9) | — |
+| 2026-12-08 | 판 0.1.1로 6개 문서 고침(아래 §C, 커밋 `ab639ac`). 코드 사실 다시 확인(`research.md` R9) | — |
+| 2026-12-08 | 계획 감사 2차: **PASS-WITH-FINDINGS(조화평균 0.86 ≥ Tier L 0.85, must-pass 7개 통과)**, 1차 지적 모두 반영 확인, 새 major 3(N-1~N-3), minor 8(m-1~m-8). M1 전에 0.1.2로 고칠 것을 권함. 보고서 `Jason-Danmuzi/.moai/reports/plan-audit/SPEC-WEB-001-audit-2.md` | 감사 보고서 |
+| 2026-12-08 | 판 0.1.2로 6개 문서 고침(아래 §D). 코드 사실 다시 확인(`research.md` R10). OD-11을 새로 열어 소유자 확인 필요로 둠(plan §B.3) | — |
 
 검증하지 못한 것: 서버 시험·평가 기준값을 재지 않았다(이 단계는 문서만, 서버를 띄우지 않음). `research.md` R7의 항목은 plan §F에서 확인한다. 실제 페이지 측정은 M0에서 오케스트레이터가 한다.
 
@@ -30,6 +32,7 @@
 | OD-8 (A) | robots 엄격(RFC 9309의 "닿지 않음"이면 읽지 않음, 4xx는 허용) | — | spec REQ-009, design §3.4 |
 | OD-9 (A) | PR 둘 | — | plan §A.0 |
 | OD-10 (A) | plan §D.1 병합 기준 그대로 | — | plan §D.1 |
+| OD-11(감사 2차 N-2) | **열림 — 소유자 확인 필요.** 다시 계획 뒤 새 검색어 처리: (A) 요청 글·앞 검색어 낱말로만(권장, 문서는 이 안으로 그림) / (B) 검색만 경로 / (C) 지금 수준 감수 | — | plan §B·§B.3, spec REQ-023·§1.4 |
 | OD-A1 개정 | 10 OD-A1(서버 원격 브라우저, 결정됨 2026-11-30)을 OD-1 (A)로 개정. ROUTINE-002 전제(서버 브라우저)는 그 SPEC 계획 때 따로 다룸, R-15 대응은 읽기에서 관문 방식으로 바뀜. 10·12 문서는 M7에서 고침 | — | spec §1.1·§7, plan §B OD-1·OD-2, §C.4 |
 
 ## §C 감사 1차 지적 반영 내역(판 0.1.1)
@@ -61,20 +64,38 @@
 
 REQ·AC 수: 22 → 24(REQ-023 검색어 관문, REQ-024 주소 추출·가림 차례 더함).
 
+## §D 감사 2차 지적 반영 내역(판 0.1.2)
+
+| 지적 | 고친 곳 |
+|---|---|
+| N-1 검색어 관문이 맞는 부탁도 막음 | 요청 맨 도메인을 출처 호스트와 첫 화면 주소로(spec REQ-008 (1)·REQ-023·REQ-024, design §4.1·§4.3), 관문을 고정 최상위 도메인 목록 + 기술 이름 예외로 좁힘(design §4.5, `tlds.ts`), 걸리면 그 단계만 `query_has_url`·다시 계획 기회(REQ-023, design §2.4·§4.5), 통과 표에 Next.js·Vue.js·ASP.NET·Node.js 20·3.5인치·v2.0(AC-023a), 옮길 8행 성립 표(design §6.2, research R10, AC-021a), AC-023b·c, W-15, E-7 |
+| N-2 검색어 관문의 범위 과장 | spec §1.4 "검색어로 새는 정보"를 사실대로 다시 씀(글자 그대로의 주소만 사전 차단, 탐지는 사후, 주소 없는 동작 항목은 결과를 씀), 상한 200자 × 2단계 = 400자와 받는 쪽, 완화 OD-11 (A)(다시 계획 뒤 검색어 낱말 제한, REQ-023 Where 절, AC-023d), 말로 풀어 쓴 주소 주입 행(design §6.3, AC-021a), 남는 위험과 plan §B.3 "소유자 확인 필요", W-4 |
+| N-3 연습 주소가 관문에서 막힘 | `WEB_FETCH_FAKE`일 때만 연습 호스트 목록을 주소 관문 앞에서 가짜 가져오기로 보내는 "연습 호스트 길"(spec REQ-017, design §2.1·§3.0), AC-005a에 "`WEB_FETCH_FAKE` 꺼짐" 명시, AC-017e 고침, 꺼짐 확인 AC-017f 더함 |
+| m-1 판 1 시험 문구 | design §9에 `agentEval.test.ts` 4곳(189·298·299·324행)과 "판 1 기록 읽기 전용" 시험으로 바꿈, AC-022b |
+| m-2 intake 태그 문구 | spec §2.2·REQ-011을 PR①·PR②로 나눔, AC-011c |
+| m-3 kakao 인용 | research R9·design §9.1 고침(주입한 가짜 `fetch`) |
+| m-4 지문 계산 기준 | design §2.2(자리표시를 원래 주소로 바꾸고 정규화한 뒤 계산), AC-012f |
+| m-5 소수점 정규화 | design §2.3(천 단위 쉼표·숫자 사이 공백만 지움, 소수점 유지, 앞뒤 숫자 경계), AC-013a 행 더함 |
+| m-6 M0 측정 절차 | plan §B.2(누가·어떻게, 갈래별 목록 구성과 자바스크립트 페이지 3개 이상, 사전 등록, 측정 방법, 기록 값, 읽힘 정의, 판정) |
+| m-7 robots 429 | spec REQ-009, design §3.4, AC-009b |
+| m-8 KAT 합의 기록 | plan §A.0·§D.1에 AGENT-001 progress 남은 항목에도 새 기준 값을 적는다고 씀 |
+
 ## §E.1 Plan-phase Audit-Ready Signal
 
 ```yaml
 plan_status: audit-ready
 plan_complete_at: 2026-12-08
-plan_version: 0.1.1
+plan_version: 0.1.2
 plan_audit_1: FAIL 0.80 (critical C-1~C-2, major M-1~M-8, minor m-1~m-12) — all addressed in 0.1.1
+plan_audit_2: PASS_WITH_FINDINGS 0.86 (major N-1~N-3, minor m-1~m-8) — all addressed in 0.1.2
 tier: L
 req_count: 24
 ac_count: 24
 milestones: [M0, M1, M2, M3, M4, M5, M6, M7]
 pr_split: {pr1: [M0, M1, M2, M3, M4, M5], pr2: [M6, M7]}
 owner_decisions_2026_12_08: [OD-1, OD-2, OD-3, OD-4, OD-5, OD-6, OD-7, OD-8, OD-9, OD-10]
-open_decisions: []
+open_decisions: [OD-11]
+decide_before_m1: [OD-11]
 conditional_reask: "OD-1 if M0 real-page measurement < 7/10 (plan §B.2)"
 merge_order_condition: "AGENT-001 owner KAT check done before WEB-001 PR1 merge, or owner agrees to move its basis to the new set8"
 ```
