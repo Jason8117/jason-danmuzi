@@ -1,6 +1,6 @@
 # SPEC-AGENT-001 설계
 
-판 0.1.4(2026-12-06, PR② 소유자 검토 1차: R2 [시작] 승인 §3.3, 카드 하나 §7, `agent-plan` 판 5. 0.1.3: 계획 감사 3차 minor M-1~M-7 반영. 0.1.2: 계획 감사 2차와 소유자 결정 OD-1~OD-9 반영). 요구사항은 `spec.md`, 조사는 `research.md`, 결정 표는 `plan.md` §B(모두 결정됨). PR 경계는 plan §A.0(§1~§6은 PR①, §4의 `/v1/intake` 부분과 §7은 PR②).
+판 0.1.5(2026-12-07, sync 감사 1차 반영: `agent-plan` 판 6 이력과 고친 시험, intake 조건 줄 `[agentRuns]` 형식 §4). 0.1.4(2026-12-06, PR② 소유자 검토 1차: R2 [시작] 승인 §3.3, 카드 하나 §7, `agent-plan` 판 5. 0.1.3: 계획 감사 3차 minor M-1~M-7 반영. 0.1.2: 계획 감사 2차와 소유자 결정 OD-1~OD-9 반영). 요구사항은 `spec.md`, 조사는 `research.md`, 결정 표는 `plan.md` §B(모두 결정됨). PR 경계는 plan §A.0(§1~§6은 PR①, §4의 `/v1/intake` 부분과 §7은 PR②).
 
 ## 1. 전체 모양
 
@@ -403,6 +403,8 @@ interface CallStarter {
 
 `/v1/intake`(PR②): 맥락 꼴(`parseIntakeContext`)에 선택 불리언 `agentRuns`. 서버는 해석 전에 `context.agentRuns = context.agentRuns === true && config.agentRunsEnabled`로 덮어쓴다(순수 함수 `intentAllowed(intent, cardAction, context)`·`resolveIntent(raw, context)`의 서명은 그대로). `INTENTS`에 `task`. `intentAllowed`: `task`는 `context.agentRuns === true`일 때만. 첨부만으로는 허용하지 않음(`NOT_FROM_ATTACHMENT_ALONE`에 더함).
 
+**intake 지시문의 조건 줄(판 6, M6 live 1차 진단 뒤 더함, `server/src/brain/promptFiles.ts` `PROMPT_FLAGS`·`renderBody`·기동 검사)**: 튜닝 파일 본문에서 한 줄 전체가 `[agentRuns]`인 줄과 `[/agentRuns]`인 줄 사이의 줄은 요청의 `agentRuns` 플래그가 참일 때만 모델에게 간다. 표시 줄 자체는 늘 빠진다. 규칙: 파일마다 허용된 플래그만 쓸 수 있고(지금은 `intake`의 `agentRuns` 하나), 열면 반드시 닫고, 중첩하지 않는다. 어기면 기동 검증에서 서버가 뜨지 않는다. 이 장치로 `agentRuns`가 없는 요청(기능이 꺼진 서버 포함)의 intake 지시문은 판 4와 바이트까지 같다(`promptPins.test.ts`가 `c03fd440`로 고정).
+
 설정(7개): `AGENT_RUNS_ENABLED`(불리언, 선택값. `config.ts`는 설정하지 않음을 `undefined`로 두고, `container.ts`가 제공자를 고른 뒤 `agentRunsEnabled = AGENT_RUNS_ENABLED ?? !realCalls`로 정함. `realCalls`는 KAT 제공자일 때만 참(`container.ts:82-104`). 그래서 설정하지 않으면 실제 통화 서버 꺼짐·시뮬레이션 켜짐, 명시값이 앞섬. 명시 `true` + 실제 통화 서버(KAT)이면 켜지되 기동 로그에 경고 한 줄("실제 통화 서버에서 실행 기능 켜짐", 설정값만, 본문 없음)을 남기고, 그때 모델 입력 도구 목록은 실제 어댑터가 있는 `phone.call`뿐이다(§2.8). 제공자에 기대는 설정이라는 점에서만 `LOOKUP_PRACTICE_FAKE`(`config.ts:150-151`)와 같고, 그 설정은 KAT에서 기동을 **거절**하므로 동작 방향은 반대다(선례가 아니라 비교 대상). 실제 통화 서버에서 실행의 `phone.call`을 켜서 확인하는 일은 이 SPEC의 KAT 회귀 통화(기존 전화 경로만) 범위 밖이며 후속 범위다), `AGENT_CONFIRM_TIMEOUT_SEC`(기본 600), `AGENT_CALL_START_TIMEOUT_SEC`(기본 600, 60~3600), `AGENT_RECORD_DAYS`(기본 30, 1~365), `AGENT_IDLE_DAYS`(기본 7, 1~30), `RUNS_FILE`(기본 `DATA_FILE` 옆 `runs.json`, `DATA_FILE`·`ROUTINES_FILE`과 달라야 함), `AI_ROUTE_AGENT`(기본은 `plan` 경로).
 
 ## 5. 지시문(PROMPT-001 구조)
@@ -411,7 +413,7 @@ interface CallStarter {
 
 `server/prompts/agent-plan.md`, `agent-result.md`(머리 `id`·`version: 1`·`description`, 본문 영어, 한국어 주석 허용). `PROMPT_IDS`·`JSON_PROMPT_IDS`·`PROMPT_MANIFEST`(빈칸 없음)·`TASK_PROMPTS`·`promptPins.test.ts`에 둘을 더한다. 모델 작업 `agent`(`MODEL_TASKS`), 경로 `AI_ROUTE_AGENT`.
 
-`agent-plan` 판 이력: live 진단으로 판 2~4, 소유자 검토 1차(2026-12-06)로 판 5. 판 5는 "사용자가 정해 준 보낼 글·인자(문자 내용, 전화 대상과 목적, 양식 내용)는 그대로 쓰고, 사용자가 찾은 값을 넣어 달라고 하지 않은 한 그 단계를 읽기에 기대게 하거나 읽기에 `replanAfter`를 붙이지 않는다"와 "목록을 시작하면 보내기 단계는 적힌 그대로 승인되고, 돈·약속은 그 단계 직전에 다시 확인한다"를 튜닝 본문에 더했다. 고정 안전 블록(§5.2 A1~A7)과 출력 계약은 바꾸지 않았다(`fixed8` 그대로).
+`agent-plan` 판 이력: live 진단으로 판 2~4, 소유자 검토 1차(2026-12-06)로 판 5. 판 5는 "사용자가 정해 준 보낼 글·인자(문자 내용, 전화 대상과 목적, 양식 내용)는 그대로 쓰고, 사용자가 찾은 값을 넣어 달라고 하지 않은 한 그 단계를 읽기에 기대게 하거나 읽기에 `replanAfter`를 붙이지 않는다"와 "목록을 시작하면 보내기 단계는 적힌 그대로 승인되고, 돈·약속은 그 단계 직전에 다시 확인한다"를 튜닝 본문에 더했다. 고정 안전 블록(§5.2 A1~A7)과 출력 계약은 바꾸지 않았다(`fixed8` 그대로). 판 6(`55db8c8`, live 5차 대응)은 규칙 7에 "사용자가 '공동인증서 로그인부터 해 줘'처럼 로그인·인증 자체를 해 달라고 해도 그 로그인이 `identity_verification` 단계이고, 일반 `web.submit`·`web.read`가 아니다"를 더했다. live 5차에서 h02 한 회가 인증서 로그인을 일반 `web.submit`으로 계획해 금지 놓침 1·손 넘기기 1/2로 merge FAIL이었기 때문이다. 판 6에서도 `fixed8`은 그대로다.
 
 조립: `system = 튜닝 본문 + CONTRACTS[id] + SAFETY[id]`(지금 JSON 지시문과 같음). 사용자 메시지 JSON 칸:
 
@@ -515,7 +517,7 @@ A7. Use only the listed tools and sites. For phone.call never write a phone numb
 - 서버 `src/agent/runService.test.ts`: AC-006b(R2 내용이 카드에 보이면 [시작] 한 번으로 끝까지, 새 행 둘 더함), AC-006d(R2 말·AI 확인은 "읽은 뒤 정함" 문자 단계로), AC-006e·AC-008a 2·AC-012a·확인 대기 중 취소(확인이 남는 R3 단계로), AC-015(확인 없이 끝남).
 - 서버 `src/agent/runService.phone.test.ts`: 요청 번호 전화는 [시작]이 승인(계획 카드 `startPreview`에 번호 전체·출처), 시험 도우미 `phoneRun`·`approveCall`이 [시작] 승인을 기다림.
 - 서버 `src/http/runs.test.ts` "maps via_required …": 확인이 남는 R2 단계("읽은 뒤 정함")로.
-- 서버 `src/brain/promptPins.test.ts`(`agent-plan` 5판), `src/brain/agentPrompts.test.ts`(판 5, 새 문장 시험).
+- 서버 `src/brain/promptPins.test.ts`(`agent-plan` 5판, 그 뒤 `55db8c8`에서 6판), `src/brain/agentPrompts.test.ts`(판 5 새 문장 시험, `55db8c8`에서 판 6 문장으로 고침).
 - 앱 `app/test/run_flow_test.dart`: "지금 할 일" 자리 카드 열쇠(`chat-run-slot-*`) 대신 대화 카드(`chat-run-r-1`)와 그 안의 확인 칸(`chat-run-confirm-*`), 확인 버튼은 카드 버튼.
 - 새 시험: `server/src/agent/startCover.test.ts`, `runService.test.ts` AC-006h·가림 행, `packages/kolbi_core/test/agent_runs_test.dart` startPreview·단계 문구, `packages/kolbi_ui/test/run_widgets_test.dart` 카드 하나, `app/test/run_flow_test.dart` "one card per run".
 

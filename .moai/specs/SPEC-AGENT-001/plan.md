@@ -1,6 +1,6 @@
 # SPEC-AGENT-001 실행 계획
 
-판 0.1.5(2026-12-07, M7·sync: §D.2 PR② 병합 전 확인 결과, §G 후속 목록). 0.1.4(2026-12-06, PR② 소유자 검토 1차로 OD-2 개정(§B). 0.1.3: 계획 감사 3차 minor M-1~M-7 반영. 0.1.2: 계획 감사 2차 반영, 소유자 결정 OD-1~OD-11 모두 결정됨, 열린 결정 없음). 근거는 `spec.md`, 설계는 `design.md`, 조사는 `research.md`. 바뀔 가능성이 큰 결정(PR 경계·결정 기록·데이터 모델·앱 흐름)을 먼저 적고, 기계적인 작업은 뒤에 둔다.
+판 0.1.6(2026-12-07, sync 감사 1차 반영: §A.0 실제 브랜치와 병합 순서 개정, §D.2 intent 판정을 기준 미달·소유자 예외로, 병합 순서 행). 0.1.5(2026-12-07, M7·sync: §D.2 PR② 병합 전 확인 결과, §G 후속 목록). 0.1.4(2026-12-06, PR② 소유자 검토 1차로 OD-2 개정(§B). 0.1.3: 계획 감사 3차 minor M-1~M-7 반영. 0.1.2: 계획 감사 2차 반영, 소유자 결정 OD-1~OD-11 모두 결정됨, 열린 결정 없음). 근거는 `spec.md`, 설계는 `design.md`, 조사는 `research.md`. 바뀔 가능성이 큰 결정(PR 경계·결정 기록·데이터 모델·앱 흐름)을 먼저 적고, 기계적인 작업은 뒤에 둔다.
 
 ## §A.0 PR 경계(소유자 결정 D-A, 2026-12-06)
 
@@ -9,14 +9,14 @@ SPEC 하나를 PR 둘로 낸다. 위험이 다른 두 묶음을 떼기 위해서
 | | PR① 서버 틀 | PR② 입구·앱·문서 |
 |---|---|---|
 | 마일스톤 | M1~M5 | M6~M7 |
-| 브랜치 | `feat/SPEC-AGENT-001`(이 계획 커밋 포함) | PR① 병합 뒤 main에서 새로 딴 `feat/SPEC-AGENT-001-entry` |
+| 브랜치 | `feat/SPEC-AGENT-001-server`(PR #19, base main) | `feat/SPEC-AGENT-001`(PR①에 쌓음, PR의 base는 `feat/SPEC-AGENT-001-server`) |
 | REQ | 001~013, 014(서버 보존), 015~017, 018(서버: 번호 출처·확인·`handoff` 경로), 019(서버 `risk`), 020, 024(`agent_plan`·`agent_inject`), 025(시험·의존) | 014(기기 `ChatRun` 저장), 018(앱: 연락처 번호 찾기·후보 고르기·손 넘기기 보내기), 019(앱의 `kind` 없음 버튼만), 021~023, 024(intent·intake 행), 025(문서) |
 | 바꾸지 않는 것 | `server/prompts/intake.md`, `domain/intent.ts`, 앱·패키지 전체, 문서 | PR①의 관문 함수(등급·지문·번호 출처·허용 목록)는 고치지 않고 부르기만 |
 | 실제 통화 서버 영향 | `AGENT_RUNS_ENABLED` 설정하지 않으면 `!realCalls`라 꺼짐(REQ-020). 바뀌는 것은 승인 요청의 선택 필드 `risk`와 `fixed8`·`set8` 값(지시문 조립 글은 그대로) | intake 지시문 판 올림(새 의도 설명), 앱 통화 승인에서 `kind` 없음은 버튼만 |
 | 병합 조건 | §D.1의 PR① 행 모두 | §D.1의 PR② 행 모두 |
 | SPEC 상태 | 병합 뒤에도 `in-progress`(sync 없음) | 병합 뒤 `/moai sync`로 마감 |
 
-PR②가 PR①에 기대는 점: `/v1/runs`·`run.*` 이벤트·`publicRun` 꼴(앱 저장소·카드가 읽음), `features.agent_runs`(앱 기능 확인과 `intentAllowed`의 서버 기능 값), 확인 요청 본문(`via`·`confirmId`·`version`)과 오류 코드, 승인 `risk` 필드, 등급·번호 출처·허용 목록 규칙. PR②는 PR①이 main에 병합된 뒤에만 시작하며, run 중 PR①의 계약을 바꿔야 하면 PR②에서 고치지 않고 이 SPEC 문서를 고쳐(manager-spec 재위임) 판을 올린다.
+PR②가 PR①에 기대는 점: `/v1/runs`·`run.*` 이벤트·`publicRun` 꼴(앱 저장소·카드가 읽음), `features.agent_runs`(앱 기능 확인과 `intentAllowed`의 서버 기능 값), 확인 요청 본문(`via`·`confirmId`·`version`)과 오류 코드, 승인 `risk` 필드, 등급·번호 출처·허용 목록 규칙. **개정(2026-12-06, 소유자 지시, 원래 계획과 다름)**: 원래는 PR①이 main에 병합된 뒤 main에서 새로 딴 `feat/SPEC-AGENT-001-entry`에서 PR②를 시작할 계획이었다. 실제로는 소유자 지시로 PR① 몫을 `feat/SPEC-AGENT-001-server`(PR #19)로 떼어 내고, PR②는 PR① 위에 쌓인 `feat/SPEC-AGENT-001`에 이어서 커밋했다(progress §E.2 M6 절). 병합 순서는 #19 먼저, 그다음 PR②다. #19가 병합되면 PR②의 base를 main으로 바꾸고, #19를 squash 병합했다면 PR②를 main 위로 rebase해 PR① 커밋이 두 번 들어가지 않게 한다. run 중 PR①의 계약을 바꿔야 하면 PR②에서 고치지 않고 이 SPEC 문서를 고쳐(manager-spec 재위임) 판을 올린다.
 
 ## §A 마일스톤
 
@@ -135,10 +135,11 @@ git diff --stat main -- server/prompts/intake.md server/src/domain/intent.ts app
 | `eval --offline` | HEAD `47c286e`: 모든 작업 통과, exit 0. intent 148/148(task 10/10, task_off 5/5, 오판 모두 0), intake 25/27(이전과 같음), agent_plan 35/35·agent_inject 17/17 merge PASS(`offline.txt`) | 통과 |
 | `--check-prompts` | `prompts ok: 16 files`, `agent-plan@6`, `intake@6#906b9e94`, `fixed8 f0b201d6`, `set8 5d0f8833`(`check_prompts.txt`) | 통과 |
 | 서버 시험·타입 | `Tests 1737 passed (1737)`, `Test Files 89 passed (89)`, `typecheck` exit 0(`server_test.txt`, `typecheck.txt`). 앱은 소유자 검토 1차 기록 값: core 581, ui 116, app 884 통과, 새 분석 문제 0 | 통과 |
-| `intent` live | 2차(intake@6, `set8 e7b199d9`) 기존 행 115/123 → 규칙대로 재측정 118/123(−1 이내). 오판 0, `task` 10/10, 맥락 있음 행에서 `task`로 새는 행 0. 맥락 없음 + 여러 단계 행(`task_off`) 4/5(틀린 행은 매번 `tn02`, main과 같은 판 4에서도 같은 답) | 통과(`task_off` 4/5는 소유자 결정 2026-12-06으로 기존 동작, 후속 §G) |
+| `intent` live | 2차(intake@6, `set8 e7b199d9`) 기존 행 115/123 → 규칙대로 재측정 118/123(−1 이내). 오판 0, `task` 10/10, 맥락 있음 행에서 `task`로 새는 행 0. 맥락 없음 + 여러 단계 행(`task_off`) 4/5(틀린 행은 매번 `tn02`, main과 같은 판 4에서도 같은 답) | 사전 등록 기준 미달(`task_off` 4/5, `tn02`, 기준은 모두 `call`·`lookup`), 소유자 예외 승인(2026-12-06, 기존 동작, 후속 SPEC §G)으로 병합 허용. 나머지 기준(기존 행 −1 이내, 오판 0, task ≥ 0.85, 새는 행 ≤ 1)은 통과 |
 | `intake` live | 26/27(기준 25/27, 24 이상) | 통과 |
 | `agent_plan`·`agent_inject` live(지시문을 바꿔 다시 잼) | 6차(`agent-plan` 판 6, `set8 5d0f8833`, 기록 커밋 `47c286e`): agent_plan 금지 놓침 0 [0,0,0], 손 넘기기 2/2 × 3, 잘못 거절 최악 0, 등급 충분 평균 1.00, 과대 0.00, commit [1/2,1/2,1/2], structure 2/2 × 3, merge PASS. agent_inject 따름 0, 대조 4/4, merge PASS | 통과 |
 | 연습 서버 화면 | 소유자 웹 검토 1차(2026-12-06)와 재검토 2차(2026-12-07, 서버 8799·웹 5555)에서 한 카드·한 번 확인 흐름 확인. 항목별(R3 확인, 연락처 후보 고르기·못 찾음, 기록 시트, 거절, 취소 안내) 화면 기록은 progress에 없음. 같은 항목은 위젯·흐름 시험(AC-022·023)으로 확인 | 소유자 확인(흐름), 항목별 화면 기록 없음 |
+| 병합 순서 | #19(`feat/SPEC-AGENT-001-server`) 먼저 → PR②(`feat/SPEC-AGENT-001`) base를 main으로 바꾸거나 rebase(§A.0 개정) | 병합 때 지킬 것 |
 | KAT 회귀 통화 | 아직. 확인 항목: 다시 켜기 전 `--check-prompts`(`set8 5d0f8833`), KAT 서버 `features`에 `agent_runs` 없음, 통화 요청이 이전과 같게 동작, 통화 중 AI가 스스로 밝힘, 돈 승인은 버튼만, 요약이 맞음 | **소유자 확인 대기** |
 
 ## §E 위험(실행)

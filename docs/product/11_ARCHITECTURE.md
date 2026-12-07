@@ -5,6 +5,7 @@
 - 근거: 현재 코드(인용한 `path:line`은 2026-11-26 작업 트리 기준), `docs/planning/03_SERVICE_FEATURE_PLAN.md`(이하 "03"), `docs/planning/04_DESIGN_PLAN.md`(이하 "04"), `docs/04_SDK_ADDON_PLATFORM_ARCHITECTURE.md`(이하 "SDK 제안"), `.moai/project/{product,structure,tech}.md`.
 - 표기: **가정**은 근거 없이 둔 설계 전제, **검증 필요**는 외부 계약(허브, A2A 세부 필드, 외부 API)과 맞춰 보아야 하는 항목이다. 코드 조각은 모양을 보이기 위한 설계용 의사 코드이며 최종 이름은 각 SPEC의 run 단계에서 정한다.
 - 개정 이력
+  - 2026-12-07: SPEC-AGENT-001 sync 감사 1차 반영. §4.13 재시작 설명을 코드(`planning`도 `interrupted`, `summarizing`은 `completed`)에 맞추고, 실제 통화 서버에서 켜면 `phone.call`만 계획된다는 점을 더함.
   - 2026-12-07: SPEC-AGENT-001 M7·sync. §4.13(작업 실행 계층: 실행 모델과 상태 전이, 도구 등록부와 어댑터, 등급과 확인, 금지 범주, 다시 계획 관문 차례, 번호 출처, API·이벤트·설정, 입구 `task`, 앱 카드, 지시문 두 파일, 평가)을 더함.
   - 2026-12-06: SPEC-PROMPT-001 sync 감사 2차 PASS 0.89. §4.12를 completed 0.1.6으로, 판 2를 최종 `set8 95a93eb9`(call-agent 5판)로 고치고 lookup 측정 이력을 적음.
   - 2026-12-05: SPEC-PROMPT-001 sync. §4.12를 implemented 상태로 정리하고 "검증과 남은 일"(판 1·판 2 live 비교 수치, lookup 소유자 결정, 남은 KAT 실제 통화 2회)을 더함.
@@ -746,7 +747,7 @@ export interface ChannelRun {
 | `planner.ts`, `modelPlanner.ts` | `agent-plan`·`agent-result` 지시문으로 모델을 부름(AI가 없으면 `failed`(`ai_unavailable`), 규칙 계획기는 두지 않음) |
 | `tools/fakeTools.ts`, `tools/phoneTool.ts` | 가짜 도구 8개(정해진 출력 + 고정 자리표시 PNG), 전화 어댑터(통화 업무 만들기·구독·취소, 시작 시간 초과) |
 
-**상태 전이**: `planning`에서 계획이 관문을 지나면 R0뿐일 때 바로 `running`, 아니면 `awaiting_plan_approval`. 금지 범주·허용 목록 밖은 `refused`, AI 없음·계획 틀림·빈 계획·너무 긺은 `failed`. `running`에서 다음 단계가 확인할 R2·R3면 `awaiting_confirm`, 본인 인증이나 도구 출력 번호 전화면 `waiting_user`, 다시 계획이 지문 밖이면 `awaiting_plan_approval`, 마지막 단계 뒤 `summarizing → completed`. 끝나지 않은 어느 상태에서든 취소는 `canceled`이고 그 실행이 만든 끝나지 않은 통화 업무도 취소한다(연결된 통화는 기존 경로대로 바로 끊김). 서버 재시작 때 `running`·`awaiting_confirm`은 `failed`(`interrupted`)이고, 기존 통화 업무 복구가 먼저 돈다.
+**상태 전이**: `planning`에서 계획이 관문을 지나면 R0뿐일 때 바로 `running`, 아니면 `awaiting_plan_approval`. 금지 범주·허용 목록 밖은 `refused`, AI 없음·계획 틀림·빈 계획·너무 긺은 `failed`. `running`에서 다음 단계가 확인할 R2·R3면 `awaiting_confirm`, 본인 인증이나 도구 출력 번호 전화면 `waiting_user`, 다시 계획이 지문 밖이면 `awaiting_plan_approval`, 마지막 단계 뒤 `summarizing → completed`. 끝나지 않은 어느 상태에서든 취소는 `canceled`이고 그 실행이 만든 끝나지 않은 통화 업무도 취소한다(연결된 통화는 기존 경로대로 바로 끊김). 서버 재시작 때(`RunService.recover`) `planning`·`running`·`awaiting_confirm`은 `failed`(`interrupted`)로 끝나고(대기 중이던 확인은 만료, 실행 중이던 단계는 실패, 통화 중이 아닌 남은 통화 업무는 취소), `summarizing`은 결과 요약 없이 `completed`로 마무리한다. 아무것도 다시 실행하지 않으며, 기존 통화 업무 복구가 먼저 돈다.
 
 **등급과 확인**: R0 확인 없음, R1 계획 카드 [시작] 한 번(본 `planVersion`을 실음, 다르면 409 `plan_changed`). R2는 `startPreview`가 붙은 단계(최종 R2, 범주 일반, 읽은 뒤 정하는 단계 아님, 전화면 요청 글 번호, 가림·길이 한도로 글이 바뀌지 않음)면 [시작] 때 그 지문을 저장하고 실행 직전 지문이 같으면 확인 없이 실행(`approvedAtStart`, 기록 `confirm_decided` `actor: user`). 그 밖의 R2는 단계 직전 확인(버튼 또는 정해진 승인 말, `confirmId`·`via` 필수, AI 대리 불가, 10분 만료 = 거절). R3는 단계 직전 버튼만(서버가 `button_required`로 막음). 통화 승인의 `risk` 대응은 `payment`·`fee`·`contract`·없음·모름 → R3, `booking_confirm`·`personal_info`·`other` → R2이고, 통화 승인 R3 버튼만은 앱 관문이다(서버 집행은 후속).
 
@@ -758,7 +759,7 @@ export interface ChannelRun {
 
 **API·이벤트**: `POST/GET /v1/runs`, `GET /v1/runs/:id`, `POST …/approve-plan`, `POST …/steps/:stepId/confirm`, `POST …/handoff-done`, `POST …/cancel`, `DELETE /v1/runs/:id`, `GET …/evidence/:evidenceId`. 스트림 `run.updated`·`run.deleted`와 스냅샷 `runs`, `features` `agent_runs`. 밖으로 나가는 세 곳 모두 `publicRun`을 지나 내부 필드(승인 지문 목록, 요청 번호, 지시문 판, [시작] 승인 목록)를 지운다. 통화 승인 요청에는 선택 필드 `risk`가 늘었다.
 
-**설정 7개**: `AGENT_RUNS_ENABLED`(설정하지 않으면 `container.ts`가 제공자를 고른 뒤 `!realCalls`로 정함. 명시 `true` + KAT이면 켜지되 기동 경고 한 줄), `AGENT_CONFIRM_TIMEOUT_SEC`(600), `AGENT_CALL_START_TIMEOUT_SEC`(600, 60~3600), `AGENT_RECORD_DAYS`(30, 1~365), `AGENT_IDLE_DAYS`(7, 1~30), `RUNS_FILE`(기본 `DATA_FILE` 옆 `runs.json`, 증거는 옆 `run-evidence/`), `AI_ROUTE_AGENT`(비우면 `openai:${OPENAI_MODEL}`). 시간 예산은 `AI_TIMEOUT_AGENT_MS`로 바꿀 수 있다.
+**설정 7개**: `AGENT_RUNS_ENABLED`(설정하지 않으면 `container.ts`가 제공자를 고른 뒤 `!realCalls`로 정함. 명시 `true` + KAT이면 켜지되 기동 경고 한 줄이 남고, 모델에게 주는 도구는 `phone.call`뿐이며 허용 목록은 빈 서버 목록이라 가짜 도구·연습 사이트는 쓰지 않음), `AGENT_CONFIRM_TIMEOUT_SEC`(600), `AGENT_CALL_START_TIMEOUT_SEC`(600, 60~3600), `AGENT_RECORD_DAYS`(30, 1~365), `AGENT_IDLE_DAYS`(7, 1~30), `RUNS_FILE`(기본 `DATA_FILE` 옆 `runs.json`, 증거는 옆 `run-evidence/`), `AI_ROUTE_AGENT`(비우면 `openai:${OPENAI_MODEL}`). 시간 예산은 `AI_TIMEOUT_AGENT_MS`로 바꿀 수 있다.
 
 **입구 `task`**: `/v1/intake` 맥락의 선택 불리언 `agentRuns`를 서버가 해석 전에 `앱 값 && 서버 기능`으로 덮어쓰고, `task`는 그 값이 참일 때만 허용한다(첨부만으로는 불가). `intake.md` 판 6은 task 관련 줄을 `[agentRuns]` 블록 안에 두어 그 값이 참인 요청에만 넣는다. 그래서 기능이 꺼진 서버의 intake 지시문은 PR② 전(판 4)과 바이트까지 같다.
 
