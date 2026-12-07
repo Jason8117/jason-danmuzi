@@ -22,10 +22,10 @@ const AGENT_RULES = [
 ];
 
 describe("agent prompt files (SPEC-AGENT-001 AC-016a)", () => {
-  it("16 files load: the 14 PROMPT-001 files plus agent-plan (version 4 after live 3) and agent-result (version 1)", () => {
+  it("16 files load: the 14 PROMPT-001 files plus agent-plan (version 6 after live 5) and agent-result (version 1)", () => {
     expect(PROMPT_IDS).toHaveLength(16);
     expect(PROMPT_IDS.slice(-2)).toEqual(["agent-plan", "agent-result"]);
-    expect(set.get("agent-plan").version).toBe(4);
+    expect(set.get("agent-plan").version).toBe(6);
     expect(set.get("agent-result").version).toBe(1);
     for (const id of ["agent-plan", "agent-result"] as const) {
       expect(set.get(id).source).toBe("bundled");
@@ -73,6 +73,13 @@ describe("agent prompt files (SPEC-AGENT-001 AC-016a)", () => {
     expect(body).toMatch(/Never drop such a part of the request and never answer with an empty list/);
     expect(body).toMatch(/category identity_verification/);
     expect(body).toMatch(/Never repeat a done step/);
+  });
+
+  it("agent-plan version 5 keeps the user's own words and adds no read dependency they did not ask for (owner review 1)", () => {
+    const body = set.get("agent-plan").body;
+    expect(body).toMatch(/keep the user's own words in content/);
+    expect(body).toMatch(/do not make that step depend on a read or mark the read replanAfter for it/);
+    expect(body).toMatch(/anything with money or a commitment is still confirmed right before it runs/);
   });
 
   it("the result contract asks for claimedActions as a structured list", () => {

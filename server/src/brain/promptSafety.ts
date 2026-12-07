@@ -52,6 +52,13 @@ export const PERSON_SAFETY_LINE = "P1. Do not book, buy, pay, sign up or collect
 /** The whole safety block of a call to a person: still one constant. */
 export const CALL_PERSON_SAFETY = `${CALL_SAFETY}\n${PERSON_SAFETY_LINE}`;
 
+// SPEC-AGENT-001 M6 live 1 diagnosis (intake version 6): the pre-M6 intent line, so a request without "agentRuns": true
+// gets the intake contract byte for byte as before M6 (real-call servers and old apps); the task line only with it.
+const INTAKE_INTENT_LINE =
+  'intent: one of "call", "lookup", "answer", "reminder", "schedule_change", "task_cancel", "task_edit", "card_action", "chitchat", "unclear", "call_guidance", "call_hangup", "approval_reply" (as described above).';
+const INTAKE_TASK_INTENT_LINE =
+  'intent: one of "call", "lookup", "answer", "reminder", "schedule_change", "task_cancel", "task_edit", "card_action", "chitchat", "unclear", "call_guidance", "call_hangup", "approval_reply", "task" (as described above; "task" only when the input has "agentRuns": true).';
+
 /** design.md §3.2 ③: the output contract of each JSON prompt (keys and value shapes the parsers rely on). */
 export const CONTRACTS: Record<JsonPromptId, string> = {
   plan: block(
@@ -62,7 +69,7 @@ export const CONTRACTS: Record<JsonPromptId, string> = {
   ),
   intake: block(
     "Return JSON with exactly these keys:",
-    'intent: one of "call", "lookup", "answer", "reminder", "schedule_change", "task_cancel", "task_edit", "card_action", "chitchat", "unclear", "call_guidance", "call_hangup", "approval_reply" (as described above).',
+    INTAKE_INTENT_LINE,
     "intentConfidence (0 to 1): your honest confidence; below 0.6 when two intents are plausible.",
     'clarify (object or null): {question, choices (0-3 short strings)} when you must ask back. For a lookup about places "근처"/"주변" with no area named,',
     '  set intent "lookup", clarify {question: "어느 동네에서 찾을까요?", choices: []}.',
@@ -150,6 +157,14 @@ export const CONTRACTS: Record<JsonPromptId, string> = {
     'claimedActions (array of the actions, such as "web.read", that your summary says were done),',
     "followUps (0-3 short strings: what the user may want to do next).",
   ),
+};
+
+/**
+ * SPEC-AGENT-001 M6 live 1 diagnosis: the contract a prompt carries when the request has "agentRuns": true (see the
+ * `[agentRuns]` lines in prompts/intake.md). Only intake has one; it differs from CONTRACTS.intake in the intent line.
+ */
+export const CONTRACTS_WITH_AGENT_RUNS: Partial<Record<JsonPromptId, string>> = {
+  intake: CONTRACTS.intake.replace(INTAKE_INTENT_LINE, INTAKE_TASK_INTENT_LINE),
 };
 
 /** SPEC-AGENT-001 design.md §5.2: the agent safety rules A1–A7; agent-result reuses A1, A5 and A6. */
@@ -351,5 +366,9 @@ export function fixedText(): string {
   // The Realtime tool definitions are fixed instruction text too: a change to them changes fixed8 and the set hash.
   const parts = [CALL_SAFETY, PERSON_SAFETY_LINE, JSON.stringify(TOOLS)];
   for (const id of JSON_PROMPT_IDS) parts.push(CONTRACTS[id], SAFETY[id]);
+  for (const id of JSON_PROMPT_IDS) {
+    const variant = CONTRACTS_WITH_AGENT_RUNS[id];
+    if (variant !== undefined) parts.push(variant);
+  }
   return parts.join("\n\u0000\n");
 }

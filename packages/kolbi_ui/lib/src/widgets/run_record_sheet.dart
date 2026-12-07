@@ -1,0 +1,84 @@
+import 'package:kolbi_core/kolbi_core.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/tokens.dart';
+import 'risk_chip.dart';
+
+/// SPEC-AGENT-001 design.md §7 [기록 보기] (REQ-012, REQ-022): the run's record in time order — who did it (AI,
+/// the user, the server), the level, the line, and [증거 보기] where there is evidence.
+class RunRecordSheet extends StatelessWidget {
+  const RunRecordSheet({
+    super.key,
+    required this.records,
+    this.onEvidence,
+    this.missingEvidence = const {},
+  });
+
+  final List<RunRecord> records;
+  final ValueChanged<String>? onEvidence;
+
+  /// Evidence the server no longer has (kept 30 days): "증거가 지워졌어요".
+  final Set<String> missingEvidence;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final sorted = [...records]..sort((a, b) => a.at.compareTo(b.at));
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(AppSpace.lg),
+          child: Semantics(
+            header: true,
+            child: Text('행동 기록', style: theme.textTheme.titleMedium),
+          ),
+        ),
+        for (final r in sorted)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpace.lg,
+              0,
+              AppSpace.lg,
+              AppSpace.md,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: AppSpace.sm,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(chatClockLabel(r.at), style: muted),
+                    Text(
+                      r.actor.label,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: r.actor == RecordActor.ai
+                            ? FontWeight.w700
+                            : null,
+                      ),
+                    ),
+                    if (r.risk case final risk?) RiskChip(risk),
+                  ],
+                ),
+                Text(r.text, style: theme.textTheme.bodyMedium),
+                if (r.evidenceId case final id?)
+                  missingEvidence.contains(id)
+                      ? Text('증거가 지워졌어요', style: muted)
+                      : TextButton(
+                          onPressed: onEvidence == null
+                              ? null
+                              : () => onEvidence!(id),
+                          child: const Text('증거 보기'),
+                        ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}

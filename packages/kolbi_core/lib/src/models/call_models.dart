@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'package:meta/meta.dart';
 
+import 'agent_models.dart' show RiskLevel;
+
 import '../chat/chat_entities.dart';
 import '../connections/busy_times.dart' show TimeRange;
 import '../format/seoul_time.dart' show seoulIsoOf;
@@ -191,6 +193,7 @@ class ApprovalRequest {
     this.kind,
     this.amountWon,
     this.options = const [],
+    this.risk,
   });
 
   factory ApprovalRequest.fromJson(Map<String, dynamic> json) =>
@@ -212,7 +215,11 @@ class ApprovalRequest {
                 growable: false,
               )
             : const [],
+        risk: json['risk'] == null ? null : RiskLevel.parse(json['risk']),
       );
+
+  /// SPEC-AGENT-001 REQ-019: the server's level for this approval, read only (the voice gate uses [kind]).
+  final RiskLevel? risk;
 
   /// SPEC-SRV-001 REQ-015: null from older servers or when the model gave none.
   final ApprovalKind? kind;

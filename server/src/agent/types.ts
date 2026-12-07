@@ -86,6 +86,19 @@ export interface StepConfirm {
   expiresAt: string;
   resolvedAt?: string;
   via?: "button" | "spoken" | "ai";
+  /** Owner review 1 (OD-2 revision): approved by [시작], the plan card having shown this content in full. */
+  approvedAtStart?: boolean;
+}
+
+/** What the plan card shows for an R2 step that [시작] approves (REQ-006, owner review 1). */
+export interface StartPreview {
+  /** Who or where the step reaches ("동생에게", "라 파스타에 전화"). */
+  to: string;
+  /** The whole text to send / submit / say; nothing is left out or decided later. */
+  preview: string;
+  /** phone.call: the full number from the request and its source line. */
+  number?: string;
+  sourceLabel?: string;
 }
 
 export interface EvidenceRef {
@@ -117,6 +130,8 @@ export interface RunStep {
   replanAfter?: boolean;
   handoff?: { reason: HandoffReason };
   previouslyDeclined?: boolean;
+  /** Set while the plan is shown: [시작] approves this R2 step as shown, no second confirm (owner review 1). */
+  startPreview?: StartPreview;
   /** A replan waiting for re-approval: this step is new, moved, repeated or riskier (design.md §2.4). Cleared on approval. */
   changed?: boolean;
 }
@@ -192,6 +207,8 @@ export interface AgentRun {
   updatedAt: string;
   endedAt?: string;
   approvedFingerprints?: ApprovedFingerprints;
+  /** Internal: fingerprints of the R2 steps [시작] approved with their content shown (owner review 1). */
+  startApproved?: string[];
   requestNumbers?: string[];
   promptTags?: { plan?: string; result?: string };
 }

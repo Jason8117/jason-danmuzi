@@ -46,6 +46,18 @@ void conversationStoreContract({
     expect(s.entries, isEmptyList);
   });
 
+  // SPEC-AGENT-001 REQ-014: a run's line is replaced in place, masked like add; a missing ID changes nothing.
+  test('$name: update replaces an entry in place and masks it', () {
+    final s = make()
+      ..add(user('a', '하나'))
+      ..add(user('b', '둘'))
+      ..add(user('c', '셋'));
+    s.update(user('b', '카드 4111111111111111'));
+    s.update(user('missing', '없음'));
+    expect(ids(s), ['a', 'b', 'c']);
+    expect((s.entries[1] as UserSaid).text, '카드 ••••');
+  });
+
   test(
     '$name: every stored string is masked, then cut to 2,000 characters',
     () {

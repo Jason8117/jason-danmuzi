@@ -546,6 +546,8 @@ void main() {
   group('approvals and cards (AC-013)', () {
     Map<String, dynamic> approval(String id) => {
       ...pendingApproval(id: id, seconds: 120),
+      // SPEC-AGENT-001 D-D: no kind is button-only now; a kind voice may approve keeps this voice test.
+      'kind': 'booking_confirm',
     };
 
     /// Two chat tasks on a call; their approvals arrive while the conversation is open, task-1's first.

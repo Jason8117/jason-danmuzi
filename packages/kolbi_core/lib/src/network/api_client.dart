@@ -1,14 +1,18 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
 class ApiException implements Exception {
-  const ApiException(this.code, this.message, {this.statusCode});
+  const ApiException(this.code, this.message, {this.statusCode, this.body});
 
   final String code;
   final String message;
   final int? statusCode;
+
+  /// SPEC-AGENT-001: the error body as the server sent it (409 `plan_changed` carries the current run).
+  final Map<String, dynamic>? body;
 
   bool get isNetwork => code == 'network';
 
@@ -22,6 +26,10 @@ class ApiException implements Exception {
     'invalid_state' => '지금 상태에서는 할 수 없는 작업이에요.',
     // SPEC-SRV-001 REQ-005: the same start already reached the server with another body.
     'idempotency_key_reused' => '같은 시작 요청이 이미 처리됐어요. 업무 탭에서 확인해 주세요',
+    // SPEC-AGENT-001 design.md §4: the run errors the cards can meet.
+    'plan_changed' => '계획이 바뀌었어요. 새 계획을 확인해 주세요',
+    'confirm_closed' => '이미 처리되었거나 시간이 지난 확인이에요.',
+    'button_required' => '돈이 걸린 단계는 버튼으로 확정해 주세요',
     _ => message,
   };
 
@@ -101,6 +109,28 @@ class ApiClient {
     );
   }
 
+  /// SPEC-AGENT-001 REQ-013: raw bytes (evidence images); errors read like any other request.
+  Future<Uint8List> getBytes(String path) async {
+    final http.Response response;
+    try {
+      response = await _client
+          .get(_uri(path), headers: _headers)
+          .timeout(timeout);
+    } on TimeoutException {
+      throw const ApiException('network', 'Request timed out');
+    } on http.ClientException catch (e) {
+      throw ApiException('network', e.message);
+    }
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response.bodyBytes;
+    }
+    throw ApiException(
+      'http_${response.statusCode}',
+      '요청을 처리하지 못했어요.',
+      statusCode: response.statusCode,
+    );
+  }
+
   Future<dynamic> delete(String path) =>
       _send(() => _client.delete(_uri(path), headers: _headers));
 
@@ -139,6 +169,7 @@ class ApiClient {
       map['error'] as String? ?? 'http_${response.statusCode}',
       map['message'] as String? ?? '요청을 처리하지 못했어요.',
       statusCode: response.statusCode,
+      body: body is Map<String, dynamic> ? body : null,
     );
   }
 

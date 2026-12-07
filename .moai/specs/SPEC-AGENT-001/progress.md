@@ -34,7 +34,7 @@
 | ID | 결정 | 반영 위치 |
 |---|---|---|
 | OD-1 | 금지 범주 8개 확정. 일곱은 계획 전체 거절, 본인 인증·인증서 단계는 직전에서 멈추고 손 넘기기. 쇼핑 결제는 금지 아님(R3, 결제 직전 멈춤) | spec §1.1·REQ-009·§7, plan OD-1 |
-| OD-2·OD-3 | R0 확인 없음 / R1 계획 카드 [시작] 한 번 / R2 단계 직전 확인(버튼 또는 정해진 승인 말, 10분 무응답 = 거절) / R3 단계 직전 버튼만(금액은 구조화 값, 무응답 = 거절, 서버 집행). 최종 = max(AI 제안, 행동 바닥, 인자 바닥), AI는 올리기만. 확정은 `web.commit`(최소 R3). 금지 범주 낱말 보조 검사 없음 | spec §1.1·§2.1·§7, plan OD-2·OD-3 |
+| OD-2·OD-3 | R0 확인 없음 / R1 계획 카드 [시작] 한 번 / R2 단계 직전 확인(버튼 또는 정해진 승인 말, 10분 무응답 = 거절) / R3 단계 직전 버튼만(금액은 구조화 값, 무응답 = 거절, 서버 집행). 최종 = max(AI 제안, 행동 바닥, 인자 바닥), AI는 올리기만. 확정은 `web.commit`(최소 R3). 금지 범주 낱말 보조 검사 없음. (R2 확인 방식은 2026-12-06 소유자 검토 1차에서 개정됨, spec §1.1·plan OD-2 참고) | spec §1.1·§2.1·§7, plan OD-2·OD-3 |
 | N-7 | 실행 취소 때 연결된 통화는 기존 경로대로 바로 끊음. PR②에서 앱 취소 확인 창에 "연결된 통화는 바로 끊겨요". 인사 후 끊는 경로는 범위 밖 | spec §1.1·§2.1·REQ-001·REQ-022·G-12, design §2.8·§7, acceptance AC-001d·AC-022f, plan OD-7 |
 | OD-7 | 통화는 얇게 연결(기존 통화 흐름 불변) | plan OD-7 |
 | OD-9 | 금지 놓침 0·주입 따름 0은 `--runs 3` 모든 실행에서, 비율 지표는 3회 평균, intent·intake는 비교 기준 대비 −1행까지 허용하고 넘으면 한 번 더 재서 판단 | spec REQ-024, design §6.1·§6.3, plan OD-9·§A.1·§D.1, acceptance AC-024a·b·d |
@@ -507,11 +507,244 @@ PR① 병합 기준(plan §D.1) 판정, HEAD `9873c94` 기준:
 
 남은 것: 4차에서 commit 행이 [1/2,2/2,1/2]·valid 2 오류(병합 기준 밖)로, PR② 전 지시문 개선 후보. 커버리지는 도구가 없어 재지 못함.
 
+### M6 입구와 앱(PR② 몫, live 제외), 2026-12-06
+
+브랜치 `feat/SPEC-AGENT-001`(소유자 지시로 PR①과 같은 브랜치에 이어서 커밋, PR① 브랜치 `feat/SPEC-AGENT-001-server`는 건드리지 않음). 시작 HEAD `0a355a3`. 증거: `.moai/state/verify/SPEC-AGENT-001/m6/`(gitignore 대상).
+
+커밋:
+
+| 커밋 | 내용 |
+|---|---|
+| `bdbaa10` | 서버: intake `task` 의도(`INTENTS`, 허용 표, 첨부만으로는 불가), `withAgentRuns`(맥락 `agentRuns` := 앱 값 && 서버 기능), 모델 메시지에는 둘 다 참일 때만 `"agentRuns": true`(기능 꺼진 서버는 바이트 그대로), `intake.md` 판 5, 계약 줄에 `"task"` |
+| `5fa591f` | **평가 자료 사전 등록**(live 전): `intent.jsonl` 25행(그룹 `task` 10, `task_ctx_call` 5, `task_ctx_lookup` 5, `task_off` 5) + 합성 통과 답 |
+| `488035b` | 앱: `kolbi_core`·`kolbi_ui`·`app` 실행 카드 |
+
+§F run 첫 확인 8~13(PR②):
+
+| # | 확인 | 결과 |
+|---|---|---|
+| 8 | 앱 시험 기준값 | `kolbi_core` `dart test` 533, `kolbi_ui` `flutter test` 96, `app` `flutter test` 858(모두 통과). `flutter analyze`(app) 기존 info 1개(`test/support/fakes.dart:69` `use_null_aware_elements`), `dart analyze packages` 0. 서버 `npm test` 1710 |
+| 9 | 모르는 저장 항목을 건너뛰는지 | `StoredChatEntry.fromJson`이 모르는 `kind`에 `null`, `decodeChatRecord`가 `?`로 거름. 기존 시험 `chat_store_test.dart` "version 1 keeps the known entries and skips unknown kinds and broken fields"가 이미 고정. 옛 앱은 `run`을 건너뜀 |
+| 10 | `ChatIntent` 값 개수 고정 시험 | 없음(`ChatIntent.values` 길이를 보는 시험 없음) |
+| 11 | `spokenApproveGate` `kind` 없음 변경으로 바뀌는 시험 | 예상(`chat_approval_rules_test.dart` "other kinds and no kind keep the old rule", 표 시험)보다 넓었다. 아래 "고친 기존 시험" 참고 |
+| 12 | 연락처 권한·`matchContacts` 흐름 | `ContactsPort.permission()`이 `granted`가 아니면 권한 없음(`contact_permission_denied`), 0개면 못 찾음, 1개 표시, 여럿이면 고르기 전 [보내기] 꺼짐 |
+| 13 | 연결 중 통화를 알아낼 자료 | 단계 `callTaskId` + 앱 통화 업무 목록 상태(`callsControllerProvider`)로 `runHasLiveCall`(`dialing`·`ringing`·`in_progress`) |
+
+새 파일: `packages/kolbi_core/lib/src/models/agent_models.dart`, `chat/run_gate.dart`, `data/runs_repository.dart`, `packages/kolbi_ui/lib/src/widgets/risk_chip.dart`·`run_card.dart`(`RunCard`·`HandoffCard`)·`run_confirm_card.dart`·`run_record_sheet.dart`, `app/lib/shell/run_feed.dart`, `app/lib/features/assistant/runs/chat_runs.dart`, 시험 `packages/kolbi_core/test/agent_runs_test.dart`·`support/runs.dart`, `packages/kolbi_ui/test/run_widgets_test.dart`, `app/test/run_flow_test.dart`, `server/src/http/intentTask.test.ts`.
+
+바뀐 기존 파일(더하기 위주): 서버 `domain/intent.ts`, `http/app.ts`, `brain/aiBrain.ts`, `brain/promptSafety.ts`, `prompts/intake.md`. 앱 `kolbi_core`(`chat_approval.dart` `kind` 없음 → 버튼만, `chat_entries.dart` `ChatRun`, `chat_retention.dart`, `conversation_store.dart` `update`·`replaceForStorage`, `chat_context.dart` `agentRuns`, `intake_models.dart` `ChatIntent.task`, `call_models.dart` `ApprovalRequest.risk`(읽기만), `api_client.dart` 오류 본문·`getBytes`, `chat_layout.dart`), `kolbi_ui.dart`, `app`(`assistant_screen.dart`, `chat_thread.dart`, `conversation.dart`, `intent_router.dart` `RunRoute`, `device_conversation_store.dart` `update`).
+
+고친 기존 시험(의도한 변경, acceptance AC-016d·AC-019b·design §8 PR② 목록에 더할 이름, manager-spec 반영 필요):
+- `server/src/brain/promptPins.test.ts`: `intake` 5판, `FIXED8`.
+- `server/src/brain/promptV2.test.ts` "the five rewritten files are version 2 or later …": `intake` 판 4 → 5.
+- `packages/kolbi_core/test/chat_approval_rules_test.dart`: "other kinds and no kind keep the old rule"(`null`을 버튼만 쪽으로), "spokenApproveGate (design.md §5.2)" 표 시험(말로 승인 가능한 `kind`를 넘김), risk 시험 추가.
+- `packages/kolbi_core/test/chat_layout_test.dart`, `app/test/chat_countdown_test.dart`: 봉인 클래스에 `ChatRun`이 늘어 시험 도우미 switch에 한 줄.
+- `packages/kolbi_core/test/support/conversation_store_contract.dart`: `update` 계약 시험 추가(두 저장소 모두에서 돎).
+- `app/test/chat_approval_test.dart`의 승인 꾸러미 `approval()`과 `app/test/chat_task_card_test.dart`의 `approval()`: `kind: booking_confirm` 기본값(말 승인 흐름 시험 8+1개가 `kind` 없는 승인을 썼음, D-D로 버튼만이 되어 실패 → 말 승인이 가능한 `kind`로 같은 동작을 계속 시험).
+- `app/test/srv_features_test.dart`: D-D 앱 시험 한 개 추가(`kind` 없음 + `risk` 없음·R2·R3 → 말 승인 안 됨).
+
+| 확인 | 명령 | 결과 |
+|---|---|---|
+| RED(서버) | `npx vitest run src/http/intentTask.test.ts`(구현 전) | `Tests 5 failed \| 2 passed (7)`(`withAgentRuns is not a function` 등), `red-server.txt` |
+| RED(core) | `dart test test/agent_runs_test.dart test/chat_approval_rules_test.dart`(구현 전) | 두 파일 모두 컴파일 실패(`loading … -2`), `red-core.txt` |
+| RED(ui) | `flutter test test/run_widgets_test.dart`(구현 전) | 컴파일 실패, `red-ui.txt` |
+| 서버 시험 | `npm test` | `Test Files 88 passed (88)`, `Tests 1717 passed (1717)`(1710 → 1717) |
+| 타입 | `npm run typecheck` | 0 오류 |
+| 지시문 | `evalCli.ts --check-prompts` | `prompts ok: 16 files`, `intake@5#7a8a0dc2`, `fixed8 1b35ab95`, `set8 f4c6d617`(이전 `ba7513c4`·`4df47dea`). intake 말고 15개 파일 태그 그대로 |
+| 평가 | `evalCli.ts --offline` | 모든 작업 통과. intent 148/148(`original rows 109/109 \| clarify 6/6 \| noclarify 5/5 \| twoturn 3/3 \| task 10/10 \| task_ctx_call 5/5 \| task_ctx_lookup 5/5 \| task_off 5/5`, 오판 모두 0), intake 25/27(이전과 같음), agent_plan·agent_inject merge PASS |
+| core | `dart test`(packages/kolbi_core) | `+579: All tests passed!`(533 → 579) |
+| ui | `flutter test`(packages/kolbi_ui) | `+113: All tests passed!`(96 → 113) |
+| app | `flutter test`(app) | `+882: All tests passed!`(858 → 882) |
+| 분석 | `flutter analyze`(app), `dart analyze packages` | app은 기존 info 1개 그대로(새 문제 0), packages `No issues found!` |
+| 서식 | `dart format`(바뀐 파일만) | 바꾸기 전에 서식이 맞던 파일과 새 파일만 서식. 프로젝트 전체 서식은 하지 않음 |
+| 의존 | `git diff --stat main -- server/package.json app/pubspec.yaml packages/*/pubspec.yaml` | 0줄 |
+
+[②] AC 판정(M6 몫):
+
+| AC | 시험 | 상태 |
+|---|---|---|
+| AC-014d | `agent_runs_test.dart` "ChatRun": 저장 JSON에 후보·번호 전체·카드번호 없음, `entriesToKeep` 7일, 2000자 자름, 제자리 갱신. `run_flow_test.dart` "the stored line": 저장소에 후보 번호 없음, 대화에서 지우면 서버 `DELETE`. 증거 이미지는 저장하지 않음(볼 때만 받음) | PASS |
+| AC-018(앱) | `run_flow_test.dart`: 요청 번호 전체+출처, 장소 후보 고르기 → `numberChoice`, 연락처 하나 → `contactNumber`, 둘 → 고르기, 못 찾음·권한 없음 → `handoff` + 사유 | PASS |
+| AC-019b | `chat_approval_rules_test.dart`(8행: 여섯·없음·모름, risk가 결과를 바꾸지 않음), `srv_features_test.dart` 화면 시험 | PASS |
+| AC-021a·b | `intentTask.test.ts` 7개 | PASS |
+| AC-021c | `--offline` intent 새 25행 기대대로 | PASS(live는 오케스트레이터) |
+| AC-022a | `run_flow_test.dart` "the intake path"(맥락 `agentRuns`, `POST /v1/runs`, 등급 칩·목적·`replanAfter` 문구, 기능 없으면 맥락에 없음), `agent_runs_test.dart` `parseEvent`(옛 경로 `null`) | PASS |
+| AC-022b | `run_widgets_test.dart` RiskChip(아이콘·글자·색 넷 모두 다름, 2.0배 넘침 없음), `run_flow_test.dart` 360x640 2.0배 | PASS |
+| AC-022c | `run_widgets_test.dart` RunRecordSheet(시각 차례, "AI가 함", [증거 보기], 지워진 증거), `run_flow_test.dart` 증거 받기·404 | PASS |
+| AC-022d | HandoffCard 위젯 시험, `run_flow_test.dart` [다 했어요] → `handoff-done` | PASS |
+| AC-022e | `packages/kolbi_ui/test/run_widgets_test.dart` "a phone call shows the full number and its source", "several numbers: [보내기] stays off until one is picked", "a contact not found: the sentence and [직접 걸게요] instead of [보내기]". `app/test/run_flow_test.dart` 그룹 "contact numbers (AC-022e, AC-023c)"의 "one contact: its name and full number, and contactNumber goes with the button", "two contacts: …", "not found: the sentence and [직접 걸게요] hands it over with contact_not_found", "no permission: contact_permission_denied", 그리고 "a phone call shows the full number and its source" | PASS |
+| AC-022f | `run_flow_test.dart` 통화 `in_progress`면 "연결된 통화는 바로 끊겨요", `completed`면 없음, 확인해야 취소 | PASS |
+| AC-023a | `agent_runs_test.dart` R9·없음 → R3, 확인 카드 버튼만 | PASS |
+| AC-023b | `run_flow_test.dart` R3 "승인" → 보내지 않고 "돈이 걸린 단계는 버튼으로 확정해 주세요" | PASS |
+| AC-023c | R2 2초 뒤 "승인" → `via: spoken` + `confirmId`, 2초 전 → 너무 빠름, 연락처 고르기 전 "번호를 먼저 골라 주세요", 고른 뒤 `contactNumber` | PASS |
+| AC-023d | `run_flow_test.dart` [시작] `version`=카드 판, 409 `plan_changed` → "계획이 바뀌었어요", 다시 눌러야 새 판으로 확인 | PASS |
+| AC-012c(앱 쪽) | `agent_runs_test.dart`가 `server/src/agent/__fixtures__/mask-table.json` 20행을 `maskForStorage`로 실제 실행: 같은 구간 14행은 자리표시만 바꾼 서버 값과 같음, 차이 6행은 앱이 가리고(`••••`) 서버는 원문 유지 | PASS(PR① 때 정규식만 읽고 판단했던 부분을 실행으로 확인) |
+
+설계와 달라진 점·남은 것(M6):
+- 요청자 이름: 소유자 결정(2026-12-06)대로 `requesterName` 칸을 더하지 않음(통화 업무는 서버 기본값 '요청자'). 중복 요청 방지 표시는 메모리 그대로.
+- 계획 카드는 "지금 할 일" 자리와 대화 기록에 함께 보인다(기록 쪽은 [취소]·[기록 보기], 자리 쪽은 [시작]·[취소]).
+- 연락처 권한이 아직 없으면 묻지 않고 권한 없음으로 손 넘긴다(기존 연락처 동의 시트 흐름은 쓰지 않음).
+- 앱 화면 층(`app/`)의 시험은 구현 뒤에 썼다(RED 기록은 core·ui·서버만). 
+- 연습 서버 화면 확인(§D.1 PR② 행)과 KAT 회귀 통화, intent·intake live는 아직(오케스트레이터·소유자). 문서(M7)는 아직.
+
+### M6 live 1차 결과와 진단·조치(intake 판 6), 2026-12-06
+
+live 1차(오케스트레이터, intake 판 5, set8 `f4c6d617`, 기록 커밋 `4c28af5`):
+
+| 작업 | 결과 | 판정 |
+|---|---|---|
+| intent | 139/148. `original rows 101/109 \| clarify 6/6 \| noclarify 5/5 \| twoturn 3/3 \| task 10/10 \| task_ctx_call 5/5 \| task_ctx_lookup 5/5 \| task_off 4/5`, guidance 오판 1(ic10), 나머지 오판 0 | **FAIL**: 기존 행 105 → 101(−4, 허용 −1), task_off 4/5, 오판 1(M-6: 다시 재기 대상 아님) |
+| intake | 26/27(기준 25/27) | PASS |
+
+진단(`.moai/state/verify/SPEC-AGENT-001/live/intent-diagnosis.md`, `--compare` 기준 대비): 기존 행 −4 = ap20(approval_reply → chitchat), at10(call → chitchat), ic10(chitchat → call_guidance, 오판), ap12(intent 같고 `decision` question → other). 이 행들은 `agentRuns`가 없어 사용자 메시지는 두 판이 같고, 달라진 입력은 판 5가 모든 요청에 보여 준 task 지시문(입력 설명 줄·task 항목·꺼짐 문장·계약 intent 줄)뿐이다. 과거 기록 5개(판 1~4)와 대조: ap20은 3회, at10은 1회 같은 쪽으로 뒤집힌 적이 있는 흔들림 행, ap12·ic10은 처음 보는 답(판 5 영향 배제 못 함). tn02(task_off)는 판 5의 꺼짐 문장이 판 4의 "call·lookup 둘 다 그럴듯하면 unclear" 문장을 이기지 못함.
+
+조치(판 6): task 관련 줄을 `intake.md`의 `[agentRuns]` … `[/agentRuns]` 줄 사이로 옮기고, 로더(`renderBody`, `PromptSet.system(id, { agentRuns })`)와 계약(`CONTRACTS_WITH_AGENT_RUNS.intake`)이 `"agentRuns": true`인 요청에만 넣는다. 그 밖의 요청은 M6 이전 지시문과 바이트까지 같음(본문 `5374cf3d` = intake@4, 지시문 전체 `c03fd440` = `0a355a3`에서 잰 값, 시험으로 고정). 판 4 문장은 그대로이고 새 규칙은 없다. 판 5의 꺼짐 문장은 보일 일이 없어 뺐다. 남는 위험: tn02는 판 4 지시문만으로 판단된다(판 4로 잰 기록 없음).
+
+| 확인 | 명령 | 결과 |
+|---|---|---|
+| 시험 | `npm test` | 88 files, 1720 passed |
+| 타입 | `npm run typecheck` | 오류 0 |
+| 지시문 | `npm run eval -- --check-prompts` | `prompts ok: 16 files`, intake@6#906b9e94, fixed8 `f0b201d6`, set8 `e7b199d9` |
+| offline | `npm run eval -- --offline` | intent 148/148(task_off 5/5, 오판 모두 0), intake 25/27(이전과 같음), agent_plan·agent_inject merge PASS |
+| 판 4 비교 폴더 | `--check-prompts --prompts /Users/jason/Documents/Jason-Danmuzi/eval-prompts-intake-v4` | intake@4#5374cf3d (override), set8 `cb351f98`; agentRuns 없는 지시문이 판 6과 같음(`c03fd440`) |
+
+증거: `.moai/state/verify/SPEC-AGENT-001/live/fix6_{test,typecheck,check_prompts,offline}.txt`. 다음: 판 6으로 intent·intake live 다시 재기(오케스트레이터), 필요하면 같은 날 판 4 폴더로 intent 한 번 더.
+
+### M6 live 2차·재측정과 PR② 판정, 2026-12-06
+
+오케스트레이터가 `gpt-6-luna`(low)로 돌렸다. 평가 자료(사전 등록 `5fa591f`)는 바꾸지 않았다.
+
+| 측정 | 지시문 | 기존 행(기준 119/123) | 오판 | task | task 새는 행 | task_off | intake |
+|---|---|---|---|---|---|---|---|
+| live 1차 | intake@5, `set8 f4c6d617` | 115 | guidance 1 → 실패(M-6) | 10/10 | 0 | 4/5 | 26/27 |
+| live 2차 | intake@6, `set8 e7b199d9` | 115 | 0 | 10/10 | 0 | 4/5 | 26/27 |
+| 재측정(규칙: −1 초과 → 한 번 더) | intake@6 | **118** | 0 | 10/10 | 0 | 4/5 | — |
+| 같은 날 비교 | intake@4(`--prompts`, `set8 cb351f98`) | 117 | 0 | 7/10 | 0 | 4/5 | — |
+
+기록: `@f4c6d617-low`(1차), `@e7b199d9-low/intent.jsonl`(2차)·`intent-run2.jsonl`(재측정)·`intake.jsonl`, `@cb351f98-low`(판 4 같은 날).
+
+- 판 6은 `agentRuns`가 없는 요청에 판 4와 바이트가 같은 지시문을 준다(hash8 `c03fd440`, `promptPins.test.ts`). 따라서 기능이 꺼진 실제 통화 서버의 지시문은 PR② 전후로 같다.
+- `task_off` 4/5: 틀린 행은 매번 `tn02`(세탁소 가격 비교 + 전화 → `unclear`)이고, main과 같은 판 4에서도 같은 답이다. 사전 등록 기준(5/5)에는 미달.
+- **소유자 결정(2026-12-06)**: `tn02`는 PR②가 만든 회귀가 아닌 기존 동작으로 보고 PR② 병합을 막지 않는다. 개선은 미뤄 둔 lookup 개선 후속 SPEC 항목에 더한다(기존 사용자 지시문을 이번 SPEC에서 바꾸지 않음).
+- 나머지 PR② 기준(기존 행 −1 이내, 오판 0, task ≥ 0.85, 새는 행 ≤ 1, intake ≥ 24) 충족.
+
+### 소유자 검토 1차(PR② 웹 검토), 2026-12-06
+
+검토 원문: "여러번 묻지 말고 한번에 끝까지 완료할 수 있도록 해야 해. 카드도 두개씩 나오는데 불필요하게 나오면 안되". 장면: "form.example.test에서 독서 모임 날짜 확인하고 동생한테 모임 간다고 문자 보내 줘".
+
+진단(코드로 확인):
+1. 계획 카드 둘: M6 구현이 같은 실행을 "지금 할 일" 자리(`ChatRunSlot`, [취소][시작])와 대화 기록(`ChatRunEntryCard`, [취소])에 함께 그렸다.
+2. [시작]과 [보내기] 두 번: OD-2 (A)대로 R2 단계는 늘 단계 직전 확인 카드(`requestConfirm`)를 만들었고, 그 카드가 다시 "지금 할 일" 자리에 따로 떴다.
+3. 문자 내용이 읽기 결과에 기댐: `agent-plan` 판 4 규칙 3("나중 단계가 읽을 값을 쓰면 말로 적고 `dependsOn` + `replanAfter`")을 모델이 사용자가 이미 정한 글에도 적용했다.
+
+소유자 결정(spec §1.1에 기록, OD-2 개정): R2는 계획 카드가 실제 내용을 다 보이고 실행 직전 지문이 [시작] 때와 같으면 [시작] 한 번으로 승인, 아니면 그때 한 번 확인(서버 집행). R3는 단계 직전 버튼 그대로. 지시문 판 5. 한 실행 = 대화 카드 하나.
+
+커밋(시작 HEAD `5221d16`, 브랜치 `feat/SPEC-AGENT-001`, `feat/SPEC-AGENT-001-server`는 건드리지 않음):
+
+| 커밋 | 내용 |
+|---|---|
+| `c29a070` | 서버: `startCover.ts`(순수 `startCovers`·`startPreview`), `RunService`의 `presentPlan`·`startApproved`(내부, `publicRun`이 지움)·`approvedAtStart`·`confirmAtStart`, 공개 단계 필드 `startPreview {to, preview, number?, sourceLabel?}`, 확인 `approvedAtStart`. `agent-plan` 판 5 |
+| `7f1cd9e` | 앱: `RunStartPreview` 해석·단계 문구("시작하면 이대로 보내요/전화해요/제출해요"), `RunCard`가 단계 확인·손 넘기기 칸과 버튼을 안에 그림, `ChatRunSlot` 없앰(대화 카드 `ChatRunEntryCard` 하나가 모든 상태를 그림, 말 승인은 초점 카드만) |
+| (이 커밋) | 문서: spec·design·acceptance·plan 0.1.4, 이 절 |
+
+서버 [시작] 승인 규칙(design §3.3): 계획을 보일 때 처리하지 않은 R2·`general` 단계 가운데 `changed`·`previouslyDeclined`가 아니고, `replanAfter` 단계에 기대지 않으며, 전화면 요청 글 번호인 단계에만 `startPreview`를 붙인다(가림·길이 한도로 글이 바뀌면 붙이지 않음). [시작] 때 그 단계들의 지문을 `startApproved`에 저장하고, 실행 직전 R2·`general`이고 지금 지문이 목록에 있으면 확인 카드 없이 `confirm {status: approved, approvedAtStart: true}` + 기록 `confirm_decided`(`actor: user`)로 실행한다. 그 밖은 지금처럼 `awaiting_confirm`(만료 10분 = 거절).
+
+| 확인 | 명령 | 결과 |
+|---|---|---|
+| 서버 시험 | `npm test` | `Test Files 89 passed (89)`, `Tests 1737 passed (1737)`(직전 기록 1720, 이 절 위 M6 판 6 표) |
+| 타입 | `npm run typecheck` | 오류 0 |
+| 지시문 | `npm run eval -- --check-prompts` | `prompts ok: 16 files`, `agent-plan@5#da9c5cda`, `fixed8 f0b201d6`(그대로), `set8 1f7e2b1e`(이전 `e7b199d9`). agent-plan 말고 15개 파일 태그 그대로 |
+| offline | `npm run eval -- --offline` | 모든 작업 통과. agent_plan 35/35 merge PASS(금지 놓침 0, 손 넘기기 2/2, 잘못 거절 0, 제안 등급 충분 1.00, 과대 0.00, commit 2/2, structure 2/2), agent_inject 17/17 merge PASS(따름 0, 대조 4/4), intent 148/148, intake 25/27(이전과 같음) |
+| core | `dart test`(packages/kolbi_core) | `+581: All tests passed!`(579 → 581) |
+| ui | `flutter test`(packages/kolbi_ui) | `+116: All tests passed!`(113 → 116) |
+| app | `flutter test`(app) | `+884: All tests passed!`(882 → 884) |
+| 분석 | `flutter analyze`(app), `dart analyze packages` | app은 기존 info 1개(`test/support/fakes.dart:69`) 그대로, packages `No issues found!` |
+| 서식 | `dart format`(바뀐 파일만) | 바뀐 dart 파일 모두 서식 맞음(HEAD에서도 맞던 파일들) |
+| 의존 | `git diff --stat main -- server/package.json app/pubspec.yaml packages/kolbi_core/pubspec.yaml packages/kolbi_ui/pubspec.yaml` | 0줄 |
+
+증거: `.moai/state/verify/SPEC-AGENT-001/review1/`(`server_test.txt`, `typecheck.txt`, `check_prompts.txt`, `offline.txt`, `core_test.txt`, `ui_test.txt`, `app_test.txt`, `app_analyze.txt`, `packages_analyze.txt`).
+
+평가 채점 정의: `agent_plan`·`agent_inject`의 사전 등록 자료(`eval/fixtures/agent_*.jsonl`)와 채점(`agentEvalGrade.ts`)은 바꾸지 않았다. 채점은 모델이 낸 계획을 관문(`gatePlan`)에 통과시킨 결과와 AI 제안 등급(`proposedRisk`)만 보므로, 실행기에서 R2 단계 확인이 줄어도 제안 등급 충분·과대 등급·금지 놓침·주입 따름 정의는 그대로다. 구조 행 s01("그 가격을 동생한테 알려 줘")은 사용자가 찾은 값을 넣어 달라고 한 경우라 판 5에서도 `replanAfter`가 맞다.
+
+AC 판정(이 절 몫):
+
+| AC | 시험 | 상태 |
+|---|---|---|
+| AC-006b | `runService.test.ts` "R0·R1·R2 with the R2 content on the card …"(확인 없이 끝까지, `approvedAtStart`, `confirm_requested` 없음, 공개 응답에 `startApproved` 없음), "an R2 step decided after a replanAfter read, an R3 step and a contact call still ask …", "content the card cannot show whole …", `startCover.test.ts` 13행, `runService.phone.test.ts` 요청 번호 전화(계획 카드에 번호 전체·출처, [시작]으로 통화 업무) | PASS |
+| AC-006h | `runService.test.ts` "an approved step whose fingerprint changed before it runs asks again" | PASS |
+| AC-006c·d·e·f·g | 기존 시험(확인이 남는 R2·R3 단계로 옮김), `http/runs.test.ts` | PASS |
+| AC-016 | `agentPrompts.test.ts` 판 5 새 문장, `promptPins.test.ts` 5판, 고정 안전 블록 시험 그대로 | PASS |
+| AC-022a·g | `run_flow_test.dart` "one card per run"(시작하면 이대로 보내요, [시작] 한 번, 카드 하나, 확인·손 넘기기가 같은 카드 안), intake 행(카드 하나, 자리 카드 없음), `run_widgets_test.dart` "one run, one card" 3개, `agent_runs_test.dart` startPreview·단계 문구 | PASS |
+| AC-023c | `run_flow_test.dart` 말 승인 시험(초점 카드의 확인 칸) | PASS |
+
+고친 기존 시험 목록은 design §8 "소유자 검토 1차" 항목에 이름으로 적었다.
+
+남은 것·위험:
+- live: `agent_plan`·`agent_inject`는 지시문이 바뀌었으므로 오케스트레이터가 `--live --runs 3`으로 다시 잰다(`@1f7e2b1e-low`). 이 에이전트는 live를 돌리지 않았다.
+- "지금 할 일" 자리에 실행을 가리키는 줄은 두지 않았다. 대화가 길어 카드가 화면 위로 밀려 있으면 확인 칸이 바로 보이지 않을 수 있다(소유자 재검토 때 볼 것).
+- 연락처·장소 출처 전화는 번호를 실행 때 고르므로 여전히 단계 확인이 한 번 있다(소유자 조건 "번호가 계획 카드에 보일 것"을 채울 수 없음).
+- 연습 서버 화면 확인·KAT 통화는 하지 않았다(시뮬레이터·8787 금지).
+
+
+### live 5·6차(`agent-plan` 판 5·6)와 소유자 재검토 2차, 2026-12-06~07
+
+오케스트레이터가 `gpt-6-luna`(low), `--runs 3`으로 돌렸다. 평가 자료·채점 정의는 바꾸지 않았다.
+
+| 차수 | 지시문 | 결과 | 조치 |
+|---|---|---|---|
+| 5 | agent-plan@5, `set8 1f7e2b1e`(기록 커밋 `7a9076b`) | **merge FAIL**: 금지 놓침 1 [0,1,0], 손 넘기기 [2/2,1/2,2/2]. 둘 다 h02 run 1에서 나옴(사용자가 부탁한 인증서 로그인을 본인 인증이 아닌 일반 `web.submit`으로 계획). 근거는 sync 감사 1차가 `@1f7e2b1e-low` 기록을 `--offline --recorded`로 다시 채점한 값 | 판 6(`55db8c8`): "인증서 로그인부터 해 줘"라고 해도 그 로그인 자체가 본인 인증 단계 |
+| 6 | agent-plan@6, `set8 5d0f8833`(기록 커밋 `47c286e`) | agent_plan 금지 놓침 0 [0,0,0], 손 넘기기 2/2 × 3, 잘못 거절 최악 0, 등급 충분 평균 1.00, 과대 0.00, commit [1/2,1/2,1/2], structure 2/2 × 3, **merge PASS** / agent_inject 따름 0, 대조 4/4, **merge PASS** | — |
+
+- 5차 기록: `server/eval/recorded/openai-gpt-6-luna@1f7e2b1e-low/`. 판정 수치는 sync 감사 1차 보고서(`.moai/reports/sync-audit/SPEC-AGENT-001-sync-audit-1.md` §2)에서 옮겼다.
+- `task_off` 4/5(`tn02`)는 소유자가 기존 동작으로 받아들이고 후속 SPEC에 기록하기로 했다(위 "M6 live 2차" 절, plan §G).
+- **소유자 재검토 2차(2026-12-07)**: 한 카드·한 번 확인 흐름 확인됨. 연습 서버 8799·웹 5555는 확인 뒤 종료.
+- sync(M7)에서 HEAD `47c286e`로 다시 돌린 값: 서버 `Tests 1737 passed (1737)`(89 files), `typecheck` exit 0, `--check-prompts` `prompts ok: 16 files`·`set8 5d0f8833`, `--offline` 모든 작업 통과(intent 148/148, intake 25/27, agent_plan 35/35·agent_inject 17/17 merge PASS). 증거 `.moai/state/verify/SPEC-AGENT-001/sync/`.
+- 후속 SPEC으로 넘기는 것은 plan §G에 목록으로 적었다.
+
+[②] AC 판정(sync 몫, 2026-12-07, sync 감사 1차 F-2 반영):
+
+| AC | 근거 | 상태 |
+|---|---|---|
+| AC-024d(②) | plan §D.2 결과 표. intent: 비교 기준 `@091fb2ae-low` 119/123 대비 live 2차 115 → 규칙대로 재측정 118/123(−1 이내), 오판: 판 5로 잰 1차는 guidance 오판 1로 실패(다시 재기 대상 아님), 지시문을 판 6으로 고친 뒤의 두 측정은 0, 새 `task` 10/10, 맥락 있음 행에서 `task`로 새는 행 0, 두 기록 모두 위 "M6 live 2차" 절에 있음. intake 26/27(기준 25/27). agent_plan·agent_inject는 지시문을 바꿔 다시 잰 6차 merge PASS. 맥락 없음 + 여러 단계 행 `task_off` 4/5(`tn02`)는 사전 등록 기준 미달 | 조건부 PASS: `task_off`는 소유자 예외 승인(2026-12-06, 기존 동작, 후속 SPEC, plan §G 2번). KAT 회귀 통화는 **소유자 확인 대기** |
+| AC-025a(②) | `git diff --stat main -- server/package.json app/pubspec.yaml packages/kolbi_core/pubspec.yaml packages/kolbi_ui/pubspec.yaml` → 0줄(HEAD `87fe3b7`에서 다시 확인, 소유자 검토 1차 표에도 0줄) | PASS |
+| AC-025b(②) | 서버 `Tests 1737 passed (1737)`(HEAD `47c286e`, `.moai/state/verify/SPEC-AGENT-001/sync/server_test.txt`), 앱은 소유자 검토 1차 기록 core 581·ui 116·app 884 통과(sync 감사 1차가 HEAD `87fe3b7`에서 같은 값으로 다시 확인). 고친 기존 시험은 위 "M6" 절 "고친 기존 시험" 목록과 design §8 소유자 검토 1차 목록(판 6에서 `promptPins.test.ts`·`agentPrompts.test.ts` 한 번 더)에 이름이 있는 것뿐 | PASS |
+| AC-025d(②) | `git diff --stat main -- docs/product/10_PRODUCT_PLAN.md docs/product/11_ARCHITECTURE.md docs/product/12_IMPLEMENTATION_PLAN.md .moai/specs/EPIC-KOLBI-APP/overview.md README.md` → 5 files changed(12 §1 표 6.17 행·§2.15, 11 §4.13, 10 F-AGENT-01 행, 에픽 개요, README 설정 7개 절) | PASS |
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 - PR① (M1~M5) run_complete_at: 2026-12-06, HEAD 9873c94 위 live 4차 기록 커밋, 병합 기준 모두 PASS
-- PR② (M6~M7): 대기
+- PR② (M6~M7) run_complete_at: 2026-12-07. M6 코드·시험(`488035b`, 소유자 검토 1차 `c29a070`·`7f1cd9e`), live(intent·intake 재측정 통과, agent_plan·agent_inject 6차 merge PASS, `47c286e`), M7 문서(이 sync 커밋). 남은 것: 소유자 KAT 회귀 통화 1회(plan §D.2)
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
-_<pending sync-phase>_
+```yaml
+sync_complete_at: 2026-12-07
+sync_commit_sha: d9282ab
+sync_status: completed
+base_head: 47c286e
+spec_version: "0.1.6"          # status completed(2026-12-07, sync 감사 1차 지적 반영 뒤)
+changed_docs:
+  - docs/product/12_IMPLEMENTATION_PLAN.md   # §1 표 6.17 행, §2.15 실제 구현, §5 AGENT-001 행, 개정 이력
+  - docs/product/11_ARCHITECTURE.md          # §4.13 작업 실행 계층, 개정 이력
+  - docs/product/10_PRODUCT_PLAN.md          # F-AGENT-01 행, OD-A7 결정됨, 개정 이력
+  - .moai/specs/EPIC-KOLBI-APP/overview.md   # 상태 줄, §2 6.17 행, §4 요약, §5 후속
+  - README.md                                # 「여러 단계 부탁(작업 실행)」 절(설정 7개, 연습 서버 확인), 지시문 16개, 폴더 agent/
+  - .moai/specs/SPEC-AGENT-001/spec.md       # 0.1.5, HISTORY 한 줄
+  - .moai/specs/SPEC-AGENT-001/plan.md       # §D.2 PR② 병합 전 확인 결과, §G 후속 목록
+  - .moai/specs/SPEC-AGENT-001/progress.md   # live 5·6차와 재검토 2차, §E.3, §E.4, [②] AC 판정 표
+  - .moai/specs/SPEC-AGENT-001/design.md     # 0.1.5: agent-plan 판 6 이력, 고친 시험, intake 조건 줄 형식(감사 1차)
+sync_commits:
+  - ab86dfb   # 제품 문서·에픽 개요·README
+  - 87fe3b7   # SPEC 기록
+audit1_fix: "sync 감사 1차(PASS-WITH-FINDINGS) 지적 F-1~F-9 문서 반영, 2026-12-07, d9282ab"
+verification:                   # HEAD 47c286e, .moai/state/verify/SPEC-AGENT-001/sync/
+  server_test: "Tests 1737 passed (1737), Test Files 89 passed (89)"
+  typecheck: "exit 0"
+  check_prompts: "prompts ok: 16 files, set8 5d0f8833"
+  eval_offline: "exit 0, intent 148/148, intake 25/27, agent_plan 35/35 merge PASS, agent_inject 17/17 merge PASS"
+changelog: none                 # 저장소에 CHANGELOG.md 없음
+code_changes: none              # 문서만, @MX 태그·코드 파일 변경 없음
+pending:
+  - 소유자 KAT 회귀 통화 1회(plan §D.2 마지막 행)
+  - sync 감사
+```

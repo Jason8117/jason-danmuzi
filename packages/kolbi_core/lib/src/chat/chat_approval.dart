@@ -124,6 +124,7 @@ enum SpokenApproveGate {
   busy('이미 답을 보내고 있어요'),
 
   /// SPEC-SRV-001 REQ-017 (OD-1 (B)): money kinds, and kinds this app does not know, need the button.
+  /// SPEC-AGENT-001 D-D: an approval with no kind too.
   needsButton('돈이 걸린 승인은 [승인] 버튼으로 확정해 주세요');
 
   const SpokenApproveGate(this.text);
@@ -142,7 +143,8 @@ SpokenApproveGate spokenApproveGate({
   ApprovalKind? kind,
 }) {
   if (queueLength != 1) return SpokenApproveGate.tooMany;
-  if (kind != null && kind.needsButton) return SpokenApproveGate.needsButton;
+  // SPEC-AGENT-001 D-D (REQ-019): no kind reads as R3 like the server's risk, so it needs the button too.
+  if (kind == null || kind.needsButton) return SpokenApproveGate.needsButton;
   if (!sameAsSeen) return SpokenApproveGate.changed;
   if (!settled) return SpokenApproveGate.tooSoon;
   if (busy) return SpokenApproveGate.busy;

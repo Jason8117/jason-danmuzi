@@ -6,7 +6,7 @@ import type { AgentRun } from "./types.js";
 // @MX:REASON: Internal fingerprints, request numbers and prompt tags must never leave; candidates only while pending.
 // @MX:SPEC: SPEC-AGENT-001 REQ-020
 export function publicRun(run: AgentRun): AgentRun {
-  const { approvedFingerprints: _fp, requestNumbers: _numbers, promptTags: _tags, ...rest } = run;
+  const { approvedFingerprints: _fp, startApproved: _start, requestNumbers: _numbers, promptTags: _tags, ...rest } = run;
   return {
     ...rest,
     steps: run.steps.map((step) => {

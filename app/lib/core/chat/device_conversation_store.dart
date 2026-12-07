@@ -85,6 +85,12 @@ class DeviceConversationStore implements ConversationStore {
       _write(appendForStorage(_current, entry, profileId: profileId));
 
   @override
+  void update(StoredChatEntry entry) {
+    final replaced = replaceForStorage(_current, entry, profileId: profileId);
+    if (replaced != null) _write(replaced);
+  }
+
+  @override
   void remove(String id) => removeMany([id]);
 
   @override

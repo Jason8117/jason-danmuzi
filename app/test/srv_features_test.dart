@@ -463,6 +463,41 @@ void main() {
         }
       },
     );
+
+    // SPEC-AGENT-001 D-D (REQ-019, AC-019b): an approval without a kind is R3 too, so the app takes only the button,
+    // whatever risk the server attached.
+    testWidgets(
+      'no kind needs the button too, with or without the server risk',
+      (tester) async {
+        for (final risk in [null, 'R2', 'R3']) {
+          final app = await ap.pumpApprovals(
+            tester,
+            tasks: [shellTask('task-1', '라 파스타')],
+          );
+          await ap.emit(
+            app,
+            tester,
+            ap.taskWith(
+              'task-1',
+              approvals: [
+                {
+                  ...(Map.of(ap.approval('approval-1'))..remove('kind')),
+                  'risk': ?risk,
+                },
+              ],
+            ),
+          );
+          await tester.pump(const Duration(seconds: 3));
+          await ap.sendText(tester, '승인');
+          expect(app.calls.decisions, isEmpty, reason: '$risk');
+          expect(
+            said(tester, '돈이 걸린 승인은 [승인] 버튼으로 확정해 주세요'),
+            1,
+            reason: '$risk',
+          );
+        }
+      },
+    );
   });
 
   group('server spans and the reason line (AC-020, AC-023)', () {

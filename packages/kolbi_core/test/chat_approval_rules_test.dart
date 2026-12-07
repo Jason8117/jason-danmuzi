@@ -269,6 +269,8 @@ void main() {
               settled: settled,
               sameAsSeen: sameAsSeen,
               busy: busy,
+              // SPEC-AGENT-001 D-D: a kind voice may approve, so the table keeps testing the other conditions.
+              kind: ApprovalKind.bookingConfirm,
             ),
             expected,
           );
@@ -313,26 +315,55 @@ void main() {
           kind: kind,
         );
 
-    test('payment, fee, contract and unrecognized need the button', () {
-      for (final kind in [
-        ApprovalKind.payment,
-        ApprovalKind.fee,
-        ApprovalKind.contract,
-        ApprovalKind.unrecognized,
-      ]) {
-        expect(gate(kind), SpokenApproveGate.needsButton, reason: kind.name);
-      }
-      expect(SpokenApproveGate.needsButton.text, '돈이 걸린 승인은 [승인] 버튼으로 확정해 주세요');
-    });
+    // SPEC-AGENT-001 D-D (REQ-019, AC-019b): no kind is read as R3 too, so it needs the button.
+    test(
+      'payment, fee, contract, unrecognized and no kind need the button',
+      () {
+        for (final kind in [
+          ApprovalKind.payment,
+          ApprovalKind.fee,
+          ApprovalKind.contract,
+          ApprovalKind.unrecognized,
+          null,
+        ]) {
+          expect(gate(kind), SpokenApproveGate.needsButton, reason: '$kind');
+        }
+        expect(
+          SpokenApproveGate.needsButton.text,
+          '돈이 걸린 승인은 [승인] 버튼으로 확정해 주세요',
+        );
+      },
+    );
 
-    test('other kinds and no kind keep the old rule', () {
+    test('other kinds keep the old rule', () {
       for (final kind in [
-        null,
         ApprovalKind.other,
         ApprovalKind.bookingConfirm,
         ApprovalKind.personalInfo,
       ]) {
         expect(gate(kind), SpokenApproveGate.allowed, reason: '$kind');
+      }
+    });
+
+    // SPEC-AGENT-001 AC-019b: the app reads the server's risk, but the gate result never depends on it.
+    test('risk is read and never changes the gate', () {
+      ApprovalRequest approval(Map<String, Object?> extra) =>
+          ApprovalRequest.fromJson({
+            'id': 'a',
+            'question': 'q',
+            'status': 'pending',
+            'requestedAt': '2026-12-06T05:00:00Z',
+            'expiresAt': '2026-12-06T05:01:30Z',
+            ...extra,
+          });
+      expect(approval({'risk': 'R2'}).risk, RiskLevel.r2);
+      expect(approval({}).risk, isNull);
+      for (final kind in [null, 'payment', 'booking_confirm', 'other']) {
+        final results = {
+          for (final risk in [null, 'R2', 'R3', 'R9'])
+            gate(approval({'kind': ?kind, 'risk': ?risk}).kind),
+        };
+        expect(results, hasLength(1), reason: '$kind');
       }
     });
 

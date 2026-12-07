@@ -7,6 +7,7 @@ import '../../core/chat/conversation_store.dart';
 import '../../core/clock.dart';
 import '../../core/config/app_settings.dart';
 import '../../shell/chat_cards.dart';
+import '../../shell/run_feed.dart' show runsControllerProvider;
 
 /// What the conversation shows: the stored history, the working line, and the one pending card with its
 /// sending state (design.md §3.2).
@@ -64,6 +65,8 @@ class ConversationController extends Notifier<ConversationState> {
   @override
   ConversationState build() {
     ref.listen(chatStoreChangeProvider, (_, change) => _storeChanged(change));
+    // SPEC-AGENT-001 REQ-014: each stored run line follows its run (result and record lines), in place.
+    ref.listen(runsControllerProvider, (_, runs) => _followRuns(runs));
     // REQ-002 / REQ-008: loading is purging first, then reading.
     final store = ref.read(conversationStoreProvider)
       ..purge(_now, ref.read(settingsProvider).chatRetention);
@@ -264,6 +267,27 @@ class ConversationController extends Notifier<ConversationState> {
     );
     _emit();
     return id;
+  }
+
+  /// SPEC-AGENT-001 REQ-022: a run started from the conversation; its card reads the run live.
+  void recordRun(AgentRun run) {
+    if (state.entries.any((e) => e is ChatRun && e.runId == run.id)) return;
+    _add(ChatRun.fromRun(run, id: _newId(), createdAt: _now));
+    _emit();
+  }
+
+  void _followRuns(Map<String, AgentRun> runs) {
+    var changed = false;
+    for (final e in _store.entries) {
+      if (e is! ChatRun) continue;
+      final run = runs[e.runId];
+      if (run == null) continue;
+      final next = ChatRun.fromRun(run, id: e.id, createdAt: e.createdAt);
+      if (sanitizeForStorage(next) == e) continue;
+      _store.update(next);
+      changed = true;
+    }
+    if (changed) _emit();
   }
 
   /// SPEC-INTENT-001 REQ-024: a lookup answer block, stored like any assistant line.

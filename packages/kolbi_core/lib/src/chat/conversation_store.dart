@@ -22,6 +22,10 @@ abstract interface class ConversationStore {
   /// Appends one entry, masked and cut for storage ([sanitizeForStorage]); the oldest go beyond the caps.
   void add(StoredChatEntry entry);
 
+  /// SPEC-AGENT-001 REQ-014: replaces the entry with [entry]'s ID in place (masked like [add]); nothing happens
+  /// when there is none. A run's stored line follows the run without moving in the history.
+  void update(StoredChatEntry entry);
+
   /// Removes the entry with [id]; nothing happens when there is none.
   void remove(String id);
 
@@ -173,6 +177,22 @@ List<StoredChatEntry> limitForStorage(
   return entries.sublist(start);
 }
 
+/// SPEC-AGENT-001: the list with the entry of [entry]'s ID replaced in place, under the storage rules; null when
+/// no entry has that ID.
+List<StoredChatEntry>? replaceForStorage(
+  List<StoredChatEntry> entries,
+  StoredChatEntry entry, {
+  required String profileId,
+}) {
+  final at = entries.indexWhere((e) => e.id == entry.id);
+  if (at < 0) return null;
+  return limitForStorage([
+    ...entries.sublist(0, at),
+    sanitizeForStorage(entry),
+    ...entries.sublist(at + 1),
+  ], profileId: profileId);
+}
+
 /// The list after adding [entry] under the storage rules.
 List<StoredChatEntry> appendForStorage(
   List<StoredChatEntry> entries,
@@ -225,6 +245,10 @@ class MemoryConversationStore implements ConversationStore {
   @override
   void add(StoredChatEntry entry) =>
       _entries = appendForStorage(_entries, entry, profileId: profileId);
+
+  @override
+  void update(StoredChatEntry entry) => _entries =
+      replaceForStorage(_entries, entry, profileId: profileId) ?? _entries;
 
   @override
   void remove(String id) => _entries.removeWhere((e) => e.id == id);

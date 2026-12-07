@@ -104,6 +104,10 @@ export 'src/chat/chat_entries.dart'
         UserAttachment,
         AttachmentReading,
         AttachmentReadingItem,
+        ChatRun,
+        ChatRunStep,
+        ChatRunRecord,
+        chatRunRecordLimit,
         Working,
         ChatPromptKind,
         PendingEntry,
@@ -184,6 +188,7 @@ export 'src/chat/conversation_store.dart'
         encodeChatRecord,
         limitForStorage,
         appendForStorage,
+        replaceForStorage,
         importForStorage,
         MemoryConversationStore;
 export 'src/connections/busy_times.dart'
@@ -221,6 +226,42 @@ export 'src/connections/connection.dart'
         lastUsedLabel;
 export 'src/connections/map_links.dart'
     show MapApp, MapPlatform, webMapLinkFor, mapLinkFor, kakaoPlaceIdFor;
+export 'src/chat/run_gate.dart'
+    show
+        RunConfirmGate,
+        runConfirmGate,
+        ContactLookupKind,
+        ContactLookup,
+        contactLookupFor,
+        RunSlot,
+        runSlotOf,
+        runHasLiveCall,
+        runCancelText,
+        runStepNote,
+        runReplanNote;
+export 'src/data/runs_repository.dart'
+    show
+        RunsEvent,
+        RunsSnapshot,
+        RunUpdated,
+        RunDeleted,
+        RunPlanChanged,
+        RunDecision,
+        RunsRepository;
+export 'src/models/agent_models.dart'
+    show
+        RiskLevel,
+        RunStatus,
+        RunStepStatus,
+        RunPhoneSource,
+        RecordActor,
+        PhoneChoice,
+        PhoneConfirm,
+        StepConfirm,
+        RunStartPreview,
+        RunStep,
+        RunRecord,
+        AgentRun;
 export 'src/data/calls_repository.dart'
     show
         CallsEvent,
