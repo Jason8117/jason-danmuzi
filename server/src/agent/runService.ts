@@ -170,6 +170,17 @@ interface WebState {
   sources: RunSource[];
 }
 
+/** The site a web step looked at, for the cheapest line (screen check 1, finding 5): a read's host or a search's site. */
+function stepSite(step: RunStep): string | undefined {
+  if (step.tool === "web.search") return typeof step.args.site === "string" ? step.args.site : undefined;
+  if (step.tool !== "web.read" || typeof step.args.url !== "string") return undefined;
+  try {
+    return new URL(step.args.url).hostname;
+  } catch {
+    return undefined;
+  }
+}
+
 export class RunService {
   private readonly store: RunStore;
   private readonly evidence: EvidenceStore;
@@ -1155,7 +1166,10 @@ export class RunService {
       const resolved = url !== undefined ? provenance?.resolve(url) : undefined;
       return resolved?.ok ? { ...row, url: recordUrl(resolved.url) } : row;
     });
-    const steps = run.steps.map((s) => ({ index: s.index, ok: s.status === "done", text: texts?.get(s.id) ?? "", ...(s.sourceKind && { kind: s.sourceKind }) }));
+    const steps = run.steps.map((s) => {
+      const where = stepSite(s);
+      return { index: s.index, ok: s.status === "done", text: texts?.get(s.id) ?? "", ...(s.sourceKind && { kind: s.sourceKind }), ...(where && { where }) };
+    });
     const grounded = groundComparison({ ...input, title: maskRecordText(input.title, 80), rows: rows.map((row) => ({ ...row, label: maskRecordText(row.label, 60) })) }, steps, run.language);
     // Cells are checked as written, then masked for showing (a phone number a model copied never leaves).
     const rowsShown = grounded.rows.map((row) => ({ ...row, cells: row.cells.map((cell) => ({ ...cell, text: maskRecordText(cell.text, 60) })) }));
@@ -1267,6 +1281,10 @@ export class RunService {
   }
 
   private persist(run: AgentRun): void {
+    // Screen check 1 (finding 2): the placeholders handed out so far, kept on the run so publicRun can put the
+    // sources back even after a restart (the provenance itself lives in memory only).
+    const names = this.web.get(run.id)?.provenance.placeholders() ?? [];
+    if (names.length > 0) run.sourceNames = Object.fromEntries(names.map(([placeholder, url]) => [placeholder, recordUrl(url)]));
     run.version += 1;
     run.updatedAt = this.now();
     this.store.save(run);

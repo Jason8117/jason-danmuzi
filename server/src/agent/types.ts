@@ -257,4 +257,9 @@ export interface AgentRun {
   startApproved?: string[];
   requestNumbers?: string[];
   promptTags?: { plan?: string; result?: string };
+  /**
+   * Internal (SPEC-WEB-001 screen check 1, finding 2): each [주소n] / [링크n] placeholder of the run and the source it
+   * stands for, as records keep it (host and path). publicRun puts these back before a run leaves the server.
+   */
+  sourceNames?: Record<string, string>;
 }

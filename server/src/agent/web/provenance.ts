@@ -94,6 +94,11 @@ export class RunProvenance {
     if (shape.ok) this.hostSet.add(shape.host);
   }
 
+  /** Every placeholder handed out so far and the URL it stands for, in order. */
+  placeholders(): [string, string][] {
+    return [...this.byPlaceholder.entries()];
+  }
+
   /** The placeholder of a sourced URL, for model text. */
   placeholderFor(url: string): string | undefined {
     const key = sourceKey(url);

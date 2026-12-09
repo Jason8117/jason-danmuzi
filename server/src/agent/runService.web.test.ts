@@ -276,3 +276,61 @@ describe("the result: comparison grounding, sources, disclosure and loginLikely 
     expect(done.result!.summary).not.toContain(SEARCH_INSTEAD_NOTE.en);
   });
 });
+
+describe("placeholders never reach the screen (screen check 1, finding 2; REQ-024)", () => {
+  it("the public run shows the user's URL (host and path) for [주소n] and the source for [링크n]; models still get placeholders", async () => {
+    const read = new RecordingTool("web.read", () => ({ ok: true, text: "[page] 무선 이어폰 A 59,000원", evidence: [] }));
+    const search = new RecordingTool("web.search", (_step, ctx) => {
+      const [link] = ctx.provenance!.addSearchSources(["https://mall.example.com/sale"]);
+      return { ok: true, text: `[search] 이어폰\n${link} 57,000원`, evidence: [] };
+    });
+    h = harness({ replies: [{ steps: [plan.read("[주소1]", { purpose: "[주소1] 가격 읽기" }), plan.search("이어폰")] }], tools: { "web.read": read, "web.search": search } });
+    h.planner.result = {
+      outcome: "success",
+      summary: "[주소1]은 59,000원, [링크1]은 57,000원이에요. [링크9]는 없어요",
+      followUps: ["[주소1] 다시 보기"],
+      comparison: {
+        title: "[주소1] 비교",
+        columns: ["가격", "주소"],
+        rows: [
+          { label: "[주소1]", cells: ["59,000원", "주소: [주소1]"], sourceStep: 0 },
+          { label: "[링크1]", cells: ["57,000원", "[링크1]"], sourceStep: 1 },
+        ],
+      },
+    };
+    const created = await h.service.create({ text: `${URL} 랑 mall.example.com 에서 이어폰 가격 비교해 줘`, language: "ko" });
+    await h.service.settled(created.id);
+    const internal = h.service.get(created.id);
+    expect(h.planner.planCalls[0]!.request).toContain("[주소1]");
+    const shown = publicRun(internal);
+    const text = JSON.stringify(shown);
+    expect(text).not.toMatch(/\[(주소|링크)\d+\]/);
+    expect(shown.request).toBe(`${recordUrl(URL)} 랑 mall.example.com 에서 이어폰 가격 비교해 줘`);
+    expect(shown.steps[0]!.purpose).toBe(`${recordUrl(URL)} 가격 읽기`);
+    expect(shown.result!.summary).toContain(`${recordUrl(URL)}은 59,000원, mall.example.com/sale은 57,000원`);
+    expect(shown.result!.followUps).toEqual([`${recordUrl(URL)} 다시 보기`]);
+    expect(shown.result!.comparison!.rows[0]!.label).toBe(recordUrl(URL));
+    expect(shown.result!.comparison!.rows[0]!.cells[1]!.text).toBe(`주소: ${recordUrl(URL)}`);
+    expect(shown.result!.comparison!.rows[1]!.cells[1]!.text).toBe("mall.example.com/sale");
+    expect(Object.keys(shown)).not.toContain("sourceNames");
+  });
+});
+
+describe("the cheapest line names the store (screen check 1, finding 5)", () => {
+  it("two reads of named sites with the same product label: the line names the cheaper site's host", async () => {
+    const read = new RecordingTool("web.read", (step) => ({ ok: true, text: `[page] 무선 이어폰 A ${String(step.args.url).includes("mall") ? "57,000원" : "59,000원"}`, evidence: [] }));
+    h = harness({
+      replies: [{ steps: [plan.read("https://shop.example.com/", { optional: true }), plan.read("https://mall.example.com/", { optional: true })] }],
+      tools: { "web.read": read },
+    });
+    h.planner.result = {
+      outcome: "success",
+      summary: "비교했어요",
+      followUps: [],
+      comparison: { title: "무선 이어폰 A", columns: ["가격"], rows: [{ label: "무선 이어폰 A", cells: ["59,000원"], sourceStep: 0 }, { label: "무선 이어폰 A", cells: ["57,000원"], sourceStep: 1 }] },
+    };
+    const created = await h.service.create({ text: "shop.example.com랑 mall.example.com에서 무선 이어폰 가격 비교해 줘", language: "ko" });
+    await h.service.settled(created.id);
+    expect(h.service.get(created.id).result!.comparison!.bestLine!.text).toBe("가장 싼 곳은 mall.example.com의 무선 이어폰 A(57,000원)예요");
+  });
+});
