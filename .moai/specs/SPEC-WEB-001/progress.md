@@ -1,6 +1,6 @@
 # SPEC-WEB-001 진행 기록
 
-판 0.1.3(draft, 계획 감사 3차 지적 반영, OD-11 (A′) 결정 2026-12-09). 0.1.2(계획 감사 2차 지적 반영). 0.1.1(소유자 결정 OD-1~OD-10 모두 (A), 계획 감사 1차 지적 반영). 작업 트리 `wt-web-001`, 브랜치 `feat/SPEC-WEB-001`, base `ebb40bc`(PR #19 병합 직후 main).
+판 0.1.3(in-progress, 계획 감사 3차 지적 반영, OD-11 (A′) 결정 2026-12-09). 0.1.2(계획 감사 2차 지적 반영). 0.1.1(소유자 결정 OD-1~OD-10 모두 (A), 계획 감사 1차 지적 반영). 작업 트리 `wt-web-001`, 브랜치 `feat/SPEC-WEB-001`, base `ebb40bc`(PR #19 병합 직후 main).
 
 ## §A 계획 단계 기록
 
@@ -184,7 +184,53 @@ merge_order_condition: "AGENT-001 owner KAT check done before WEB-001 PR1 merge,
 
 ## §E.2 Run-phase Evidence
 
-_<pending run-phase>_
+### M1 결정적 관문(순수 함수), 2026-12-09
+
+증거: `.moai/state/verify/SPEC-WEB-001/m1/`(`red.txt`, `green.txt`, `npm-test.txt`, `typecheck.txt`, `coverage.txt`).
+
+새 파일(`server/src/agent/web/`): `url.ts`, `ipRanges.ts`, `redirect.ts`, `robots.ts`, `tlds.ts`(고정 punycode 목록, 파일 머리에 만든 방법), `generalWords.ts`, `practiceRoute.ts`, `searchQuery.ts`, `provenance.ts`, `urlMask.ts`, `extract.ts`, `grounding.ts`, 시험 10개(`*.test.ts`). 기존 파일 변경 없음.
+
+| 확인 | 명령 | 결과 |
+|---|---|---|
+| RED | `npx vitest run src/agent/web`(구현 전) | `Test Files 10 failed (10)`, 모두 모듈 없음 |
+| GREEN | `npx vitest run src/agent/web` | `Test Files 10 passed (10)`, `Tests 402 passed (402)` |
+| 전체 시험 | `npm test` | `Test Files 99 passed (99)`, `Tests 2139 passed (2139)`. 기준 1737 → 2139(+402), 실패 0 |
+| 타입 | `npm run typecheck` | 0 오류 |
+| 커버리지 | `npx vitest run src/agent/web --coverage.enabled --coverage.provider=v8 --coverage.include='src/agent/web/**'`(`@vitest/coverage-v8@5.1.1`을 `--no-save`로 임시 설치, `package.json` 변경 없음) | 줄 99.1%(전체), 파일마다 줄: `extract` 98.46, `provenance` 97.1, 나머지 10개 100. 문장 97.87%, 분기 89.05%, 함수 100% |
+| 경계 | `grep 'from "' server/src/agent/web/*.ts` | 같은 폴더, `../mask.js`·`../numberSource.js`, `../../domain/`(가림 규칙), `node:url`만. `http/`·`providers/`·네트워크 모듈 없음 |
+| 의존 | `git diff -- server/package.json` | 0줄 |
+
+M1에 걸린 AC(순수 함수 쪽 판정. 가져오기·실행기·HTTP 쪽은 M2 이후):
+
+| AC | 시험 | 상태 |
+|---|---|---|
+| AC-003a(뽑기 쪽) | `extract.test.ts`: 합성 상품 페이지 17항목(제목·메타·JSON-LD·본문·`https` 링크, 숨은 요소·`script`·`style`·`noscript`·`template`·`svg`·`iframe` 글 없음) | PASS(함수). 단계 출력은 M2 |
+| AC-003b(글자 집합 쪽) | `decodeBody`: 머리글 EUC-KR과 별칭, 앞 1024바이트 `<meta>`, 1024 뒤 무시, 그 밖 `unsupported_charset` | PASS(함수). 실제 응답 경로는 M2 |
+| AC-005a | `url.test.ts` 주소 꼴 표 50행 이상 | PASS |
+| AC-005b(주소 표 쪽) | `ipRanges.test.ts` IPv4·IPv6 범위 표, 공개·사설 섞임 거절 | PASS(함수). "연결 시도 0"은 M2 |
+| AC-005d(판정 쪽) | `redirect.test.ts` 리다이렉트 꼴·횟수 | PASS(함수). 두 번째 연결 전 거절은 M2 |
+| AC-008a | `url.test.ts` 출처 대조 정규화 표 | PASS |
+| AC-008b~g(함수 쪽) | `provenance.test.ts`: 요청 주소·검색 출처·깊이 0 링크·깊이 1 링크 제외·링크 읽기 3번·숫자 많은 출처 | PASS(함수). 실행기 연결은 M3 |
+| AC-009a | `robots.test.ts` 표 20행 이상(BOM 포함) | PASS |
+| AC-009b(상태 판정 쪽) | `robotsStatusVerdict` 404·401·403 허용, 429·503·시간 초과 닿지 않음 | PASS(함수). 페이지 요청 0은 M2 |
+| AC-013a·c·d | `grounding.test.ts` 숫자 칸 표 15행 이상, `bestLine` 서버 틀 글, 요약 글 미대조 | PASS |
+| AC-013b(함수 쪽) | 4행 표에서 근거 없는 칸 `unverified`, 행 유지 | PASS(함수). 공개 결과는 M4 |
+| AC-023a | `searchQuery.test.ts` 검색어 표 52행(주소 꼴 27·통과 25) | PASS |
+| AC-023d | OD-11 (A′) 다시 계획 표 13행, 첫 계획은 꼴 검사만 | PASS(함수). 실행기 연결은 M3 |
+| AC-024a·b·d(함수 쪽) | `urlMask.test.ts` 요청 글 표 20행 이상, `[주소n]`·`[링크n]`, 기록용 주소 가림 | PASS(함수). 실행 만들기 연결은 M3 |
+
+설계와 달라진 점(M1):
+
+- 연습 호스트 목록을 `practiceRoute.ts`에 따로 두었다. 주소 꼴(`url.ts`)과 검색어 관문(`searchQuery.ts`)이 같은 목록을 쓰므로 한곳에서 읽는다. `PracticeRoute` 조립(가짜 가져오기 연결)은 M2에서 같은 파일에 더한다.
+- 첫 계획 검색어 검사 `checkFirstQuery`(주소 꼴만)를 따로 내보냈다. design §4.5의 "첫 계획의 검색어는 OD-11 제한을 받지 않는다"를 함수 이름으로 드러낸다.
+- 실패 코드 이름은 spec·design대로 `robots_disallowed`다. 이 progress의 앞 기록에 있는 `robots_disallow`는 같은 뜻의 옛 표기다.
+- "주소"는 일반 낱말 목록에 넣지 않았다. "주소"가 들어간 검색어로 다시 계획이 주소를 말로 풀어 쓰는 길을 열지 않기 위해서다.
+
+남은 위험(M1):
+
+- `tlds.ts`는 고정 사본이라 새 최상위 도메인은 반영되지 않는다. 목록에 없는 최상위 도메인을 쓴 검색어는 주소 꼴로 잡히지 않을 수 있다(맨 도메인 꼴 `x.y`의 다른 규칙과 함께 쓰므로 영향은 좁다).
+- 분기 커버리지는 89.05%로, 줄 기준(90%)은 넘지만 방어용 분기 일부(`ipRanges`·`grounding`)는 시험이 닿지 않는다.
+
 
 ## §E.3 Run-phase Audit-Ready Signal
 

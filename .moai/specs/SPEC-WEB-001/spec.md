@@ -2,9 +2,9 @@
 id: SPEC-WEB-001
 title: "웹 알아보기: 서버가 공개 페이지를 안전하게 찾고 읽어 비교한다(R0)"
 version: "0.1.3"
-status: draft
+status: in-progress
 created: 2026-12-07
-updated: 2026-12-08
+updated: 2026-12-09
 author: jason
 priority: High
 phase: "v0.17.0 target"
