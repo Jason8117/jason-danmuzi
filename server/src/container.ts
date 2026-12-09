@@ -32,6 +32,12 @@ import { ModelRunPlanner } from "./agent/modelPlanner.js";
 import type { RunPlanner } from "./agent/planner.js";
 import { InMemoryRunStore, type RunStore } from "./agent/runStore.js";
 import { RunService } from "./agent/runService.js";
+import { WebReadTool } from "./agent/tools/webReadTool.js";
+import { WebSearchTool } from "./agent/tools/webSearchTool.js";
+import { FakeFetcher } from "./agent/web/fakeFetcher.js";
+import { HttpsPageFetcher } from "./agent/web/fetcher.js";
+import { DailyCounter, WebGate } from "./agent/web/hostGate.js";
+import { PracticeRoute } from "./agent/web/practiceRoute.js";
 import { callStarterFor } from "./services/runCallStarter.js";
 import { bridgeRunEvents } from "./services/runEvents.js";
 
@@ -206,6 +212,17 @@ export function createContainer(
     if (!existsSync(PLACEHOLDER_PNG)) {
       throw new Error("Agent runs need src/agent/fixtures/placeholder.png next to the server build (or AGENT_RUNS_ENABLED=false)");
     }
+    // SPEC-WEB-001 REQ-017, design.md §3.0/§7: the real web tools share one daily count. The HTTPS fetcher gets no test
+    // seam here (AC-022e); practice hosts reach the fake fetcher only with WEB_FETCH_FAKE (refused with KAT by config).
+    const webCounter = new DailyCounter(config.WEB_DAILY_LIMIT);
+    const webTools = {
+      "web.read": new WebReadTool({
+        reader: new WebGate({ fetcher: new HttpsPageFetcher(), counter: webCounter }),
+        ...(config.WEB_FETCH_FAKE && { practice: new PracticeRoute(new FakeFetcher()) }),
+        log,
+      }),
+      "web.search": new WebSearchTool({ models: lookupSteps.map((step) => step.search), counter: webCounter, practice: config.WEB_FETCH_FAKE, log }),
+    };
     runs = new RunService({
       store: agent.runStore ?? new InMemoryRunStore(),
       evidence: new EvidenceStore(config.runEvidenceDir),
@@ -220,8 +237,12 @@ export function createContainer(
       callStartTimeoutMs: config.AGENT_CALL_START_TIMEOUT_SEC * 1000,
       recordDays: config.AGENT_RECORD_DAYS,
       idleDays: config.AGENT_IDLE_DAYS,
+      tools: webTools,
+      practiceWeb: config.WEB_FETCH_FAKE,
       logger: log,
     });
+    // design.md §7: setting values only.
+    log.info({ realTools: runs.realTools(), webFetch: config.WEB_FETCH_FAKE ? "fake" : "real" }, "Agent run tools");
     bridgeRunEvents(runs, bus);
     // REQ-014: hourly retention and idle sweep (unref'd timer).
     runs.start();

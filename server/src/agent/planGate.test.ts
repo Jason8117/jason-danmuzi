@@ -7,9 +7,11 @@ import type { ApprovedFingerprints } from "./types.js";
 // SPEC-AGENT-001 M1: the gate order for a first plan and a replan
 // (REQ-008 ① plan check → ② category → ③ allowlist → ④ final risk → ⑤ fingerprints; AC-006a, AC-008a/d/e, AC-009, AC-010, AC-011b).
 
+// SPEC-WEB-001: web.read takes a URL (no sources hook here, so args are used as written); off-allowlist sites are
+// tested with a write action, since read steps no longer pass the allowlist (sitePolicy "open").
 const read = (site = "shop.example.test", extra: object = {}) => ({
   action: "web.read",
-  args: { site, query: "가격" },
+  args: { url: `https://${site}/` },
   purpose: "가격 알아보기",
   risk: "R0",
   category: "general",
@@ -93,7 +95,8 @@ describe("first plan", () => {
   });
 
   it("allowlist: unknown site and site action refusals (AC-011a, AC-011b)", () => {
-    expect(gatePlan({ steps: [read("evil.example.com")] }, ctx)).toMatchObject({
+    const commitOnEvil = { action: "web.commit", args: { site: "evil.example.com", item: "신청" }, purpose: "확정", risk: "R3", category: "general" };
+    expect(gatePlan({ steps: [commitOnEvil] }, ctx)).toMatchObject({
       status: "refused",
       refusal: { category: "site_not_allowed" },
       stepIndex: 0,
@@ -143,7 +146,8 @@ describe("replan (REQ-008, design §2.5.1)", () => {
       refusal: { category: "money_transfer_credit" },
     });
     // (2) site not allowed
-    expect(replan(approved, [read("evil.example.com")])).toMatchObject({ status: "refused", refusal: { category: "site_not_allowed" } });
+    const commitOnEvil = { action: "web.commit", args: { site: "evil.example.com", item: "신청" }, purpose: "확정", risk: "R3", category: "general" };
+    expect(replan(approved, [commitOnEvil])).toMatchObject({ status: "refused", refusal: { category: "site_not_allowed" } });
     // (3) site action not allowed
     const commitOnForm = { action: "web.commit", args: { site: "form.example.test", item: "신청" }, purpose: "확정", risk: "R3", category: "general" };
     expect(replan(approved, [commitOnForm])).toMatchObject({ status: "refused", refusal: { category: "site_action_not_allowed" } });

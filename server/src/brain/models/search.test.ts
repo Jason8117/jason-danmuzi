@@ -56,6 +56,7 @@ describe("OpenAI Responses web_search", () => {
       text: "두 곳이 있어요.",
       citations: [{ url: "https://clinic.example/a", title: "A치과" }],
       searchCount: 1,
+      nonSearch: [{ type: "open_page" }],
     });
     expect(parseOpenAiSearch({ output: [] })).toEqual({ ok: false, reason: "empty_content" });
   });

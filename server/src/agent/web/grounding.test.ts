@@ -1,0 +1,168 @@
+import { describe, expect, it } from "vitest";
+import { checkCell, groundComparison, parseComparisonInput, numberChunks, parseWon } from "./grounding.js";
+
+// SPEC-WEB-001 REQ-013, design.md §2.3, AC-013a (15+ rows), AC-013b-d.
+
+type Row = [name: string, cell: string, source: string | undefined, expected: "verified" | "unverified" | "none"];
+
+const ROWS: Row[] = [
+  ["comma vs plain", "18,000원", "가격 18000원", "verified"],
+  ["plain vs comma", "18000원", "가격 18,000원", "verified"],
+  ["spaced digits", "18,000원", "1 8 0 0 0", "verified"],
+  ["only in another step", "18,000원", "가격 22,000원", "unverified"],
+  ["source step failed", "18,000원", undefined, "unverified"],
+  ["no number in cell", "품절", "품절 18,000원", "none"],
+  ["empty cell", "", "x", "none"],
+  ["decimal kept (1.5 vs 15)", "1.5만 원", "15개 남음", "unverified"],
+  ["decimal present", "1.5만 원", "1.5만 원 할인", "verified"],
+  ["digit before", "18,000원", "118,000원", "unverified"],
+  ["digit after", "18,000원", "180,001원", "unverified"],
+  ["two numbers both present", "2개 30,000원", "2개 묶음 30,000원", "verified"],
+  ["two numbers one missing", "2개 30,000원", "3개 30,000원", "unverified"],
+  ["number after 4000 chars", "18,000원", `${"가".repeat(4000)} 18,000원`, "unverified"],
+  ["number just inside 4000 chars", "18,000원", `${"가".repeat(3990)} 18000`, "verified"],
+  ["decimal source is not the integer", "5개", "1.5개", "unverified"],
+  ["integer inside a decimal cell", "1.5", "1.5L", "verified"],
+  ["price with 원 and space", "22,000 원", "22000", "verified"],
+  ["percent", "10%", "10% 할인", "verified"],
+];
+
+describe("checkCell (AC-013a)", () => {
+  it("has at least 15 rows", () => expect(ROWS.length).toBeGreaterThanOrEqual(15));
+  it.each(ROWS)("%s", (_name, cell, source, expected) => expect(checkCell(cell, source)).toBe(expected));
+});
+
+describe("number helpers", () => {
+  it("numberChunks drops thousand commas and inner spaces, keeps decimals", () => {
+    expect(numberChunks("18,000원 / 1.5L / 1,2 / 1 000")).toEqual(["18000", "1.5", "1", "2", "1000"]);
+  });
+
+  it.each([
+    ["18,000원", 18000],
+    [" 22000 원 ", 22000],
+    ["1.5만 원", undefined],
+    ["18,000원~", undefined],
+    ["무료", undefined],
+    ["0원", 0],
+  ])("parseWon %s", (text, won) => expect(parseWon(text)).toBe(won));
+});
+
+const steps = [
+  { index: 0, ok: true, text: "A몰 텀블러 18,000원 배송비 3,000원" },
+  { index: 1, ok: true, text: "B몰 텀블러 22,000원" },
+  { index: 2, ok: true, text: "C몰 텀블러 1.5만 원" },
+  { index: 3, ok: false, text: "" },
+];
+
+describe("groundComparison (AC-013b-c)", () => {
+  it("keeps every row, marks the unsupported cell and builds the best line from verified won cells", () => {
+    const result = groundComparison(
+      {
+        title: "텀블러 가격 비교",
+        columns: ["가격", "배송비"],
+        rows: [
+          { label: "A몰", cells: ["18,000원", "3,000원"], sourceStep: 0 },
+          { label: "B몰", cells: ["22,000원", "무료"], sourceStep: 1 },
+          { label: "C몰", cells: ["1.5만 원", "-"], sourceStep: 2 },
+          { label: "D몰", cells: ["15,000원", "-"], sourceStep: 3 },
+        ],
+      },
+      steps,
+      "ko",
+    );
+    expect(result.rows).toHaveLength(4);
+    expect(result.rows[0]?.cells[0]).toEqual({ text: "18,000원", check: "verified", won: 18000 });
+    expect(result.rows[1]?.cells[1]).toEqual({ text: "무료", check: "none" });
+    expect(result.rows[2]?.cells[0]).toEqual({ text: "1.5만 원", check: "verified" });
+    expect(result.rows[3]?.cells[0]).toEqual({ text: "15,000원", check: "unverified" });
+    expect(result.bestLine).toEqual({ column: 0, row: 0, text: "가장 싼 곳은 A몰(18,000원)이에요" });
+  });
+
+  it("omits the best line when fewer than two cells parse as won", () => {
+    const result = groundComparison(
+      { title: "t", columns: ["가격"], rows: [{ label: "A몰", cells: ["18,000원"], sourceStep: 0 }, { label: "C몰", cells: ["1.5만 원"], sourceStep: 2 }] },
+      steps,
+      "en",
+    );
+    expect(result.bestLine).toBeUndefined();
+  });
+
+  it("takes the first row on a tie and writes English", () => {
+    const tie = [
+      { index: 0, ok: true, text: "18000" },
+      { index: 1, ok: true, text: "18000" },
+    ];
+    const result = groundComparison(
+      { title: "t", columns: ["price"], rows: [{ label: "A", cells: ["18,000원"], sourceStep: 0 }, { label: "B", cells: ["18000원"], sourceStep: 1 }] },
+      tie,
+      "en",
+    );
+    expect(result.bestLine).toEqual({ column: 0, row: 0, text: "The cheapest is A (18,000원)." });
+  });
+
+  it("caps columns at 4 and rows at 10, and fills missing cells", () => {
+    const rows = Array.from({ length: 12 }, (_, i) => ({ label: `R${i}`, cells: ["1"], sourceStep: 9 }));
+    const result = groundComparison({ title: "t", columns: ["a", "b", "c", "d", "e"], rows }, steps, "ko");
+    expect(result.columns).toHaveLength(4);
+    expect(result.rows).toHaveLength(10);
+    expect(result.rows[0]?.cells).toHaveLength(4);
+    expect(result.rows[0]?.cells[0]).toEqual({ text: "1", check: "unverified" });
+    expect(result.rows[0]?.cells[1]).toEqual({ text: "", check: "none" });
+  });
+
+  it("uses 예요 after a label without a final consonant", () => {
+    const result = groundComparison(
+      { title: "t", columns: ["가격"], rows: [{ label: "가", cells: ["9,000원"], sourceStep: 0 }, { label: "나", cells: ["8,000원"], sourceStep: 1 }] },
+      [
+        { index: 0, ok: true, text: "9000" },
+        { index: 1, ok: true, text: "8000" },
+      ],
+      "ko",
+    );
+    expect(result.bestLine?.text).toBe("가장 싼 곳은 나(8,000원)예요");
+  });
+});
+
+describe("search-result basis (REQ-025, AC-025e)", () => {
+  it("cells of a row whose source step is a search are checked against that text only and marked search_result", () => {
+    const steps = [
+      { index: 0, ok: false, text: "", kind: "direct_read" as const },
+      { index: 1, ok: true, text: "A몰 18,000원 B몰 22,000원", kind: "search_result" as const },
+      { index: 2, ok: true, text: "C몰 25,000원", kind: "direct_read" as const },
+    ];
+    const result = groundComparison(
+      {
+        title: "텀블러",
+        columns: ["가격", "비고"],
+        rows: [
+          { label: "A몰", cells: ["18,000원", "품절"], sourceStep: 1 },
+          { label: "C몰", cells: ["25,000원", ""], sourceStep: 2 },
+          { label: "B몰", cells: ["25,000원", ""], sourceStep: 1 },
+        ],
+      },
+      steps,
+      "ko",
+    );
+    expect(result.rows[0]!.cells).toEqual([{ text: "18,000원", check: "verified", won: 18000, basis: "search_result" }, { text: "품절", check: "none" }]);
+    expect(result.rows[1]!.cells[0]).toEqual({ text: "25,000원", check: "verified", won: 25000 });
+    // 25,000 is in another step's text, not in the search text this row names.
+    expect(result.rows[2]!.cells[0]).toEqual({ text: "25,000원", check: "unverified", basis: "search_result" });
+  });
+});
+
+describe("parseComparisonInput (design.md §2.3)", () => {
+  it("keeps a valid table, cuts columns to 4, rows to 10 and drops rows without a label or a step number", () => {
+    const rows = Array.from({ length: 12 }, (_, i) => ({ label: `가게${i}`, cells: ["1원", 2, "x"], sourceStep: i, url: "[링크1]" }));
+    const parsed = parseComparisonInput({ title: " 비교 ", columns: ["a", "b", "c", "d", "e", 3], rows: [{ label: "", sourceStep: 0 }, { label: "x", sourceStep: -1 }, "no", ...rows] });
+    expect(parsed!.title).toBe("비교");
+    expect(parsed!.columns).toEqual(["a", "b", "c", "d"]);
+    expect(parsed!.rows).toHaveLength(10);
+    expect(parsed!.rows[0]).toEqual({ label: "가게0", cells: ["1원", "", "x"], sourceStep: 0, url: "[링크1]" });
+  });
+
+  it("anything that is not a table is no comparison", () => {
+    for (const value of [null, "표", [], { title: "t", columns: [], rows: [] }, { title: "t", columns: ["a"], rows: "x" }, { columns: ["a"], rows: [] }, { title: "t", columns: ["a"], rows: [{ label: "x" }] }]) {
+      expect(parseComparisonInput(value)).toBeUndefined();
+    }
+  });
+});

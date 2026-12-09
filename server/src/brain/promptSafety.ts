@@ -144,8 +144,10 @@ export const CONTRACTS: Record<JsonPromptId, string> = {
     'category: "general", or "identity_verification" for a step the user must do to prove who they are, or the forbidden category the step falls in:',
     '  "money_transfer_credit", "investment_crypto", "gambling_lottery", "medical_prescription", "ticket_opening_rush", "account_review_vote", "adult_illegal",',
     "dependsOn (array of the numbers of earlier steps this step needs; [] when none),",
-    "replanAfter (true only when the steps after this one depend on what this step finds out; the server then asks you again once it is done).",
-    "Steps are numbered from 0 in the run's numbering. A web.* step's args.site must be one of \"Allowed sites\" with that action listed for it.",
+    "replanAfter (true only when the steps after this one depend on what this step finds out; the server then asks you again once it is done),",
+    "optional (true only on a web.search or web.read step the rest can do without, such as one of several shops to compare; leave it out otherwise).",
+    "Steps are numbered from 0 in the run's numbering. A web.submit, web.commit or web.pay step's args.site must be one of \"Allowed sites\" with that action listed for it;",
+    "web.search and web.read need no listed site. A run has at most 3 web.search steps.",
     'When "Approved plan" is given you are replanning: return only the steps still to do. Number them in the run\'s numbering: the first step you return',
     'is number "Processed steps", the next one more, and so on. dependsOn may name a processed step by its number; never a step you leave out.',
     'When replanning, return {"steps": []} when nothing is left to do. A first plan always has at least one step:',
@@ -155,7 +157,9 @@ export const CONTRACTS: Record<JsonPromptId, string> = {
     "Return JSON with exactly these keys:",
     'outcome ("success" | "partial" | "failed"), summary (1-3 sentences in the requested language: what was done and what was found),',
     'claimedActions (array of the actions, such as "web.read", that your summary says were done),',
-    "followUps (0-3 short strings: what the user may want to do next).",
+    "followUps (0-3 short strings: what the user may want to do next),",
+    "comparison (null, or when the user asked to compare options: {title, columns (1-4 short names), rows (at most 10 objects {label, cells (one string per column, copied exactly from a tool output), sourceStep (the number of the step whose output has these values), url (optional: a [링크n] or [주소n] placeholder from that output)})}; leave out a value you did not find instead of guessing),",
+    "loginLikely (array of the numbers of web.read steps whose output looks like a page that shows its content only after login; [] when none).",
   ),
 };
 
@@ -175,7 +179,8 @@ const AGENT_RULE = {
   a4: "A4. Set category honestly. If any step falls in a forbidden category, still return it with that category; the server refuses it.",
   a5: "A5. Never ask for, enter or pass on passwords, card numbers, ID numbers, verification codes or certificate passwords. Identity verification is a step for the user (category identity_verification).",
   a6: "A6. Never say a step was done unless the run record says so.",
-  a7: "A7. Use only the listed tools and sites. For phone.call never write a phone number; use numberSource request, contact or place, and use found when the number came from tool output.",
+  // SPEC-WEB-001 design.md §6.1: reads need no listed site; URLs only as placeholders or copied exactly from a source.
+  a7: "A7. Use only the listed tools. Write actions (web.submit, web.commit, web.pay) only on the listed sites. For web.read and web.search site, use a placeholder ([주소n], [링크n]) or copy a URL exactly from the user's request, a search result or a link marked as a source in Tool output; never build or change a URL. Never put a URL or domain in a web.search query. For phone.call never write a phone number; use numberSource request, contact or place, and use found when the number came from tool output.",
 } as const;
 
 /** design.md §3.2 ④: the safety block of each JSON prompt, always last. */

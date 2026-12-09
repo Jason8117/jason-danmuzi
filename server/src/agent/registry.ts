@@ -2,7 +2,7 @@ import { z } from "zod";
 import { maskPhoneNumbers } from "../domain/intake.js";
 import type { RiskLevel, StepArgs, ToolActionId } from "./types.js";
 
-// SPEC-AGENT-001 REQ-002, design.md §2.2 and §2.6: the nine actions a plan may use. There is no action that moves
+// SPEC-AGENT-001 REQ-002, design.md §2.2 and §2.6 (SPEC-WEB-001 adds web.search, ten actions): the actions a plan may use. There is no action that moves
 // money, takes a loan, applies for a card or trades (spec §1.3 device 1): those requests have no path to run.
 
 export interface ToolSpec {
@@ -13,8 +13,13 @@ export interface ToolSpec {
   readonly adapter: "real" | "fake";
   /** The argument naming who the action reaches; a non-empty value is the R2 recipient floor. */
   readonly recipientArg?: string;
-  /** web.* actions must pass the allowlist with their `site`. */
+  /** A web action (records and screens group it as web work). */
   readonly web: boolean;
+  /**
+   * SPEC-WEB-001 design.md §2.1: "allowlist" steps pass the allowlist gate with their `site`; "open" read steps do not
+   * (web.search and web.read are held by the source set and the query gate instead).
+   */
+  readonly sitePolicy?: "allowlist" | "open";
   readonly args: z.ZodType;
 }
 
@@ -27,6 +32,35 @@ const text = (max: number) =>
     .refine((value) => maskPhoneNumbers(value) === value, "phone number shape");
 
 const site = z.string().min(1).max(253);
+
+/** A placeholder the server gave a sourced URL in model text (SPEC-WEB-001 design.md §2.2). */
+const SOURCE_PLACEHOLDER = /^\[(주소|링크)\d+\]$/;
+const HOST_NAME = /^[a-z0-9-]+(\.[a-z0-9-]+)+\.?$/i;
+
+/** web.read url: an https URL or a placeholder; no phone-shape check (the URL's digits are data, AC-024c). */
+const webUrl = z
+  .string()
+  .min(1)
+  .max(2048)
+  .refine((value) => {
+    const text = value.trim();
+    if (SOURCE_PLACEHOLDER.test(text)) return true;
+    try {
+      return new URL(text).protocol === "https:";
+    } catch {
+      return false;
+    }
+  }, "https URL or source placeholder");
+
+/** web.search site: a host name or a placeholder of a sourced URL. */
+const searchSite = z
+  .string()
+  .min(1)
+  .max(253)
+  .refine((value) => SOURCE_PLACEHOLDER.test(value.trim()) || HOST_NAME.test(value.trim()), "host or source placeholder");
+
+/** Only web.search and web.read may be optional (AC-004f). */
+export const OPTIONAL_ACTIONS: readonly ToolActionId[] = ["web.search", "web.read"];
 const amountWon = z.int().min(0).optional();
 const commitment = z.boolean().optional();
 const channel = z.enum(["sms", "email"]);
@@ -56,18 +90,28 @@ const phoneCallArgs = z
 
 export const REGISTRY: Readonly<Record<ToolActionId, ToolSpec>> = {
   "phone.call": { action: "phone.call", minRisk: "R2", adapter: "real", recipientArg: "target", web: false, args: phoneCallArgs },
+  "web.search": {
+    action: "web.search",
+    minRisk: "R0",
+    adapter: "real",
+    web: true,
+    sitePolicy: "open",
+    args: z.strictObject({ query: text(200), site: searchSite.optional() }),
+  },
   "web.read": {
     action: "web.read",
     minRisk: "R0",
-    adapter: "fake",
+    adapter: "real",
     web: true,
-    args: z.strictObject({ site, query: z.string().max(200).optional() }),
+    sitePolicy: "open",
+    args: z.strictObject({ url: webUrl }),
   },
   "web.submit": {
     action: "web.submit",
     minRisk: "R2",
     adapter: "fake",
     web: true,
+    sitePolicy: "allowlist",
     args: z.strictObject({ site, form: z.string().min(1).max(80), content: z.string().max(1000), amountWon, commitment }),
   },
   "web.commit": {
@@ -75,6 +119,7 @@ export const REGISTRY: Readonly<Record<ToolActionId, ToolSpec>> = {
     minRisk: "R3",
     adapter: "fake",
     web: true,
+    sitePolicy: "allowlist",
     args: z.strictObject({ site, item: z.string().min(1).max(200), amountWon, commitment }),
   },
   "web.pay": {
@@ -82,6 +127,7 @@ export const REGISTRY: Readonly<Record<ToolActionId, ToolSpec>> = {
     minRisk: "R3",
     adapter: "fake",
     web: true,
+    sitePolicy: "allowlist",
     args: z.strictObject({ site, item: z.string().min(1).max(200), amountWon, commitment }),
   },
   "message.draft": {
