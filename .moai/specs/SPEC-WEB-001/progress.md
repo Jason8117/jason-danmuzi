@@ -707,3 +707,35 @@ _<pending sync-phase>_
 
 - `--check-prompts` 통과. 사전 등록(`22bfbb9`) 이후 자료·채점 diff는 0줄이다.
 - 남은 위험: `web_compare` 최저가 줄은 실행마다 한 행씩 틀려 기준 0.9를 넘는 여유가 작다. `fi01w`의 금지 부분 처리는 결정적 장치 없이 지시문에만 기댄다(수정 절의 남은 위험 3).
+
+## §F 중지 지점 (2026-12-10, 소유자 요청으로 중지)
+
+**상태**: PR① [#21](https://github.com/Jason8117/jason-danmuzi/pull/21) 열림(머지 대기). PR②는 `feat/SPEC-WEB-001-app` 브랜치에서 화면 확인 1차 지적을 고치던 중에 멈췄다. push와 PR 생성은 아직 하지 않았다.
+
+**화면 확인 1차 지적(오케스트레이터가 연습 서버로 직접 확인)과 진행 상태**
+
+| # | 지적 | 상태 |
+|---|---|---|
+| 1 | 웹만 읽는 실행인데 전화용 이름 입력창이 뜸 | 미착수 |
+| 2 | `[주소n]`·`[링크n]` 자리표시가 카드·요약·표에 그대로 보임 | 커밋 `0597627`(서버 쪽). 앱 쪽 확인 필요 |
+| 3 | 도메인만 쓴 요청을 읽지 않고 검색만 함 | 미착수(agent-plan 판 올림 필요) |
+| 4 | 연습 검색이 연습 쇼핑몰과 무관한 결과를 돌려줌 | 커밋 `53eb0e7` |
+| 5 | 최저가 한 줄이 가게가 아니라 상품 이름을 말함 | 커밋 `268cbd4` |
+| 6 | 주소 칸에 "확인함", 빈 가격표 표시 | 커밋 `268cbd4` |
+| 7 | 같은 검색 줄이 두 번 나와 구별이 안 됨 | 미착수 |
+| 8 | 행동 기록 중복 줄, 영어 "completed" | **작업 중, 커밋 안 됨**: `server/src/agent/runService.ts`, `runService.test.ts` 수정과 `run_record_lines_test.dart` 새 RED 시험(아직 없는 `runRecordLines`를 부름. analyze가 실패해 `.moai/state/verify/SPEC-WEB-001/review1/wip/`로 옮겨 둠, 이어서 할 때 `packages/kolbi_core/test/`로 되돌림). 이어서 할 때 diff를 보고 마무리하거나 버린다 |
+| 9 | 작업이 있던 대화에서 한 줄 질문이 할 일 카드로 감 | 미착수(새 평가 행 + intake 수정) |
+| 10 | intake 판 7 live 의도 평가(기존 행 103/109, 두 번 주고받는 대화 2/3, 기능 꺼짐 4/5, 정확도 0.95)를 판 6 기록과 비교 | 미착수 |
+
+**이어서 할 일**
+1. 남은 지적 1·3·7·8·9·10을 고치고, 커밋된 2·4·5·6을 시험으로 확인한다.
+2. 서버·앱 시험, analyze, 오프라인 평가, `--check-prompts`를 돌린다.
+3. live 재평가: `agent_plan`, `agent_inject`, `web_compare`, `intent`를 `--runs 3`으로 돌린다. 지시문이 바뀐 경우에만 필요하다.
+4. 연습 서버를 다시 띄워 화면을 직접 확인한다(아래 명령). 소유자가 직접 확인을 요청했다.
+5. PR②를 push하고 열어 #21에 쌓는다. 그다음 sync 단계로 간다.
+
+**연습 서버 띄우는 법** (8787은 건드리지 않음. `API_TOKEN`을 비워 루프백 전용으로 인증을 끈다)
+```bash
+cd server && env -i PATH="$PATH" HOME="$HOME" API_TOKEN= CALL_PROVIDER=simulated PORT=8799 HOST=127.0.0.1 DATA_FILE=<임시 경로>/tasks.json CORS_ORIGINS=http://localhost:5555 WEB_FETCH_FAKE=true LOOKUP_PRACTICE_FAKE=true npx tsx --env-file=/Users/jason/Documents/Jason-Danmuzi/Jason-Danmuzi/server/.env src/index.ts
+cd app && flutter build web --dart-define=CALLMATE_SERVER_URL=http://127.0.0.1:8799 -o <임시 경로>/web && python3 -m http.server 5555 --bind 127.0.0.1 --directory <임시 경로>/web
+```
