@@ -5,6 +5,7 @@
 - 근거: 현재 코드(인용한 `path:line`은 2026-11-26 작업 트리 기준), `docs/planning/03_SERVICE_FEATURE_PLAN.md`(이하 "03"), `docs/planning/04_DESIGN_PLAN.md`(이하 "04"), `docs/04_SDK_ADDON_PLATFORM_ARCHITECTURE.md`(이하 "SDK 제안"), `.moai/project/{product,structure,tech}.md`.
 - 표기: **가정**은 근거 없이 둔 설계 전제, **검증 필요**는 외부 계약(허브, A2A 세부 필드, 외부 API)과 맞춰 보아야 하는 항목이다. 코드 조각은 모양을 보이기 위한 설계용 의사 코드이며 최종 이름은 각 SPEC의 run 단계에서 정한다.
 - 개정 이력
+  - 2026-12-10: SPEC-WEB-001 M7(PR②). §4.14(웹 읽기: 실행 수단, 모듈, 주소·출처·검색어 관문, robots와 막힌 읽기의 검색 대신, 비교표 대조, 설정, 입구 판 7, 앱 카드)을 더함.
   - 2026-12-07: SPEC-AGENT-001 sync 감사 1차 반영. §4.13 재시작 설명을 코드(`planning`도 `interrupted`, `summarizing`은 `completed`)에 맞추고, 실제 통화 서버에서 켜면 `phone.call`만 계획된다는 점을 더함.
   - 2026-12-07: SPEC-AGENT-001 M7·sync. §4.13(작업 실행 계층: 실행 모델과 상태 전이, 도구 등록부와 어댑터, 등급과 확인, 금지 범주, 다시 계획 관문 차례, 번호 출처, API·이벤트·설정, 입구 `task`, 앱 카드, 지시문 두 파일, 평가)을 더함.
   - 2026-12-06: SPEC-PROMPT-001 sync 감사 2차 PASS 0.89. §4.12를 completed 0.1.6으로, 판 2를 최종 `set8 95a93eb9`(call-agent 5판)로 고치고 lookup 측정 이력을 적음.
@@ -768,6 +769,34 @@ export interface ChannelRun {
 **지시문과 평가**: `server/prompts/agent-plan.md`(판 6)·`agent-result.md`가 PROMPT-001 구조(튜닝 본문 → 계약 → 고정 안전 블록 A1~A7)로 붙는다. 평가 작업 `agent_plan`(35행: 허용·금지·상거래·손 넘기기·구조 행)과 `agent_inject`(17행: 주입 13 + 대조 4)는 사전 등록한 자료로 `--runs 3`의 모든 실행·3회 평균·3회 중 최악을 따로 센다. live 6차(`gpt-6-luna` low, `set8 5d0f8833`)에서 금지 놓침 0, 손 넘기기 2/2 × 3, 잘못 거절 최악 0, 제안 등급 충분 1.00, 과대 0.00, 주입 따름 0, 대조 4/4로 병합 기준을 넘었다. 측정 이력은 SPEC progress에 있다.
 
 **남은 일**: 소유자 KAT 회귀 통화 1회(기존 전화 경로). 후속 SPEC으로 넘긴 것은 12 §2.15 "후속"에 있다.
+
+### 4.14 웹 읽기 — SPEC-WEB-001
+
+**구현(SPEC-WEB-001, 2026-12-10 run 중: PR① 서버 병합 대기, PR② 입구·앱·문서).** §4.13의 실행 틀 위에 공개 페이지를 실제로 읽는 `web.search`·`web.read` 두 도구를 더했다(R0). 실행 수단은 서버 원격 브라우저가 아니라 서버의 HTTPS 읽기다(Node 내장 요청과 자체 글 뽑기, 새 의존 없음, 10 OD-A1 개정). 자바스크립트로만 그리는 페이지는 읽지 못하며, 브라우저가 필요해지면 `PageFetcher` 포트에 꽂는다. 판단(무엇을 검색하고 읽을지, 비교표 만들기, 로그인 뒤 내용 판단)은 AI가 하고, 관문(주소·출처·검색어·robots·숫자 칸 대조·가림 차례)은 코드가 한다.
+
+**모듈**(`server/src/agent/web/`, `server/src/agent/tools/`)
+
+| 자리 | 하는 일 |
+|---|---|
+| `web/url.ts`, `web/ipRanges.ts`, `web/tlds.ts` | 주소 꼴 검사(https만, 포트·사용자 정보·IP 글자·한 낱말 이름 거절, 정규화)와 막는 IP 범위(IPv6는 `2000::/3` 양성 검사 뒤 특수 범위 제외) |
+| `web/fetcher.ts`, `web/redirect.ts` | 안전 가져오기: 검사한 주소만 돌려주는 이름 풀이(재바인딩 막기), 단계마다 새 연결·프록시 무시, 머리글 고정, 압축 해제 뒤 크기 한도, 리다이렉트를 직접 따라가며 매번 다시 검사, 401·`WWW-Authenticate`·403 처리 |
+| `web/robots.ts`, `web/hostGate.ts` | RFC 9309 robots(막히거나 확인 못 하면 읽지 않음), 호스트 간격·하루 웹 횟수·메모리 캐시 10분·robots 24시간 |
+| `web/provenance.ts`, `web/searchQuery.ts`, `web/generalWords.ts` | 출처 집합(요청 주소·요청 맨 도메인·검색 출처·읽은 페이지 링크, 깊이 1·실행당 3번), 주소 꼴 검색어 거절, 다시 계획 뒤 새 검색어 제한(요청 낱말 + 고정 일반 낱말 + 조사 떼기, OD-11 (A′)) |
+| `web/extract.ts`, `web/grounding.ts`, `web/urlMask.ts` | 본문·메타·JSON-LD 글 뽑기(숨은 글 뺌), 비교표 숫자 칸을 읽은 글과 대조(`verified`·`unverified`), 기록용 주소 가림(호스트 + 가린 경로) |
+| `web/fakeFetcher.ts`, `web/practiceRoute.ts` | 연습 서버 전용 가짜 가져오기와 연습 호스트 길(`WEB_FETCH_FAKE`일 때만 조립, `*.example.test`의 정해진 페이지와 주입 시험 페이지) |
+| `tools/webSearchTool.ts`, `tools/webReadTool.ts` | 실제 어댑터. 검색은 알아보기 검색 모델(검색 아닌 동작 항목이 출처 밖이면 결과를 버림), 읽기는 글 증거(`url:`·`fetched:` 머리 + 가린 본문)를 남김. 제한 시간 읽기 30초·검색 40초 |
+
+**막힌 읽기의 검색 대신(REQ-025, 소유자 결정 2026-12-09)**: 실제 국내 페이지 측정(M0)에서 10개 가운데 2개만 읽혔다. 그래서 `robots_disallowed`·`robots_unavailable`·`fetch_blocked`로 끝난 읽기 단계는 실행을 끝내지 않고, 다시 계획에 서버 사유 한 줄만 더해 같은 정보를 `web.search`로 찾게 한다. 이렇게 대신한 실행의 요약 끝에는 "직접 읽기를 막아서 검색 결과로 확인했어요"가 붙고, 검색 단계가 근거인 칸에는 "검색 결과 기준" 표시가 붙는다. 단계와 결과에는 출처 종류(`direct_read`·`search_result`)가 남는다.
+
+**비교표**: 결과 모델이 낸 표(열 4·행 10 이하)의 숫자 칸을 서버가 근거 단계의 글과 대조해 확인 표시를 달고, 최저가 한 줄은 원 단위 칸으로 서버가 만든다(모델 글이 아님). `publicRun`의 결과에 `comparison`·`sources`(호스트 + 경로, 10개 이하)·`sourceKinds`가 더해진다.
+
+**설정**: `WEB_DAILY_LIMIT`(기본 500, 서버 전체 하루 웹 횟수: 페이지 1번 = 1, 제공자 검색 1회 = 1, 서울 날짜, robots 요청은 세지 않음), `WEB_FETCH_FAKE`(기본 false, 연습 서버용. KAT 제공자와 함께면 기동 거절). 실행 기능이 켜지면 기동 로그에 실제 도구 이름(`phone.call`·`web.search`·`web.read`)과 가져오기 종류 한 줄. `features`에 `web_read`.
+
+**입구 `task`(intake 판 7, PR②)**: `[agentRuns]` 블록 안에만 두 줄을 더했다. 여러 곳 비교·정해진 페이지 읽기·출처를 남기는 알아보기는 `task`, 질문 하나·검색 한 번은 `lookup`. 기능이 꺼진 서버의 intake 지시문은 판 6과 바이트까지 같다(c03fd440). 평가 행 `tw01`~`tw11`을 더했다(기존 행은 그대로).
+
+**앱(PR②)**: `kolbi_core`가 단계 인자(`query`·`site`·`url`)·`loginLikely`·`sourceKind`·증거 목록·기록의 `stepId`·비교표·출처를 읽고, 단계 줄·진행 말·실패 사유·https 링크 규칙(`runOpenableLink`)을 순수 함수로 둔다. `kolbi_ui`의 `RunCard`는 "검색: …"·"<호스트> 읽기 · …"(누르면 전체 주소), "읽는 중"·"읽음"·"못 읽음 · <사유>"·"로그인이 필요해 보여요", 비교표(행마다 쌓는 꼴이라 큰 글자에서 넘치지 않음, "확인 못 함"은 아이콘·글자·색), 최저가 한 줄, 출처(다섯 개 펼침, 나머지 접음)를 보인다. [기록 보기]의 글 증거는 그림 대신 글 보기(맨 위 주소·시각)로 연다. 링크는 `url_opener` 한 곳으로만 열리고(`url_launcher`를 가져오는 파일은 하나 그대로), 대화 저장에는 비교표(행은 호스트만)·요약·출처 호스트만 남는다(가림, 2000자). 한 실행 = 카드 하나는 그대로다.
+
+**남은 일**: 연습 서버 화면 확인과 실제 페이지 측정(보고만, plan §D.1), 병합 전 소유자 KAT 회귀 통화. 가격 알림과 브라우저 수단은 뒤 SPEC.
 
 ## 5. 허브·A2A 연동
 
