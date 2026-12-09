@@ -12,6 +12,7 @@ class RunRecordSheet extends StatelessWidget {
     required this.records,
     this.onEvidence,
     this.missingEvidence = const {},
+    this.textEvidence = const {},
   });
 
   final List<RunRecord> records;
@@ -19,6 +20,9 @@ class RunRecordSheet extends StatelessWidget {
 
   /// Evidence the server no longer has (kept 30 days): "증거가 지워졌어요".
   final Set<String> missingEvidence;
+
+  /// SPEC-WEB-001 AC-019c: evidence that is page text, opened as text ("읽은 글 보기"), not as a picture.
+  final Set<String> textEvidence;
 
   @override
   Widget build(BuildContext context) {
@@ -73,7 +77,9 @@ class RunRecordSheet extends StatelessWidget {
                           onPressed: onEvidence == null
                               ? null
                               : () => onEvidence!(id),
-                          child: const Text('증거 보기'),
+                          child: Text(
+                            textEvidence.contains(id) ? '읽은 글 보기' : '증거 보기',
+                          ),
                         ),
               ],
             ),

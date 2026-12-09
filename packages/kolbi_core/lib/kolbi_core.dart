@@ -261,7 +261,30 @@ export 'src/models/agent_models.dart'
         RunStartPreview,
         RunStep,
         RunRecord,
-        AgentRun;
+        AgentRun,
+        RunSourceKind,
+        RunCellCheck,
+        RunEvidence,
+        RunCell,
+        RunComparisonRow,
+        RunComparison,
+        RunSource;
+export 'src/chat/run_web.dart'
+    show
+        isWebStepLine,
+        runUrlHost,
+        runWebStepLine,
+        runLoginNote,
+        runSummaryNumbersNote,
+        runSummaryHasNumbers,
+        runWebFailureReason,
+        runStepFailureCode,
+        runWebStepState,
+        runOpenableLink,
+        runSearchBasisNote,
+        RunTextEvidence,
+        parseRunTextEvidence,
+        runEvidenceIsPicture;
 export 'src/data/calls_repository.dart'
     show
         CallsEvent,

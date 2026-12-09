@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert' show utf8;
 
 import 'package:flutter/services.dart' show Uint8List;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,7 @@ import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shell/routine_feed.dart' show urlOpenerProvider;
 import '../../../shell/run_feed.dart';
 import '../contacts/contacts_port.dart';
 import '../conversation.dart';
@@ -107,6 +109,9 @@ AgentRun runFromStored(ChatRun entry) => AgentRun(
       RunRecord(at: r.at, actor: r.actor, text: r.text),
   ],
   resultSummary: entry.resultSummary,
+  // SPEC-WEB-001 REQ-020: the stored table and the source hosts (no paths, no evidence).
+  comparison: entry.comparison,
+  sources: [for (final h in entry.sourceHosts) RunSource(where: h)],
   doneSteps: [
     for (final (i, s) in entry.steps.indexed)
       if (s.status == RunStepStatus.done) 'stored-$i',
@@ -291,14 +296,27 @@ class _RecordsSheetState extends ConsumerState<_RecordsSheet> {
       return;
     }
     if (!mounted) return;
+    // SPEC-WEB-001 AC-019c: a page's text is shown as text (address and time on top), a picture as a picture.
+    final picture = runEvidenceIsPicture(bytes);
     await showDialog<void>(
       context: context,
       builder: (context) => Dialog(
-        child: Semantics(
-          label: '증거 화면',
-          image: true,
-          child: Image.memory(bytes, key: const Key('run-evidence-image')),
-        ),
+        child: picture
+            ? Semantics(
+                label: '증거 화면',
+                image: true,
+                child: Image.memory(
+                  bytes,
+                  key: const Key('run-evidence-image'),
+                ),
+              )
+            : SingleChildScrollView(
+                child: RunTextEvidenceView(
+                  evidence: parseRunTextEvidence(
+                    utf8.decode(bytes, allowMalformed: true),
+                  ),
+                ),
+              ),
       ),
     );
   }
@@ -309,6 +327,11 @@ class _RecordsSheetState extends ConsumerState<_RecordsSheet> {
       child: RunRecordSheet(
         records: (_fresh ?? widget.run).records,
         missingEvidence: _missing,
+        textEvidence: {
+          for (final step in (_fresh ?? widget.run).steps)
+            for (final e in step.evidence)
+              if (e.isText) e.id,
+        },
         onEvidence: _evidence,
       ),
     ),
@@ -486,7 +509,15 @@ class _ChatRunEntryCardState extends ConsumerState<ChatRunEntryCard> {
           : null,
       confirm: confirm,
       handoff: handoff,
+      onOpenLink: _openLink,
     );
+  }
+
+  /// SPEC-WEB-001 REQ-020: a source link opens only as https, through the one url_opener (AC-020a, AC-020c).
+  void _openLink(String url) {
+    final link = runOpenableLink(url);
+    if (link == null) return;
+    unawaited(ref.read(urlOpenerProvider).open(link));
   }
 
   RunConfirmCard _confirm(AgentRun run, RunStep step, StepConfirm confirm) {

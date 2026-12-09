@@ -5,6 +5,7 @@ import '../theme/tokens.dart';
 import 'chat_card.dart';
 import 'risk_chip.dart';
 import 'run_confirm_card.dart';
+import 'run_web.dart';
 
 // SPEC-AGENT-001 design.md §7 (REQ-022): the run card in the conversation and the hand-off card. Pure widgets:
 // every button is a callback; nothing is sent from here. Owner review 1 (2026-12-06): one run is one card — the
@@ -48,6 +49,7 @@ class RunCard extends StatelessWidget {
     this.busy = false,
     this.confirm,
     this.handoff,
+    this.onOpenLink,
   });
 
   final AgentRun run;
@@ -67,6 +69,9 @@ class RunCard extends StatelessWidget {
   /// The step the user does now, drawn inside this card with [취소]/[다 했어요].
   final HandoffCard? handoff;
 
+  /// SPEC-WEB-001 REQ-020: a source link was tapped (an https address; the app opens it through url_opener).
+  final ValueChanged<String>? onOpenLink;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -78,6 +83,11 @@ class RunCard extends StatelessWidget {
     final planning = run.status == RunStatus.awaitingPlanApproval;
     final confirm = this.confirm;
     final handoff = this.handoff;
+    // SPEC-WEB-001: the web notes only show on runs that read the web.
+    final web =
+        run.comparison != null ||
+        run.sources.isNotEmpty ||
+        run.steps.any(isWebStepLine);
     return Semantics(
       container: true,
       label: '할 일: ${_title(run.status)}',
@@ -114,7 +124,13 @@ class RunCard extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(step.purpose, style: theme.textTheme.bodyMedium),
+                          if (isWebStepLine(step))
+                            RunWebStepLine(step: step)
+                          else
+                            Text(
+                              step.purpose,
+                              style: theme.textTheme.bodyMedium,
+                            ),
                           if (planning && step.startPreview != null)
                             _StartContent(step.startPreview!),
                           if (planning)
@@ -124,8 +140,15 @@ class RunCard extends StatelessWidget {
                             Text(runReplanNote, style: muted),
                           if (step.previouslyDeclined)
                             Text('앞에서 하지 않기로 한 단계예요', style: muted),
+                          if (step.loginLikely)
+                            Text(runLoginNote, style: muted),
                           if (run.status != RunStatus.awaitingPlanApproval)
-                            Text(_stepState(step.status), style: muted),
+                            Text(
+                              isWebStepLine(step)
+                                  ? runWebStepState(run, step)
+                                  : _stepState(step.status),
+                              style: muted,
+                            ),
                         ],
                       ),
                     ),
@@ -159,7 +182,20 @@ class RunCard extends StatelessWidget {
             if (terminal && summary != null) ...[
               const Divider(),
               Text(summary, style: theme.textTheme.bodyMedium),
+              if (web && runSummaryHasNumbers(summary))
+                Text(runSummaryNumbersNote, style: muted),
             ],
+            if (terminal && run.comparison != null) ...[
+              const SizedBox(height: AppSpace.sm),
+              RunComparisonView(table: run.comparison!),
+            ],
+            if (terminal && run.sources.isNotEmpty) ...[
+              const SizedBox(height: AppSpace.sm),
+              RunSourcesView(sources: run.sources, onOpenLink: onOpenLink),
+            ],
+            if (terminal)
+              if (runSearchBasisNote(run) case final note?)
+                Text(note, style: muted),
             if (terminal && run.status != RunStatus.refused)
               Text('끝난 단계 ${run.doneSteps.length}개', style: muted),
           ],
