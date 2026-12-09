@@ -113,6 +113,7 @@ export class WebSearchTool implements ToolAdapter {
     const mask = (text: string) => (provenance !== undefined ? maskToolText(text, provenance) : maskSensitiveDigits(maskPhoneNumbers(text)));
     const sourceLines: string[] = [];
     const recordLines: string[] = [];
+    const used: { where: string; title?: string }[] = [];
     const seen = new Set<string>();
     found.citations.forEach((citation, i) => {
       const label = placeholders[i];
@@ -121,6 +122,7 @@ export class WebSearchTool implements ToolAdapter {
       const title = mask(citation.title);
       sourceLines.push(`${label} ${title}`.trim());
       recordLines.push(`- ${recordUrl(citation.url)} ${title}`.trim());
+      used.push({ where: recordUrl(citation.url), ...(title !== "" && { title }) });
     });
     const body = mask(found.text);
     const sources = sourceLines.length > 0 ? `\n\n${SOURCES[ctx.language]}:\n${sourceLines.join("\n")}` : "";
@@ -136,6 +138,7 @@ export class WebSearchTool implements ToolAdapter {
       text,
       recordText: `${SEARCHED[ctx.language]}: ${masked} · ${SOURCES[ctx.language]} ${sourceLines.length}`,
       evidence: [evidence],
+      sources: used,
     };
   }
 

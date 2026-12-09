@@ -268,6 +268,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       ...(deps.schedulerEnabled ? ["scheduled_calls"] : []),
       // SPEC-AGENT-001 REQ-020: /v1/runs, run.* events and the snapshot's runs key.
       ...(deps.runs ? ["agent_runs"] : []),
+      // SPEC-WEB-001 REQ-017: runs are on and web.read has its real adapter.
+      ...(deps.runs?.realTools().includes("web.read") ? ["web_read"] : []),
     ],
   }));
 

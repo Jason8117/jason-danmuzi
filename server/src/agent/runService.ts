@@ -20,19 +20,23 @@ import type { ToolAdapter, ToolContext, ToolOutput } from "./tools/toolAdapter.j
 import type {
   ActionRecord,
   AgentRun,
+  RunSource,
+  SourceKindLabel,
   CancelReason,
   HandoffReason,
   PhoneConfirm,
   RecordType,
   RunFailureCode,
+  RunResult,
   RunStatus,
   RunStep,
   StepArgs,
   ToolActionId,
 } from "./types.js";
+import { groundComparison, parseComparisonInput } from "./web/grounding.js";
 import { RunProvenance } from "./web/provenance.js";
 import { checkFirstQuery, checkReplanQuery } from "./web/searchQuery.js";
-import { prepareRequest } from "./web/urlMask.js";
+import { prepareRequest, recordUrl } from "./web/urlMask.js";
 
 // SPEC-AGENT-001 M2 (REQ-001, 004, 006~010, 012~015, 017, 018): the run executor. Every decision about plans, risk,
 // sites, fingerprints and numbers is a call into the M1 pure gates; this class only applies their outcomes, keeps the
@@ -46,6 +50,10 @@ export const WEB_SEARCH_TIMEOUT_MS = 40_000;
 const READ_REFUSALS: ReadonlySet<RunFailureCode> = new Set(["robots_disallowed", "robots_unavailable", "fetch_blocked"]);
 /** The fixed server line a replan receives after a refused direct read (§B.4); never page text. */
 export const READ_REFUSED_NOTE = "직접 읽기가 막혔어요. 같은 정보는 web.search로 찾아 주세요";
+/** §B.4: the line the summary ends with when a refused direct read was replaced by a search. */
+export const SEARCH_INSTEAD_NOTE = { ko: "직접 읽기를 막아서 검색 결과로 확인했어요.", en: "Direct reading was blocked, so this was checked from search results." } as const;
+/** design.md §2.3: sources a result lists. */
+export const RESULT_SOURCES = 10;
 /** Model input cap for one finished step's output (design.md §2.5). */
 const TOOL_OUTPUT_CHARS = 4000;
 const RESULT_FOLLOW_UPS = 3;
@@ -154,6 +162,10 @@ interface WebState {
   firstPlan: Set<string>;
   /** The fixed server line for the next replan (query gate or refused read), cleared when used. */
   note?: string;
+  /** A direct read was refused by robots or the site (§B.4): a later search result gets the disclosure line. */
+  refusedRead?: true;
+  /** Pages and search sources the finished steps used, in order, host and path only. */
+  sources: RunSource[];
 }
 
 export class RunService {
@@ -218,6 +230,11 @@ export class RunService {
     return () => this.listeners.delete(listener);
   }
 
+  /** SPEC-WEB-001 REQ-017: the actions this service runs with real adapters, sorted (the start log, features). */
+  realTools(): ToolActionId[] {
+    return (Object.keys(this.tools) as ToolActionId[]).filter((id) => this.tools[id]?.kind === "real").sort();
+  }
+
   list(): AgentRun[] {
     return this.store.list().slice(0, 50);
   }
@@ -263,7 +280,7 @@ export class RunService {
       updatedAt: at,
       ...(numbers.length > 0 && { requestNumbers: numbers }),
     };
-    this.web.set(run.id, { provenance, firstPlan: new Set() });
+    this.web.set(run.id, { provenance, firstPlan: new Set(), sources: [] });
     this.persist(run);
     this.logStatus(run);
 
@@ -958,8 +975,11 @@ export class RunService {
       return this.afterFailure(run, step, output.failure ?? "tool_failed");
     }
     step.status = "done";
-    if (step.tool === "web.read") step.sourceKind = "direct_read";
-    if (step.tool === "web.search") step.sourceKind = "search_result";
+    const kind: SourceKindLabel | undefined = step.tool === "web.read" ? "direct_read" : step.tool === "web.search" ? "search_result" : undefined;
+    if (kind !== undefined) {
+      step.sourceKind = kind;
+      for (const source of output.sources ?? []) web.sources.push({ ...source, kind });
+    }
     this.persist(run);
     // REQ-007: the only replan trigger is a replanAfter step of the approved plan finishing.
     if (step.replanAfter) await this.replan(run);
@@ -972,7 +992,9 @@ export class RunService {
    */
   private async afterFailure(run: AgentRun, step: RunStep, code: RunFailureCode): Promise<void> {
     const web = this.webOf(run);
-    const gated = code === "query_has_url" || (step.tool === "web.read" && READ_REFUSALS.has(code));
+    const refused = step.tool === "web.read" && READ_REFUSALS.has(code);
+    if (refused) web.refusedRead = true;
+    const gated = code === "query_has_url" || refused;
     if (gated && run.replans < MAX_REPLANS) {
       if (code !== "query_has_url") web.note = READ_REFUSED_NOTE;
       this.persist(run);
@@ -1050,7 +1072,7 @@ export class RunService {
 
   private webOf(run: AgentRun): WebState {
     let state = this.web.get(run.id);
-    if (!state) this.web.set(run.id, (state = { provenance: new RunProvenance(), firstPlan: new Set() }));
+    if (!state) this.web.set(run.id, (state = { provenance: new RunProvenance(), firstPlan: new Set(), sources: [] }));
     return state;
   }
 
@@ -1060,10 +1082,16 @@ export class RunService {
     let answer: ResultAnswer = { ok: false };
     if (this.planner) {
       try {
+        // SPEC-WEB-001 REQ-013: the result model sees the same masked tool text as a replan (a web step's record line
+        // holds only host and path), so its comparison cells can be checked against exactly that text.
+        const texts = this.outputs.get(run.id);
         answer = await this.planner.summarize({
           request: run.request,
           language: run.language,
-          steps: run.steps.map((s) => ({ index: s.index, action: s.tool, purpose: s.purpose, status: s.status, ...(s.output && { output: s.output.summary }) })),
+          steps: run.steps.map((s) => {
+            const output = texts?.get(s.id) ?? s.output?.summary;
+            return { index: s.index, action: s.tool, purpose: s.purpose, status: s.status, ...(output !== undefined && { output }) };
+          }),
         });
       } catch {
         answer = { ok: false };
@@ -1083,14 +1111,53 @@ export class RunService {
     const fallback =
       run.language === "ko" ? `단계 ${run.steps.length}개 가운데 ${doneSteps.length}개를 마쳤어요.` : `Finished ${doneSteps.length} of ${run.steps.length} steps.`;
     const followUps = Array.isArray(value.followUps) ? value.followUps.filter((f): f is string => typeof f === "string") : [];
+    const web = this.web.get(run.id);
+    const searched = run.steps.some((s) => s.tool === "web.search" && s.status === "done");
+    const summary = maskRecordText(typeof value.summary === "string" && value.summary.trim() !== "" ? value.summary : fallback, OUTPUT_CHARS);
+    for (const index of Array.isArray(value.loginLikely) ? value.loginLikely : []) {
+      const step = run.steps[index as number];
+      if (typeof index === "number" && step?.tool === "web.read" && step.status === "done") step.loginLikely = true;
+    }
+    const comparison = this.comparisonOf(run, value.comparison);
+    const sourceKinds = [...new Set(run.steps.map((s) => (s.status === "done" ? s.sourceKind : undefined)).filter((k): k is SourceKindLabel => k !== undefined))];
+    const sources = this.uniqueSources(web?.sources ?? []);
     run.result = {
       outcome: fullySuccessful ? "success" : "partial",
-      summary: maskRecordText(typeof value.summary === "string" && value.summary.trim() !== "" ? value.summary : fallback, OUTPUT_CHARS),
+      // §B.4: the disclosure is the server's line, added after the model text so a long summary never cuts it.
+      summary: web?.refusedRead && searched ? `${summary} ${SEARCH_INSTEAD_NOTE[run.language]}` : summary,
       doneSteps,
       followUps: followUps.slice(0, RESULT_FOLLOW_UPS).map((f) => maskRecordText(f, 120)),
+      ...(comparison !== undefined && { comparison }),
+      ...(sources.length > 0 && { sources }),
+      ...(sourceKinds.length > 0 && { sourceKinds }),
     };
     if (answer?.ok && answer.promptTag) run.promptTags = { ...run.promptTags, result: answer.promptTag };
     this.finish(run, "completed");
+  }
+
+  /**
+   * REQ-013: the model's comparison checked against the text each row's source step gave the model; a row URL stays
+   * only when it is a source of the run (shown as host and path). REQ-025: search rows are marked by groundComparison.
+   */
+  private comparisonOf(run: AgentRun, raw: unknown): RunResult["comparison"] {
+    const input = parseComparisonInput(raw);
+    if (input === undefined) return undefined;
+    const texts = this.outputs.get(run.id);
+    const provenance = this.web.get(run.id)?.provenance;
+    const rows = input.rows.map(({ url, ...row }) => {
+      const resolved = url !== undefined ? provenance?.resolve(url) : undefined;
+      return resolved?.ok ? { ...row, url: recordUrl(resolved.url) } : row;
+    });
+    const steps = run.steps.map((s) => ({ index: s.index, ok: s.status === "done", text: texts?.get(s.id) ?? "", ...(s.sourceKind && { kind: s.sourceKind }) }));
+    const grounded = groundComparison({ ...input, title: maskRecordText(input.title, 80), rows: rows.map((row) => ({ ...row, label: maskRecordText(row.label, 60) })) }, steps, run.language);
+    // Cells are checked as written, then masked for showing (a phone number a model copied never leaves).
+    const rowsShown = grounded.rows.map((row) => ({ ...row, cells: row.cells.map((cell) => ({ ...cell, text: maskRecordText(cell.text, 60) })) }));
+    return { ...grounded, rows: rowsShown };
+  }
+
+  private uniqueSources(sources: readonly RunSource[]): RunSource[] {
+    const seen = new Set<string>();
+    return sources.filter((source) => !seen.has(source.where) && seen.add(source.where)).slice(0, RESULT_SOURCES);
   }
 
   // ── state helpers ─────────────────────────────────────────────────────────

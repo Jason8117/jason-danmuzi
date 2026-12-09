@@ -81,6 +81,13 @@ const EnvSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
+  /** SPEC-WEB-001 REQ-004 (OD-5 (A)): web work per Seoul day, server-wide (a page fetch 1, a provider search 1). */
+  WEB_DAILY_LIMIT: z.coerce.number().int().positive().default(500),
+  /** SPEC-WEB-001 REQ-017: practice servers only; practice hosts go to the fake fetcher ahead of the address gate. */
+  WEB_FETCH_FAKE: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
   /** SPEC-SRV-002 REQ-015: the attachment-read route; unset means openai:${OPENAI_MODEL}; gemini steps are dropped (OD-10). */
   AI_ROUTE_VISION: optional,
   /** SPEC-SRV-002 REQ-014 (OD-9 (A)): attachment reads started per Seoul day, server-wide. */
@@ -174,6 +181,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   // SPEC-SRV-002 REQ-023: judged on the assembled provider, so CALL_PROVIDER=auto with full KAT settings is refused too.
   if (provider === "kat" && parsed.ATTACHMENT_PRACTICE_FAKE) {
     throw new Error("ATTACHMENT_PRACTICE_FAKE is only allowed with simulated calls");
+  }
+
+  // SPEC-WEB-001 REQ-017: practice pages are never offered on a real-call server.
+  if (provider === "kat" && parsed.WEB_FETCH_FAKE) {
+    throw new Error("WEB_FETCH_FAKE is only allowed with simulated calls");
   }
 
   // Two stores writing one file (and one .tmp) would lose task history; the message carries no path.

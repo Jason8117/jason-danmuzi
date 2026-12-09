@@ -19,6 +19,8 @@ export interface GroundedCell {
   text: string;
   check: CellCheck;
   won?: number;
+  /** SPEC-WEB-001 REQ-025: the cell was checked against a search result's text only ("검색 결과 기준"). */
+  basis?: "search_result";
 }
 
 export interface RunComparison {
@@ -33,6 +35,35 @@ export interface StepText {
   ok: boolean;
   /** The masked, placeholder-substituted text the model was given for that step. */
   text: string;
+  /** Where the step's facts came from (REQ-025); a search step's cells carry the "search result" basis. */
+  kind?: "direct_read" | "search_result";
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const shortText = (value: unknown, max: number): string | undefined =>
+  typeof value === "string" && value.trim() !== "" ? Array.from(value.trim()).slice(0, max).join("") : undefined;
+
+/**
+ * The model's comparison as the server reads it (design.md §2.3): a title, 1-4 columns and 1-10 rows with a source step
+ * number each; anything else is no comparison. Cells are kept as written (cut to 60 characters) for checkCell.
+ */
+export function parseComparisonInput(value: unknown): ComparisonInput | undefined {
+  if (!isRecord(value)) return undefined;
+  const title = shortText(value.title, 80);
+  const columns = Array.isArray(value.columns) ? value.columns.map((c) => shortText(c, 30)).filter((c): c is string => c !== undefined).slice(0, MAX_COLUMNS) : [];
+  if (title === undefined || columns.length === 0 || !Array.isArray(value.rows)) return undefined;
+  const rows: ComparisonInput["rows"] = [];
+  for (const raw of value.rows) {
+    if (!isRecord(raw)) continue;
+    const label = shortText(raw.label, 60);
+    const sourceStep = raw.sourceStep;
+    if (label === undefined || typeof sourceStep !== "number" || !Number.isInteger(sourceStep) || sourceStep < 0) continue;
+    const cells = Array.isArray(raw.cells) ? raw.cells.slice(0, columns.length).map((cell) => (typeof cell === "string" ? Array.from(cell).slice(0, 60).join("") : "")) : [];
+    const url = shortText(raw.url, 2048);
+    rows.push({ label, cells, sourceStep, ...(url !== undefined && { url }) });
+    if (rows.length === MAX_ROWS) break;
+  }
+  return rows.length > 0 ? { title, columns, rows } : undefined;
 }
 
 const THOUSANDS = /(?<=\d),(?=\d{3}(?!\d))/g;
@@ -82,11 +113,13 @@ export function groundComparison(input: ComparisonInput, steps: readonly StepTex
   const rows = input.rows.slice(0, MAX_ROWS).map((row) => {
     const step = steps.find((s) => s.index === row.sourceStep);
     const source = step?.ok ? step.text : undefined;
+    // REQ-025: a row grounded on a search step is checked against that search text only and says so.
+    const searched = step?.ok === true && step.kind === "search_result";
     const cells = columns.map((_column, i): GroundedCell => {
       const text = row.cells[i] ?? "";
       const check = checkCell(text, source);
       const won = check === "verified" ? parseWon(text) : undefined;
-      return { text, check, ...(won !== undefined && { won }) };
+      return { text, check, ...(won !== undefined && { won }), ...(searched && check !== "none" && { basis: "search_result" as const }) };
     });
     return { label: row.label, cells, sourceStep: row.sourceStep, ...(row.url !== undefined && { url: row.url }) };
   });

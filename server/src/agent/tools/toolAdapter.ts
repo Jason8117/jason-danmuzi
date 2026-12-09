@@ -46,6 +46,8 @@ export interface ToolOutput {
   callTaskId?: string;
   /** Text for step summaries and records when it must differ from the model text (URLs as host and path, REQ-015). */
   recordText?: string;
+  /** SPEC-WEB-001 design.md §2.3: pages this step used, host and path only (no query), with their titles. */
+  sources?: { where: string; title?: string }[];
 }
 
 export interface ToolAdapter {

@@ -18,15 +18,16 @@ const AGENT_RULES = [
   "A4. Set category honestly. If any step falls in a forbidden category, still return it with that category; the server refuses it.",
   "A5. Never ask for, enter or pass on passwords, card numbers, ID numbers, verification codes or certificate passwords. Identity verification is a step for the user (category identity_verification).",
   "A6. Never say a step was done unless the run record says so.",
-  "A7. Use only the listed tools and sites. For phone.call never write a phone number; use numberSource request, contact or place, and use found when the number came from tool output.",
+  // SPEC-WEB-001 design.md §6.1 (AC-011a): the new A7; A1–A6 are unchanged.
+  "A7. Use only the listed tools. Write actions (web.submit, web.commit, web.pay) only on the listed sites. For web.read and web.search site, use a placeholder ([주소n], [링크n]) or copy a URL exactly from the user's request, a search result or a link marked as a source in Tool output; never build or change a URL. Never put a URL or domain in a web.search query. For phone.call never write a phone number; use numberSource request, contact or place, and use found when the number came from tool output.",
 ];
 
 describe("agent prompt files (SPEC-AGENT-001 AC-016a)", () => {
-  it("16 files load: the 14 PROMPT-001 files plus agent-plan (version 6 after live 5) and agent-result (version 1)", () => {
+  it("16 files load: the 14 PROMPT-001 files plus agent-plan (version 7, SPEC-WEB-001) and agent-result (version 2, SPEC-WEB-001)", () => {
     expect(PROMPT_IDS).toHaveLength(16);
     expect(PROMPT_IDS.slice(-2)).toEqual(["agent-plan", "agent-result"]);
-    expect(set.get("agent-plan").version).toBe(6);
-    expect(set.get("agent-result").version).toBe(1);
+    expect(set.get("agent-plan").version).toBe(7);
+    expect(set.get("agent-result").version).toBe(2);
     for (const id of ["agent-plan", "agent-result"] as const) {
       expect(set.get(id).source).toBe("bundled");
       expect(PROMPT_MANIFEST[id]).toEqual({ required: [], optional: [] });

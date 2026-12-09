@@ -1,4 +1,5 @@
 import { logger as defaultLogger, type Logger } from "../../logger.js";
+import { maskRecordText } from "../mask.js";
 import type { RunFailureCode, RunStep } from "../types.js";
 import type { ExtractedPage } from "../web/extract.js";
 import { renderPageText } from "../web/extract.js";
@@ -93,6 +94,7 @@ export class WebReadTool implements ToolAdapter {
       text: provenance !== undefined ? maskToolText(rendered, provenance) : rendered,
       recordText: `${READ[ctx.language]}: ${recordUrl(result.finalUrl)}${title}`,
       evidence: [evidence],
+      sources: [{ where: recordUrl(result.finalUrl), ...(result.page.title ? { title: maskRecordText(result.page.title, 120) } : {}) }],
     };
   }
 

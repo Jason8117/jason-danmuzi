@@ -151,9 +151,23 @@ describe("ModelRunPlanner.summarize (SPEC-AGENT-001 REQ-017)", () => {
     const answer = await plannerWith([model]).summarize(request);
     expect(answer).toEqual({
       ok: true,
-      value: { outcome: null, summary: "송금을 마쳤습니다", claimedActions: ["web.pay", "web.read"], followUps: [] },
+      // SPEC-WEB-001: no comparison and no login-looking steps unless the answer gives them.
+      value: { outcome: null, summary: "송금을 마쳤습니다", claimedActions: ["web.pay", "web.read"], followUps: [], comparison: null, loginLikely: [] },
       promptTag: prompts.get("agent-result").tag,
     });
+  });
+
+  it("SPEC-WEB-001: reads a comparison table in the §2.3 shape and the loginLikely step numbers; bad ones become null / []", async () => {
+    const table = { title: "가격", columns: ["가격"], rows: [{ label: "A몰", cells: ["18,000원"], sourceStep: 1 }] };
+    const { model } = scripted([
+      { summary: "s", comparison: table, loginLikely: [2, 2, -1, "3", 1.5, 0] },
+      { summary: "s", comparison: "표", loginLikely: "x" },
+    ]);
+    const planner = plannerWith([model]);
+    const first = await planner.summarize(request);
+    expect(first.ok && first.value).toMatchObject({ comparison: table, loginLikely: [2, 0] });
+    const second = await planner.summarize(request);
+    expect(second.ok && second.value).toMatchObject({ comparison: null, loginLikely: [] });
   });
 });
 

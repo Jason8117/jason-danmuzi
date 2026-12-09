@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseComparisonInput } from "./web/grounding.js";
 import type { ModelRouter } from "../brain/models/router.js";
 import { bundledPromptSet, type PromptSet } from "../brain/promptFiles.js";
 import type { PlanAnswer, PlanRequest, ResultAnswer, ResultRequest, RunPlanner } from "./planner.js";
@@ -108,6 +109,14 @@ const ResultSchema = z.object({
   summary: z.string().catch(""),
   claimedActions: strings(20).default([]),
   followUps: strings(5).default([]),
+  // SPEC-WEB-001 design.md §2.3: the table is checked by the server (groundComparison), never trusted as written.
+  comparison: z.unknown().transform((value) => parseComparisonInput(value) ?? null).catch(null).default(null),
+  // REQ-010: step numbers of reads whose text looks like it is shown only after login (the model's judgment).
+  loginLikely: z
+    .array(z.unknown())
+    .catch([])
+    .transform((items) => [...new Set(items.filter((item): item is number => typeof item === "number" && Number.isInteger(item) && item >= 0))].slice(0, 8))
+    .default([]),
 });
 
 export interface ModelRunPlannerOptions {

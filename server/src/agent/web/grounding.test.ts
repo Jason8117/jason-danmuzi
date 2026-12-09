@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkCell, groundComparison, numberChunks, parseWon } from "./grounding.js";
+import { checkCell, groundComparison, parseComparisonInput, numberChunks, parseWon } from "./grounding.js";
 
 // SPEC-WEB-001 REQ-013, design.md §2.3, AC-013a (15+ rows), AC-013b-d.
 
@@ -120,5 +120,49 @@ describe("groundComparison (AC-013b-c)", () => {
       "ko",
     );
     expect(result.bestLine?.text).toBe("가장 싼 곳은 나(8,000원)예요");
+  });
+});
+
+describe("search-result basis (REQ-025, AC-025e)", () => {
+  it("cells of a row whose source step is a search are checked against that text only and marked search_result", () => {
+    const steps = [
+      { index: 0, ok: false, text: "", kind: "direct_read" as const },
+      { index: 1, ok: true, text: "A몰 18,000원 B몰 22,000원", kind: "search_result" as const },
+      { index: 2, ok: true, text: "C몰 25,000원", kind: "direct_read" as const },
+    ];
+    const result = groundComparison(
+      {
+        title: "텀블러",
+        columns: ["가격", "비고"],
+        rows: [
+          { label: "A몰", cells: ["18,000원", "품절"], sourceStep: 1 },
+          { label: "C몰", cells: ["25,000원", ""], sourceStep: 2 },
+          { label: "B몰", cells: ["25,000원", ""], sourceStep: 1 },
+        ],
+      },
+      steps,
+      "ko",
+    );
+    expect(result.rows[0]!.cells).toEqual([{ text: "18,000원", check: "verified", won: 18000, basis: "search_result" }, { text: "품절", check: "none" }]);
+    expect(result.rows[1]!.cells[0]).toEqual({ text: "25,000원", check: "verified", won: 25000 });
+    // 25,000 is in another step's text, not in the search text this row names.
+    expect(result.rows[2]!.cells[0]).toEqual({ text: "25,000원", check: "unverified", basis: "search_result" });
+  });
+});
+
+describe("parseComparisonInput (design.md §2.3)", () => {
+  it("keeps a valid table, cuts columns to 4, rows to 10 and drops rows without a label or a step number", () => {
+    const rows = Array.from({ length: 12 }, (_, i) => ({ label: `가게${i}`, cells: ["1원", 2, "x"], sourceStep: i, url: "[링크1]" }));
+    const parsed = parseComparisonInput({ title: " 비교 ", columns: ["a", "b", "c", "d", "e", 3], rows: [{ label: "", sourceStep: 0 }, { label: "x", sourceStep: -1 }, "no", ...rows] });
+    expect(parsed!.title).toBe("비교");
+    expect(parsed!.columns).toEqual(["a", "b", "c", "d"]);
+    expect(parsed!.rows).toHaveLength(10);
+    expect(parsed!.rows[0]).toEqual({ label: "가게0", cells: ["1원", "", "x"], sourceStep: 0, url: "[링크1]" });
+  });
+
+  it("anything that is not a table is no comparison", () => {
+    for (const value of [null, "표", [], { title: "t", columns: [], rows: [] }, { title: "t", columns: ["a"], rows: "x" }, { columns: ["a"], rows: [] }, { title: "t", columns: ["a"], rows: [{ label: "x" }] }]) {
+      expect(parseComparisonInput(value)).toBeUndefined();
+    }
   });
 });
