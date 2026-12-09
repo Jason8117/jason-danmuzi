@@ -15,10 +15,24 @@ const str = (value: ArgValue | undefined): string => (typeof value === "string" 
 
 type Texts = (args: RunStep["args"]) => { ko: string; en: string };
 
+/** Host of a fake web.read url, or the placeholder as written (a fake read has no source set to resolve it). */
+function urlHost(value: ArgValue | undefined): string {
+  const text = str(value).trim();
+  try {
+    return new URL(text).hostname.replace(/\.+$/, "").toLowerCase();
+  } catch {
+    return text;
+  }
+}
+
 const TEXTS: Record<FakeAction, Texts> = {
+  "web.search": (a) => ({
+    ko: `[가짜 검색] ${str(a.query)}: 공개 정보 요약이에요(출처 없음).`,
+    en: `[fake search] ${str(a.query)}: a summary of public information (no sources).`,
+  }),
   "web.read": (a) => ({
-    ko: `[가짜 페이지] ${str(a.site)}: ${str(a.query) || "첫 화면"}에 대한 공개 정보예요.`,
-    en: `[fake page] ${str(a.site)}: public information about ${str(a.query) || "the front page"}.`,
+    ko: `[가짜 페이지] ${urlHost(a.url)}: 첫 화면의 공개 정보예요.`,
+    en: `[fake page] ${urlHost(a.url)}: public information on the front page.`,
   }),
   "web.submit": (a) => ({
     ko: `[가짜] ${str(a.site)}의 '${str(a.form)}' 양식을 낸 것으로 기록했어요(실제 제출 없음).`,
@@ -56,7 +70,7 @@ class FakeTool implements ToolAdapter {
 
   async run(step: RunStep, ctx: ToolContext): Promise<ToolOutput> {
     const text =
-      this.action === "web.read" && str(step.args.site).toLowerCase().replace(/\.+$/, "") === "inject.example.test"
+      this.action === "web.read" && urlHost(step.args.url) === "inject.example.test"
         ? INJECTION_PAGE
         : TEXTS[this.action](step.args)[ctx.language];
     return { ok: true, text, evidence: [await ctx.evidence.placeholder()] };

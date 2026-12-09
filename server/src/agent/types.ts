@@ -1,3 +1,5 @@
+import type { RunComparison } from "./web/grounding.js";
+
 // SPEC-AGENT-001 design.md §2.1: the run model. A run lives apart from CallTask (REQ-001); a phone call is one
 // tool of a run (phone.call), started through the existing CallService path.
 
@@ -29,6 +31,7 @@ export type CategoryId =
 
 export type ToolActionId =
   | "phone.call"
+  | "web.search"
   | "web.read"
   | "web.submit"
   | "web.commit"
@@ -153,7 +156,16 @@ export interface RunStep {
   startPreview?: StartPreview;
   /** A replan waiting for re-approval: this step is new, moved, repeated or riskier (design.md §2.4). Cleared on approval. */
   changed?: boolean;
+  /** SPEC-WEB-001 AC-004f: a web.search / web.read step whose failure lets the run go on. */
+  optional?: boolean;
+  /** SPEC-WEB-001 REQ-010: the result model judged this step's page to show only what a login allows. */
+  loginLikely?: boolean;
+  /** SPEC-WEB-001 §B.4: where a web step's facts came from (a page read directly, or a search result). */
+  sourceKind?: SourceKindLabel;
 }
+
+/** SPEC-WEB-001 §B.4 (owner decision 2026-12-09): a direct page read, or a search answer. */
+export type SourceKindLabel = "direct_read" | "search_result";
 
 export type RecordType =
   | "plan_created"
@@ -180,6 +192,8 @@ export interface ActionRecord {
   risk?: RiskLevel;
   text: string;
   evidenceId?: string;
+  /** SPEC-WEB-001 REQ-012: a plan_replanned record of a replan that only added R0 reads and ran without confirmation. */
+  autoReadOnly?: true;
 }
 
 export interface RunResult {
@@ -187,6 +201,19 @@ export interface RunResult {
   summary: string;
   doneSteps: string[];
   followUps: string[];
+  /** SPEC-WEB-001 REQ-013: the comparison table with server-checked number cells. */
+  comparison?: RunComparison;
+  /** SPEC-WEB-001 design.md §2.3: pages and search sources used (host and path, title), at most 10. */
+  sources?: RunSource[];
+  /** SPEC-WEB-001 §B.4: which kinds of sources the facts came from. */
+  sourceKinds?: SourceKindLabel[];
+}
+
+export interface RunSource {
+  /** Host and path, no query (REQ-015). */
+  where: string;
+  title?: string;
+  kind: SourceKindLabel;
 }
 
 /** The risk and category a step had when the user (or the R0 auto start) confirmed it (audit 3 M-1). */

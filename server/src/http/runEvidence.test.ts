@@ -46,7 +46,7 @@ async function setup(replies: unknown[]) {
     logger: quietLog,
   });
   dir = mkdtempSync(join(tmpdir(), "run-evidence-"));
-  const textRead = new RecordingTool("web.read", async (_step, ctx) => ({
+  const textRead = new RecordingTool("web.search", async (_step, ctx) => ({
     ok: true,
     text: "[page] 본문",
     recordText: "읽음: shop.example.test/item",
@@ -60,7 +60,7 @@ async function setup(replies: unknown[]) {
     realCalls: false,
     allowlist: PRACTICE_ALLOWLIST,
     logger: quietLog,
-    tools: { "web.read": textRead },
+    tools: { "web.search": textRead },
   });
   app = await buildApp({ config: { API_TOKEN: TOKEN, CORS_ORIGINS: undefined, provider: "simulated", llm: "heuristic" }, calls, bus, runs, logger: false });
   return { app, runs };
@@ -75,7 +75,7 @@ async function createRun(ctx: { app: FastifyInstance; runs: RunService }): Promi
 
 describe("text evidence over HTTP (AC-014b, d)", () => {
   it("serves text evidence as text/plain; charset=utf-8 with nosniff; another run's id is 404", async () => {
-    const ctx = await setup([{ steps: [plan.read()] }, { steps: [plan.calendar()] }]);
+    const ctx = await setup([{ steps: [plan.search()] }, { steps: [plan.calendar()] }]);
     const run = await createRun(ctx);
     expect(run.status).toBe("completed");
     const step = run.steps[0]!;
@@ -104,7 +104,7 @@ describe("text evidence over HTTP (AC-014b, d)", () => {
   });
 
   it("deleting the run removes its text evidence", async () => {
-    const ctx = await setup([{ steps: [plan.read()] }]);
+    const ctx = await setup([{ steps: [plan.search()] }]);
     const run = await createRun(ctx);
     const file = join(dir!, run.id, `${run.steps[0]!.evidence[0]!.id}.txt`);
     expect(existsSync(file)).toBe(true);

@@ -174,6 +174,14 @@
   - c. **Given** 등록부 **When** `web.read {url: "https://a.com/item/16001234"}`를 인자 검사하면 **Then** 통과한다(`text()` 전화번호 꼴 검사를 받지 않음). `web.search {query: "1588-1234 고객센터"}`는 지금처럼 `plan_invalid`다.
   - d. **Given** 기록용 글 **When** 주소 `https://a.com/u/0101234567890123?x=1`을 기록하면 **Then** 기록에는 `a.com/u/[민감정보 삭제]`처럼 호스트와 가린 경로만 있다.
 
+- **AC-025** (REQ-025, 소유자 결정 2026-12-09) [①]
+  - a. **Given** 요청 주소를 읽는 R0 `web.read` 하나뿐인 계획, 어댑터가 `robots_disallowed`·`robots_unavailable`·`fetch_blocked` 가운데 하나로 끝남, 다시 계획 횟수 남음 **When** 실행하면 **Then** 실행은 실패하지 않고 그 단계만 `failed`이며, 다시 계획이 불리고 그 입력에 새로 더한 것은 서버 사유 한 줄("직접 읽기가 막혔어요. 같은 정보는 web.search로 찾아 주세요")뿐이다. 확인된 계획의 그 단계 주소는 자리표시(`[주소1]`)로 보인다.
+  - b. **Given** a의 다시 계획이 `web.search {query, site: "[주소1]"}` 하나를 냄 **When** 실행하면 **Then** 계획 확인 없이 검색이 실행되고(`site`는 요청 주소의 호스트로 바뀜), `plan_replanned` 기록에 읽기 단계만 더해 진행한 표시가 있고 `planVersion`이 오르며, 실행은 `completed`(결과 `partial`)다. 결정적 시험(가짜 플래너·가짜 어댑터)으로 확인한다.
+  - c. **Given** 끝난 단계 **When** 보면 **Then** `web.read`면 출처 종류가 `direct_read`, `web.search`면 `search_result`이고, 결과에도 쓰인 출처 종류 목록이 있다.
+  - d. **Given** b처럼 직접 읽기가 막혀 검색으로 대신한 실행 **When** 결과를 만들면 **Then** 요약 글 끝에 "직접 읽기를 막아서 검색 결과로 확인했어요"가 붙는다. 막힌 읽기가 없으면 붙지 않는다.
+  - e. **Given** d의 실행에서 결과 모델이 근거 단계가 `web.search`인 비교표 행을 냄 **When** 숫자 칸을 대조하면 **Then** 그 검색 단계 글로만 대조하고 칸에 "검색 결과 기준" 표시가 있다. 직접 읽기 단계가 근거인 칸에는 그 표시가 없다.
+  - f. **Given** 다시 계획 횟수가 남지 않은 실행에서 a의 실패 **When** 실행하면 **Then** 실행은 그 코드(예: `robots_disallowed`)로 `failed`다. `page_too_large` 같은 다른 읽기 실패는 지금처럼 실행을 끝낸다(선택 단계면 다음 단계로).
+
 ## 가장자리 경우
 
 - 검색 출처가 0개 → 다시 계획에서 읽을 주소가 없음. 모델이 "찾지 못했어요" 결과를 내고 `completed`.

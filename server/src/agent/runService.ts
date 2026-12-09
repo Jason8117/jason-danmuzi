@@ -6,10 +6,11 @@ import { type AllowlistEntry, PRACTICE_ALLOWLIST, assertAllowlist } from "./allo
 import type { EvidenceStore } from "./evidenceStore.js";
 import { acceptReplan, approveSteps, markProcessed, rewriteSteps, stepFingerprint } from "./fingerprint.js";
 import { OUTPUT_CHARS, RECORD_CHARS, maskRecordText } from "./mask.js";
-import { checkContactNumber, decidePhoneSource, extractRequestNumbers, placeCandidates, sourceLabel } from "./numberSource.js";
+import { checkContactNumber, decidePhoneSource, placeCandidates, sourceLabel } from "./numberSource.js";
+import type { PlannedStep } from "./planCheck.js";
 import type { PlanAnswer, PlanRequest, ResultAnswer, RunPlanner } from "./planner.js";
 import { type GateOutcome, type GatedStep, gatePlan } from "./planGate.js";
-import { availableActions } from "./registry.js";
+import { REGISTRY, availableActions } from "./registry.js";
 import { type RunStore, retentionDecision } from "./runStore.js";
 import { startCovers, startPreview } from "./startCover.js";
 import { assertRunTransition, isTerminalRun } from "./stateMachine.js";
@@ -26,14 +27,25 @@ import type {
   RunFailureCode,
   RunStatus,
   RunStep,
+  StepArgs,
   ToolActionId,
 } from "./types.js";
+import { RunProvenance } from "./web/provenance.js";
+import { checkFirstQuery, checkReplanQuery } from "./web/searchQuery.js";
+import { prepareRequest } from "./web/urlMask.js";
 
 // SPEC-AGENT-001 M2 (REQ-001, 004, 006~010, 012~015, 017, 018): the run executor. Every decision about plans, risk,
 // sites, fingerprints and numbers is a call into the M1 pure gates; this class only applies their outcomes, keeps the
 // state machine honest (assertRunTransition on every move), records what happened and talks to the ports.
 
 export const MAX_REPLANS = 2;
+/** SPEC-WEB-001 REQ-018: step time limits for the real web tools (fake tools keep toolTimeoutMs, phone.call none). */
+export const WEB_READ_TIMEOUT_MS = 30_000;
+export const WEB_SEARCH_TIMEOUT_MS = 40_000;
+/** §B.4 (owner decision 2026-12-09): a direct read refused by robots or the site goes to a replan, not a failed run. */
+const READ_REFUSALS: ReadonlySet<RunFailureCode> = new Set(["robots_disallowed", "robots_unavailable", "fetch_blocked"]);
+/** The fixed server line a replan receives after a refused direct read (§B.4); never page text. */
+export const READ_REFUSED_NOTE = "직접 읽기가 막혔어요. 같은 정보는 web.search로 찾아 주세요";
 /** Model input cap for one finished step's output (design.md §2.5). */
 const TOOL_OUTPUT_CHARS = 4000;
 const RESULT_FOLLOW_UPS = 3;
@@ -86,6 +98,8 @@ export interface RunServiceOptions {
   idleDays?: number;
   /** Name the call agent speaks for; POST /v1/runs has no field for it yet (M4 decides). */
   requesterName?: string;
+  /** SPEC-WEB-001: practice web setting (WEB_FETCH_FAKE, evals): practice host names are bare domains and URL shapes. */
+  practiceWeb?: boolean;
   clock?: () => Date;
   logger?: Logger;
 }
@@ -127,11 +141,20 @@ function confirmTexts(step: RunStep, language: Lang): { question: string; previe
   }
 }
 
-const fingerprintOf = (step: Pick<RunStep, "tool" | "args" | "replanAfter" | "risk" | "category">) => ({
-  fingerprint: stepFingerprint({ tool: step.tool, args: step.args, replanAfter: step.replanAfter === true }),
+const fingerprintOf = (step: Pick<RunStep, "tool" | "args" | "replanAfter" | "risk" | "category" | "optional">) => ({
+  fingerprint: stepFingerprint({ tool: step.tool, args: step.args, replanAfter: step.replanAfter === true, optional: step.optional === true }),
   risk: step.risk,
   category: step.category,
 });
+
+/** SPEC-WEB-001: what a run keeps in server memory only (a restart ends running runs as interrupted, nothing to restore). */
+interface WebState {
+  provenance: RunProvenance;
+  /** Fingerprints of the first plan: their web.search queries were written before any tool output (REQ-023). */
+  firstPlan: Set<string>;
+  /** The fixed server line for the next replan (query gate or refused read), cleared when used. */
+  note?: string;
+}
 
 export class RunService {
   private readonly store: RunStore;
@@ -158,6 +181,8 @@ export class RunService {
   private readonly confirmTimers = new Map<string, NodeJS.Timeout>();
   /** Masked tool output for replan input (memory only; the record keeps 500 characters). */
   private readonly outputs = new Map<string, Map<string, string>>();
+  private readonly web = new Map<string, WebState>();
+  private readonly practiceWeb: boolean;
   private readonly idempotency = new Map<string, { fingerprint: string; at: number; run: Promise<AgentRun> }>();
   private sweepTimer: NodeJS.Timeout | undefined;
   private shuttingDown = false;
@@ -176,6 +201,7 @@ export class RunService {
     this.toolTimeoutMs = options.toolTimeoutMs ?? 10_000;
     this.limits = { recordDays: options.recordDays ?? 30, idleDays: options.idleDays ?? 7 };
     this.requesterName = options.requesterName;
+    this.practiceWeb = options.practiceWeb ?? false;
     this.clock = options.clock ?? (() => new Date());
     this.log = options.logger ?? defaultLogger;
     this.tools = {
@@ -219,7 +245,9 @@ export class RunService {
       throw new RunServiceError(400, "invalid_request", "text must be 1-500 characters");
     }
     const language: Lang = input.language === "en" ? "en" : "ko";
-    const { masked, numbers } = extractRequestNumbers(input.text.trim());
+    // SPEC-WEB-001 REQ-024: URLs out first (they become [주소n] and sources), then numbers, then masking.
+    const provenance = new RunProvenance();
+    const { masked, numbers } = prepareRequest(input.text.trim(), provenance, { practice: this.practiceWeb });
     const at = this.now();
     const run: AgentRun = {
       id: randomUUID(),
@@ -235,6 +263,7 @@ export class RunService {
       updatedAt: at,
       ...(numbers.length > 0 && { requestNumbers: numbers }),
     };
+    this.web.set(run.id, { provenance, firstPlan: new Set() });
     this.persist(run);
     this.logStatus(run);
 
@@ -245,7 +274,7 @@ export class RunService {
       return run;
     }
     if (answer.promptTag) run.promptTags = { ...run.promptTags, plan: answer.promptTag };
-    this.applyFirstPlan(run, gatePlan(answer.value, { realCalls: this.realCalls, allowlist: this.allowlist, language }));
+    this.applyFirstPlan(run, gatePlan(answer.value, { realCalls: this.realCalls, allowlist: this.allowlist, language, sources: this.sourcesOf(run) }));
     return run;
   }
 
@@ -482,8 +511,9 @@ export class RunService {
   private async askPlan(run: AgentRun, extra: Pick<PlanRequest, "kind"> & Partial<PlanRequest>): Promise<PlanAnswer> {
     if (!this.planner) return { ok: false };
     const tools = availableActions(this.realCalls);
+    // SPEC-WEB-001 AC-007c: the site list names write actions only; web.search and web.read need no listed site.
     const sites = this.allowlist
-      .map((entry) => ({ domain: entry.domain, actions: entry.actions.filter((action) => tools.includes(action)) }))
+      .map((entry) => ({ domain: entry.domain, actions: entry.actions.filter((action) => tools.includes(action) && REGISTRY[action].sitePolicy === "allowlist") }))
       .filter((entry) => entry.actions.length > 0);
     try {
       return await this.planner.plan({ request: run.request, language: run.language, tools, sites, ...extra });
@@ -507,6 +537,7 @@ export class RunService {
       evidence: [],
       ...(gated.dependsOn.length > 0 && { dependsOn: gated.dependsOn }),
       ...(gated.replanAfter && { replanAfter: true }),
+      ...(gated.optional && { optional: true }),
       ...(gated.changed && { changed: true }),
       ...(gated.previouslyDeclined && { previouslyDeclined: true }),
     };
@@ -524,6 +555,7 @@ export class RunService {
       case "awaiting_plan_approval": {
         run.steps = outcome.steps.map((gated, i) => this.toStep(gated, i));
         this.record(run, "plan_created", "ai", run.language === "ko" ? `단계 ${run.steps.length}개를 계획했어요.` : `Planned ${run.steps.length} steps.`);
+        for (const gated of outcome.steps) this.webOf(run).firstPlan.add(gated.fingerprint);
         if (outcome.status === "running") run.approvedFingerprints = approveSteps(outcome.steps, "auto_r0");
         else this.presentPlan(run);
         this.transition(run, outcome.status);
@@ -542,12 +574,15 @@ export class RunService {
     this.persist(run);
     const state = run.approvedFingerprints!;
     const outputs = this.outputs.get(run.id);
+    const web = this.webOf(run);
+    const note = web.note;
+    delete web.note;
     const answer = await this.askPlan(run, {
       kind: "replan",
       approvedPlan: run.steps.map((s) => ({
         index: s.index,
         action: s.tool,
-        args: s.args,
+        args: this.modelArgs(run, s.args),
         purpose: s.purpose,
         risk: s.risk,
         category: s.category,
@@ -559,6 +594,7 @@ export class RunService {
       toolOutputs: run.steps
         .filter((s) => s.status === "done")
         .map((s) => ({ stepIndex: s.index, tool: s.tool, text: outputs?.get(s.id) ?? s.output?.summary ?? "" })),
+      ...(note !== undefined && { serverNote: note }),
     });
     if (run.status !== "running" || this.store.get(run.id) !== run) return;
     if (!answer.ok) return this.fail(run, "ai_unavailable");
@@ -568,7 +604,8 @@ export class RunService {
       realCalls: this.realCalls,
       allowlist: this.allowlist,
       language: run.language,
-      replan: { processed: state.usedUpTo, approved: state },
+      replan: { processed: state.usedUpTo, approved: state, processedSearches: run.steps.slice(0, state.usedUpTo).filter((s) => s.tool === "web.search").length },
+      sources: this.sourcesOf(run),
     });
     const processed = run.steps.slice(0, state.usedUpTo);
     const replanned = (count: number) =>
@@ -583,7 +620,10 @@ export class RunService {
       case "summarizing":
       case "running": {
         const next = outcome.status === "running" ? outcome.steps : [];
-        this.record(run, "plan_replanned", "ai", replanned(next.length));
+        const auto = outcome.status === "running" && outcome.autoReadOnly === true;
+        this.record(run, "plan_replanned", "ai", replanned(next.length), undefined, undefined, auto);
+        // SPEC-WEB-001 REQ-012: new R0 reads run without a new confirmation, but the plan version still moves.
+        if (auto) run.planVersion += 1;
         run.approvedFingerprints = acceptReplan(state, next);
         run.steps = rewriteSteps(processed, next.map((gated) => this.toStep(gated, 0)));
         // The card keeps showing the [시작] content for the steps that are still exactly what was approved.
@@ -838,6 +878,7 @@ export class RunService {
 
   private async execute(run: AgentRun, step: RunStep): Promise<void> {
     const adapter = this.tools[step.tool];
+    const web = this.webOf(run);
     step.status = "running";
     this.record(run, "step_started", "system", step.purpose, step);
     this.record(run, "tool_called", "ai", step.purpose, step);
@@ -859,6 +900,7 @@ export class RunService {
         text: (content, meta) => this.evidence.addText(run.id, content, meta),
       },
       ...(call?.number && call.source && { phone: { number: call.number, source: call.source } }),
+      provenance: web.provenance,
       onCallTask: (callTaskId) => {
         step.callTaskId = callTaskId;
         this.persist(run);
@@ -867,24 +909,29 @@ export class RunService {
 
     let output: ToolOutput;
     let timer: NodeJS.Timeout | undefined;
+    const gate = this.webPreflight(run, step, web);
     try {
-      if (!adapter) {
+      if (gate !== undefined) {
+        output = { ok: false, text: "", evidence: [], failure: gate.code, recordText: gate.code };
+        if (gate.note !== undefined) web.note = gate.note;
+      } else if (!adapter) {
         output = { ok: false, text: "", evidence: [], failure: "tool_failed" };
       } else {
         const work = adapter.run(step, ctx);
-        // Fake tools get the 10 s limit; phone.call waits for its call task (its own start timeout, REQ-004).
+        // REQ-018: every tool but phone.call (it waits for its call task, its own start timeout) has a step limit.
+        const limit = this.limitFor(step.tool);
         output =
-          adapter.kind === "fake"
-            ? await Promise.race([
+          limit === undefined
+            ? await work
+            : await Promise.race([
                 work,
                 new Promise<ToolOutput>((resolve) => {
                   timer = setTimeout(() => {
                     stepAbort.abort();
-                    resolve({ ok: false, text: "", evidence: [], failure: "tool_failed" });
-                  }, this.toolTimeoutMs);
+                    resolve({ ok: false, text: "", evidence: [], failure: "tool_timeout" });
+                  }, limit);
                 }),
-              ])
-            : await work;
+              ]);
       }
     } catch {
       output = { ok: false, text: "", evidence: [], failure: "tool_failed" };
@@ -908,12 +955,103 @@ export class RunService {
     this.log.info({ op: "agent_step", runId: run.id, stepId: step.id, tool: step.tool, risk: step.risk, status: output.ok ? "done" : "failed" }, "Run step ended");
     if (!output.ok) {
       step.status = "failed";
-      return this.fail(run, output.failure ?? "tool_failed");
+      return this.afterFailure(run, step, output.failure ?? "tool_failed");
     }
     step.status = "done";
+    if (step.tool === "web.read") step.sourceKind = "direct_read";
+    if (step.tool === "web.search") step.sourceKind = "search_result";
     this.persist(run);
     // REQ-007: the only replan trigger is a replanAfter step of the approved plan finishing.
     if (step.replanAfter) await this.replan(run);
+  }
+
+  /**
+   * A failed step (SPEC-WEB-001): a step the query gate stopped, or a direct read refused by robots or the site (§B.4),
+   * goes to a replan with one fixed server line while replans remain; an optional step lets the run go on; anything
+   * else fails the run with the step's code.
+   */
+  private async afterFailure(run: AgentRun, step: RunStep, code: RunFailureCode): Promise<void> {
+    const web = this.webOf(run);
+    const gated = code === "query_has_url" || (step.tool === "web.read" && READ_REFUSALS.has(code));
+    if (gated && run.replans < MAX_REPLANS) {
+      if (code !== "query_has_url") web.note = READ_REFUSED_NOTE;
+      this.persist(run);
+      return this.replan(run);
+    }
+    delete web.note;
+    if (step.optional === true) {
+      this.persist(run);
+      if (step.replanAfter && run.replans < MAX_REPLANS) await this.replan(run);
+      return;
+    }
+    return this.fail(run, code);
+  }
+
+  /** REQ-018 step limits: none for phone.call, 30 s web.read, 40 s web.search, toolTimeoutMs (10 s) for the rest. */
+  private limitFor(tool: ToolActionId): number | undefined {
+    if (tool === "phone.call") return undefined;
+    if (tool === "web.read") return WEB_READ_TIMEOUT_MS;
+    if (tool === "web.search") return WEB_SEARCH_TIMEOUT_MS;
+    return this.toolTimeoutMs;
+  }
+
+  /**
+   * Right before a web step runs (AC-008c, AC-012e, AC-023b/c/d): the URL must still be a source (and the link limit
+   * not spent), a site must be a source host, and a query must pass the query gate (with the OD-11 (A′) word limit for
+   * a query a replan wrote). A step stopped here never reaches its adapter.
+   */
+  private webPreflight(run: AgentRun, step: RunStep, web: WebState): { code: RunFailureCode; note?: string } | undefined {
+    if (step.tool === "web.read") {
+      const resolved = web.provenance.resolve(str(step.args.url));
+      return resolved.ok ? undefined : { code: resolved.code };
+    }
+    if (step.tool !== "web.search") return undefined;
+    if (typeof step.args.site === "string" && !web.provenance.checkSite(step.args.site).ok) return { code: "url_not_sourced" };
+    const query = str(step.args.query);
+    const options = { practice: this.practiceWeb };
+    const check = web.firstPlan.has(fingerprintOf(step).fingerprint)
+      ? checkFirstQuery(query, options)
+      : checkReplanQuery(
+          query,
+          {
+            request: run.request,
+            previousQueries: run.steps.filter((s) => s.tool === "web.search" && s.index < step.index && s.status !== "pending").map((s) => str(s.args.query)),
+          },
+          options,
+        );
+    return check.ok ? undefined : { code: check.code, note: check.reason };
+  }
+
+  /** gatePlan's source hook (design.md §2.2): placeholders become URLs, an unsourced URL or site gives null. */
+  private sourcesOf(run: AgentRun): (step: PlannedStep) => StepArgs | null {
+    const { provenance } = this.webOf(run);
+    return (step) => {
+      if (step.action === "web.read") {
+        const written = str(step.args.url);
+        const resolved = provenance.resolve(written);
+        if (resolved.ok) return { ...step.args, url: resolved.url };
+        if (resolved.code === "url_not_sourced") return null;
+        return { ...step.args, url: provenance.canonical(written) ?? written };
+      }
+      if (step.action === "web.search" && typeof step.args.site === "string") {
+        const site = provenance.checkSite(step.args.site);
+        return site.ok ? { ...step.args, site: site.host } : null;
+      }
+      return step.args;
+    };
+  }
+
+  /** Step args as models see them: a sourced URL as its placeholder (design.md §2.2). */
+  private modelArgs(run: AgentRun, args: StepArgs): StepArgs {
+    if (typeof args.url !== "string") return args;
+    const placeholder = this.webOf(run).provenance.placeholderFor(args.url);
+    return placeholder === undefined ? args : { ...args, url: placeholder };
+  }
+
+  private webOf(run: AgentRun): WebState {
+    let state = this.web.get(run.id);
+    if (!state) this.web.set(run.id, (state = { provenance: new RunProvenance(), firstPlan: new Set() }));
+    return state;
   }
 
   private async summarize(run: AgentRun): Promise<void> {
@@ -998,6 +1136,7 @@ export class RunService {
   private cleanup(runId: string): void {
     this.clearConfirmTimer(runId);
     this.controllers.delete(runId);
+    this.web.delete(runId);
   }
 
   private clearConfirmTimer(runId: string): void {
@@ -1040,7 +1179,7 @@ export class RunService {
   }
 
   /** REQ-012: who did it, which step, which tool, which risk; the text is masked and capped before it is kept. */
-  private record(run: AgentRun, type: RecordType, actor: ActionRecord["actor"], text: string, step?: RunStep, evidenceId?: string): void {
+  private record(run: AgentRun, type: RecordType, actor: ActionRecord["actor"], text: string, step?: RunStep, evidenceId?: string, autoReadOnly = false): void {
     run.records.push({
       id: randomUUID(),
       at: this.now(),
@@ -1049,6 +1188,7 @@ export class RunService {
       ...(step && { stepId: step.id, tool: step.tool, risk: step.risk }),
       text: maskRecordText(text, RECORD_CHARS),
       ...(evidenceId && { evidenceId }),
+      ...(autoReadOnly && { autoReadOnly: true }),
     });
   }
 

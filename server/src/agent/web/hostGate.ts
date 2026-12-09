@@ -91,10 +91,10 @@ export class DailyCounter {
     }
   }
 
-  /** True when at least one more unit fits today. */
-  hasRoom(): boolean {
+  /** True when `count` more units (default 1) fit today. */
+  hasRoom(count = 1): boolean {
     this.roll();
-    return this.used < this.limit;
+    return this.used + count <= this.limit;
   }
 
   /** Takes `count` units; false (and nothing taken) when that would pass the limit. */

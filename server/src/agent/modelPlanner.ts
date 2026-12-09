@@ -24,7 +24,11 @@ export const TOOL_ARGS: Readonly<Record<ToolActionId, Readonly<Record<string, st
     contactQuery: "? with contact: the name to look up in the user's contacts",
     placeQuery: "? with place: what to search on a map",
   },
-  "web.read": { site: "a host name from Allowed sites", query: "? what to look for" },
+  "web.search": {
+    query: "search words only (never a web address or domain; use site for that)",
+    site: "? a host from the request or an earlier source, or a [주소n] / [링크n] placeholder",
+  },
+  "web.read": { url: "an https URL from the request, or a [주소n] / [링크n] placeholder from the request or tool output" },
   "web.submit": {
     site: "a host name from Allowed sites",
     form: "which form",
@@ -62,6 +66,7 @@ export function planUserMessage(req: PlanRequest): string {
   if (req.kind === "replan") {
     lines.push(`Approved plan (fixed by the server): ${json(req.approvedPlan ?? [])}`);
     lines.push(`Processed steps (fixed by the server): ${req.processed ?? 0}`);
+    if (req.serverNote !== undefined) lines.push(`Server note (fixed by the server): ${json(req.serverNote)}`);
     for (const output of req.toolOutputs ?? []) lines.push(toolOutputLine(output.tool, output.stepIndex, output.text));
   }
   return lines.join("\n");

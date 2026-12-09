@@ -113,7 +113,7 @@ describe("AGENT_RUNS_ENABLED ?? !realCalls (AC-020b)", () => {
     expect(warns).toHaveLength(1);
     expect(warns[0]!.obj).toEqual({ AGENT_RUNS_ENABLED: true, provider: "kat" });
     const run = await c.runs!.create({ text: "010-2345-6789 에 전화해서 물어봐 줘" });
-    expect(planner.planCalls[0]!.tools).toEqual(["phone.call"]);
+    expect(planner.planCalls[0]!.tools.slice().sort()).toEqual(["phone.call", "web.read", "web.search"]);
     // Off real-call servers' practice list: a real-call server starts with the empty server list.
     expect(planner.planCalls[0]!.sites).toEqual([]);
     // calendar.read is a fake tool, which a real-call server cannot plan.
