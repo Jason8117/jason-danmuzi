@@ -1,6 +1,6 @@
 # SPEC-WEB-001 진행 기록
 
-판 0.1.3(draft, 계획 감사 3차 지적 반영, OD-11 소유자 확인 필요, 권장 (A′)). 0.1.2(계획 감사 2차 지적 반영). 0.1.1(소유자 결정 OD-1~OD-10 모두 (A), 계획 감사 1차 지적 반영). 작업 트리 `wt-web-001`, 브랜치 `feat/SPEC-WEB-001`, base `ebb40bc`(PR #19 병합 직후 main).
+판 0.1.3(draft, 계획 감사 3차 지적 반영, OD-11 (A′) 결정 2026-12-09). 0.1.2(계획 감사 2차 지적 반영). 0.1.1(소유자 결정 OD-1~OD-10 모두 (A), 계획 감사 1차 지적 반영). 작업 트리 `wt-web-001`, 브랜치 `feat/SPEC-WEB-001`, base `ebb40bc`(PR #19 병합 직후 main).
 
 ## §A 계획 단계 기록
 
@@ -34,8 +34,17 @@
 | OD-8 (A) | robots 엄격(RFC 9309의 "닿지 않음"이면 읽지 않음, 4xx는 허용) | — | spec REQ-009, design §3.4 |
 | OD-9 (A) | PR 둘 | — | plan §A.0 |
 | OD-10 (A) | plan §D.1 병합 기준 그대로 | — | plan §D.1 |
-| OD-11(감사 2차 N-2, 3차 P-1) | **열림 — 소유자 확인 필요.** 다시 계획 뒤 새 검색어 처리: (A) 요청 낱말만 엄격히 / (A′) 요청 낱말 + 고정 일반 낱말 + 조사 떼기(권장, 문서는 이 안으로 그림) / (B) 검색만 경로 / (C) 지금 수준 감수 / (D) R1로 올려 한 번 더 확인. M1 전에 결정(늦어도 M5 사전 등록 전) | — | plan §B·§B.3, spec REQ-023·§1.4, design §4.5 |
+| OD-11(감사 2차 N-2, 3차 P-1) | **결정됨(2026-12-09): (A′)**. 다시 계획 뒤 새 검색어 처리: (A) 요청 낱말만 엄격히 / (A′) 요청 낱말 + 고정 일반 낱말 + 조사 떼기(권장, 문서는 이 안으로 그림) / (B) 검색만 경로 / (C) 지금 수준 감수 / (D) R1로 올려 한 번 더 확인. M1 전에 결정(늦어도 M5 사전 등록 전) | — | plan §B·§B.3, spec REQ-023·§1.4, design §4.5 |
 | OD-A1 개정 | 10 OD-A1(서버 원격 브라우저, 결정됨 2026-11-30)을 OD-1 (A)로 개정. ROUTINE-002 전제(서버 브라우저)는 그 SPEC 계획 때 따로 다룸, R-15 대응은 읽기에서 관문 방식으로 바뀜. 10·12 문서는 M7에서 고침 | — | spec §1.1·§7, plan §B OD-1·OD-2, §C.4 |
+
+## §B.1 소유자 결정과 시작 승인(2026-12-09)
+
+| 항목 | 결정 | 반영 |
+|---|---|---|
+| OD-11 | (A′) 요청 낱말 + 고정 일반 낱말 + 조사 떼기. 제공자 쪽 페이지 열기는 사전 차단 못 하고 탐지만 한다는 남는 위험 감수 | plan §B·§B.3, spec §1.4·REQ-023·W-4 |
+| AGENT-001 KAT 확인 | 소유자가 이미 했고 문제없었다고 답함(2026-12-09). WEB-001 PR①의 `set8` 변경과 순서 충돌 없음. KAT 확인 기준은 WEB-001 PR①부터 새 `set8` | plan §A.0·§D.1 조건 충족 |
+| M0 실제 페이지 측정 | 허락(오케스트레이터가 서버 없이 일회성 스크립트로, plan §B.2 절차) | plan §B.2 |
+| 시작 승인 | Implementation Kickoff 승인: 시작, 끝까지 자동(M0 기준 미달과 웹 화면 검토 때만 멈춤) | — |
 
 ## §C 감사 1차 지적 반영 내역(판 0.1.1)
 
@@ -109,8 +118,8 @@ ac_count: 24
 milestones: [M0, M1, M2, M3, M4, M5, M6, M7]
 pr_split: {pr1: [M0, M1, M2, M3, M4, M5], pr2: [M6, M7]}
 owner_decisions_2026_12_08: [OD-1, OD-2, OD-3, OD-4, OD-5, OD-6, OD-7, OD-8, OD-9, OD-10]
-open_decisions: [OD-11]
-decide_before_m1: [OD-11]
+open_decisions: []
+decide_before_m1: []
 conditional_reask: "OD-1 if M0 real-page measurement < 7/10 (plan §B.2)"
 merge_order_condition: "AGENT-001 owner KAT check done before WEB-001 PR1 merge, or owner agrees to move its basis to the new set8"
 ```
