@@ -854,7 +854,10 @@ export class RunService {
       language: run.language,
       signal: stepAbort.signal,
       requesterName: this.requesterName ?? (run.language === "ko" ? "요청자" : "the requester"),
-      evidence: { placeholder: () => this.evidence.addPlaceholder(run.id) },
+      evidence: {
+        placeholder: () => this.evidence.addPlaceholder(run.id),
+        text: (content, meta) => this.evidence.addText(run.id, content, meta),
+      },
       ...(call?.number && call.source && { phone: { number: call.number, source: call.source } }),
       onCallTask: (callTaskId) => {
         step.callTaskId = callTaskId;
@@ -894,13 +897,13 @@ export class RunService {
     step.evidence.push(...output.evidence);
     if (output.callTaskId) step.callTaskId = output.callTaskId;
     if (output.text) {
-      step.output = { summary: maskRecordText(output.text, OUTPUT_CHARS) };
+      step.output = { summary: maskRecordText(output.recordText ?? output.text, OUTPUT_CHARS) };
       let texts = this.outputs.get(run.id);
       if (!texts) this.outputs.set(run.id, (texts = new Map()));
       texts.set(step.id, maskRecordText(output.text, TOOL_OUTPUT_CHARS));
     }
     const fallback = output.ok ? (run.language === "ko" ? "끝났어요." : "Done.") : output.failure ?? "tool_failed";
-    this.record(run, "tool_result", "ai", output.text || fallback, step, output.evidence[0]?.id);
+    this.record(run, "tool_result", "ai", output.recordText ?? (output.text || fallback), step, output.evidence[0]?.id);
     this.processed(run, step);
     this.log.info({ op: "agent_step", runId: run.id, stepId: step.id, tool: step.tool, risk: step.risk, status: output.ok ? "done" : "failed" }, "Run step ended");
     if (!output.ok) {

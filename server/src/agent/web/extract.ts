@@ -330,7 +330,7 @@ export interface RenderOptions {
 
 /** The model text of design.md §3.5. Masking is the caller's job (urlMask.maskToolText). */
 export function renderPageText(page: ExtractedPage, options: RenderOptions): string {
-  const lines = [`[page] ${options.label}  (${options.where}, fetched ${options.fetchedAt})`.replace("[page]  ", "[page] ")];
+  const lines = [`[page] ${options.label ? `${options.label}  ` : ""}(${options.where}, fetched ${options.fetchedAt})`];
   if (page.title) lines.push(`title: ${page.title}`);
   const metaText = page.meta.description ?? page.meta.ogDescription;
   if (metaText) lines.push(`meta: ${metaText}`);

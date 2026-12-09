@@ -517,7 +517,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       const { id, evidenceId } = RunEvidenceParams.parse(request.params);
       const found = await runs.readEvidence(id, evidenceId);
       if (!found) return reply.status(404).send({ error: "not_found", message: "Evidence not found" });
-      return reply.header("cache-control", "no-store").type(found.mime).send(found.bytes);
+      // SPEC-WEB-001 REQ-014: text evidence is page text, so no client may sniff it into HTML.
+      const type = found.mime === "text/plain" ? "text/plain; charset=utf-8" : found.mime;
+      return reply.header("cache-control", "no-store").header("x-content-type-options", "nosniff").type(type).send(found.bytes);
     });
   }
 

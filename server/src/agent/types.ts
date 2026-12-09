@@ -56,7 +56,26 @@ export type RunFailureCode =
   | "no_number"
   | "number_blocked"
   | "call_canceled"
-  | "call_not_started";
+  | "call_not_started"
+  // SPEC-WEB-001 design.md §2.4: web reading.
+  | "search_unavailable"
+  | "search_unsafe_action"
+  | "query_has_url"
+  | "url_blocked"
+  | "url_not_sourced"
+  | "link_limit"
+  | "robots_disallowed"
+  | "robots_unavailable"
+  | "login_required"
+  | "fetch_blocked"
+  | "fetch_failed"
+  | "fetch_timeout"
+  | "too_large"
+  | "unsupported_content"
+  | "unsupported_charset"
+  | "unsupported_encoding"
+  | "web_daily_limit"
+  | "tool_timeout";
 
 export type CancelReason = "user" | "idle_timeout";
 

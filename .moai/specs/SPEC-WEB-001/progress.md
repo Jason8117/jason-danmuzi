@@ -232,6 +232,90 @@ M1에 걸린 AC(순수 함수 쪽 판정. 가져오기·실행기·HTTP 쪽은 M
 - 분기 커버리지는 89.05%로, 줄 기준(90%)은 넘지만 방어용 분기 일부(`ipRanges`·`grounding`)는 시험이 닿지 않는다.
 
 
+### M2 안전 가져오기와 `web.read` 실제 어댑터, 2026-12-09
+
+증거: `.moai/state/verify/SPEC-WEB-001/m2/`(`red.txt`, `green.txt`, `npm-test.txt`, `typecheck.txt`, `coverage.txt`).
+
+새 파일: `server/src/agent/web/fetcher.ts`(`PageFetcher` 포트, `HttpsPageFetcher`, `pinnedLookup`), `web/hostGate.ts`(`WebGate`, `DailyCounter`), `web/fakeFetcher.ts`(`FakeFetcher`, 연습 페이지, 주입 시험 페이지), `tools/webReadTool.ts`, `server/vitest.config.ts`, `server/src/testSupport/networkGuard.ts`, 시험 6개(`fetcher`·`hostGate`·`fakeFetcher`·`webReadTool`·`http/runEvidence`·`testSupport/networkGuard`).
+
+바뀐 기존 파일: `types.ts`(실패 코드 18개 더함), `tools/toolAdapter.ts`(`EvidenceWriter.text`, `ToolContext.provenance`, `ToolOutput.recordText`), `evidenceStore.ts`(`addText`: 가림, 200KB, 머리 3줄), `runService.ts`(단계 증거에 `text` 연결, 요약·기록에 `recordText` 우선), `tools/fakeTools.ts`(`INJECTION_PAGE`를 가짜 가져오기에서 가져와 다시 내보냄), `http/app.ts`(증거 응답 `nosniff`, 글 증거 `text/plain; charset=utf-8`), `web/practiceRoute.ts`(`PracticeRoute` 더함), `web/extract.ts`(자리표시가 없을 때 머리 줄의 겹친 공백 고침).
+
+고친 기존 시험: 없음. 기존 시험 파일은 하나도 바꾸지 않았다.
+
+| 확인 | 명령 | 결과 |
+|---|---|---|
+| RED | M1 커밋(`baab2b7`)을 따로 꺼낸 임시 작업 트리에 새 시험 6개만 복사해 `npx vitest run …` | `Test Files 6 failed (6)`: 5개는 모듈 없음, `runEvidence` 2건은 글 증거 없음으로 실패 |
+| GREEN | `npx vitest run`(새 시험 6개) | `Test Files 6 passed (6)`, `Tests 91 passed (91)` |
+| 전체 시험(가드 켬) | `npm test` | `Test Files 105 passed (105)`, `Tests 2230 passed (2230)`. M1 뒤 2139 → 2230(+91), 실패 0. 기존 루프백 시험(`attachments.test.ts`)과 `vi.stubGlobal("fetch")` 시험이 가드를 켠 채 통과 |
+| 타입 | `npm run typecheck` | 0 오류 |
+| 커버리지 | `npx vitest run src/agent src/http/runEvidence.test.ts src/testSupport --coverage.enabled …`(`@vitest/coverage-v8@5.1.1` 임시 설치, `package.json` 변경 없음) | 줄 99.55%(전체). 새 파일: `fetcher` 99.14, `hostGate` 100, `fakeFetcher` 100, `webReadTool` 100, `evidenceStore` 100, `practiceRoute` 100. 분기 90.58%, 함수 98.37% |
+| 소켓 시험 반복 | 가져오기·관문·어댑터·가드 시험 3번 | 3번 모두 `Tests 86 passed (86)` |
+| 의존 | `git diff -- server/package.json server/package-lock.json` | 0줄 |
+
+M2에 걸린 AC:
+
+| AC | 시험 | 상태 |
+|---|---|---|
+| AC-001c(가져오기 쪽) | `fakeFetcher.test.ts` 요청 기록 장치(모두 GET, 본문 없음), `fetcher.test.ts` 실제 요청이 GET | PASS(가져오기). `web.search` 단계는 M3 |
+| AC-003a | M1 표 + `webReadTool.test.ts` 단계 출력에 제목·본문·링크 | PASS |
+| AC-003b | `hostGate.test.ts`: 머리글 EUC-KR, 앞 1024바이트 `<meta>`, `shift_jis` → `unsupported_charset` | PASS |
+| AC-003c | `webReadTool.test.ts`: 글 증거 1개, 뽑은 링크가 깊이 1 출처(`[링크2]`·`[링크3]`) | PASS(어댑터). 실행기가 출처 집합을 넘기는 연결은 M3 |
+| AC-004a | `fetcher.test.ts`: gzip 폭탄(압축 100KB 미만, 풀면 3MB) → 2MB에서 끊김, 3MB 평문 → 받은 2MB, `Content-Length: 3000000` → `too_large` | PASS |
+| AC-004b | `fetcher.test.ts`: 응답 없는 서버 → `fetch_timeout`, 요청 소켓 닫힘 | PASS(가져오기 시간 제한). 실제 시계 50ms로 시험했다. 단계 제한 30초는 M3 |
+| AC-004c | `hostGate.test.ts`: `WEB_DAILY_LIMIT=2`에서 세 번째 → `web_daily_limit`, robots는 세지 않음, 서울 날짜가 바뀌면 다시 됨 | PASS |
+| AC-004d | `hostGate.test.ts`: 같은 호스트 두 페이지 간격 1초 이상, `Crawl-delay: 3`이면 3초 | PASS |
+| AC-004e | `hostGate.test.ts`: 10분 안 같은 주소는 가져오기 1번(`cached: true`), 10분 뒤 다시 가져옴, 파일 쓰기 없음 | PASS |
+| AC-004f | — | M3(선택 단계는 실행기 몫) |
+| AC-004g·h | `fetcher.test.ts`: `application/pdf`·`image/png`·형식 없음 → `unsupported_content`, `gzip, br`·`zstd`·`compress` → `unsupported_encoding` | PASS |
+| AC-005a | M1 `url.test.ts` | PASS |
+| AC-005b | M1 `ipRanges.test.ts` 표 + `fetcher.test.ts` 6행(연결 0) + `hostGate.test.ts` 실제 가져오기에서 연결 0 | PASS |
+| AC-005c | `hostGate.test.ts`(실제 가져오기 + 루프백): 두 번째 이름 풀이가 `127.0.0.1`이어도 풀이 1번, 연결 2번(robots·페이지) 모두 첫 공개 주소. `fetcher.test.ts`: 연결 쪽 `lookup({all: true})`가 검사한 배열만 돌려줌 | PASS |
+| AC-005d | `hostGate.test.ts`: `302` → `https://10.0.0.5/`·`http://`·`:8443`·한 낱말 호스트는 두 번째 페이지 요청 없이 `url_blocked`, 리다이렉트 4번째는 `fetch_failed`. 실제 가져오기로도 사설 주소 리다이렉트에서 멈춤 확인 | PASS |
+| AC-005e | `webReadTool.test.ts`: 거절 단계의 기록 글은 호스트와 경로, 로그는 사유 코드와 호스트만(경로·질의 없음) | PASS(어댑터). 실행기 기록은 M3 |
+| AC-006a | `fetcher.test.ts`: 보낸 머리글은 고정 넷(+`host`·`connection`)뿐, `Cookie`·`Authorization`·`Referer` 없음 | PASS |
+| AC-006b | `fetcher.test.ts`: `Set-Cookie` 뒤 두 번째 요청에 `Cookie` 없음 | PASS |
+| AC-006c | `fetcher.test.ts`: `HTTPS_PROXY=http://127.0.0.1:9`, `NODE_USE_ENV_PROXY=1`에서 연결이 대상 호스트로 감 | PASS(시험용 연결 함수 경로). 아래 남은 위험 1 |
+| AC-009a | M1 `robots.test.ts` | PASS |
+| AC-009b | `hostGate.test.ts`: 404·401·403 허용, 429·503·시간 초과·내부 주소 리다이렉트 → `robots_unavailable`이고 페이지 요청 0, 금지 → `robots_disallowed`이고 페이지 요청 0 | PASS |
+| AC-009c | `hostGate.test.ts`: 24시간 안 robots 요청 1번, 24시간 뒤 다시 | PASS |
+| AC-009d | `hostGate.test.ts`: robots 리다이렉트 5번 뒤 해석, 6번이면 `robots_unavailable` | PASS |
+| AC-010a | `hostGate.test.ts`·`webReadTool.test.ts`: 401·`WWW-Authenticate` → `login_required`, 요청 1번, 모델 글 없음, 증거는 안내 문장과 주소만 | PASS(어댑터). 다시 계획·결과 입력과 결과 안내 문장은 M3·M4 |
+| AC-010b | `hostGate.test.ts`: 403 → `fetch_blocked` | PASS(코드). 안내 문장은 M4 |
+| AC-010c | `hostGate.test.ts`: 비밀번호 칸 있는 200 페이지는 막지 않고 `hasPassword` 사실만 남김 | PASS(관문). `loginLikely`는 M4 |
+| AC-014a | `webReadTool.test.ts`(실제 `EvidenceStore`): `text/plain`, 13자리 이상 숫자·전화번호 가림, 200KB 이하, 머리에 호스트와 경로(질의 없음)·시각·상태, `sha256`이 파일과 같음 | PASS |
+| AC-014b | `http/runEvidence.test.ts`: `text/plain; charset=utf-8` + `nosniff`, 다른 실행 id는 404, 그림 증거도 `nosniff` | PASS |
+| AC-014c | — | M3(`web.search`) |
+| AC-014d | `http/runEvidence.test.ts`: `DELETE /v1/runs/:id`가 글 증거 파일도 지움 | PASS |
+| AC-015a(읽기 쪽) | `webReadTool.test.ts`: 로그 줄 전체 문자열에 경로·질의·페이지 글 없음, 호스트·상태·바이트·시간·사유 코드만 | PASS(읽기). 검색·검색 아닌 동작 수는 M3 |
+| AC-015b | `webReadTool.test.ts`·`runEvidence.test.ts`: 기록 글은 호스트와 가린 경로, 모델 글(자리표시)과 다른 글, 실행기가 `recordText`로 요약·기록을 씀 | PASS |
+| AC-017e·f(어댑터 쪽) | `webReadTool.test.ts`: 연습 호스트 길이 있으면 `inject.example.test`가 가짜 가져오기의 주입 페이지로, 이름 풀이·연결 0. 목록 밖 `.test`는 `url_blocked`. 길이 없으면 `shop.example.test`도 `url_blocked`, 가짜 가져오기·연결 0 | PASS(어댑터). 설정·조립은 M4 |
+| AC-022a | `testSupport/networkGuard.test.ts`: 공개 호스트 `fetch`·소켓(세 호출 꼴) 실패, 루프백 실제 `fetch` 통과, `vi.stubGlobal("fetch")` 통과. 전체 시험이 가드를 켠 채 통과 | PASS |
+| AC-022c | `git diff`로 `package.json` 0줄 | PASS(서버. 앱 쪽은 PR②) |
+| AC-022e | — | M3·M4(아직 `container.ts`에 `HttpsPageFetcher` 조립 없음) |
+
+설계와 달라진 점(M2):
+
+- `PageFetcher.fetch`는 GET 한 번만 맡는다. 돌려주는 값은 응답(상태·`Location`·`WWW-Authenticate`·본문) 또는 실패 코드이고, 리다이렉트·robots·간격·하루 횟수는 `hostGate.ts`가 한다. 옵션에 크기·시간·허용 형식·`cutOversize`(robots 500KiB 앞부분 해석)·`resolved`를 더했다.
+- 한 번의 읽기 안에서 호스트마다 이름 풀이를 한 번만 하고 robots와 페이지가 같은 검사 주소를 쓴다(`resolved` 맵). AC-005c의 "이름 풀이 1번"을 robots 요청이 있어도 지키기 위해서다.
+- robots.txt 첫 요청이 주소 관문에 걸리면(그 호스트 자체가 사설 주소로 풀림) `robots_unavailable`이 아니라 `url_blocked`로 끝낸다. robots 리다이렉트가 내부 주소로 가는 경우는 design대로 `robots_unavailable`이다.
+- 닿지 않는 robots.txt는 24시간이 아니라 10분만 기억한다. 잠깐의 503 때문에 그 호스트를 하루 동안 못 읽는 일을 막는다.
+- 하루 횟수는 robots 허용 뒤 첫 페이지 요청 직전에 1을 뺀다. 리다이렉트로 이어진 요청은 같은 읽기로 보고 다시 세지 않는다. 남은 횟수가 없으면 robots 요청 전에 멈춘다.
+- 같은 호스트 1초 간격은 페이지 요청에만 건다(robots 요청은 간격 밖).
+- 출처 확인(`resolve`·`noteRead`)과 링크 더하기(`addPageLinks`·`addReadHost`)를 어댑터 안에서 한다. 실행기는 M3에서 `ToolContext.provenance`만 넘기면 된다.
+- `ToolOutput.recordText`를 더하고, 실행기는 단계 요약과 기록에 이것을 먼저 쓴다. 모델 글과 기록 글을 나누기 위해서다(REQ-015).
+- 글 증거는 어댑터에서 만들고, `EvidenceStore.addText`에서 한 번 더 가린다. 가리지 않은 글 증거가 저장될 길을 없앴다.
+- 시험용 연결 함수는 TLS 대신 루프백 평문 TCP를 연다. 자체 서명 인증서를 만들려면 새 도구나 의존이 필요해서다. 실제 TLS 연결(`tls.connect` + 고정 `lookup`)은 시험에서 돌지 않는다(남은 위험 1).
+- 모델 글 머리의 호스트·경로도 다른 글처럼 가림을 지난다(예: `/item/16001234`는 `[전화번호]`로 보임). 원래 주소는 자리표시가 지닌다.
+- 증거 응답의 `nosniff`·`charset`은 plan의 M4 몫이었지만 이번 작업 지시대로 M2에서 했다.
+- `User-Agent`는 `KolbiReader/0.1`(서버 판 0.1.0)로 고정했다.
+
+남은 위험(M2):
+
+1. 실제 TLS 경로(새 `https.Agent`에 고정 `lookup`, `servername`, 인증서 검사 기본값, `autoSelectFamily`의 `all: true` 호출, 프록시 환경 변수 무시)는 시험용 연결 함수가 대신하므로 이번 시험이 직접 확인하지 못했다. plan §F 3(E-1)의 전제 확인이 따로 필요하다. 실제 인터넷 호출이 금지라 여기서는 하지 않았다.
+2. 기본 이름 풀이(`dns.promises.lookup`) 함수는 시험이 닿지 않는다(커버리지 `fetcher.ts` 92행).
+3. 인터넷 가드는 소켓과 `fetch`만 막고 DNS 조회는 막지 않는다. 가드 파일 자체는 설정 파일이라 커버리지 표에 나오지 않는다(가드 시험 5개로 동작만 확인).
+4. 아직 `container.ts`·등록부에 연결하지 않았다. `web.read`는 실행기에서 여전히 가짜 도구이고(`{site, query}`), 실제 어댑터 연결·단계 제한 시간·선택 단계·조립 경로 시험(AC-022e)은 M3·M4에 남는다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 _<pending run-phase>_
