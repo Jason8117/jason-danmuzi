@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { testPromptSet } from "../promptFiles.js";
-import { EVAL_TASKS, compareRecorded, formatScores, readFixtures, runOffline, scoreTask, type Fixture } from "./eval.js";
+import { EVAL_TASKS, compareRecorded, formatScores, readFixtures, runOffline, scoreTask, taskFile, type Fixture } from "./eval.js";
 import { main } from "./evalCli.js";
 import type { SearchModel, SearchRequest, SearchResult } from "./search.js";
 import type { Completion, TextModel } from "./types.js";
@@ -89,7 +89,7 @@ describe("eval data rules (SPEC-PROMPT-001 AC-017, AC-019)", () => {
     for (const task of EVAL_TASKS) {
       const ids = (await readFixtures(EVAL_DIR, task)).map((row) => row.id);
       expect(new Set(ids).size, task).toBe(ids.length);
-      const recorded = readFileSync(join(EVAL_DIR, "recorded", "synthetic", `${task}.jsonl`), "utf8").trim().split("\n").map((l) => JSON.parse(l).id);
+      const recorded = readFileSync(join(EVAL_DIR, "recorded", "synthetic", `${taskFile(task)}.jsonl`), "utf8").trim().split("\n").map((l) => JSON.parse(l).id);
       expect(recorded.filter((id: string | undefined) => id !== undefined).sort(), task).toEqual([...ids].sort());
     }
   });
