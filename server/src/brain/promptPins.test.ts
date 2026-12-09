@@ -14,7 +14,8 @@ const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
   plan: "2#e2dd9d95",
   // SPEC-AGENT-001 M6 (REQ-021): version 5 adds the task intent (was 4#5374cf3d).
   // SPEC-AGENT-001 M6 live 1 diagnosis: version 6 shows the task lines only with "agentRuns": true (was 5#7a8a0dc2).
-  intake: "6#906b9e94",
+  // SPEC-WEB-001 M6 (REQ-016): version 7 adds the web compare / page / sources → task lines inside [agentRuns] (was 6#906b9e94).
+  intake: "7#4fb88e9a",
   summary: "2#069d5f04",
   entities: "1#17f41518",
   relevance: "1#da08fc25",
