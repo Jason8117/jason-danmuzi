@@ -35,8 +35,10 @@ import type {
 } from "./types.js";
 import { groundComparison, parseComparisonInput } from "./web/grounding.js";
 import { RunProvenance } from "./web/provenance.js";
+import { isPracticeHost } from "./web/practiceRoute.js";
 import { checkFirstQuery, checkReplanQuery } from "./web/searchQuery.js";
 import { prepareRequest, recordUrl } from "./web/urlMask.js";
+import { checkUrlShape } from "./web/url.js";
 
 // SPEC-AGENT-001 M2 (REQ-001, 004, 006~010, 012~015, 017, 018): the run executor. Every decision about plans, risk,
 // sites, fingerprints and numbers is a call into the M1 pure gates; this class only applies their outcomes, keeps the
@@ -263,7 +265,7 @@ export class RunService {
     }
     const language: Lang = input.language === "en" ? "en" : "ko";
     // SPEC-WEB-001 REQ-024: URLs out first (they become [주소n] and sources), then numbers, then masking.
-    const provenance = new RunProvenance();
+    const provenance = this.newProvenance();
     const { masked, numbers } = prepareRequest(input.text.trim(), provenance, { practice: this.practiceWeb });
     const at = this.now();
     const run: AgentRun = {
@@ -1070,9 +1072,14 @@ export class RunService {
     return placeholder === undefined ? args : { ...args, url: placeholder };
   }
 
+  /** Screen check 1 (finding 4): on a practice server (WEB_FETCH_FAKE) practice-host search results are sources too. */
+  private newProvenance(): RunProvenance {
+    return this.practiceWeb ? new RunProvenance({ acceptSource: (url) => checkUrlShape(url).ok || isPracticeHost(url.hostname) }) : new RunProvenance();
+  }
+
   private webOf(run: AgentRun): WebState {
     let state = this.web.get(run.id);
-    if (!state) this.web.set(run.id, (state = { provenance: new RunProvenance(), firstPlan: new Set(), sources: [] }));
+    if (!state) this.web.set(run.id, (state = { provenance: this.newProvenance(), firstPlan: new Set(), sources: [] }));
     return state;
   }
 

@@ -281,3 +281,31 @@ describe("SPEC-WEB-001 web wiring (REQ-017, AC-017b/c/e/f, AC-022e)", () => {
     expect(c.runs!.get(run.id)).toMatchObject({ status: "failed", failureCode: "url_blocked" });
   });
 });
+
+describe("practice web search (SPEC-WEB-001 screen check 1, finding 4)", () => {
+  it("LOOKUP_PRACTICE_FAKE + WEB_FETCH_FAKE: web.search answers with practice-host pages, so the follow-up read of a result works", async () => {
+    const planner = new FakePlanner([
+      { steps: [plan.search("무선 이어폰 가격", { args: { query: "무선 이어폰 가격", site: "shop.example.test" }, replanAfter: true })] },
+      { steps: [plan.read("[링크1]")] },
+    ]);
+    const { c } = container({ CALL_PROVIDER: "simulated", WEB_FETCH_FAKE: "true", LOOKUP_PRACTICE_FAKE: "true" }, { planner });
+    const run = await c.runs!.create({ text: "shop.example.test에서 무선 이어폰 가격 알아봐 줘" });
+    await c.runs!.settled(run.id);
+    const done = c.runs!.get(run.id);
+    expect(done.steps.map((s) => [s.tool, s.status])).toEqual([
+      ["web.search", "done"],
+      ["web.read", "done"],
+    ]);
+    const searched = planner.planCalls[1]!;
+    const text = JSON.stringify(searched);
+    expect(text).not.toContain("practice-clinic");
+    expect(text).toContain("[링크1]");
+    expect(done.steps[1]!.args.url).toMatch(/^https:\/\/shop\.example\.test\//);
+    expect(done.status).toBe("completed");
+  });
+
+  it("the lookup practice answer stays the clinic answer", () => {
+    const { c } = container({ CALL_PROVIDER: "simulated", WEB_FETCH_FAKE: "true", LOOKUP_PRACTICE_FAKE: "true" });
+    expect(c.lookup!.describe()).toContain("openai:practice-fake");
+  });
+});
