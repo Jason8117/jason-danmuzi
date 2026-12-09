@@ -323,3 +323,12 @@ _<pending run-phase>_
 ## §E.4 Sync-phase Audit-Ready Signal
 
 _<pending sync-phase>_
+
+#### M2 오케스트레이터 확인(2026-12-09, HEAD `259c783`)
+
+- `npm test`: 105파일, 2230건 통과. `npm run typecheck`: 0 오류. `package.json`과 `package-lock.json`의 의존성 diff는 0줄이다.
+- **실제 TLS 경로 일회성 확인**(M2 남은 위험 1 해소): 서버를 띄우지 않고 `WebGate`와 `HttpsPageFetcher`를 직접 불러 확인했다. 실행 환경은 `env -i`이고, 프록시 환경 변수를 일부러 `127.0.0.1:9`로 넣었다.
+  - `prod.danawa.com`: 200, 제목 추출 정상, 46,490바이트. 프록시를 무시하고 고정 `lookup`으로 TLS 연결이 맺어짐을 확인했다.
+  - `www.coupang.com`: `robots_disallowed`로 M0 실측과 같은 판정이 나왔다.
+  - `127.0.0.1`: 연결 전에 `url_blocked`로 막혔다.
+- 남은 위험 2(기본 `dns.promises.lookup`)는 위 확인에서 실제 경로로 한 번 통과했다. 남은 위험 3(가드가 DNS를 막지 않음)은 그대로 둔다.
