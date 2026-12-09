@@ -24,9 +24,11 @@ const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
   // SPEC-AGENT-001 REQ-016.
   // SPEC-AGENT-001 live 1 diagnosis: version 2 (whole errand at once, no dropped forbidden part, identity step, no repeated done step).
   // SPEC-WEB-001 design §6.1: version 7 adds web reading (was 6#26724ab0).
-  "agent-plan": "7#217fbb24",
+  // SPEC-WEB-001 live 1 fix: version 8 checks every part of the request and adds no unasked call or write in a replan (was 7#217fbb24).
+  "agent-plan": "8#5721f137",
   // SPEC-WEB-001 design §6.1: version 2 adds the comparison table and loginLikely (was 1#4698046c).
-  "agent-result": "2#e51e3b39",
+  // SPEC-WEB-001 live 1 fix: version 3 puts one final price per price cell, other amounts in their own columns (was 2#e51e3b39).
+  "agent-result": "3#da350553",
 };
 // SPEC-AGENT-001 (G-7): the agent-plan / agent-result contracts and safety blocks joined the fixed text (was 21bcc0cc).
 // SPEC-AGENT-001 live 1 diagnosis: the agent-plan contract no longer allows an empty first plan (was d43d9743).
