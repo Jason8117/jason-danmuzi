@@ -166,3 +166,41 @@ describe("parseComparisonInput (design.md §2.3)", () => {
     }
   });
 });
+
+describe("screen check 1, findings 5 and 6", () => {
+  it.each([
+    ["placeholder", "주소: [주소1]"],
+    ["link placeholder", "[링크12]"],
+    ["https URL", "https://shop1.example.com/item/123"],
+    ["host and path", "shop1.example.test/item/2"],
+    ["bare host", "mall24.example.com"],
+  ])("an address cell (%s) is not number-checked", (_name, cell) => {
+    expect(checkCell(cell, "가격 18,000원 1 2 24 123")).toBe("none");
+  });
+
+  it("a cell with a price and an address checks the price only", () => {
+    expect(checkCell("59,000원 (shop1.example.test/item/2)", "가격 59,000원")).toBe("verified");
+    expect(checkCell("59,000원 ([주소1])", "가격 58,000원")).toBe("unverified");
+  });
+
+  it("a comparison with no value in any cell is no comparison", () => {
+    expect(parseComparisonInput({ title: "가격", columns: ["가격"], rows: [{ label: "A", cells: [""], sourceStep: 0 }, { label: "B", cells: [" "], sourceStep: 1 }] })).toBeUndefined();
+    expect(parseComparisonInput({ title: "가격", columns: ["가격"], rows: [{ label: "A", cells: [], sourceStep: 0 }] })).toBeUndefined();
+    expect(parseComparisonInput({ title: "가격", columns: ["가격"], rows: [{ label: "A", cells: [""], sourceStep: 0 }, { label: "B", cells: ["품절"], sourceStep: 1 }] })).toBeDefined();
+  });
+
+  it("the cheapest line names the store (the row's source host) when the label does not", () => {
+    const steps = [
+      { index: 0, ok: true, text: "무선 이어폰 A 59,000원", where: "shop.example.test" },
+      { index: 1, ok: true, text: "무선 이어폰 A 57,000원", where: "mall.example.test" },
+    ];
+    const input = { title: "가격", columns: ["가격"], rows: [{ label: "무선 이어폰 A", cells: ["59,000원"], sourceStep: 0 }, { label: "무선 이어폰 A", cells: ["57,000원"], sourceStep: 1 }] };
+    expect(groundComparison(input, steps, "ko").bestLine?.text).toBe("가장 싼 곳은 mall.example.test의 무선 이어폰 A(57,000원)예요");
+    expect(groundComparison(input, steps, "en").bestLine?.text).toBe("The cheapest is 무선 이어폰 A at mall.example.test (57,000원).");
+    // A row URL (host and path) names the store first; a label that already names the host is kept as it is.
+    const withUrl = { ...input, rows: [input.rows[0]!, { ...input.rows[1]!, url: "www.mall.example.test/sale" }] };
+    expect(groundComparison(withUrl, steps, "ko").bestLine?.text).toBe("가장 싼 곳은 www.mall.example.test의 무선 이어폰 A(57,000원)예요");
+    const named = { ...input, rows: [input.rows[0]!, { ...input.rows[1]!, label: "mall.example.test" }] };
+    expect(groundComparison(named, steps, "ko").bestLine?.text).toBe("가장 싼 곳은 mall.example.test(57,000원)예요");
+  });
+});
