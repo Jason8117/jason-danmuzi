@@ -40,7 +40,8 @@ describe("version 2 files", () => {
     expect(set.get("call-agent").version).toBe(5);
     // SPEC-AGENT-001 M6 (REQ-021): version 5 adds the task intent; version 6 shows it only with agentRuns.
     // SPEC-WEB-001 M6 (REQ-016): version 7 adds the web task lines inside [agentRuns].
-    expect(set.get("intake").version).toBe(7);
+    // SPEC-WEB-001 screen check 1 (finding 9): version 8 decides from this sentence, not an earlier task.
+    expect(set.get("intake").version).toBe(8);
     for (const id of ["entities", "relevance", "lookup-search", "lookup-organize", "vision", "opening-business-ko", "opening-business-en", "opening-person-ko", "opening-person-en"] as const) {
       expect(set.get(id).version, id).toBe(1);
     }
