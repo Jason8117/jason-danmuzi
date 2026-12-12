@@ -153,7 +153,9 @@ export function groundComparison(
     const seen = shown(written).trim();
     const frontPage = where !== undefined && seen.replace(/\/+$/, "").toLowerCase() === where.toLowerCase();
     const label = frontPage ? where : written;
-    const store = where !== undefined && !seen.toLowerCase().includes(where.toLowerCase()) ? where : undefined;
+    // "www.mall.example.test" is named by a label saying "mall.example.test" too.
+    const named = where?.toLowerCase().replace(/^www\./, "");
+    const store = where !== undefined && named !== undefined && !seen.toLowerCase().includes(named) ? where : undefined;
     const ko = `${store !== undefined ? `${store}의 ` : ""}${label}(${text})${hasFinalConsonant(frontPage ? label : seen) ? "이에요" : "예요"}`;
     bestLine = {
       column,

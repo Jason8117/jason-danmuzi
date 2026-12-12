@@ -204,6 +204,22 @@ describe("screen check 1, findings 5 and 6", () => {
     expect(groundComparison(named, steps, "ko").bestLine?.text).toBe("가장 싼 곳은 mall.example.test(57,000원)예요");
   });
 
+  it("a label naming the store without its www. prefix already names the store (screen check 2, finding B)", () => {
+    const steps = [
+      { index: 0, ok: true, text: "무선 이어폰 A 59,000원", where: "shop.example.test" },
+      { index: 1, ok: true, text: "무선 이어폰 A 특가 55,000원", where: "www.mall.example.test" },
+    ];
+    const input = {
+      title: "가격",
+      columns: ["가격"],
+      rows: [
+        { label: "shop.example.test · 무선 이어폰 A", cells: ["59,000원"], sourceStep: 0 },
+        { label: "mall.example.test · 무선 이어폰 A 특가", cells: ["55,000원"], sourceStep: 1 },
+      ],
+    };
+    expect(groundComparison(input, steps, "ko").bestLine?.text).toBe("가장 싼 곳은 mall.example.test · 무선 이어폰 A 특가(55,000원)예요");
+  });
+
   // Screen check 2 (finding B): labels are placeholders while grounding and become addresses only when shown, so the
   // "label already names the store" check reads the label as the user will see it.
   it("a placeholder label that will show as the store's address does not get the store again", () => {
