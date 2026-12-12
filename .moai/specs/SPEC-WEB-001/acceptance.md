@@ -213,7 +213,7 @@
 |---|---|---|
 | AC-001~007, 009, 010, 012, 014, 015, 018, 023 전 하위 행 | 시험만 | progress §E.2 M1~M4 표(가짜 가져오기·가짜 이름 풀이·가짜 검색 모델, 실제 인터넷 없음). 화면 확인은 연습 호스트로만 했고 실제 사이트의 robots·로그인·막힘은 화면으로 보지 않았다 |
 | AC-008a~g | 시험만 | `url.test.ts`, `provenance.test.ts`, `runService.web.test.ts`, `planGate.web.test.ts` |
-| AC-008h | 확인됨 | 화면: 오케스트레이터가 연습 서버 화면으로 직접 관찰(2026-12-13, 화면 그림은 저장하지 않음, progress §G·§H 서술) 「1차 3」(site 검색 2단계 뒤 네 페이지 직접 읽음. 모델에 따라 site 검색만으로 끝나기도 함), live 3회차 `agent_plan` PASS, 오프라인 pw11~pw13 |
+| AC-008h | 확인됨 | 화면: 오케스트레이터가 연습 서버 화면으로 직접 관찰(2026-12-13, 화면 그림은 저장하지 않음, progress §G·§H 서술) 「1차 3」(site 검색 2단계 뒤 네 페이지 직접 읽음. 모델에 따라 site 검색만으로 끝나기도 함). 기록: `server/eval/recorded/openai-gpt-6-luna@22e96067-low/agent_plan_v2.jsonl`의 pw11~pw13 답을 직접 읽으니 3회 모두 사이트마다 site 검색 단계가 하나씩 있다(pw11·pw13은 `shop.example.test`·`mall.example.test` 두 단계, pw12는 `coupang.com` 한 단계, 9/9, `.moai/state/verify/SPEC-WEB-001/sync-fix/F6-pw11-13-sites.txt`). pw11~pw13의 채점(`expect.actions`)은 허용 행동 묶음만 보고 사이트별 단계는 보지 않으므로 live `agent_plan` PASS는 이 주장의 근거가 아니다. 사이트별 단계를 보는 채점 행은 다음 사전 등록 때 새 id로 더할 후속 과제다(progress §I) |
 | AC-011a·c | 시험만 | `agentPrompts.test.ts`, `promptBytePins.test.ts`(intake 기능 꺼짐 `c03fd440` 고정) |
 | AC-011b | 확인됨 | `npm run eval -- --check-prompts`(2026-12-13, 코드 머리 `683e76f`에서 다시 돌림, `sync-fix/check-prompts.txt`): `prompts ok: 16 files`, `fixed8 6b296715`, `set8 fc221b45`. 앞 증거 `review2/check-prompts.txt`는 `7ebf299` 실행분이고 값이 같다. 판별 값은 spec §2.2 |
 | AC-013a~d | 확인됨 | `grounding.test.ts`·`runService.web.test.ts`, live `web_compare` 2·4회차 PASS(4회차 근거 없는 칸 0, 최저가 줄 0.92) |
