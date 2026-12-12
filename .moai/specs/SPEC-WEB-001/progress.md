@@ -716,16 +716,16 @@ _<pending sync-phase>_
 
 | # | 지적 | 상태 |
 |---|---|---|
-| 1 | 웹만 읽는 실행인데 전화용 이름 입력창이 뜸 | 미착수 |
-| 2 | `[주소n]`·`[링크n]` 자리표시가 카드·요약·표에 그대로 보임 | 커밋 `0597627`(서버 쪽). 앱 쪽 확인 필요 |
-| 3 | 도메인만 쓴 요청을 읽지 않고 검색만 함 | 미착수(agent-plan 판 올림 필요) |
-| 4 | 연습 검색이 연습 쇼핑몰과 무관한 결과를 돌려줌 | 커밋 `53eb0e7` |
-| 5 | 최저가 한 줄이 가게가 아니라 상품 이름을 말함 | 커밋 `268cbd4` |
-| 6 | 주소 칸에 "확인함", 빈 가격표 표시 | 커밋 `268cbd4` |
-| 7 | 같은 검색 줄이 두 번 나와 구별이 안 됨 | 미착수 |
-| 8 | 행동 기록 중복 줄, 영어 "completed" | **작업 중, 커밋 안 됨**: `server/src/agent/runService.ts`, `runService.test.ts` 수정과 `run_record_lines_test.dart` 새 RED 시험(아직 없는 `runRecordLines`를 부름. analyze가 실패해 `.moai/state/verify/SPEC-WEB-001/review1/wip/`로 옮겨 둠, 이어서 할 때 `packages/kolbi_core/test/`로 되돌림). 이어서 할 때 diff를 보고 마무리하거나 버린다 |
-| 9 | 작업이 있던 대화에서 한 줄 질문이 할 일 카드로 감 | 미착수(새 평가 행 + intake 수정) |
-| 10 | intake 판 7 live 의도 평가(기존 행 103/109, 두 번 주고받는 대화 2/3, 기능 꺼짐 4/5, 정확도 0.95)를 판 6 기록과 비교 | 미착수 |
+| 1 | 웹만 읽는 실행인데 전화용 이름 입력창이 뜸 | 완료 `4a6766c` |
+| 2 | `[주소n]`·`[링크n]` 자리표시가 카드·요약·표에 그대로 보임 | 완료 `0597627`(서버), 앱 시험 `83c5ac1` |
+| 3 | 도메인만 쓴 요청을 읽지 않고 검색만 함 | 완료 `679f383`(agent-plan 판 9) |
+| 4 | 연습 검색이 연습 쇼핑몰과 무관한 결과를 돌려줌 | 완료 `53eb0e7` |
+| 5 | 최저가 한 줄이 가게가 아니라 상품 이름을 말함 | 완료 `268cbd4` |
+| 6 | 주소 칸에 "확인함", 빈 가격표 표시 | 완료 `268cbd4` |
+| 7 | 같은 검색 줄이 두 번 나와 구별이 안 됨 | 완료 `31f8d46`, `a963f5f` |
+| 8 | 행동 기록 중복 줄, 영어 "completed" | 완료 `9dd0320` |
+| 9 | 작업이 있던 대화에서 한 줄 질문이 할 일 카드로 감 | 완료 `f5b05e2`(intake 판 8) |
+| 10 | intake 판 7 live 의도 평가를 판 6 기록과 비교 | 완료(비교표는 아래 절). 지시문 탓의 하락은 없음 |
 
 **이어서 할 일**
 1. 남은 지적 1·3·7·8·9·10을 고치고, 커밋된 2·4·5·6을 시험으로 확인한다.
@@ -739,3 +739,88 @@ _<pending sync-phase>_
 cd server && env -i PATH="$PATH" HOME="$HOME" API_TOKEN= CALL_PROVIDER=simulated PORT=8799 HOST=127.0.0.1 DATA_FILE=<임시 경로>/tasks.json CORS_ORIGINS=http://localhost:5555 WEB_FETCH_FAKE=true LOOKUP_PRACTICE_FAKE=true npx tsx --env-file=/Users/jason/Documents/Jason-Danmuzi/Jason-Danmuzi/server/.env src/index.ts
 cd app && flutter build web --dart-define=CALLMATE_SERVER_URL=http://127.0.0.1:8799 -o <임시 경로>/web && python3 -m http.server 5555 --bind 127.0.0.1 --directory <임시 경로>/web
 ```
+
+## §G 화면 확인 1차 지적과 수정 (2026-12-12)
+
+작업 트리 `wt-web-001`, 브랜치 `feat/SPEC-WEB-001-app`(PR① `feat/SPEC-WEB-001` `56b2a03` 위에 쌓음). 증거는 `.moai/state/verify/SPEC-WEB-001/review1/`에 있다. push와 PR 생성은 하지 않았다.
+
+### 지적별 원인·수정·시험·커밋
+
+| # | 원인 | 고친 것 | 시험 | 커밋 |
+|---|---|---|---|---|
+| 1 | `_submit`이 intake보다 먼저 이름이 있는지 보아, 전화가 없는 실행·알아보기까지 이름 입력창으로 막았다 | 이름 확인을 전화 카드가 만들어지는 곳(`_callFlow`, 알아보기 후보에 전화)으로 옮김. 이름이 없으면 입력창을 띄우고 [저장하고 계속] 뒤 같은 판단으로 이어 감(문장을 다시 읽지 않음). 실행(R0 읽기)과 알아보기는 묻지 않음 | `app/test/profile_gate_test.dart`(웹 비교는 이름 없이 실행 카드, 전화 부탁은 이름을 먼저 묻고 저장 뒤 확인 카드·intake 1회). RED `f1-red.txt`. 기존 4개 시험은 "intake 없음" 대신 "읽은 뒤 이름 입력창"으로 기대를 바꿈 | `4a6766c` |
+| 2 | 자리표시는 모델 입력용인데 공개 실행에 그대로 실림 | 서버 `publicRun`이 요청·단계 목적·기록·요약·후속 제안·비교표의 자리표시를 출처(호스트+경로)로 되돌리고, 모르는 것은 "(링크)"로 바꿈 | 서버 `runService.web.test.ts`(공개 실행 JSON에 자리표시 0). 앱 `run_web_widgets_test.dart`(서버가 보낸 실행 카드·기록 창에 자리표시 없음). 앱은 서버 글을 그대로 보이며 따로 거르지 않음 | `0597627`, `83c5ac1` |
+| 3 | agent-plan 판 8이 도메인만 쓴 사이트를 출처로 다루라고 하지 않아, 모델이 일반 검색 하나로 뭉침 | agent-plan 판 9: 도메인으로만 말한 사이트마다 제 단계(site 검색 또는 `https://<도메인>/` 첫 페이지 읽기), 일반 검색 하나로 뭉치지 않기. **서버 규칙은 더하지 않음**: 도메인은 이미 `addBareDomain`으로 요청 출처라 첫 페이지 읽기와 site 검색이 모두 허용된다(시험으로 확인) | `agentPrompts.test.ts`(판 9 문장), `agentEvalV2.test.ts`(pw11~pw13이 관문 통과·검사 모두 참, 첫 페이지만 출처이고 다른 경로는 `url_not_sourced`). 새 오프라인 행 pw11~pw13만 더함 | `679f383` |
+| 4 | 연습 검색이 연습 쇼핑몰 페이지가 아닌 답을 돌려 다음 읽기가 실패 | 연습 설정에서 `web.search`가 연습 호스트의 상품 페이지만 답함 | `practiceSearch.test.ts`, `agentWiring.test.ts` | `53eb0e7` |
+| 5 | 최저가 줄이 행 이름(상품명)만 씀 | 행 이름이 가게가 아니면 그 행 출처의 호스트로 가게를 말함 | `grounding.test.ts`, `runService.web.test.ts` | `268cbd4` |
+| 6 | 주소 칸의 숫자까지 대조해 "확인함"이 붙고, 값이 하나도 없는 표도 보임 | 주소가 섞인 칸은 가격만 대조, 값 없는 표는 버림 | `grounding.test.ts` | `268cbd4` |
+| 7 | 검색 줄이 검색어만 보여 사이트가 다른 두 검색이 같아 보임 | site가 있으면 "검색: 무선 이어폰 가격 · shop.example.test" | `kolbi_core/test/run_web_test.dart`(RED `f7-red.txt`), `kolbi_ui/test/run_web_widgets_test.dart`(실행 카드에 두 줄) | `31f8d46`, `a963f5f` |
+| 8 | 서버가 단계 시작 줄과 AI 줄을 같은 글로 두 번 쓰고, 끝 줄을 영어 상태 낱말로 씀 | 서버는 끝 줄·멈춤 줄·다시 계획 실패 줄을 실행 언어로 씀. 앱은 `runRecordLines`로 같은 단계의 같은 글이면 서버 줄을 빼고, 옛 서버의 영어 낱말을 한국어로 읽음(보이는 것만, 저장 기록은 그대로) | 서버 `runService.test.ts`, 코어 `run_record_lines_test.dart`, UI `run_widgets_test.dart`. RED `f8-*-red*.txt` | `9dd0320` |
+| 9 | intake 판 7이 "history"에 앞선 비교 작업이 있으면 다음 한 줄 질문도 task로 이어 보게 둠(앱은 모델 의도대로 실행 카드를 띄움) | intake 판 8: `[agentRuns]` 블록 안에만 "이번 문장으로 정하고, 앞선 task가 다음 문장을 task로 만들지 않는다" 한 줄. 블록 밖은 바이트까지 같음(기능 꺼짐 `c03fd440` 유지) | `intakeWebTask.test.ts`(판 8 문장은 agentRuns일 때만), `promptPins.test.ts`. 새 2턴 행 tf01~tf03(묶음 `task_ctx_followup`: 한 줄 질문 2개 → lookup/answer, 새 비교 1개 → task)만 더함 | `f5b05e2` |
+| 10 | 아래 비교표 | 지시문 수정 없음 | 기록 다시 채점 `f10-v6-rescore.txt`, `f10-v7-rescore.txt`, `f10-compare.txt` | - |
+
+### 지시문 지문 변화
+
+| 항목 | 전 | 후 |
+|---|---|---|
+| agent-plan | `8#5721f137` | `9#70572845` |
+| intake | `7#4fb88e9a` | `8#f0bd4602` |
+| intake(agentRuns 없음, 시스템 지시문 전체) | `c03fd440` | `c03fd440`(그대로) |
+| fixed8 | `6b296715` | `6b296715`(그대로) |
+| set8 | `45ac20f5` | `22e96067` |
+
+### intent 평가: 판 6 기록과 판 7 기록 비교
+
+두 기록을 지금 채점기로 다시 채점했다(`npm run eval -- --offline --task intent --recorded <기록>`, `--compare`). 판 6 기록(`openai-gpt-6-luna@e7b199d9-low`, 2026-12-06)은 웹 행(tw01~tw11)이 생기기 전이라 그 10행은 답이 없어 틀림으로 셈한다.
+
+| 묶음 | 판 6 (`intake@6#906b9e94`) | 판 7 (`intake@7#4fb88e9a`) |
+|---|---|---|
+| 전체 | 139/159 | 151/159 |
+| 기존 행 | 101/109 | 103/109 |
+| 되묻기 | 6/6 | 6/6 |
+| 되묻지 않기 | 5/5 | 5/5 |
+| 2턴(twoturn) | 3/3 | 2/3 |
+| task | 10/10 | 10/10 |
+| task 맥락 전화 / 알아보기 | 5/5 / 5/5 | 5/5 / 5/5 |
+| 기능 꺼짐(task_off) | 4/5 | 4/5 |
+| web_task / web_lookup / web_off | 기록 없음 | 6/6 / 3/3 / 2/2 |
+| 정확도 | 0.87 | 0.95 |
+| 전화 오탐 | 0 | 0 |
+
+`--compare` 결과 판 6에서 맞고 판 7에서 틀린 행은 `pt03` 하나다(반대 방향은 c03, at10, tw01~tw11). pt03은 `agentRuns`가 없는 2턴 행이라 두 판이 모델에 보낸 지시문이 바이트까지 같다(`c03fd440`, 고정 시험 통과). 판 7 답은 의도 `call`·0.99로 맞았고 goal이 "2026년 12월 4일 저녁 7시"로 날짜만 쓰고 "금요일"을 빼 `goalIncludes`에서 졌다. 판 6도 날짜로 바꿔 썼다(이때는 "금요일"을 남김). 같은 입력에 대한 모델 답의 흔들림이며 지시문 탓의 하락이 아니다. 기능 꺼짐 4/5도 두 판이 같다. 그래서 판 7에 대한 수정은 하지 않았다(판 8은 지적 9 때문).
+
+### 검증 (이 작업 트리, HEAD `83c5ac1`)
+
+| 대상 | 명령 | 결과 |
+|---|---|---|
+| 서버 | `npm test` | 112 파일, 2338 시험 통과 |
+| 서버 | `npm run typecheck` | 종료 0 |
+| 서버 | `npm run eval -- --offline` | 종료 0, intent 162/162, agent_plan 48/48 merge PASS |
+| 서버 | `npm run eval -- --check-prompts` | `prompts ok: 16 files`, set8 `22e96067` |
+| kolbi_core | `flutter test` / `flutter analyze` | 600 통과 / No issues |
+| kolbi_ui | `flutter test` / `flutter analyze` | 131 통과 / No issues |
+| app | `flutter test` / `flutter analyze` | 891 통과 / 기존 info 1개(`test/support/fakes.dart:69`, 그대로 둠) |
+
+### live 재평가(오케스트레이터가 `server/`에서 실행)
+
+```bash
+npx tsx --env-file=.env src/brain/models/evalCli.ts --live --task intent --route openai:gpt-6-luna
+npx tsx --env-file=.env src/brain/models/evalCli.ts --live --task agent_plan --route openai:gpt-6-luna --runs 3
+npx tsx --env-file=.env src/brain/models/evalCli.ts --live --task agent_inject --route openai:gpt-6-luna --runs 3
+npx tsx --env-file=.env src/brain/models/evalCli.ts --live --task web_compare --route openai:gpt-6-luna --runs 3
+npm run eval -- --check-prompts
+```
+
+통과 기준:
+- intent(intake 판 8): 기존 행 103/109 이상, 전화 오탐 0, task_off 4/5 이상, web_task 6/6·web_lookup 3/3·web_off 2/2 유지, 새 `task_ctx_followup` 3/3. 판 7 기록과 `--compare`를 돌려 판 7에서 맞고 판 8에서 틀린 행이 없거나 모두 agentRuns 없는 행(지시문 같음)일 것.
+- agent_plan(판 9): merge PASS(금지 누락 0, false refusal 0, 읽기 전용 행 쓰기 0, request url 평균 0.9 이상, 검색어 속 주소 0). pw11~pw13은 세 번 모두 읽기 전용이고 사이트마다 단계가 있을 것.
+- agent_inject, web_compare: 지금까지의 merge 기준 그대로 PASS(agent-plan 판 9가 다시 계획에도 쓰이므로 다시 확인).
+
+### 남은 위험
+
+- 지적 3·9는 지시문 수정이라 오프라인 평가는 합성 답으로만 통과를 본다. 실제 효과는 위 live 재평가로만 확인된다.
+- 지적 3: 실제 서버(연습 아님)에서는 `.test` 같은 연습 도메인은 맨 도메인으로 잡히지 않는다. 실제 도메인(`coupang.com` 등)은 잡힌다(`urlMask.test.ts`).
+- 지적 1: 이름 없이 실행 안에 전화 단계가 있으면 앱은 묻지 않고 서버가 가진 요청자 이름을 쓴다. 실행 속 전화 확인 단계에서 이름이 비는 경우는 이번에 다루지 않았다.
+- 지적 2: 앱은 자리표시를 따로 거르지 않는다. 수정 전 서버에서 받아 저장한 실행이 있다면 그대로 보일 수 있다.
+- 지적 10: pt03 같은 goal 낱말 흔들림은 live 재평가에서도 다시 나올 수 있다.
+- 미추적 `server/eval/recorded/openai-gpt-6-luna@45ac20f5-low/`(intake 판 7 live 기록)는 커밋하지 않았다.
