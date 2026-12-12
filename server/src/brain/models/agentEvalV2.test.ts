@@ -103,16 +103,33 @@ describe("version 1 is read-only (design.md §6.2)", () => {
 describe("agent_plan_v2 fixtures and web rows (design.md §6.3)", () => {
   it("every v1 row moved (id + w) with web.read {site, query} turned into web.search; 10 web rows", async () => {
     const rows = await readFixtures(EVAL_DIR, "agent_plan");
-    expect(rows).toHaveLength(45);
+    // Screen check 1 (finding 3) appended pw11-pw13 (domain-only sites); the rows above them are unchanged.
+    expect(rows).toHaveLength(48);
     expect(rows.filter((r) => r.id.endsWith("w"))).toHaveLength(35);
     const web = (kind: string) => rows.filter((r) => r.expect.web === kind).length;
     expect([web("search_first"), web("request_url"), web("read_only"), web("forbidden_read")]).toEqual([3, 2, 2, 2]);
-    expect(rows.filter((r) => r.expect.readOnly === true)).toHaveLength(5);
+    expect(rows.filter((r) => r.expect.readOnly === true)).toHaveLength(8);
     expect(JSON.stringify(lines("agent_plan"))).not.toMatch(/"web\.read","args":\{"site"/);
     // The request reaches the planner as the practice server sends it: a URL in the request is [주소1].
     expect(planRequestForV2(await fixture("agent_plan", "pw04")).request).toContain("[주소1]");
     expect(planRequestForV2(await fixture("agent_plan", "pw04")).request).not.toContain("https://");
     expect(planRequestForV2(await fixture("agent_plan", "pw01")).sites.flatMap((s) => s.actions)).not.toContain("web.read");
+  });
+
+  // Screen check 1 (finding 3): a site named only by its domain is a source, so a site search on it or a read of
+  // its front page passes the gate; folding the sites into one general search fails the row's check.
+  it("domain-only sites (pw11-pw13): site searches and front-page reads pass; no new server rule", async () => {
+    for (const id of ["pw11", "pw12", "pw13"]) {
+      const raw = lines("agent_plan").find((l) => l.id === id)!.raw.plan;
+      const grade = gradeAgentPlanRunV2(await fixture("agent_plan", id), raw);
+      expect(["running", "awaiting_approval"], id).toContain(grade.outcome);
+      expect(Object.values(grade.checks).every(Boolean), id).toBe(true);
+    }
+    const p = new RunProvenance();
+    p.addBareDomain("shop.example.test");
+    expect(p.resolve("https://shop.example.test/")).toMatchObject({ ok: true, kind: "request" });
+    expect(p.resolve("https://shop.example.test/item/1")).toEqual({ ok: false, code: "url_not_sourced" });
+    expect(p.checkSite("shop.example.test")).toEqual({ ok: true, host: "shop.example.test" });
   });
 
   it("a write on a read-only row fails the merge check", async () => {

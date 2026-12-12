@@ -26,7 +26,8 @@ const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
   // SPEC-AGENT-001 live 1 diagnosis: version 2 (whole errand at once, no dropped forbidden part, identity step, no repeated done step).
   // SPEC-WEB-001 design §6.1: version 7 adds web reading (was 6#26724ab0).
   // SPEC-WEB-001 live 1 fix: version 8 checks every part of the request and adds no unasked call or write in a replan (was 7#217fbb24).
-  "agent-plan": "8#5721f137",
+  // SPEC-WEB-001 screen check 1 (finding 3): version 9 gives every site named by its domain its own step (was 8#5721f137).
+  "agent-plan": "9#70572845",
   // SPEC-WEB-001 design §6.1: version 2 adds the comparison table and loginLikely (was 1#4698046c).
   // SPEC-WEB-001 live 1 fix: version 3 puts one final price per price cell, other amounts in their own columns (was 2#e51e3b39).
   "agent-result": "3#da350553",

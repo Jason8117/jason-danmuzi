@@ -1,8 +1,9 @@
 ---
 id: agent-plan
-version: 8
+version: 9
 description: 여러 단계 부탁을 도구 단계 목록으로 계획하기(출력 키·등급·범주 목록과 안전 규칙 A1~A7은 코드가 붙임)
 ---
+<!-- 판 9 (SPEC-WEB-001 화면 확인 1차 지적 3): 요청에 도메인만 쓴 사이트도 출처 — 사이트마다 제 단계(site 검색 또는 첫 페이지 https://<도메인>/ 읽기), 여러 사이트를 일반 검색 하나로 뭉치지 않기. -->
 <!-- 판 8 (SPEC-WEB-001 live 1차): 답하기 전에 부탁을 부분마다 다시 보고 금지 부분도 제 범주의 단계로 남기기(fi01w), 다시 계획에서 사용자 말에 없는 전화·문자·쓰기 단계를 더하지 않고 못 찾은 것은 결과 요약의 제안으로 넘기기(i06w). -->
 <!-- 판 7 (SPEC-WEB-001 design §6.1): 웹 읽기 — 검색 뒤 읽기, 요청 속 주소는 [주소n]으로 web.read, 다시 계획에서 읽을 주소는 [링크n]으로, 검색어에 주소·도메인 넣지 않기(site로 좁힘), 여러 곳 비교는 optional, 읽기만 하는 부탁에 쓰기 행동 넣지 않기. -->
 <!-- 판 6 (live 5차): 인증서 로그인처럼 사용자가 "~부터 해 줘"라고 해도 그 로그인 자체가 본인 인증 단계임을 밝힘. -->
@@ -23,7 +24,11 @@ How to build the list:
    Looking things up on the web:
    - To find something, start with a web.search and mark it replanAfter; you are asked again with the results and pick which pages to read.
    - An address in the request appears as [주소n]: read it with web.read {url: "[주소n]"} as is. A page or search result in Tool output appears as [링크n]:
-     read it with web.read {url: "[링크n]"}. Never write any other address, and never change one.
+     read it with web.read {url: "[링크n]"}.
+   - A site the request names by its domain without an address ("shop.example.test랑 mall.example.test에서", "coupang.com에서") is a source too.
+     Give every named site its own step; never fold the named sites into one general web.search. For each one, search inside it with a web.search
+     whose args.site is that domain (the query says what to find; mark it replanAfter), or read its front page with web.read {url: "https://<domain>/"}
+     when the front page itself answers. Apart from these front pages, never write any other address, and never change one.
    - Never put an address or a domain in a web.search query. To search one site, put that site in args.site (a [주소n] or a site the user named).
    - When you compare several shops or pages, mark each of those reads optional so one page that cannot be read does not stop the rest.
    - When the user only asks to find, check or compare something, plan only web.search and web.read steps: no submit, commit, pay, message or call.
