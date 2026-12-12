@@ -962,3 +962,54 @@ npm run eval -- --check-prompts
 - 작업 뒤 한 줄 질문은 방금 실행 결과로 바로 답하는 편이 낫다(지금은 새로 알아봄).
 - 행동 기록의 검색 줄 "검색: 무선 이어폰 가격 · 출처 2"를 카드처럼 사이트로 보여 준다.
 - 실행 안 전화 단계의 소개 이름이 서버 설정값이나 "요청자"로 정해진다. 앱에 저장한 이름이 실행으로 전달되지 않는다(AGENT-001부터, 이번 수정과 무관).
+
+## §I sync 감사 1차 지적 반영 (2026-12-13)
+
+감사 1차(`4b88179`, 판정 PASS)의 지적 F1~F9를 반영했다. F10(pw13 영어 요청의 한국어 단계 목적)과 F11(`app/test/support/fakes.dart:69` info 1건)은 지시대로 고치지 않았다. 앱은 고치지 않아 플러터 시험은 다시 돌리지 않았다. 증거는 `.moai/state/verify/SPEC-WEB-001/sync-fix/`에 있다. push는 하지 않았다.
+
+### 지적별 수정과 근거
+
+| # | 고친 것 | 시험·근거 | 커밋 |
+|---|---|---|---|
+| F2 | 소유자 결정(좁히기): site 검색 호스트는 요청 주소·맨 도메인·깊이 0 출처(검색 인용)·실제로 읽은 페이지(`addReadHost`)뿐이다. `RunProvenance.add`는 깊이 0 항목만 호스트 집합에 넣고, 자리표시 site도 그 주소의 호스트가 집합에 있을 때만 받는다. 아직 읽지 않은 깊이 1 링크는 `web.read`로 읽는 것만 된다. `addReadHost`는 출처와 같은 꼴 검사(`acceptSource`)를 써서 연습 길의 연습 호스트도 읽으면 site가 된다 | `provenance.test.ts`(주입 페이지 링크 호스트·`[링크n]` site 막힘 → 읽은 뒤 허용, 깊이 0과 같은 호스트의 링크, 연습 호스트), `webReadTool.test.ts`(주입 페이지를 읽은 뒤 링크 호스트 site 검색은 모델 호출 0으로 `url_not_sourced`, 링크 읽기는 됨, 검색 뒤 읽기). 기존 도메인만 쓴 site 검색·깊이 1 읽기 시험은 그대로 통과. RED `F2-red.txt`(2개 실패) | `9bf8626` |
+| F8 | `grounding.ts` `ADDRESS`의 호스트 꼴은 첫 라벨에 글자나 `-`가 있어야 한다. "15000.won"·"18000.kr"은 숫자로 대조한다 | `grounding.test.ts`. RED `F8-red.txt`(1개 실패) | `be32044`, 문서 `0488008` |
+| F9 | 도구 출처에 출처 판정 열쇠(`sourceKey`, 질의 포함)를 서버 메모리에만 싣고 `uniqueSources`·`sourceKindsOf`가 그 열쇠로 합친다. 열쇠는 결과에 넣기 전에 뺀다(저장·화면에 질의 없음) | `runService.web.test.ts`(질의만 다른 검색 출처 둘 → 둘, 검색 `?id=1`과 직접 읽은 `?id=2` → 검색 결과 하나와 직접 읽음 하나, 결과에 `id=` 없음), `webSearchTool.test.ts`·`webReadTool.test.ts`(출처에 열쇠). RED `F9-red.txt`(2개 실패) | `683e76f`, 문서 `3b479f7` |
+| F7 | 미추적 live 기록 네 폴더(`@45ac20f5`·`@22e96067`·`@1102194d`·`@fc221b45`)를 커밋했다. 커밋 전 `sk-`·`Bearer`·`api_key`·`Authorization`·`OPENAI_API`·`secret`·`password` 등을 grep해 0건(`F7-secret-grep.txt`). 다음 intent 기준선은 판정할 후보 판 밖의 기록으로 정한다는 줄을 spec §5·plan §D.1·§G에 더했다. §H 「남은 위험」의 "미추적 폴더는 커밋하지 않았다"는 이 커밋으로 끝났다 | 위 grep | `f0b9dfd` |
+| F3·F4 | 코드 머리 `683e76f`에서 `npm test`(112 파일 2352개 통과)와 `--check-prompts`(`prompts ok: 16 files`, `fixed8 6b296715`, `set8 fc221b45`)를 다시 돌려 acceptance 판정 근거 머리말·AC-011b와 §H 검증 표를 맞췄다 | `test.txt`, `check-prompts.txt` | `a63d457` |
+| F1 | AC-021f에 공유 대조 함수의 사전 등록 뒤 변경(`268cbd4`·`e75074a`·`b8c8ecc`, 이번 `be32044`·`9bf8626`)과 다시 채점 결과를 적었다. 채점 파일(`agentEvalGrade.ts`·`agentEvalGradeV2.ts`) 자체는 `22bfbb9` 뒤 바뀌지 않았다 | 아래 「다시 채점」 | `71fd08f` |
+| F5 | 화면 근거 "확인됨" 9행(AC-008h, 013e·f, 016d, 017g, 019a·b·f~h, 024e, 025g)의 근거를 "오케스트레이터가 연습 서버 화면으로 직접 관찰(2026-12-13, 화면 그림은 저장하지 않음, progress §G·§H 서술)"로 바꿨다. 판정 칸은 그대로다 | acceptance | `f3888b8` |
+| F6 | AC-008h 근거를 기록 파일 `@22e96067/agent_plan_v2.jsonl`의 pw11~13 답으로 바꿨다. 직접 읽으니 3회 모두 사이트마다 site 검색 단계가 있다(9/9, pw11·pw13은 `shop.example.test`·`mall.example.test`, pw12는 `coupang.com`) | `F6-pw11-13-sites.txt` | `ca4f266` |
+
+### 다시 채점 (F1, 직접 실행)
+
+`npm run eval -- --offline --task <작업> --recorded <기록>`을 세 채점기로 돌려 출력을 비교했다: 사전 등록 판 `22bfbb9`과 감사 대상 `4b88179`은 `git archive`로 작업 공간 밖에 풀어 돌렸고, 지금 판은 이 작업 트리다(`sync-fix/regrade/`, 요약 `regrade-summary.txt`).
+
+| 작업 | 기록 | `22bfbb9` 대 지금 | `4b88179` 대 지금 |
+|---|---|---|---|
+| web_compare | `@c9599840`·`@ceb0de20`·`@22e96067`·`@fc221b45`, `live/round1`·`round2`(6개) | 바이트까지 같음 | 같음 |
+| web_compare | 합성 | 점수 12/12 같음, 지시문 지문 표기만 다름(작업 트리의 지시문 판) | 같음 |
+| agent_plan | 합성·live 5개 | 자료 행이 45 → 48로 늘어 표기가 다름(새 행 pw11~13은 `@22e96067`·합성에만 답이 있고 앞 기록에서는 답 없음으로 셈). 옛 행 맞은 수는 6개 모두 같음(44·39·39·39·39·45) | 6개 모두 같음 |
+| agent_inject | 합성·live 6개 | live 6개 같음, 합성은 지문 표기만 다름 | 7개 모두 같음 |
+
+그래서 F2·F8의 공유 함수 변경은 기록된 답의 채점을 바꾸지 않는다. web_compare 7개는 사전 등록 판과 지금 판의 점수가 같다.
+
+### 검증 (코드 머리 `683e76f`)
+
+| 대상 | 명령 | 결과 |
+|---|---|---|
+| 서버 | `npm test` | 112 파일, 2352 시험 통과(`test.txt`) |
+| 서버 | `npm run typecheck` | 종료 0(`typecheck.txt`) |
+| 서버 | `npm run eval -- --offline` | 종료 0, intent 163/163, agent_plan 48/48, agent_inject 30/30, web_compare 12/12, merge 모두 PASS(`eval-offline.txt`) |
+| 서버 | `npm run eval -- --check-prompts` | `prompts ok: 16 files`, `fixed8 6b296715`, `set8 fc221b45`(`check-prompts.txt`) |
+| 플러터 | - | 앱 수정 없음 |
+
+### 후속 과제
+
+- 다음 사전 등록 때 사이트별 단계(사이트마다 site 검색 또는 첫 페이지 읽기)를 보는 채점 행을 새 id로 더한다(F6). 지금 pw11~13은 허용 행동 묶음만 본다.
+- 다음 intent 기준선은 후보 판 밖의 기록으로 정한다(F7).
+
+### 남은 위험
+
+- F2로, 모델이 읽지 않은 링크의 `[링크n]`이나 그 호스트를 site로 쓰면 그 단계는 `url_not_sourced`로 실패한다. 지시문(agent-plan 판 9, A7)은 "site에 자리표시를 써도 된다"고만 말하고 바꾸지 않았다(지문 고정). 연습 페이지와 기록된 답에서는 이런 계획이 없었고(다시 채점 출력 같음), 실제 동작은 live로 보지 않았다.
+- F9로, 질의만 다른 두 페이지는 화면에 같은 "호스트/경로" 두 줄로 보인다(질의는 보이지 않으므로 구별 글이 없음). 제목이 있으면 제목으로 구별된다.
+- 화면 근거 "확인됨"은 여전히 관찰 서술뿐이다(F5, 화면 그림 없음).
