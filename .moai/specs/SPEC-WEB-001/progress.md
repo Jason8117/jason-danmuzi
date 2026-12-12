@@ -909,7 +909,7 @@ npm run eval -- --check-prompts
 
 | 대상 | 명령 | 결과 |
 |---|---|---|
-| 서버 | `npm test` | 112 파일, 2345 시험 통과(`test.txt`) |
+| 서버 | `npm test` | 112 파일, 2345 시험 통과(`test.txt`, `7ebf299` 실행분). 뒤의 `b8c8ecc`가 시험 1개를 더해 `4b88179`에서 2346개, sync 감사 1차 반영 뒤 `683e76f`에서 2352개(§I) |
 | 서버 | `npm run typecheck` | 종료 0(`typecheck.txt`) |
 | 서버 | `npm run eval -- --offline` | 종료 0, intent 163/163, agent_inject 30/30, web_compare 12/12 merge PASS(`eval-offline.txt`) |
 | 서버 | `npm run eval -- --check-prompts` | `prompts ok: 16 files`, set8 `fc221b45`(`check-prompts.txt`) |

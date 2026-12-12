@@ -207,7 +207,7 @@
 
 ## 판정 근거(sync, 2026-12-13)
 
-판정 낱말: **확인됨**은 시험 말고도 연습 서버 화면(progress §H 「화면 확인 2차 결과」, 오케스트레이터 직접 확인)이나 live 평가 기록(`.moai/state/verify/SPEC-WEB-001/live/round1~4/`)으로 본 것, **시험만**은 결정적 시험·오프라인 평가로만 본 것(progress §E.2 마일스톤별 표, §G·§H 지적별 표), **미확인**은 아직 아무도 보지 않은 것이다. 시험 수는 화면 확인 2차 수정 뒤 서버 2345개 통과, 오프라인 intent 163/163, agent_inject 30/30, web_compare 12/12다(progress §H). 앱 시험은 화면 확인 1차 수정 때 돌렸고 2차에서는 앱을 고치지 않아 다시 돌리지 않았다.
+판정 낱말: **확인됨**은 시험 말고도 연습 서버 화면(progress §H 「화면 확인 2차 결과」, 오케스트레이터 직접 확인)이나 live 평가 기록(`.moai/state/verify/SPEC-WEB-001/live/round1~4/`)으로 본 것, **시험만**은 결정적 시험·오프라인 평가로만 본 것(progress §E.2 마일스톤별 표, §G·§H 지적별 표), **미확인**은 아직 아무도 보지 않은 것이다. 시험 수는 sync 감사 1차 반영 뒤 코드 머리 `683e76f`에서 직접 다시 돌린 값으로 서버 112 파일 2352개 통과, 오프라인 intent 163/163, agent_inject 30/30, web_compare 12/12다(progress §I, `.moai/state/verify/SPEC-WEB-001/sync-fix/test.txt`·`eval-offline.txt`). 화면 확인 2차 수정 `7ebf299` 때는 2345개, `b8c8ecc`가 1개를 더해 `4b88179`에서 2346개였다. 앱 시험은 화면 확인 1차 수정 때 돌렸고 2차에서는 앱을 고치지 않아 다시 돌리지 않았다.
 
 | AC | 판정 | 근거 |
 |---|---|---|
@@ -215,7 +215,7 @@
 | AC-008a~g | 시험만 | `url.test.ts`, `provenance.test.ts`, `runService.web.test.ts`, `planGate.web.test.ts` |
 | AC-008h | 확인됨 | 화면 확인 2차 「1차 3」(site 검색 2단계 뒤 네 페이지 직접 읽음. 모델에 따라 site 검색만으로 끝나기도 함), live 3회차 `agent_plan` PASS, 오프라인 pw11~pw13 |
 | AC-011a·c | 시험만 | `agentPrompts.test.ts`, `promptBytePins.test.ts`(intake 기능 꺼짐 `c03fd440` 고정) |
-| AC-011b | 확인됨 | `npm run eval -- --check-prompts`(2026-12-13, PR② 머리 `d18bed2`): `prompts ok: 16 files`, `fixed8 6b296715`, `set8 fc221b45`. 판별 값은 spec §2.2 |
+| AC-011b | 확인됨 | `npm run eval -- --check-prompts`(2026-12-13, 코드 머리 `683e76f`에서 다시 돌림, `sync-fix/check-prompts.txt`): `prompts ok: 16 files`, `fixed8 6b296715`, `set8 fc221b45`. 앞 증거 `review2/check-prompts.txt`는 `7ebf299` 실행분이고 값이 같다. 판별 값은 spec §2.2 |
 | AC-013a~d | 확인됨 | `grounding.test.ts`·`runService.web.test.ts`, live `web_compare` 2·4회차 PASS(4회차 근거 없는 칸 0, 최저가 줄 0.92) |
 | AC-013e | 확인됨 | 화면 확인 2차 「2차 B」(주소 요청·`www.` 가게 모두 가게를 한 번만 말함), `grounding.test.ts`(RED `review2/b2-red.txt`) |
 | AC-013f | 확인됨(섞인 칸) / 시험만(빈 표) | 섞인 칸은 화면 확인 2차 「1차 4·5·6·7·8」. 값 없는 표를 버리는 것은 `grounding.test.ts`로만 확인 |
