@@ -7,6 +7,7 @@
 - 표기: **가정**은 근거 자료 없이 기획 판단으로 둔 값이다. 기능 ID(`F-…`)는 03의 번호를 그대로 쓴다.
 - 개정 이력
   - 2026-12-10: SPEC-WEB-001 M7(PR②). §6 OD-A1에 공개 페이지 수단 개정(서버 원격 브라우저 → 서버의 HTTPS 읽기)을 표시하고, OD-A5를 결정됨으로 고쳤다. §3 F-WEB-08과 §3.6 F-WEB-09 행, §3.7 F-WEB-08 행에 구현 상태를 적었다.
+  - 2026-12-13: SPEC-WEB-001 sync. §3.6 F-WEB-09 행에 화면 확인 뒤 동작(최저가 줄의 가게, 작업 뒤 한 줄 질문, 이름 묻는 때)을 더했다.
   - 2026-12-07: SPEC-AGENT-001 M7·sync. §3.6 F-AGENT-01 행의 서버 모듈과 이번 계획 칸에 구현 상태를 적고, §6 OD-A7을 결정됨(2026-12-06)으로 고쳤다.
   - 2026-12-06: SPEC-PROMPT-001 sync 감사 2차 PASS 0.89. §3.7 행을 completed와 최종 지시문 판(`set8 95a93eb9`)으로 고쳤다.
   - 2026-12-05: SPEC-PROMPT-001 sync. §3.7 표에 AI 지시문 튜닝과 목적 완수 중심 통화 행을 더했다(implemented, 병합 전 소유자 실제 통화 2회 대기).
@@ -226,7 +227,7 @@
 | ID | 기능 | 우선순위 | 출시 단계 | 앱 모듈 | 서버 모듈 | 승인 등급 | 이번 계획 |
 |---|---|---|---|---|---|---|---|
 | F-AGENT-01 | 작업 실행 기반·승인 등급(계획 → 승인 → 실행 → 결과, R0~R3, 행동 기록) | P1 | Ph2 | assistant · kolbi_core(runs) · kolbi_ui(RiskChip·RunCard) | agent(`server/src/agent/`, `/v1/runs`) | R0~R3 | SPEC-AGENT-001: run 완료(2026-12-07, sync 감사·소유자 KAT 회귀 통화 대기). 틀과 가짜 도구 8개, 실제 도구는 전화뿐. 실제 통화 서버는 기본 꺼짐(`AGENT_RUNS_ENABLED`) |
-| F-WEB-09 | 가격 비교·가격 알림 | P1 | Ph2 | assistant · kolbi_core(runs) · kolbi_ui(RunCard 비교표) | agent(`server/src/agent/web/`, `web.search`·`web.read`) | R0 | SPEC-WEB-001: 가격 비교만(PR① 서버, PR② 입구·앱·문서). 여러 곳 비교·정해진 페이지 읽기·출처를 남기는 알아보기는 실행 카드(`task`)로, 질문 하나는 그대로 알아보기(`lookup`). 비교표의 숫자 칸은 서버가 읽은 글과 대조해 "확인 못 함"을 표시하고 최저가 한 줄은 서버가 만든다. 직접 읽기를 막은 사이트는 검색 결과로 대신하고 그 사실을 요약에 밝힌다. 가격 알림은 뒤 SPEC(OD-4 (A)) |
+| F-WEB-09 | 가격 비교·가격 알림 | P1 | Ph2 | assistant · kolbi_core(runs) · kolbi_ui(RunCard 비교표) | agent(`server/src/agent/web/`, `web.search`·`web.read`) | R0 | SPEC-WEB-001: 가격 비교만(PR① 서버, PR② 입구·앱·문서). 여러 곳 비교·정해진 페이지 읽기·출처를 남기는 알아보기는 실행 카드(`task`)로, 질문 하나는 그대로 알아보기(`lookup`). 비교표의 숫자 칸은 서버가 읽은 글과 대조해 "확인 못 함"을 표시하고 최저가 한 줄은 서버가 만든다("가장 싼 곳은 mall.example.test의 무선 이어폰 A(57,000원)예요"처럼 가게를 한 번 말함). 직접 읽기를 막은 사이트는 검색 결과로 대신하고 그 사실을 요약에 밝힌다. 작업 뒤의 한 줄 질문은 다시 실행하지 않고 알아보기로 간다. 웹만 읽는 실행은 요청자 이름을 묻지 않는다. 가격 알림은 뒤 SPEC(OD-4 (A)) |
 | F-WEB-10 | 예매·예약 대행(결제 직전까지) | P1 | Ph2 | kind:web | web(후속) | R2~R3 | SPEC-WEB-002 |
 | F-WEB-11 | 주문·재주문(결제 직전까지) | P1 | Ph2 | kind:web | web(후속) | R2~R3 | SPEC-WEB-002 |
 | F-MSG-01 | 문자 보내기(기기 발송: Android 바로, iOS 작성 화면) | P1 | Ph2 | assistant | messaging(후속) | R2 | SPEC-MSG-001 |
