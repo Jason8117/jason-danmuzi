@@ -30,7 +30,8 @@ class RunRecordSheet extends StatelessWidget {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final sorted = [...records]..sort((a, b) => a.at.compareTo(b.at));
+    // Screen check 1 (finding 8): time order, a repeated server line once, older English status words in Korean.
+    final sorted = runRecordLines(records);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,

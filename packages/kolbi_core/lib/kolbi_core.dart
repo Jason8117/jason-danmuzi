@@ -269,6 +269,7 @@ export 'src/models/agent_models.dart'
         RunComparisonRow,
         RunComparison,
         RunSource;
+export 'src/chat/run_record_lines.dart' show runRecordLines;
 export 'src/chat/run_web.dart'
     show
         isWebStepLine,

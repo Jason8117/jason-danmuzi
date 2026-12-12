@@ -170,6 +170,19 @@ interface WebState {
   sources: RunSource[];
 }
 
+/** The last record line of a run (screen check 1, finding 8); the failure code stays on the run itself. */
+const FINISHED: Record<"completed" | "failed" | "refused", Record<Lang, (code?: string) => string>> = {
+  completed: { ko: () => "다 마쳤어요.", en: () => "Completed." },
+  failed: { ko: () => "마치지 못했어요.", en: (code) => (code ? `Failed (${code}).` : "Failed.") },
+  refused: { ko: () => "할 수 없는 부탁이라 멈췄어요.", en: () => "Refused." },
+};
+
+/** Other system lines the user reads in the record (screen check 1, finding 8): no bare English codes in a Korean run. */
+const SYSTEM_LINE = {
+  idle: { ko: "오래 답이 없어 멈췄어요.", en: "Canceled (idle_timeout)." },
+  replanFailed: { ko: (_code: string) => "남은 단계를 다시 계획하지 못했어요.", en: (code: string) => `Replan failed (${code}).` },
+} as const;
+
 /** The site a web step looked at, for the cheapest line (screen check 1, finding 5): a read's host or a search's site. */
 function stepSite(step: RunStep): string | undefined {
   if (step.tool === "web.search") return typeof step.args.site === "string" ? step.args.site : undefined;
@@ -447,7 +460,7 @@ export class RunService {
     this.controllers.get(run.id)?.abort();
     this.transition(run, "canceled");
     run.endedAt = this.now();
-    this.record(run, "run_canceled", reason === "user" ? "user" : "system", reason === "user" ? (run.language === "ko" ? "취소했어요." : "Canceled.") : "idle_timeout");
+    this.record(run, "run_canceled", reason === "user" ? "user" : "system", reason === "user" ? (run.language === "ko" ? "취소했어요." : "Canceled.") : SYSTEM_LINE.idle[run.language]);
     this.persist(run);
     this.cleanup(run.id);
     await this.cancelCalls(run, { activeToo: true });
@@ -642,7 +655,7 @@ export class RunService {
       run.language === "ko" ? `남은 단계를 ${count}개로 다시 계획했어요(앞 계획 ${run.steps.length - processed.length}개).` : `Replanned the rest as ${count} steps (was ${run.steps.length - processed.length}).`;
     switch (outcome.status) {
       case "failed":
-        this.record(run, "plan_replanned", "system", outcome.failureCode);
+        this.record(run, "plan_replanned", "system", SYSTEM_LINE.replanFailed[run.language](outcome.failureCode));
         return this.fail(run, outcome.failureCode);
       case "refused":
         for (const step of run.steps) if (step.status === "pending") step.status = "refused";
@@ -1216,7 +1229,8 @@ export class RunService {
   private finish(run: AgentRun, status: Extract<RunStatus, "completed" | "failed" | "refused">): void {
     this.transition(run, status);
     run.endedAt = this.now();
-    this.record(run, "run_finished", "system", run.failureCode ? `${status}: ${run.failureCode}` : status);
+    // Screen check 1 (finding 8): the record is read by the user, so the status is a sentence in the run's language.
+    this.record(run, "run_finished", "system", FINISHED[status][run.language](run.failureCode));
     this.persist(run);
     this.cleanup(run.id);
   }
