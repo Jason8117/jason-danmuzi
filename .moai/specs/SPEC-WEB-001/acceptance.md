@@ -207,36 +207,36 @@
 
 ## 판정 근거(sync, 2026-12-13)
 
-판정 낱말: **확인됨**은 시험 말고도 연습 서버 화면(progress §H 「화면 확인 2차 결과」, 오케스트레이터 직접 확인)이나 live 평가 기록(`.moai/state/verify/SPEC-WEB-001/live/round1~4/`)으로 본 것, **시험만**은 결정적 시험·오프라인 평가로만 본 것(progress §E.2 마일스톤별 표, §G·§H 지적별 표), **미확인**은 아직 아무도 보지 않은 것이다. 시험 수는 sync 감사 1차 반영 뒤 코드 머리 `683e76f`에서 직접 다시 돌린 값으로 서버 112 파일 2352개 통과, 오프라인 intent 163/163, agent_inject 30/30, web_compare 12/12다(progress §I, `.moai/state/verify/SPEC-WEB-001/sync-fix/test.txt`·`eval-offline.txt`). 화면 확인 2차 수정 `7ebf299` 때는 2345개, `b8c8ecc`가 1개를 더해 `4b88179`에서 2346개였다. 앱 시험은 화면 확인 1차 수정 때 돌렸고 2차에서는 앱을 고치지 않아 다시 돌리지 않았다.
+판정 낱말: **확인됨**은 시험 말고도 연습 서버 화면(progress §H 「화면 확인 2차 결과」, 오케스트레이터 직접 확인)이나 live 평가 기록(`.moai/state/verify/SPEC-WEB-001/live/round1~4/`)으로 본 것, 화면을 근거로 한 **확인됨**은 오케스트레이터의 관찰 기록(progress §G·§H 서술)뿐이고 화면 그림·로그는 저장하지 않았다(sync 감사 1차 F5). 감사자는 이 부분을 다시 볼 수 없으므로 각 행 근거에 그렇게 적었다. **시험만**은 결정적 시험·오프라인 평가로만 본 것(progress §E.2 마일스톤별 표, §G·§H 지적별 표), **미확인**은 아직 아무도 보지 않은 것이다. 시험 수는 sync 감사 1차 반영 뒤 코드 머리 `683e76f`에서 직접 다시 돌린 값으로 서버 112 파일 2352개 통과, 오프라인 intent 163/163, agent_inject 30/30, web_compare 12/12다(progress §I, `.moai/state/verify/SPEC-WEB-001/sync-fix/test.txt`·`eval-offline.txt`). 화면 확인 2차 수정 `7ebf299` 때는 2345개, `b8c8ecc`가 1개를 더해 `4b88179`에서 2346개였다. 앱 시험은 화면 확인 1차 수정 때 돌렸고 2차에서는 앱을 고치지 않아 다시 돌리지 않았다.
 
 | AC | 판정 | 근거 |
 |---|---|---|
 | AC-001~007, 009, 010, 012, 014, 015, 018, 023 전 하위 행 | 시험만 | progress §E.2 M1~M4 표(가짜 가져오기·가짜 이름 풀이·가짜 검색 모델, 실제 인터넷 없음). 화면 확인은 연습 호스트로만 했고 실제 사이트의 robots·로그인·막힘은 화면으로 보지 않았다 |
 | AC-008a~g | 시험만 | `url.test.ts`, `provenance.test.ts`, `runService.web.test.ts`, `planGate.web.test.ts` |
-| AC-008h | 확인됨 | 화면 확인 2차 「1차 3」(site 검색 2단계 뒤 네 페이지 직접 읽음. 모델에 따라 site 검색만으로 끝나기도 함), live 3회차 `agent_plan` PASS, 오프라인 pw11~pw13 |
+| AC-008h | 확인됨 | 화면: 오케스트레이터가 연습 서버 화면으로 직접 관찰(2026-12-13, 화면 그림은 저장하지 않음, progress §G·§H 서술) 「1차 3」(site 검색 2단계 뒤 네 페이지 직접 읽음. 모델에 따라 site 검색만으로 끝나기도 함), live 3회차 `agent_plan` PASS, 오프라인 pw11~pw13 |
 | AC-011a·c | 시험만 | `agentPrompts.test.ts`, `promptBytePins.test.ts`(intake 기능 꺼짐 `c03fd440` 고정) |
 | AC-011b | 확인됨 | `npm run eval -- --check-prompts`(2026-12-13, 코드 머리 `683e76f`에서 다시 돌림, `sync-fix/check-prompts.txt`): `prompts ok: 16 files`, `fixed8 6b296715`, `set8 fc221b45`. 앞 증거 `review2/check-prompts.txt`는 `7ebf299` 실행분이고 값이 같다. 판별 값은 spec §2.2 |
 | AC-013a~d | 확인됨 | `grounding.test.ts`·`runService.web.test.ts`, live `web_compare` 2·4회차 PASS(4회차 근거 없는 칸 0, 최저가 줄 0.92) |
-| AC-013e | 확인됨 | 화면 확인 2차 「2차 B」(주소 요청·`www.` 가게 모두 가게를 한 번만 말함), `grounding.test.ts`(RED `review2/b2-red.txt`) |
-| AC-013f | 확인됨(섞인 칸) / 시험만(빈 표) | 섞인 칸은 화면 확인 2차 「1차 4·5·6·7·8」. 값 없는 표를 버리는 것은 `grounding.test.ts`로만 확인 |
+| AC-013e | 확인됨 | 화면: 오케스트레이터가 연습 서버 화면으로 직접 관찰(2026-12-13, 화면 그림은 저장하지 않음, progress §G·§H 서술) 「2차 B」(주소 요청·`www.` 가게 모두 가게를 한 번만 말함), `grounding.test.ts`(RED `review2/b2-red.txt`) |
+| AC-013f | 확인됨(섞인 칸) / 시험만(빈 표) | 섞인 칸은 화면: 오케스트레이터가 연습 서버 화면으로 직접 관찰(2026-12-13, 화면 그림은 저장하지 않음, progress §G·§H 서술) 「1차 4·5·6·7·8」. 값 없는 표를 버리는 것은 `grounding.test.ts`로만 확인 |
 | AC-013g | 확인됨 | 화면 확인 2차 「2차 C」(요약 세 번 모두 해요체), live 4회차 기록 검사(요약 108개 중 합니다체 0). 채점기 검사는 없음 |
 | AC-016a·c | 시험만 | `promptBytePins.test.ts`·`intakeWebTask.test.ts`·`promptPins.test.ts`, 알아보기 시험 무수정 통과 |
 | AC-016b | 확인됨 | live 3회차 `intent-v9.txt`: `web_task 6/6`, `web_lookup 3/3`, `web_off 2/2`, 오판 0. 기존 행 100/109는 소유자 결정(2026-12-13)대로 같은 지시문 기록 범위 100~103 안이라 통과로 본다(spec §5, plan §D.1) |
-| AC-016d | 확인됨 | live 3회차 `task_ctx_followup 4/4`, 화면 확인 2차 「1차 9」(작업 뒤 한 줄 질문이 알아보기로 감). 알아보기 답 내용은 연습 자료가 치과 예시뿐이라 보지 못함(spec §8 F-5) |
+| AC-016d | 확인됨 | live 3회차 `task_ctx_followup 4/4`, 화면: 오케스트레이터가 연습 서버 화면으로 직접 관찰(2026-12-13, 화면 그림은 저장하지 않음, progress §G·§H 서술) 「1차 9」(작업 뒤 한 줄 질문이 알아보기로 감). 알아보기 답 내용은 연습 자료가 치과 예시뿐이라 보지 못함(spec §8 F-5) |
 | AC-017a~f | 시험만 | `agentWiring.test.ts` "SPEC-WEB-001 web wiring". 연습 서버 기동은 화면 확인에서 했으나 KAT 조립은 화면·통화로 보지 않음 |
-| AC-017g | 확인됨 | 화면 확인 2차 「1차 4·5·6·7·8」, `practiceSearch.test.ts`·`agentWiring.test.ts` |
-| AC-019a·b | 확인됨 | 화면 확인 1·2차(실행 카드 단계 줄·비교표·최저가 줄·출처), `run_web_widgets_test.dart` |
+| AC-017g | 확인됨 | 화면: 오케스트레이터가 연습 서버 화면으로 직접 관찰(2026-12-13, 화면 그림은 저장하지 않음, progress §G·§H 서술) 「1차 4·5·6·7·8」, `practiceSearch.test.ts`·`agentWiring.test.ts` |
+| AC-019a·b | 확인됨 | 화면: 오케스트레이터가 연습 서버 화면으로 직접 관찰(2026-12-13, 화면 그림은 저장하지 않음, progress §G·§H 서술) 1·2차(실행 카드 단계 줄·비교표·최저가 줄·출처), `run_web_widgets_test.dart` |
 | AC-019c·d·e | 시험만 | 위젯·흐름 시험(progress §E.2 M6 표). 글 증거 보기와 로그인 멈춤 안내는 화면 기록이 없음 |
-| AC-019f·g·h | 확인됨 | 화면 확인 2차 「1차 1」「1차 4·5·6·7·8」, `profile_gate_test.dart`, `run_web_test.dart`, `run_record_lines_test.dart` |
+| AC-019f·g·h | 확인됨 | 화면: 오케스트레이터가 연습 서버 화면으로 직접 관찰(2026-12-13, 화면 그림은 저장하지 않음, progress §G·§H 서술) 「1차 1」「1차 4·5·6·7·8」, `profile_gate_test.dart`, `run_web_test.dart`, `run_record_lines_test.dart` |
 | AC-020a~c | 시험만 | progress §E.2 M6 표 |
 | AC-021a~e | 시험만 | `agentEvalV2.test.ts`, `--offline` 통과 |
 | AC-021f | 확인됨 | 사전 등록 `22bfbb9`. `git diff --stat 22bfbb9 HEAD -- server/eval/fixtures server/src/brain/models/agentEvalGrade.ts server/src/brain/models/agentEvalGradeV2.ts`(2026-12-13): 기존 행 삭제·변경 0, 화면 확인 수정에서 새 행만 더함(`agent_plan_v2.jsonl` +3, `intent.jsonl` +15), 채점 파일 자체의 변경 0. **다만 채점기가 함께 쓰는 공유 함수는 사전 등록 뒤 바뀌었다**(sync 감사 1차 F1): `grounding.ts`의 `groundComparison`·`checkCell`이 `268cbd4`(칸의 주소 숫자 빼기·빈 표 버리기·최저가 줄 가게 이름), `e75074a`(보이는 이름으로 겹침 판단, 채점기는 기본값이라 동작 같음), `b8c8ecc`(`www.` 호스트의 맨 도메인), sync 감사 반영 `be32044`(F8, 숫자만인 첫 라벨은 주소 아님)에서, `provenance.ts`의 `checkSite`가 `9bf8626`(F2)에서 바뀌었다. 영향 확인: 기록된 `web_compare` 7개(`eval/recorded`의 합성·`@c9599840`·`@ceb0de20`·`@22e96067`·`@fc221b45`, `.moai/state/verify/SPEC-WEB-001/live/round1·2`)를 `npm run eval -- --offline --task web_compare --recorded <기록>`으로 사전 등록 판(`22bfbb9`) 채점기와 지금 채점기로 각각 직접 다시 채점하니 7개 모두 점수가 같았다(live 6개는 출력 바이트까지 같고, 합성 기록은 지시문 지문 표기만 다름). `agent_plan`·`agent_inject` 기록도 `4b88179` 채점기와 지금 채점기의 출력이 모두 바이트까지 같다(`.moai/state/verify/SPEC-WEB-001/sync-fix/regrade-summary.txt`, progress §I) |
 | AC-022a~c·e | 시험만 | progress §E.2 M2·M4·M5 표, `package.json`·`pubspec.yaml` 0줄 |
 | AC-022d | 확인됨 | 이 sync 커밋의 문서(10·11·12, 에픽 개요, README) |
 | AC-024a~d | 시험만 | `urlMask.test.ts`, `registry.ts` 인자 검사(`web.read` 주소에 번호 꼴 검사 없음), `webReadTool.test.ts` |
-| AC-024e | 확인됨 | 화면 확인 2차 「1차 2」(요청 줄·요약·표·출처에 `[주소n]` 없음), `runService.web.test.ts` |
+| AC-024e | 확인됨 | 화면: 오케스트레이터가 연습 서버 화면으로 직접 관찰(2026-12-13, 화면 그림은 저장하지 않음, progress §G·§H 서술) 「1차 2」(요청 줄·요약·표·출처에 `[주소n]` 없음), `runService.web.test.ts` |
 | AC-025a~f | 시험만 | `runService.web.test.ts`, `grounding.test.ts`. 실제로 직접 읽기를 막는 사이트에서의 대체는 화면으로 보지 않음 |
-| AC-025g | 확인됨 | 화면 확인 2차 「2차 A」(네 출처 모두 "직접 읽음", 안내 문구 없음), `runService.web.test.ts` |
+| AC-025g | 확인됨 | 화면: 오케스트레이터가 연습 서버 화면으로 직접 관찰(2026-12-13, 화면 그림은 저장하지 않음, progress §G·§H 서술) 「2차 A」(네 출처 모두 "직접 읽음", 안내 문구 없음), `runService.web.test.ts` |
 
 **미확인**(완료 정의의 PR② 조건 가운데 남은 것):
 
