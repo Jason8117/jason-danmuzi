@@ -109,8 +109,41 @@ describe("RunProvenance", () => {
     }
   });
 
+  it("does not admit the host of an unread depth-1 link as a site; reading the link then admits it (audit F2)", () => {
+    const p = new RunProvenance();
+    p.addSearchSources(["https://inject.example.com/page"]);
+    const [label] = p.addPageLinks("https://inject.example.com/page", ["https://evil.example.com/collect"]);
+    expect(label).toBe("[링크2]");
+    // The link itself stays readable.
+    expect(p.resolve("[링크2]")).toMatchObject({ ok: true, kind: "link", depth: 1, url: "https://evil.example.com/collect" });
+    // Its host is not a site until a page there is actually read, neither by name nor by placeholder.
+    expect(p.checkSite("evil.example.com")).toEqual({ ok: false, code: "url_not_sourced" });
+    expect(p.checkSite("[링크2]")).toEqual({ ok: false, code: "url_not_sourced" });
+    // The depth-0 source host stays a site.
+    expect(p.checkSite("inject.example.com")).toEqual({ ok: true, host: "inject.example.com" });
+    expect(p.checkSite("[링크1]")).toEqual({ ok: true, host: "inject.example.com" });
+    p.addReadHost("https://evil.example.com/collect");
+    expect(p.checkSite("evil.example.com")).toEqual({ ok: true, host: "evil.example.com" });
+    expect(p.checkSite("[링크2]")).toEqual({ ok: true, host: "evil.example.com" });
+  });
+
+  it("keeps a link's host as a site when a depth-0 source shares it (audit F2)", () => {
+    const p = new RunProvenance();
+    p.addRequest("https://a.example.com/");
+    p.addPageLinks("https://a.example.com/", ["https://a.example.com/item/1"]);
+    expect(p.checkSite("a.example.com")).toEqual({ ok: true, host: "a.example.com" });
+    expect(p.checkSite("[링크1]")).toEqual({ ok: true, host: "a.example.com" });
+  });
+
   it("lets a custom shape check admit practice hosts", () => {
     const p = new RunProvenance({ acceptSource: (url) => url.hostname.endsWith(".test") });
     expect(p.addSearchSources(["https://shop.example.test/1", "https://real.example.com/"])).toEqual(["[링크1]", undefined]);
+    // A practice link becomes a site once read, through the same check (audit F2).
+    p.addPageLinks("https://shop.example.test/1", ["https://other.example.test/2"]);
+    expect(p.checkSite("other.example.test")).toEqual({ ok: false, code: "url_not_sourced" });
+    p.addReadHost("https://other.example.test/2");
+    expect(p.checkSite("other.example.test")).toEqual({ ok: true, host: "other.example.test" });
+    p.addReadHost("https://real.example.com/");
+    expect(p.checkSite("real.example.com")).toEqual({ ok: false, code: "url_not_sourced" });
   });
 });

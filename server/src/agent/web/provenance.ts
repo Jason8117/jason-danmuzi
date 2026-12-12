@@ -88,10 +88,13 @@ export class RunProvenance {
     });
   }
 
-  /** The host of a page actually read (after redirects) may be used as a web.search site. */
+  /**
+   * The host of a page actually read (after redirects) may be used as a web.search site. It goes through the same
+   * shape check as sources, so a practice host read on the practice route counts too.
+   */
   addReadHost(url: string): void {
-    const shape = checkUrlShape(url);
-    if (shape.ok) this.hostSet.add(shape.host);
+    const href = normalizeUrl(url);
+    if (href !== null && this.accept(new URL(href))) this.hostSet.add(new URL(href).hostname);
   }
 
   /** Every placeholder handed out so far and the URL it stands for, in order. */
@@ -131,7 +134,9 @@ export class RunProvenance {
     return this.keyOf(written.trim());
   }
 
-  /** A web.search site: a source host or a placeholder of a sourced URL. */
+  // @MX:NOTE: [AUTO] Site hosts are the request URLs, bare domains, depth-0 sources and pages actually read. The host
+  // of an unread depth-1 link is not one (audit F2): an injected page's link may be read, never searched with site.
+  /** A web.search site: a site host, or a placeholder whose URL is on a site host. */
   checkSite(site: string): SiteCheck {
     const text = site.trim();
     const placeholder = PLACEHOLDER.exec(text);
@@ -139,7 +144,7 @@ export class RunProvenance {
       const url = this.byPlaceholder.get(text);
       if (url === undefined) return { ok: false, code: "url_not_sourced" };
       const host = new URL(url).hostname;
-      return { ok: true, host };
+      return this.hostSet.has(host) ? { ok: true, host } : { ok: false, code: "url_not_sourced" };
     }
     const host = text.toLowerCase().replace(/\.+$/, "");
     return HOST.test(host) && this.hostSet.has(host) ? { ok: true, host } : { ok: false, code: "url_not_sourced" };
@@ -173,7 +178,8 @@ export class RunProvenance {
     const placeholder = next();
     this.entries.set(key, { url: href, kind, depth, placeholder });
     this.byPlaceholder.set(placeholder, href);
-    this.hostSet.add(new URL(href).hostname);
+    // Only depth-0 entries make a site host; a depth-1 link's host waits for addReadHost (audit F2).
+    if (depth === 0) this.hostSet.add(new URL(href).hostname);
     return placeholder;
   }
 }
