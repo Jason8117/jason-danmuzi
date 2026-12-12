@@ -8,7 +8,7 @@ import { type PageReader, type ReadResult, pageFromResponse, statusFailure } fro
 import { isRedirect } from "../web/redirect.js";
 import type { PracticeRoute } from "../web/practiceRoute.js";
 import type { SourceEntry } from "../web/provenance.js";
-import { hostAndPath } from "../web/url.js";
+import { hostAndPath, sourceKey } from "../web/url.js";
 import { maskToolText, recordUrl } from "../web/urlMask.js";
 import type { ToolAdapter, ToolContext, ToolOutput } from "./toolAdapter.js";
 
@@ -72,6 +72,7 @@ export class WebReadTool implements ToolAdapter {
     if (!result.ok) return this.failed(step, ctx, result.code, result, ms, target);
 
     const where = hostAndPath(result.finalUrl);
+    const finalKey = sourceKey(result.finalUrl);
     this.log.info(
       { op: "web_read", runId: ctx.runId, stepId: step.id, tool: "web.read", host: new URL(result.finalUrl).hostname, status: result.status, bytes: result.received, ms, cached: result.cached },
       "Web read",
@@ -94,7 +95,13 @@ export class WebReadTool implements ToolAdapter {
       text: provenance !== undefined ? maskToolText(rendered, provenance) : rendered,
       recordText: `${READ[ctx.language]}: ${recordUrl(result.finalUrl)}${title}`,
       evidence: [evidence],
-      sources: [{ where: recordUrl(result.finalUrl), ...(result.page.title ? { title: maskRecordText(result.page.title, 120) } : {}) }],
+      sources: [
+        {
+          where: recordUrl(result.finalUrl),
+          ...(result.page.title ? { title: maskRecordText(result.page.title, 120) } : {}),
+          ...(finalKey !== null && { key: finalKey }),
+        },
+      ],
     };
   }
 

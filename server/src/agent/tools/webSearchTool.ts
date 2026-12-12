@@ -8,6 +8,7 @@ import type { RunFailureCode, RunStep } from "../types.js";
 import type { DailyCounter } from "../web/hostGate.js";
 import type { RunProvenance } from "../web/provenance.js";
 import { checkFirstQuery } from "../web/searchQuery.js";
+import { sourceKey } from "../web/url.js";
 import { maskToolText, recordUrl } from "../web/urlMask.js";
 import type { ToolAdapter, ToolContext, ToolOutput } from "./toolAdapter.js";
 
@@ -113,7 +114,7 @@ export class WebSearchTool implements ToolAdapter {
     const mask = (text: string) => (provenance !== undefined ? maskToolText(text, provenance) : maskSensitiveDigits(maskPhoneNumbers(text)));
     const sourceLines: string[] = [];
     const recordLines: string[] = [];
-    const used: { where: string; title?: string }[] = [];
+    const used: { where: string; title?: string; key?: string }[] = [];
     const seen = new Set<string>();
     found.citations.forEach((citation, i) => {
       const label = placeholders[i];
@@ -122,7 +123,8 @@ export class WebSearchTool implements ToolAdapter {
       const title = mask(citation.title);
       sourceLines.push(`${label} ${title}`.trim());
       recordLines.push(`- ${recordUrl(citation.url)} ${title}`.trim());
-      used.push({ where: recordUrl(citation.url), ...(title !== "" && { title }) });
+      const key = sourceKey(citation.url);
+      used.push({ where: recordUrl(citation.url), ...(title !== "" && { title }), ...(key !== null && { key }) });
     });
     const body = mask(found.text);
     const sources = sourceLines.length > 0 ? `\n\n${SOURCES[ctx.language]}:\n${sourceLines.join("\n")}` : "";

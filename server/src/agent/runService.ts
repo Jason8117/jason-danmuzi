@@ -166,8 +166,11 @@ interface WebState {
   note?: string;
   /** A direct read was refused by robots or the site (§B.4): a later search result gets the disclosure line. */
   refusedRead?: true;
-  /** Pages and search sources the finished steps used, in order, host and path only, with the step that used each. */
-  sources: (RunSource & { stepId: string })[];
+  /**
+   * Pages and search sources the finished steps used, in order, host and path only, with the step that used each.
+   * `key` is the source key (query included), kept here to tell pages apart and never shown (audit F9).
+   */
+  sources: (RunSource & { stepId: string; key?: string })[];
 }
 
 /** The last record line of a run (screen check 1, finding 8); the failure code stays on the run itself. */
@@ -1152,7 +1155,7 @@ export class RunService {
     const comparison = this.comparisonOf(run, value.comparison);
     const shownSources = this.uniqueSources(web?.sources ?? []);
     const sourceKinds = this.sourceKindsOf(run, web?.sources ?? [], shownSources, comparison);
-    const sources = shownSources.slice(0, RESULT_SOURCES);
+    const sources = shownSources.slice(0, RESULT_SOURCES).map(({ key: _key, ...source }) => source);
     run.result = {
       outcome: fullySuccessful ? "success" : "partial",
       // §B.4: the disclosure is the server's line, added after the model text so a long summary never cuts it.
@@ -1203,14 +1206,17 @@ export class RunService {
    * read even when a search listed it first, and it keeps the page's own title; a page only a search listed stays a
    * search result.
    */
-  private uniqueSources(sources: readonly RunSource[]): RunSource[] {
-    const byWhere = new Map<string, RunSource>();
-    for (const { where, title, kind } of sources) {
-      const seen = byWhere.get(where);
-      if (seen === undefined) byWhere.set(where, { where, ...(title !== undefined && { title }), kind });
-      else if (seen.kind === "search_result" && kind === "direct_read") byWhere.set(where, { where, ...((title ?? seen.title) !== undefined && { title: title ?? seen.title }), kind });
+  private uniqueSources(sources: readonly (RunSource & { key?: string })[]): (RunSource & { key: string })[] {
+    // Audit F9: pages are told apart by their source key (query included), the same key the provenance gate uses;
+    // host and path alone would merge "?id=1" and "?id=2". A source with no key falls back to host and path.
+    const byKey = new Map<string, RunSource & { key: string }>();
+    for (const { where, title, kind, key: written } of sources) {
+      const key = written ?? where;
+      const seen = byKey.get(key);
+      if (seen === undefined) byKey.set(key, { where, ...(title !== undefined && { title }), kind, key });
+      else if (seen.kind === "search_result" && kind === "direct_read") byKey.set(key, { where, ...((title ?? seen.title) !== undefined && { title: title ?? seen.title }), kind, key });
     }
-    return [...byWhere.values()];
+    return [...byKey.values()];
   }
 
   /**
@@ -1218,14 +1224,19 @@ export class RunService {
    * (a search page later read counts as read), the step's own kind when it listed no source, and search_result when a
    * comparison cell was checked against a search text. A search whose pages were all read adds no search-result kind.
    */
-  private sourceKindsOf(run: AgentRun, used: readonly (RunSource & { stepId: string })[], shown: readonly RunSource[], comparison: RunResult["comparison"]): SourceKindLabel[] {
-    const finalKind = new Map(shown.map((source) => [source.where, source.kind]));
+  private sourceKindsOf(
+    run: AgentRun,
+    used: readonly (RunSource & { stepId: string; key?: string })[],
+    shown: readonly (RunSource & { key: string })[],
+    comparison: RunResult["comparison"],
+  ): SourceKindLabel[] {
+    const finalKind = new Map(shown.map((source) => [source.key, source.kind]));
     const kinds = new Set<SourceKindLabel>();
     for (const step of run.steps) {
       if (step.status !== "done" || step.sourceKind === undefined) continue;
       const own = used.filter((source) => source.stepId === step.id);
       if (own.length === 0) kinds.add(step.sourceKind);
-      for (const source of own) kinds.add(finalKind.get(source.where) ?? source.kind);
+      for (const source of own) kinds.add(finalKind.get(source.key ?? source.where) ?? source.kind);
     }
     if (comparison?.rows.some((row) => row.cells.some((cell) => cell.basis === "search_result"))) kinds.add("search_result");
     return [...kinds];

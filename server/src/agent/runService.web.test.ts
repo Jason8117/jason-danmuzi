@@ -5,6 +5,7 @@ import { publicRun } from "./runView.js";
 import type { AgentRun, RunFailureCode } from "./types.js";
 import type { ToolContext, ToolOutput } from "./tools/toolAdapter.js";
 import { REPLAN_WORD_REASON, URL_QUERY_REASON } from "./web/searchQuery.js";
+import { sourceKey } from "./web/url.js";
 import { recordUrl } from "./web/urlMask.js";
 
 // SPEC-WEB-001 M3: the run service with web steps — request URLs as sources (REQ-024, AC-008b/c), the query gate
@@ -376,6 +377,34 @@ describe("a source read directly is shown as read, not as a search result (scree
     const done = await run(`${A} 이어폰 가격 알려줘`, [{ steps: [plan.search("이어폰"), plan.read("[주소1]")] }], { "web.search": quiet, "web.read": read() });
     expect(done.result!.sources).toEqual([{ where: where(A), title: "읽은 쪽", kind: "direct_read" }]);
     expect(done.result!.sourceKinds).toEqual(["search_result", "direct_read"]);
+  });
+});
+
+describe("sources that differ only in the query stay two pages (audit F9; REQ-025)", () => {
+  const ONE = "https://shop.example.com/p?id=1";
+  const TWO = "https://shop.example.com/p?id=2";
+  const source = (url: string, title?: string) => ({ where: recordUrl(url), key: sourceKey(url)!, ...(title !== undefined && { title }) });
+
+  it("a search listing ?id=1 and ?id=2 shows two search results", async () => {
+    const search = new RecordingTool("web.search", () => ({ ok: true, text: "[search] 이어폰", evidence: [], sources: [source(ONE, "하나"), source(TWO, "둘")] }));
+    const done = await run("이어폰 가격 알려줘", [{ steps: [plan.search("이어폰")] }], { "web.search": search });
+    expect(done.result!.sources).toEqual([
+      { where: "shop.example.com/p", title: "하나", kind: "search_result" },
+      { where: "shop.example.com/p", title: "둘", kind: "search_result" },
+    ]);
+    expect(done.result!.sourceKinds).toEqual(["search_result"]);
+  });
+
+  it("a search result ?id=1 and a direct read of ?id=2 are not one direct read", async () => {
+    const search = new RecordingTool("web.search", () => ({ ok: true, text: "[search] 이어폰", evidence: [], sources: [source(ONE, "하나")] }));
+    const read = new RecordingTool("web.read", () => ({ ok: true, text: "[page] 이어폰 59,000원", evidence: [], sources: [source(TWO, "읽은 쪽")] }));
+    const done = await run(`${TWO} 이어폰 가격 알려줘`, [{ steps: [plan.search("이어폰"), plan.read("[주소1]")] }], { "web.search": search, "web.read": read });
+    expect(done.result!.sources).toEqual([
+      { where: "shop.example.com/p", title: "하나", kind: "search_result" },
+      { where: "shop.example.com/p", title: "읽은 쪽", kind: "direct_read" },
+    ]);
+    expect(done.result!.sourceKinds).toEqual(["search_result", "direct_read"]);
+    expect(JSON.stringify(done.result)).not.toContain("id=");
   });
 });
 

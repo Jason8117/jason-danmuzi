@@ -79,6 +79,7 @@ describe("a sourced read (AC-003c, AC-024b, AC-015b)", () => {
     expect(out.text).not.toContain("010-9876-5432");
     expect(out.recordText).toBe("읽음: shop.example.com/item/[전화번호] · 텀블러 A");
     expect(out.recordText).not.toContain("?");
+    expect(out.sources).toEqual([{ where: "shop.example.com/item/[전화번호]", title: "텀블러 A", key: KEY }]);
     expect(provenance.resolve("[링크2]")).toMatchObject({ ok: true, kind: "link", depth: 1, url: "https://shop.example.com/item/2" });
     expect(provenance.checkSite("shop.example.com")).toEqual({ ok: true, host: "shop.example.com" });
 

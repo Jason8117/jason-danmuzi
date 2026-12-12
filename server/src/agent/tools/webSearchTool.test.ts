@@ -81,6 +81,8 @@ describe("web.search adapter (AC-002a, AC-014c)", () => {
     expect(out.text).toContain("18,000원");
     expect(provenance.resolve("[링크1]")).toMatchObject({ kind: "search", depth: 0, url: FOUR[0]!.url });
     expect(provenance.resolve(FOUR[0]!.url)).toMatchObject({ ok: true, placeholder: "[링크1]" });
+    // Audit F9: each source carries its source key (query included) so pages that differ only in the query stay apart.
+    expect(out.sources![0]).toMatchObject({ where: "a.example.com/item/[전화번호]", key: FOUR[0]!.url });
 
     expect(out.evidence).toHaveLength(1);
     expect(texts).toHaveLength(1);
