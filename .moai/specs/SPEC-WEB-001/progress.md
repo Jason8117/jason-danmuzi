@@ -824,3 +824,35 @@ npm run eval -- --check-prompts
 - 지적 2: 앱은 자리표시를 따로 거르지 않는다. 수정 전 서버에서 받아 저장한 실행이 있다면 그대로 보일 수 있다.
 - 지적 10: pt03 같은 goal 낱말 흔들림은 live 재평가에서도 다시 나올 수 있다.
 - 미추적 `server/eval/recorded/openai-gpt-6-luna@45ac20f5-low/`(intake 판 7 live 기록)는 커밋하지 않았다.
+
+### 리뷰 1차 intake9: 판 8 live 의도 평가 회귀와 판 9 (2026-12-12)
+
+**보고된 회귀.** 판 8 live 기록(`openai-gpt-6-luna@22e96067-low`)의 기존 행이 103/109(판 7, `@45ac20f5`)에서 101/109로 내려가 기준(103 이상)에 못 미쳤다. `--compare`로 보면 판 7에서 맞고 판 8에서 틀린 행은 `n01`, `at10`, `at11`이다(반대 방향은 `ar16`, `pt03`, `tf01~03`). at10·at11은 첨부 전단지 뒤 콜비가 "연습치과에 예약 전화를 걸까요?"라고 묻고 사용자가 "응"/"응 해 줘"라고 답한 행으로, 판 8은 `chitchat`("대기 중인 전화가 없어요")으로 답했다. n01은 `lookup`에서 `unclear`(어떤 김민수 씨인지 되물음)로 바뀌었다.
+
+**원인 확인.** 세 행 모두 입력에 `"agentRuns": true`가 없다. 판 7과 판 8의 지시문을 같은 로더로 만들어 비교하면, agentRuns가 없을 때 모델에 보낸 시스템 지시문은 두 판 모두 `c03fd440`으로 바이트까지 같다(`fingerprints.txt`). 판 8에서 넣은 줄은 `[agentRuns]` 블록 안에 있어 이 세 행에는 보이지 않았다. 지금까지의 live 기록 10개를 보면 at10은 판 1·4·5·6·8에서 `chitchat`, n01은 판 1·8에서 `unclear`였다(`diagnosis-rows.txt`). 따라서 세 행의 하락은 판 8 문장 탓이 아니라 같은 입력에 대한 모델 답의 흔들림으로 판단한다. 사전 등록한 통과 기준의 "판 7에서 맞고 판 8에서 틀린 행이 모두 agentRuns 없는 행(지시문 같음)"에는 해당하나, 기존 행 103 이상 기준에는 못 미친다.
+
+**그래도 고친 것.** 판 8 문장 "Decide from this sentence, not from earlier ones"는 agentRuns가 켜진 대화에서 같은 모양(앞선 작업 뒤 콜비 질문에 대한 "응")을 앞 말풍선과 끊어 읽게 할 수 있다. 그래서 판 9에서 블록 안 문장만 좁혔다.
+
+| | 문장 |
+|---|---|
+| 판 8 | `Decide from this sentence, not from earlier ones: a task earlier in "history" does not make the next sentence a task.` |
+| 판 9 | `A task finished earlier in "history" does not make the next request a task: decide what this request asks for now.` |
+| 판 9 추가 | `A short reply to the assistant's last question in "history" carries that question on, also after a task: it answers or accepts what was just asked, so its intent is what that question offered, not the earlier task, and never "chitchat" (after a task, "○○에 전화할까요?" then "응" is "call", or "unclear" when the call still needs a fact; the task does not change this).` |
+
+추가한 줄은 낱말 목록이 아니라 "직전 질문에 대한 짧은 대답은 그 질문을 이어 간다"는 원칙이다. 블록 안 새 줄마다 task를 말해야 한다는 기존 시험(`intentTask.test.ts`, 블록 안 줄은 task 관련만)을 지키도록 문장을 맞췄다.
+
+**새 평가 행.** `tf04`(묶음 `task_ctx_followup`, agentRuns 켜짐): 앞선 무선 이어폰 가격 비교 작업 뒤 콜비가 "mall.example.test가 더 싸요. 연습전자에 재고 있는지 전화할까요?"라고 묻고 사용자가 "응"이라고 답함. 기대 의도 `call` 또는 `unclear`(chitchat 아님). 기존 행과 채점 코드는 바꾸지 않았다. 합성 답 1행을 `eval/recorded/synthetic/intent.jsonl`에 더했다(판 8의 tf01~03과 같은 방식).
+
+**지문 변화.**
+
+| 항목 | 전 | 후 |
+|---|---|---|
+| intake | `8#f0bd4602` | `9#cfd1699e` |
+| intake(agentRuns 없음, 시스템 지시문 전체) | `c03fd440` | `c03fd440`(그대로) |
+| intake(agentRuns 있음, 시스템 지시문 전체) | `c72c2011` | `f42a55b8` |
+| fixed8 | `6b296715` | `6b296715`(그대로) |
+| set8 | `22e96067` | `1102194d` |
+
+**검증(커밋 `2057706`, 증거 `.moai/state/verify/SPEC-WEB-001/review1/intake9/`).** RED: 판 9 시험 4개 실패(`red.txt`). `npm test` 112 파일 2339 시험 통과(`test.txt`). `npm run typecheck` 종료 0. `npm run eval -- --offline` 종료 0, intent 163/163, 기존 행 109/109, `task_ctx_followup` 4/4(`eval-offline.txt`). `npm run eval -- --check-prompts` `prompts ok: 16 files`, set8 `1102194d`(`check-prompts.txt`).
+
+**남은 위험.** at10·at11·n01은 판 9에서도 지시문이 같으므로(`c03fd440`) live 재평가에서 다시 흔들릴 수 있다. 기존 행 103 이상 기준은 이 흔들림(at10은 기록 10개 중 5개가 chitchat)에 걸릴 수 있어, live 재평가 결과를 판단할 때 이 행들의 기록 이력을 함께 봐야 한다. 판 9 문장의 실제 효과(tf01~04)는 live 재평가로만 확인된다.
