@@ -166,8 +166,8 @@ interface WebState {
   note?: string;
   /** A direct read was refused by robots or the site (§B.4): a later search result gets the disclosure line. */
   refusedRead?: true;
-  /** Pages and search sources the finished steps used, in order, host and path only. */
-  sources: RunSource[];
+  /** Pages and search sources the finished steps used, in order, host and path only, with the step that used each. */
+  sources: (RunSource & { stepId: string })[];
 }
 
 /** The last record line of a run (screen check 1, finding 8); the failure code stays on the run itself. */
@@ -1004,7 +1004,7 @@ export class RunService {
     const kind: SourceKindLabel | undefined = step.tool === "web.read" ? "direct_read" : step.tool === "web.search" ? "search_result" : undefined;
     if (kind !== undefined) {
       step.sourceKind = kind;
-      for (const source of output.sources ?? []) web.sources.push({ ...source, kind });
+      for (const source of output.sources ?? []) web.sources.push({ ...source, kind, stepId: step.id });
     }
     this.persist(run);
     // REQ-007: the only replan trigger is a replanAfter step of the approved plan finishing.
@@ -1150,8 +1150,9 @@ export class RunService {
       if (typeof index === "number" && step?.tool === "web.read" && step.status === "done") step.loginLikely = true;
     }
     const comparison = this.comparisonOf(run, value.comparison);
-    const sourceKinds = [...new Set(run.steps.map((s) => (s.status === "done" ? s.sourceKind : undefined)).filter((k): k is SourceKindLabel => k !== undefined))];
-    const sources = this.uniqueSources(web?.sources ?? []);
+    const shownSources = this.uniqueSources(web?.sources ?? []);
+    const sourceKinds = this.sourceKindsOf(run, web?.sources ?? [], shownSources, comparison);
+    const sources = shownSources.slice(0, RESULT_SOURCES);
     run.result = {
       outcome: fullySuccessful ? "success" : "partial",
       // §B.4: the disclosure is the server's line, added after the model text so a long summary never cuts it.
@@ -1189,9 +1190,37 @@ export class RunService {
     return { ...grounded, rows: rowsShown };
   }
 
+  /**
+   * One entry per page, in first-use order (screen check 2, finding A; REQ-025): a page a web.read opened is a direct
+   * read even when a search listed it first, and it keeps the page's own title; a page only a search listed stays a
+   * search result.
+   */
   private uniqueSources(sources: readonly RunSource[]): RunSource[] {
-    const seen = new Set<string>();
-    return sources.filter((source) => !seen.has(source.where) && seen.add(source.where)).slice(0, RESULT_SOURCES);
+    const byWhere = new Map<string, RunSource>();
+    for (const { where, title, kind } of sources) {
+      const seen = byWhere.get(where);
+      if (seen === undefined) byWhere.set(where, { where, ...(title !== undefined && { title }), kind });
+      else if (seen.kind === "search_result" && kind === "direct_read") byWhere.set(where, { where, ...((title ?? seen.title) !== undefined && { title: title ?? seen.title }), kind });
+    }
+    return [...byWhere.values()];
+  }
+
+  /**
+   * The kinds of sources the facts came from (REQ-025), in step order: a finished web step's sources as finally shown
+   * (a search page later read counts as read), the step's own kind when it listed no source, and search_result when a
+   * comparison cell was checked against a search text. A search whose pages were all read adds no search-result kind.
+   */
+  private sourceKindsOf(run: AgentRun, used: readonly (RunSource & { stepId: string })[], shown: readonly RunSource[], comparison: RunResult["comparison"]): SourceKindLabel[] {
+    const finalKind = new Map(shown.map((source) => [source.where, source.kind]));
+    const kinds = new Set<SourceKindLabel>();
+    for (const step of run.steps) {
+      if (step.status !== "done" || step.sourceKind === undefined) continue;
+      const own = used.filter((source) => source.stepId === step.id);
+      if (own.length === 0) kinds.add(step.sourceKind);
+      for (const source of own) kinds.add(finalKind.get(source.where) ?? source.kind);
+    }
+    if (comparison?.rows.some((row) => row.cells.some((cell) => cell.basis === "search_result"))) kinds.add("search_result");
+    return [...kinds];
   }
 
   // ── state helpers ─────────────────────────────────────────────────────────

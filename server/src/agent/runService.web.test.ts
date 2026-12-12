@@ -334,3 +334,47 @@ describe("the cheapest line names the store (screen check 1, finding 5)", () => 
     expect(h.service.get(created.id).result!.comparison!.bestLine!.text).toBe("가장 싼 곳은 mall.example.com의 무선 이어폰 A(57,000원)예요");
   });
 });
+
+describe("a source read directly is shown as read, not as a search result (screen check 2, finding A; REQ-025)", () => {
+  const A = "https://shop.example.com/";
+  const B = "https://mall.example.com/sale";
+  const where = (url: string) => recordUrl(url);
+  const search = () =>
+    new RecordingTool("web.search", () => ({ ok: true, text: "[search] 이어폰\nA 59,000원 B 57,000원", evidence: [], sources: [{ where: where(A), title: "A몰" }, { where: where(B) }] }));
+  const read = () =>
+    new RecordingTool("web.read", (step) => ({ ok: true, text: "[page] 이어폰 59,000원", evidence: [], sources: [{ where: where(String(step.args.url)), title: "읽은 쪽" }] }));
+
+  // The page's own title (from the read) replaces the search's title for that source.
+  it("a site search whose pages were all read: every source is direct_read and the run has no search-result kind", async () => {
+    const done = await run(
+      `${A} 랑 ${B} 이어폰 가격 비교해 줘`,
+      [{ steps: [plan.search("이어폰"), plan.read("[주소1]", { optional: true }), plan.read("[주소2]", { optional: true })] }],
+      { "web.search": search(), "web.read": read() },
+    );
+    expect(done.status).toBe("completed");
+    expect(done.result!.sources).toEqual([
+      { where: where(A), title: "읽은 쪽", kind: "direct_read" },
+      { where: where(B), title: "읽은 쪽", kind: "direct_read" },
+    ]);
+    expect(done.result!.sourceKinds).toEqual(["direct_read"]);
+  });
+
+  it("a search source never read stays a search result next to a read one", async () => {
+    const done = await run(`${A} 랑 ${B} 이어폰 가격 비교해 줘`, [{ steps: [plan.search("이어폰"), plan.read("[주소1]", { optional: true })] }], {
+      "web.search": search(),
+      "web.read": read(),
+    });
+    expect(done.result!.sources).toEqual([
+      { where: where(A), title: "읽은 쪽", kind: "direct_read" },
+      { where: where(B), kind: "search_result" },
+    ]);
+    expect(done.result!.sourceKinds).toEqual(["direct_read", "search_result"]);
+  });
+
+  it("a search with no sources still counts as a search-result kind", async () => {
+    const quiet = new RecordingTool("web.search", () => ({ ok: true, text: "[search] 이어폰\n57,000원", evidence: [] }));
+    const done = await run(`${A} 이어폰 가격 알려줘`, [{ steps: [plan.search("이어폰"), plan.read("[주소1]")] }], { "web.search": quiet, "web.read": read() });
+    expect(done.result!.sources).toEqual([{ where: where(A), title: "읽은 쪽", kind: "direct_read" }]);
+    expect(done.result!.sourceKinds).toEqual(["search_result", "direct_read"]);
+  });
+});
