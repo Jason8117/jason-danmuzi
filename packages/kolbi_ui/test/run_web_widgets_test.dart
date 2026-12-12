@@ -146,6 +146,34 @@ void main() {
       expect(find.text('대기'), findsOneWidget);
     });
 
+    testWidgets(
+      'screen check 1 (finding 7): two searches for the same words show their sites',
+      (tester) async {
+        final run = AgentRun.fromJson({
+          'id': 'r-2',
+          'version': 2,
+          'planVersion': 1,
+          'status': 'running',
+          'request': 'shop.example.test랑 mall.example.test에서 무선 이어폰 가격 비교해 줘',
+          'steps': [
+            step('a', 0, 'web.search', {
+              'query': '무선 이어폰 가격',
+              'site': 'shop.example.test',
+            }),
+            step('b', 1, 'web.search', {
+              'query': '무선 이어폰 가격',
+              'site': 'mall.example.test',
+            }, status: 'running'),
+          ],
+          'records': const <Object>[],
+        });
+        await pump(tester, RunCard(run: run, onCancel: () {}));
+        expect(find.text('검색: 무선 이어폰 가격 · shop.example.test'), findsOneWidget);
+        expect(find.text('검색: 무선 이어폰 가격 · mall.example.test'), findsOneWidget);
+        expect(find.text('검색: 무선 이어폰 가격'), findsNothing);
+      },
+    );
+
     testWidgets('a tap on a read line shows its full address', (tester) async {
       await pump(tester, RunCard(run: webRun()));
       expect(find.text('https://shop.example.com/item/tumbler'), findsNothing);
