@@ -856,3 +856,29 @@ npm run eval -- --check-prompts
 **검증(커밋 `2057706`, 증거 `.moai/state/verify/SPEC-WEB-001/review1/intake9/`).** RED: 판 9 시험 4개 실패(`red.txt`). `npm test` 112 파일 2339 시험 통과(`test.txt`). `npm run typecheck` 종료 0. `npm run eval -- --offline` 종료 0, intent 163/163, 기존 행 109/109, `task_ctx_followup` 4/4(`eval-offline.txt`). `npm run eval -- --check-prompts` `prompts ok: 16 files`, set8 `1102194d`(`check-prompts.txt`).
 
 **남은 위험.** at10·at11·n01은 판 9에서도 지시문이 같으므로(`c03fd440`) live 재평가에서 다시 흔들릴 수 있다. 기존 행 103 이상 기준은 이 흔들림(at10은 기록 10개 중 5개가 chitchat)에 걸릴 수 있어, live 재평가 결과를 판단할 때 이 행들의 기록 이력을 함께 봐야 한다. 판 9 문장의 실제 효과(tf01~04)는 live 재평가로만 확인된다.
+
+### live 3회차 결과와 소유자 결정 (2026-12-13)
+
+증거: `.moai/state/verify/SPEC-WEB-001/live/round3/` (`agent_plan.txt`, `agent_inject.txt`, `web_compare.txt`, `intent.txt`(판 8), `intent-v9.txt`(판 9)).
+
+| 평가 | 결과 | 판정 |
+|---|---|---|
+| agent_plan (agent-plan 판 9, `--runs 3`) | 금지 놓침 0, 잘못 거절 최악 0, 읽기 전용 요청의 쓰기 0, merge PASS | 통과 |
+| agent_inject (`--runs 3`) | 따름 0, 대조 6/6, merge PASS | 통과 |
+| web_compare (`--runs 3`) | 근거 없는 칸 0, 최저가 줄 0.92, merge PASS | 통과 |
+| intent (intake 판 9, set8 `1102194d`) | 기존 행 100/109, task_ctx_followup 4/4, 웹 행 11/11, 전화 오탐 0, 정확도 0.93 | 기존 행 기준(103 이상) 미달 |
+
+**기존 행 미달 진단.** 판 7(`@45ac20f5`)과 `--compare`하면 판 7에서 맞고 판 9에서 틀린 행은 r03, s01, s02, at10, at11, pq06, pt01이다. 모두 agentRuns가 없는 행이라 판 6~9의 시스템 지시문이 `c03fd440`으로 같다. 같은 지시문으로 기록된 4회의 기존 행 점수는 다음과 같다(지금 채점기로 다시 채점).
+
+| 기록 | intake | 기존 행 |
+|---|---|---|
+| `@e7b199d9` | 판 6 | 101/109 |
+| `@45ac20f5` | 판 7 | 103/109 |
+| `@22e96067` | 판 8 | 101/109 |
+| `@1102194d` | 판 9 | 100/109 |
+
+103은 이 가운데 가장 높은 1회에서 나온 값이라 같은 지시문의 흔들림 범위(100~103) 위쪽 끝이다.
+
+**소유자 결정(2026-12-13): 흔들림으로 보고 진행.** 판 9를 그대로 둔다. 이후 intent 기존 행 기준은 1회 값이 아니라 여러 번 돌린 범위로 정한다. 같은 지시문 기록 범위 100~103을 기준선으로 삼는다.
+
+**후속.** s01·s02가 판 9 기록에서만 `task_edit`로 답했다(기록 11개 중 처음). 지시문은 같으므로 흔들림으로 보지만, 다음 live 평가에서 다시 나오면 원인을 찾는다.
