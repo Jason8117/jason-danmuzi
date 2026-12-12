@@ -322,6 +322,51 @@ void main() {
   });
 
   group('text evidence (AC-019c)', () {
+    // Screen check 1 (finding 2): the server puts each source back for [주소n] / [링크n] (publicRun); the card and
+    // the sheet show what it sends, so no placeholder reaches the request line, steps, summary, table or record.
+    testWidgets('a published run shows sources, never [주소n] or [링크n]', (
+      tester,
+    ) async {
+      final placeholder = RegExp(r'\[(주소|링크)\d+\]');
+      final run = AgentRun.fromJson({
+        'id': 'r-3',
+        'version': 2,
+        'planVersion': 1,
+        'status': 'completed',
+        'request':
+            'shop.example.com/item/tumbler 랑 mall.example.com 에서 가격 비교해 줘',
+        'steps': [
+          step('a', 0, 'web.read', {
+            'url': 'https://shop.example.com/item/tumbler',
+          }, purpose: 'shop.example.com/item/tumbler 가격 읽기'),
+        ],
+        'records': [
+          {
+            'id': 'x1',
+            'at': '2026-12-06T05:00:03Z',
+            'actor': 'ai',
+            'type': 'tool_result',
+            'text': 'shop.example.com/item/tumbler 읽었어요',
+          },
+        ],
+        'result': {
+          ...compareResult(),
+          'summary': 'shop.example.com/item/tumbler은 18,000원, mall.example.com/t는 16,500원이에요',
+        },
+        'createdAt': '2026-12-06T05:00:00Z',
+        'updatedAt': '2026-12-06T05:00:00Z',
+      });
+      await pump(tester, RunCard(run: run, onOpenLink: (_) {}));
+      expect(find.textContaining(placeholder), findsNothing);
+      expect(
+        find.textContaining('shop.example.com/item/tumbler은'),
+        findsOneWidget,
+      );
+      await pump(tester, RunRecordSheet(records: run.records));
+      expect(find.textContaining(placeholder), findsNothing);
+      expect(find.text('shop.example.com/item/tumbler 읽었어요'), findsOneWidget);
+    });
+
     testWidgets('the sheet names text evidence "읽은 글 보기"', (tester) async {
       final records = [
         RunRecord.fromJson({
