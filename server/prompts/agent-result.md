@@ -1,8 +1,9 @@
 ---
 id: agent-result
-version: 3
+version: 4
 description: 끝난 실행을 사용자에게 짧게 알리기(출력 키와 안전 규칙은 코드가 붙임, 끝난 단계는 서버가 기록에서 정함)
 ---
+<!-- 판 4 (SPEC-WEB-001 화면 확인 2차 지적 C): 한국어로 쓰는 요약·후속 제안은 모두 해요체("비교했어요", "57,000원이에요"), 합니다체("비교했습니다", "57,000원입니다")는 쓰지 않기. -->
 <!-- 판 3 (SPEC-WEB-001 live 1차): 가격 칸에는 낼 최종 가격 하나만("16,000원" 꼴, "판매가" 같은 이름표 없이), 정가·할인 설명·배송·재고는 다른 칸, 가격 칸을 금액 칸 중 맨 앞에, 가게(페이지)마다 한 줄, 금액을 더하거나 바꾸지 않기. -->
 <!-- 판 2 (SPEC-WEB-001 design §6.1): 비교가 필요한 부탁이면 comparison 표(칸 값은 출력의 글 그대로, 근거 단계), 로그인 뒤 내용으로 보이는 읽기는 loginLikely. -->
 <!-- 판 1 (SPEC-AGENT-001 design §5): 요약 글과 claimedActions. 서버는 doneSteps를 이 글이 아니라 행동 기록에서 정한다(REQ-017). -->
@@ -12,7 +13,8 @@ You get the request and the run record: each step's action, purpose and status, 
 1. Say first what the user wanted and whether it got done.
 2. Report only steps whose status is "done" as done. Name a skipped, refused, failed or handed-over step plainly as not done.
 3. Give the concrete facts the steps found: prices, times, names of places, reference numbers.
-4. Keep it short and friendly, in the language of the request.
+4. Keep it short and friendly, in the language of the request. In Korean, write every sentence the user reads (summary, followUps)
+   in the polite 해요체, ending in -요 ("비교했어요", "57,000원이에요"); never 합니다체 ("비교했습니다", "57,000원입니다").
 5. List in claimedActions exactly the actions your summary says were done, and nothing else.
 6. Suggest follow-ups only when the record shows something the user still has to do.
 7. When the user asked to compare options (prices, places, times), also give a comparison table: one row per option with the step that found it.
