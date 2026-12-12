@@ -74,7 +74,8 @@ const THOUSANDS = /(?<=\d),(?=\d{3}(?!\d))/g;
 const INNER_SPACE = /(?<=\d)[ \t ]+(?=\d)/g;
 const NUMBER = /\d+(?:\.\d+)?/g;
 // Screen check 1 (finding 6): placeholders, URLs and host names hold digits that are not values ("[주소1]", "shop1.com").
-const ADDRESS = /\[(?:주소|링크)\d+\]|https?:\/\/\S+|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/\S*)?/gi;
+// A host's first label must hold a letter or hyphen, so "15000.won" and "18000.kr" stay numbers (audit F8).
+const ADDRESS = /\[(?:주소|링크)\d+\]|https?:\/\/\S+|[a-z0-9-]*[a-z-][a-z0-9-]*\.(?:[a-z0-9-]+\.)*[a-z]{2,}(?:\/\S*)?/gi;
 
 /** Number chunks of a text: thousand commas and spaces between digits removed, decimals kept ("1.5" ≠ "15"). */
 export function numberChunks(text: string): string[] {

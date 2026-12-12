@@ -178,6 +178,15 @@ describe("screen check 1, findings 5 and 6", () => {
     expect(checkCell(cell, "가격 18,000원 1 2 24 123")).toBe("none");
   });
 
+  it("a number followed by a dot and letters is a number, not an address (audit F8)", () => {
+    expect(checkCell("15000.won", "가격 18,000원")).toBe("unverified");
+    expect(checkCell("18000.kr", "가격 18,000원")).toBe("verified");
+    expect(checkCell("1.5.kr", "용량 2L")).toBe("unverified");
+    // A host whose first label has a letter is still an address.
+    expect(checkCell("shop24.example.com", "가격 18,000원")).toBe("none");
+    expect(checkCell("59,000원 (24shop.example.com)", "가격 59,000원")).toBe("verified");
+  });
+
   it("a cell with a price and an address checks the price only", () => {
     expect(checkCell("59,000원 (shop1.example.test/item/2)", "가격 59,000원")).toBe("verified");
     expect(checkCell("59,000원 ([주소1])", "가격 58,000원")).toBe("unverified");
