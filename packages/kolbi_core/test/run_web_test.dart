@@ -199,11 +199,36 @@ void main() {
       'a search says "검색: <query>", a read says "<host> 읽기 · <purpose>"',
       () {
         final run = webRun();
-        expect(runWebStepLine(run.steps[0]), '검색: 스테인리스 텀블러 가격');
+        expect(
+          runWebStepLine(run.steps[0]),
+          '검색: 스테인리스 텀블러 가격 · mall.example.com',
+        );
         expect(runWebStepLine(run.steps[1]), 'shop.example.com 읽기 · 텀블러 가격 읽기');
         expect(isWebStepLine(run.steps[0]), isTrue);
       },
     );
+
+    test('screen check 1 (finding 7): two searches for the same words tell their sites apart', () {
+      RunStep search(String? site) => RunStep.fromJson({
+        'id': site ?? 'plain',
+        'index': 0,
+        'tool': 'web.search',
+        'args': {'query': '무선 이어폰 가격', 'site': ?site},
+        'purpose': '가격 찾기',
+        'risk': 'R0',
+        'status': 'pending',
+      });
+      expect(
+        runWebStepLine(search('shop.example.test')),
+        '검색: 무선 이어폰 가격 · shop.example.test',
+      );
+      expect(
+        runWebStepLine(search('mall.example.test')),
+        '검색: 무선 이어폰 가격 · mall.example.test',
+      );
+      expect(runWebStepLine(search(null)), '검색: 무선 이어폰 가격');
+      expect(runWebStepLine(search('  ')), '검색: 무선 이어폰 가격');
+    });
 
     test('progress words for reads and searches', () {
       final run = webRun();

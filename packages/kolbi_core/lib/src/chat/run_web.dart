@@ -17,9 +17,14 @@ String? runUrlHost(String? url) {
   return host == null || host.isEmpty ? null : host;
 }
 
-/// AC-019a: "검색: <검색어>" for a search, "<호스트> 읽기 · <목적>" for a read.
+/// AC-019a: "검색: <검색어>" for a search, "<호스트> 읽기 · <목적>" for a read. Screen check 1 (finding 7): a search
+/// limited to one site says the site too, so two searches for the same words read apart.
 String runWebStepLine(RunStep step) {
-  if (step.tool == 'web.search') return '검색: ${step.query ?? ''}';
+  if (step.tool == 'web.search') {
+    final site = step.site?.trim() ?? '';
+    final line = '검색: ${step.query ?? ''}';
+    return site.isEmpty ? line : '$line · $site';
+  }
   final host = runUrlHost(step.url) ?? step.url ?? '';
   return step.purpose.isEmpty ? '$host 읽기' : '$host 읽기 · ${step.purpose}';
 }
