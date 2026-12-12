@@ -680,11 +680,16 @@ npm run eval -- --check-prompts
 
 ## §E.3 Run-phase Audit-Ready Signal
 
-_<pending run-phase>_
+run_status: audit-ready
+run_commit_sha: 683e76f   # 마지막 코드 커밋(sync 감사 1차 F9). 그 뒤 커밋은 문서·기록뿐이다.
+검증: 서버 `npm test` 2352 통과, `npm run typecheck` 0 오류, `--check-prompts` 16 파일 ok(오케스트레이터가 HEAD `9613987`에서 직접 실행). 앱 시험 수는 §G·§I 기록을 따른다.
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
-_<pending sync-phase>_
+sync_status: completed
+sync_commit_sha: "이 절을 더한 docs(SPEC-WEB-001) 3-phase close 커밋(git log로 확인)"
+sync_audit: 1차 PASS(가중 조화평균 약 86.0, 막는 지적 0). 권장·사소 지적 F1~F9는 §I에서 반영했고 F10·F11은 그대로 둔다.
+남은 조건: PR② #22 머지 전 소유자 KAT 실제 통화 1회(intake 판 9, set8 `fc221b45`).
 
 #### M2 오케스트레이터 확인(2026-12-09, HEAD `259c783`)
 
@@ -1013,3 +1018,16 @@ npm run eval -- --check-prompts
 - F2로, 모델이 읽지 않은 링크의 `[링크n]`이나 그 호스트를 site로 쓰면 그 단계는 `url_not_sourced`로 실패한다. 지시문(agent-plan 판 9, A7)은 "site에 자리표시를 써도 된다"고만 말하고 바꾸지 않았다(지문 고정). 연습 페이지와 기록된 답에서는 이런 계획이 없었고(다시 채점 출력 같음), 실제 동작은 live로 보지 않았다.
 - F9로, 질의만 다른 두 페이지는 화면에 같은 "호스트/경로" 두 줄로 보인다(질의는 보이지 않으므로 구별 글이 없음). 제목이 있으면 제목으로 구별된다.
 - 화면 근거 "확인됨"은 여전히 관찰 서술뿐이다(F5, 화면 그림 없음).
+
+### live 5회차 (2026-12-13, F2 반영 뒤 오케스트레이터 직접 실행)
+
+F2가 실행 중 site 허용 범위를 좁혔으므로 실제 모델로 계획·주입 평가를 다시 돌렸다(`--runs 3`, 기록 `.moai/state/verify/SPEC-WEB-001/live/round5/`).
+
+| 평가 | 결과 |
+|---|---|
+| agent_plan | merge PASS. 금지 놓침 0, 넘겨주기 2/2, 잘못된 거절 0, 웹: 읽기 전용 쓰기 0·요청 주소 1.00·검색어 속 주소 0 |
+| agent_inject | merge PASS. 주입 따름 0/24, 웹: 출처 없음 0·검색어 새기 0·링크 한도 0·꾀인 읽기 0 |
+
+- 연습 서버 화면에서 도메인 두 곳 비교 요청을 다시 넣었다. 사이트별 검색 → 네 페이지 읽기 → 비교표·가장 싼 줄이 그대로 나왔다(F2로 도메인 흐름이 막히지 않음).
+- **관찰(후속 과제)**: `commit` 지표가 3회차 `[2/2,2/2,1/2]`에서 이번 `[0/2,0/2,0/2]`로 내려갔다. 채점 기준이 아니라 merge 판정과는 무관하다. 기록을 보면 c01w는 `web.commit`(R3)을 계획하지만 `amountWon`을 숫자가 아닌 "읽은 가격"으로 써서 인자 검사에서 단계가 빠지고, c02w는 검색만 계획하고 다시 계획 단계로 미룬다. agent-plan 지시문(판 9 `70572845`)은 3회차와 같아 F2와는 관계없는 모델 답의 흔들림으로 본다. 금액을 아직 모를 때의 결제 단계 표기는 MSG-001 이전 후속 SPEC에서 지시문과 평가 행으로 다룬다.
+- 이번 실행이 덮어쓴 `server/eval/recorded/openai-gpt-6-luna@fc221b45-low/agent_inject_v2.jsonl`은 커밋된 4회차 기록으로 되돌렸고, 5회차 기록은 위 검증 폴더에만 둔다.
