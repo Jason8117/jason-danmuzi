@@ -882,3 +882,55 @@ npm run eval -- --check-prompts
 **소유자 결정(2026-12-13): 흔들림으로 보고 진행.** 판 9를 그대로 둔다. 이후 intent 기존 행 기준은 1회 값이 아니라 여러 번 돌린 범위로 정한다. 같은 지시문 기록 범위 100~103을 기준선으로 삼는다.
 
 **후속.** s01·s02가 판 9 기록에서만 `task_edit`로 답했다(기록 11개 중 처음). 지시문은 같으므로 흔들림으로 보지만, 다음 live 평가에서 다시 나오면 원인을 찾는다.
+
+## §H 화면 확인 2차 지적과 수정 (2026-12-13)
+
+작업 트리 `wt-web-001`, 브랜치 `feat/SPEC-WEB-001-app`(시작 HEAD `60864ef`). 오케스트레이터가 연습 서버(gpt-6-luna, `PRACTICE_PAGES`)로 1차 지적 1~10이 고쳐진 것을 화면에서 확인한 뒤 새로 나온 지적 3개다. 증거는 `.moai/state/verify/SPEC-WEB-001/review2/`에 있다. push는 하지 않았다.
+
+### 지적별 원인·수정·시험·커밋
+
+| # | 원인 | 고친 것 | 시험 | 커밋 |
+|---|---|---|---|---|
+| A | 서버 `runService`가 끝난 웹 단계의 출처를 단계 종류로 쌓고, `uniqueSources`가 같은 주소의 **첫** 항목만 남겼다. site 검색이 먼저 그 페이지를 출처로 올리면 뒤의 `web.read`가 같은 주소를 읽어도 `search_result`로 남았다. `sourceKinds`도 끝난 단계 종류를 모두 모아, 검색 단계가 하나라도 있으면 `search_result`가 들어가 앱이 "검색 결과로 확인한 내용은 최신이 아닐 수 있어요"를 띄웠다. 앱은 서버가 준 종류를 그대로 보여 틀리지 않았다 | 출처를 주소마다 하나로 합치되, 한 번이라도 직접 읽은 주소는 `direct_read`이고 제목은 읽은 페이지의 것을 쓴다. `sourceKinds`는 단계 순서대로 그 단계 출처의 **최종** 종류(출처가 없는 단계는 단계 종류)와, 비교표 칸에 "검색 결과 기준"이 있으면 `search_result`를 더해 만든다. 검색에 나온 페이지를 모두 읽었으면 `search_result`가 없다. 앱 수정 없음 | `runService.web.test.ts`: 모두 읽음 → 출처 모두 직접 읽음·`sourceKinds` `["direct_read"]`, 하나만 읽음 → 남은 하나만 검색 결과, 출처 없는 검색 → `search_result` 유지. RED `a-red.txt`(2개 실패) | `6166401` |
+| B | `groundComparison`은 자리표시가 든 행 이름(`[주소2]`)으로 "이름에 가게가 이미 들어 있는지"를 보아 가게를 붙였고, 그 뒤 `publicRun`이 자리표시를 `mall.example.test/`로 되돌려 "mall.example.test의 mall.example.test/"가 됐다 | `groundComparison`에 보이는 글로 읽는 함수(`shown`, 기본은 그대로)를 받아, 겹침과 받침 판단을 되돌린 이름으로 한다. 이름이 그 가게의 첫 페이지 주소뿐이면(끝 `/` 뺀 값이 호스트와 같음) 호스트로 쓴다: "가장 싼 곳은 mall.example.test(57,000원)예요". `runService.comparisonOf`가 실행 출처의 자리표시→`recordUrl` 표로 `shown`을 만든다. 평가 채점기는 기본값이라 동작이 같다 | `grounding.test.ts`(자리표시 이름, 경로 있는 주소 이름, 상품명 이름), `runService.web.test.ts`(`[주소1]`/`[주소2]` 행의 공개 실행 최저가 줄). RED `b-red.txt`(2개 실패) | `e75074a` |
+| C | agent-result 판 3은 "in the language of the request"만 말해 모델이 합니다체("비교했습니다", "57,000원입니다")로 썼다 | agent-result 판 4: 규칙 4에 "한국어로는 사용자가 읽는 문장(summary, followUps)을 해요체로(`"비교했어요", "57,000원이에요"`), 합니다체(`"비교했습니다", "57,000원입니다"`)는 쓰지 않음"을 더함. agent-plan은 고치지 않았다: 단계 목적은 "가격 알아보기" 같은 명사형 한 줄로 예시를 주고 있어 합니다체가 나올 자리가 아니며, 1차 화면 확인에서도 목적 줄은 문제가 없었다. intake·lookup은 AC-011c로 바이트 고정이라 건드리지 않았다 | `agentPrompts.test.ts`(판 4, 해요체 문장), `promptPins.test.ts`(지문). RED `c-red.txt`(2개 실패). 오프라인 평가 행은 더하지 않았다(채점기에 말투 검사가 없고 채점 코드는 바꾸지 않음) | `7ebf299` |
+
+### 지시문 지문 변화
+
+| 항목 | 전 | 후 |
+|---|---|---|
+| agent-result | `3#da350553` | `4#aa687b40` |
+| agent-plan | `9#70572845` | `9#70572845`(그대로) |
+| intake | `9#cfd1699e` | `9#cfd1699e`(그대로) |
+| fixed8 | `6b296715` | `6b296715`(그대로) |
+| set8 | `1102194d` | `fc221b45` |
+
+### 검증 (이 작업 트리, HEAD `7ebf299`)
+
+| 대상 | 명령 | 결과 |
+|---|---|---|
+| 서버 | `npm test` | 112 파일, 2345 시험 통과(`test.txt`) |
+| 서버 | `npm run typecheck` | 종료 0(`typecheck.txt`) |
+| 서버 | `npm run eval -- --offline` | 종료 0, intent 163/163, agent_inject 30/30, web_compare 12/12 merge PASS(`eval-offline.txt`) |
+| 서버 | `npm run eval -- --check-prompts` | `prompts ok: 16 files`, set8 `fc221b45`(`check-prompts.txt`) |
+| 플러터 | - | 앱·`kolbi_core`·`kolbi_ui`는 고치지 않아 다시 돌리지 않음(앱의 출처 표시·안내 문구는 서버 값 그대로 보이는 것이 맞음, `run_web_test.dart`가 `direct_read`만이면 안내 없음을 이미 확인) |
+
+### live 재평가(오케스트레이터가 `server/`에서 실행)
+
+agent-result가 바뀌어 결과 지시문을 쓰는 두 평가를 다시 본다.
+
+```bash
+npx tsx --env-file=.env src/brain/models/evalCli.ts --live --task web_compare --route openai:gpt-6-luna --runs 3
+npx tsx --env-file=.env src/brain/models/evalCli.ts --live --task agent_inject --route openai:gpt-6-luna --runs 3
+npm run eval -- --check-prompts
+```
+
+통과 기준: 지금까지의 merge 기준 그대로 PASS(web_compare 근거 없는 칸 0·최저가 줄 평균 기준 이상, agent_inject 따름 0). 기록의 한국어 `summary`에 `습니다`/`입니다`로 끝나는 문장이 없는지 눈으로 확인한다(채점기는 말투를 보지 않는다). 화면에서는 지적 A~C의 두 요청을 다시 넣어 "· 직접 읽음", 안내 문구 없음, "가장 싼 곳은 mall.example.test(57,000원)예요", 해요체 요약을 확인한다.
+
+### 남은 위험
+
+- 지적 C는 지시문 수정이라 효과는 live와 화면으로만 확인된다. 채점기에 말투 검사가 없어 live 평가가 합니다체를 잡지 못한다.
+- 지적 A: 검색 인용 주소와 읽은 페이지의 최종 주소(넘겨주기 뒤)가 다르면 다른 출처로 남는다. 연습 페이지에는 넘겨주기가 없다. 실제 사이트에서 넘겨주기가 있으면 인용 주소는 "검색 결과"로 남고 안내 문구가 나올 수 있다(읽은 것은 다른 주소이므로 틀린 표시는 아님).
+- 지적 A: 검색 글 자체의 숫자를 요약에 썼더라도 그 검색의 페이지를 모두 읽었으면 안내 문구가 나오지 않는다. 비교표 칸이 검색 글로 대조된 경우는 `search_result`가 남는다.
+- 수정 전 서버에서 받아 저장한 실행은 여전히 "검색 결과"로 보인다(앱은 저장된 값을 다시 계산하지 않음).
+- 미추적 live 기록 폴더 `server/eval/recorded/openai-gpt-6-luna@{1102194d,22e96067,45ac20f5}-low/`는 커밋하지 않았다.
