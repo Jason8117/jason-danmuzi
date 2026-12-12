@@ -1184,7 +1184,15 @@ export class RunService {
       const where = stepSite(s);
       return { index: s.index, ok: s.status === "done", text: texts?.get(s.id) ?? "", ...(s.sourceKind && { kind: s.sourceKind }), ...(where && { where }) };
     });
-    const grounded = groundComparison({ ...input, title: maskRecordText(input.title, 80), rows: rows.map((row) => ({ ...row, label: maskRecordText(row.label, 60) })) }, steps, run.language);
+    // Screen check 2 (finding B): the cheapest line judges a label as publicRun will show it (placeholders as sources).
+    const names = new Map((provenance?.placeholders() ?? []).map(([placeholder, url]) => [placeholder, recordUrl(url)]));
+    const shown = (text: string) => text.replace(/\[(?:주소|링크)\d+\]/g, (placeholder) => names.get(placeholder) ?? placeholder);
+    const grounded = groundComparison(
+      { ...input, title: maskRecordText(input.title, 80), rows: rows.map((row) => ({ ...row, label: maskRecordText(row.label, 60) })) },
+      steps,
+      run.language,
+      shown,
+    );
     // Cells are checked as written, then masked for showing (a phone number a model copied never leaves).
     const rowsShown = grounded.rows.map((row) => ({ ...row, cells: row.cells.map((cell) => ({ ...cell, text: maskRecordText(cell.text, 60) })) }));
     return { ...grounded, rows: rowsShown };

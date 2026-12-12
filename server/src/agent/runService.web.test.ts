@@ -378,3 +378,21 @@ describe("a source read directly is shown as read, not as a search result (scree
     expect(done.result!.sourceKinds).toEqual(["search_result", "direct_read"]);
   });
 });
+
+describe("the cheapest line names the store once when the row label is its address (screen check 2, finding B)", () => {
+  it("rows labelled [주소1] / [주소2]: the shown line is the host once, never 'host의 host/'", async () => {
+    const read = new RecordingTool("web.read", (step) => ({ ok: true, text: `[page] 무선 이어폰 A ${String(step.args.url).includes("mall") ? "57,000원" : "59,000원"}`, evidence: [] }));
+    h = harness({ replies: [{ steps: [plan.read("[주소1]", { optional: true }), plan.read("[주소2]", { optional: true })] }], tools: { "web.read": read } });
+    h.planner.result = {
+      outcome: "success",
+      summary: "비교했어요",
+      followUps: [],
+      comparison: { title: "무선 이어폰 A", columns: ["가격"], rows: [{ label: "[주소1]", cells: ["59,000원"], sourceStep: 0 }, { label: "[주소2]", cells: ["57,000원"], sourceStep: 1 }] },
+    };
+    const created = await h.service.create({ text: "https://shop.example.com/ 랑 https://mall.example.com/ 에서 무선 이어폰 A 가격 비교해 줘", language: "ko" });
+    await h.service.settled(created.id);
+    const shown = publicRun(h.service.get(created.id));
+    expect(shown.result!.comparison!.rows.map((r) => r.label)).toEqual(["shop.example.com/", "mall.example.com/"]);
+    expect(shown.result!.comparison!.bestLine!.text).toBe("가장 싼 곳은 mall.example.com(57,000원)예요");
+  });
+});

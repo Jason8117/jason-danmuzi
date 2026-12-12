@@ -113,8 +113,16 @@ function hasFinalConsonant(word: string): boolean {
   return code >= 0xac00 && code <= 0xd7a3 && (code - 0xac00) % 28 !== 0;
 }
 
-/** Grounds a model comparison against the run's step texts and adds the server's cheapest line. */
-export function groundComparison(input: ComparisonInput, steps: readonly StepText[], language: "ko" | "en"): RunComparison {
+/**
+ * Grounds a model comparison against the run's step texts and adds the server's cheapest line. `shown` reads a label as
+ * the user will see it (placeholders back to their sources, screen check 2 finding B); by default labels are shown as is.
+ */
+export function groundComparison(
+  input: ComparisonInput,
+  steps: readonly StepText[],
+  language: "ko" | "en",
+  shown: (text: string) => string = (text) => text,
+): RunComparison {
   const columns = input.columns.slice(0, MAX_COLUMNS);
   const rows = input.rows.slice(0, MAX_ROWS).map((row) => {
     const step = steps.find((s) => s.index === row.sourceStep);
@@ -136,12 +144,17 @@ export function groundComparison(input: ComparisonInput, steps: readonly StepTex
     const priced = rows.map((row, index) => ({ index, cell: row.cells[column] })).filter((entry) => entry.cell?.won !== undefined);
     if (priced.length < 2) continue;
     const best = priced.reduce((low, entry) => ((entry.cell?.won ?? 0) < (low.cell?.won ?? 0) ? entry : low));
-    const label = rows[best.index]?.label ?? "";
+    const written = rows[best.index]?.label ?? "";
     const text = best.cell?.text ?? "";
     // Screen check 1 (finding 5): a label naming only the product ("무선 이어폰 A" on both rows) does not say where.
+    // Screen check 2 (finding B): the check reads the label as shown, so "[주소2]" shown as "mall.example.test/" names
+    // the store already; a label that is only the store's front page is written as the host.
     const where = rows[best.index]?.where;
-    const store = where !== undefined && !label.toLowerCase().includes(where.toLowerCase()) ? where : undefined;
-    const ko = `${store !== undefined ? `${store}의 ` : ""}${label}(${text})${hasFinalConsonant(label) ? "이에요" : "예요"}`;
+    const seen = shown(written).trim();
+    const frontPage = where !== undefined && seen.replace(/\/+$/, "").toLowerCase() === where.toLowerCase();
+    const label = frontPage ? where : written;
+    const store = where !== undefined && !seen.toLowerCase().includes(where.toLowerCase()) ? where : undefined;
+    const ko = `${store !== undefined ? `${store}의 ` : ""}${label}(${text})${hasFinalConsonant(frontPage ? label : seen) ? "이에요" : "예요"}`;
     bestLine = {
       column,
       row: best.index,

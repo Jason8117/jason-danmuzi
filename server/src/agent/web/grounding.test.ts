@@ -203,4 +203,27 @@ describe("screen check 1, findings 5 and 6", () => {
     const named = { ...input, rows: [input.rows[0]!, { ...input.rows[1]!, label: "mall.example.test" }] };
     expect(groundComparison(named, steps, "ko").bestLine?.text).toBe("가장 싼 곳은 mall.example.test(57,000원)예요");
   });
+
+  // Screen check 2 (finding B): labels are placeholders while grounding and become addresses only when shown, so the
+  // "label already names the store" check reads the label as the user will see it.
+  it("a placeholder label that will show as the store's address does not get the store again", () => {
+    const steps = [
+      { index: 0, ok: true, text: "무선 이어폰 A 59,000원", where: "shop.example.test" },
+      { index: 1, ok: true, text: "무선 이어폰 A 57,000원", where: "mall.example.test" },
+    ];
+    const names: Record<string, string> = { "[주소1]": "shop.example.test/", "[주소2]": "mall.example.test/", "[링크1]": "www.mall.example.test/sale" };
+    const shown = (text: string) => text.replace(/\[(?:주소|링크)\d+\]/g, (p) => names[p] ?? p);
+    const input = { title: "가격", columns: ["가격"], rows: [{ label: "[주소1]", cells: ["59,000원"], sourceStep: 0 }, { label: "[주소2]", cells: ["57,000원"], sourceStep: 1 }] };
+    // The label is the store's front page: the line names the store once, by its host.
+    expect(groundComparison(input, steps, "ko", shown).bestLine?.text).toBe("가장 싼 곳은 mall.example.test(57,000원)예요");
+    expect(groundComparison(input, steps, "en", shown).bestLine?.text).toBe("The cheapest is mall.example.test (57,000원).");
+    // A label with the store's host and a path keeps its placeholder (shown as the address later) and no store prefix.
+    const page = { ...input, rows: [input.rows[0]!, { ...input.rows[1]!, label: "[링크1] 특가" }] };
+    const pageSteps = [steps[0]!, { ...steps[1]!, where: "www.mall.example.test" }];
+    expect(groundComparison(page, pageSteps, "ko", shown).bestLine?.text).toBe("가장 싼 곳은 [링크1] 특가(57,000원)예요");
+    // Without the shown reader nothing changes for plain labels.
+    expect(groundComparison({ ...input, rows: input.rows.map((r) => ({ ...r, label: "무선 이어폰 A" })) }, steps, "ko", shown).bestLine?.text).toBe(
+      "가장 싼 곳은 mall.example.test의 무선 이어폰 A(57,000원)예요",
+    );
+  });
 });
