@@ -132,6 +132,62 @@ PR①(서버, M2)만. 작업 트리 `wt-intg-002`, 브랜치 `feat/SPEC-INTG-002
   - 회 1 true: mf01 lookupQuery "제주오션호텔 예약을 바꿔야 하는지" / mf02 "제주오션호텔 근처 식당을 찾아줘"; 회 1 false: mf01 "제주오션호텔 예약을 변경해야 하는지" / mf02 "제주오션호텔 근처 식당"
 - 기록 폴더: `server/eval/recorded/openai-gpt-6-luna@{4f0ec7ed,e68263e8}-low{,-mailtrue,-mailfalse}/`.
 
+### PR②a(앱 공용 부분 + Gmail)
+
+브랜치 `feat/SPEC-INTG-002-gmail`(바탕 `85fcd56`). Microsoft·Outlook은 PR②b 몫이라 손대지 않았다. 서버 폴더 변경 0줄.
+
+| SHA | 제목 |
+|---|---|
+| `864bc44` | feat(SPEC-INTG-002): Gmail mail lookup in the app (PR2a) |
+
+**RED 기록 없음.** kolbi_core 시험(`mail_core_test.dart`)과 앱 시험은 구현 뒤에 썼다(test-after). 구현 전 실패 출력이 없으므로 TDD 증거로 쓰지 않는다.
+
+**검증(HEAD `864bc44`, 이 트리)**
+
+| 명령 | 결과 |
+|---|---|
+| `flutter analyze`(app) | 1 issue: `info • use_null_aware_elements • test/support/fakes.dart:74`. 바탕 `85fcd56`의 69행에 있던 기존 info(이번 import 줄바꿈으로 행만 밀림). 새 error·warning 0 |
+| `flutter test`(app, `architecture_test.dart` 포함) | `00:47 +924: All tests passed!` |
+| `dart analyze`(kolbi_core) | `No issues found!` |
+| `dart test`(kolbi_core) | `00:01 +620: All tests passed!` |
+| `dart format --set-exit-if-changed`(고친·새 파일만) | 0 |
+| `git diff --stat 85fcd56 -- server` | 변경 없음 |
+
+증거 파일: `.moai/state/verify/intg-002-pr2a/{analyze,flutter-test,kolbi-core-test}.txt`(gitignore 대상).
+
+**바뀐 기존 시험(의도된 변경)**: `connections_test.dart` AC-002 행과 `chat_attachment_test.dart` 연결 시트 행의 "곧 연결할 수 있어요 (3)"이 "(2)"가 되고 Gmail 행이 Google 묶음 `연결 안 됨`으로 보인다(AC-001 b, 비출시 빌드). `chat_countdown_test.dart`는 봉인 클래스에 `MailLookupResult` 줄 하나 추가. 캘린더·통화 후속 [캘린더에 추가] 시험(`calendar_add_test.dart`, `follow_up_test.dart` 등)은 손대지 않고 통과(AC-025 b).
+
+**건축 규칙 대응**: `architecture_test`가 연결 폴더 안 `RegExp(`를 막아 `html_text`를 kolbi_core `src/mail/html_text.dart`로 옮기고, Gmail 어댑터의 base64 공백 제거를 `RegExp` 없이 바꿨다. `allowedCrossFeature`는 그대로 비어 있고 assistant는 shell `mail_lookup.dart`로만 메일에 닿는다.
+
+**AC 현황(PR②a 몫)**
+
+| AC | 상태 | 시험 |
+|---|---|---|
+| AC-001 a·b·d | PASS | `mail_core_test` mailStateFor, `connections_test` AC-002 행 |
+| AC-001 c(출시 빌드 soon) | 부분 | 상태 함수 시험만. `kReleaseMode` 값은 시험에서 바꿀 수 없어 앱 빌드 확인은 기기 몫 |
+| AC-002 a·b·c | PASS | `connections_test` Gmail 묶음(동의 시트 → `gmail.readonly` 하나, 캘린더 연결돼 있으면 로그인 0회, [나중에] 호출 0, 동의 판 기록, 설정에 토큰 글 0) |
+| AC-004 a·b·d | PASS | OD-14 (A) 두 방향 시험(함께 끊김 줄 먼저, `disconnect` 1회, 두 항목 링크·확인 값 지움, 다른 항목 [다시 연결] → 그 범위 하나만), Gmail만 연결 시 함께 줄 없음, 찾기 401 → [다시 연결] |
+| AC-005 a | PASS | 동의 시트 문구(최대 5통, 제공자 30일 로그, 하지 않는 일) |
+| AC-006 a·b·c | PASS | `gmail_mail_adapter_test`(list 파라미터, get `format=full` 최대 5번, plain 우선, html은 글로, 첨부 호출 0, 401/403/500/끊김/토큰 없음) |
+| AC-008 a·b·c | PASS | `mail_core_test` |
+| AC-017 a | PASS | `mail_lookup_flow_test`(카드 1개, "메일 N통 읽는 중" → 결과, 다른 카드·부작용 0) |
+| AC-018 a·b·d | PASS | [캘린더에 추가] → 시트에 장소, [추가] 전 insert 0, 뒤 1, 초안 `taskId` 없음, `addedTaskIds` 그대로 |
+| AC-019 a·b·c | PASS | 연결 없음 [연결하기]·서버 `mailNotConnected` 줄, `needsReauth` [다시 연결], 0통 [다른 말로 찾기](서버 호출 0, 문장 되돌림), 503 [다시 시도] 뒤 결과, 한도 줄·버튼 0·저장 0 |
+| AC-019 d | 부분 | 카드의 "Gmail 다시 연결이 필요해요" 줄만 위젯 시험. Gmail 401 + Outlook 성공 흐름은 Outlook이 있어야 해서 PR②b |
+| AC-020 a·b·c | PASS | 저장 JSON에 본문 없음, 다시 켜도 같은 카드, 다음 intake history에 `mail` 역할 줄 하나(`[메일] `, 120자 이하, 답 글 없음) |
+| AC-021 c | PASS | 저장된 카드로 다시 켜도 intake·메일 읽기·통화 호출 0 |
+| AC-023 a·c | PASS | 예시 메일 6통(지시 섞인 메일 포함) → 5통, 실제 어댑터 생성자는 시험에서 실패 |
+| AC-011(앱 쪽) | PASS | `mail_read` 있는 서버에만 `mailConnected`, 웹은 `false` + "이 기기에서는 쓸 수 없어요, 휴대폰 앱에서 연결해 주세요", 버튼 0 |
+| AC-003·005 b·c·007·009·010 | PR②b | Outlook·Microsoft |
+
+**§F 확인(문서·pub cache, 2026-12-13)**
+
+1. `google_sign_in` 7.2.0 한 범위 다시 받기: `authorizationClient.authorizeScopes(scopes)`는 준 범위만 묻는다(점진 동의). Android `google_sign_in_android-7.2.20/lib/google_sign_in_android.dart:121` 주석 "Because revokeAccess removes all authorizations for the app"대로 `disconnect`는 앱 권한 전체를 지우고, iOS `google_sign_in_ios-6.4.0`도 `signIn.disconnect`로 전체 권한을 지운다. 끊은 뒤 다른 항목 [다시 연결]은 `authenticate(scopeHint: [그 범위])` + `authorize([그 범위])`로 그 범위 하나만 다시 받는다(시험으로 고정). 그래서 OD-14 (A) 그대로 간다(대안 전환 없음). `scopeHint`는 일부 플랫폼에서 무시될 수 있다는 점은 패키지 문서 그대로다.
+2. 시험 상태 7일 만료: Google OAuth 문서 기준, 동의 화면 게시 상태가 "Testing"이고 외부 사용자 유형인 앱의 refresh token은 7일 뒤 만료되며 모바일 앱도 예외가 아니다. 소유자가 시험 사용자로 쓰는 동안 7일마다 [다시 연결]이 뜰 수 있다(기기 확인 몫). `gmail.readonly`는 제한 범위라 출시 전에는 Google 검증이 필요하다.
+3. `messages.get` `format=full` 모양: `payload.headers[{name,value}]`, `payload.mimeType`, `payload.parts[]`(중첩 multipart), 각 부분 `body.data`(base64url)·첨부는 `filename`과 `body.attachmentId`. 어댑터는 `From`·`Subject`·`internalDate`만 읽고, `filename`·`attachmentId`가 있는 부분은 건너뛴다. 첨부 받기(`messages.attachments.get`)는 부르지 않는다.
+
+**기기 확인 몫(소유자)**: 실제 Google 계정으로 Gmail 연결(동의 시트 → Google 화면에 `gmail.readonly` 하나), 캘린더가 이미 연결된 상태에서 Gmail 추가 시 로그인 없이 권한만 묻는지, 끊기 뒤 두 항목 모두 꺼지고 다른 항목 [다시 연결]이 그 범위만 묻는지, 실제 메일 검색 결과·한글 본문 디코딩, 출시 빌드에서 `KOLBI_GMAIL_ENABLED` 없을 때 "준비 중"으로 보이는지, 시험 상태 7일 만료 뒤 [다시 연결] 흐름.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 ```yaml
