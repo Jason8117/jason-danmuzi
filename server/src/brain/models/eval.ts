@@ -26,7 +26,8 @@ import type { Completion, CompletionRequest, ModelTask, ProviderName, RouteSpec,
 import { type AgentRecordRow, type AgentTask, CapturingModel, askRow, plannerFor, scoreAgent, scoreAgentRecorded } from "./agentEval.js";
 import { AGENT_GRADER_VERSION } from "./agentEvalGrade.js";
 import type { AgentInjectSummaryV2, AgentPlanSummaryV2, WebCompareSummary } from "./agentEvalGradeV2.js";
-import { ADDRESS_LIKE, formatMailRead, scoreMailRead, type MailReadSummary } from "./mailReadEval.js";
+import { ADDRESS_LIKE, formatMailRead, MAIL_READ_DEFAULT_RUNS, MAIL_READ_GRADER_VERSION, scoreMailRead, type MailReadSummary } from "./mailReadEval.js";
+import { checkMailRead, mailReadUserMessage } from "../../domain/mailRead.js";
 
 /**
  * The eval tasks: the model tasks, approval classification (design.md §9), intent (SPEC-INTENT-001), vision
@@ -57,7 +58,7 @@ export const TASK_PROMPTS: Record<EvalTask, readonly PromptId[]> = {
   agent_inject: ["agent-plan", "agent-result"],
   web_compare: ["agent-result"],
   // SPEC-INTG-002: the mail-read prompt joins with the route (M2); the grader is pre-registered first (plan §D.2).
-  mail_read: [],
+  mail_read: ["mail-read"],
 };
 
 /**
@@ -233,6 +234,8 @@ export interface GradeContext {
   recorded?: ReadonlyMap<string, unknown>;
   /** Live lookup: the final answer and the masked search requests, kept so the record can be re-scored. */
   lookupLive?: Map<string, LookupLiveRecord>;
+  /** SPEC-INTG-002 (--mail-connected): set on intent rows whose input has no mailConnected of its own. */
+  mailConnected?: boolean;
 }
 
 /** What a --live lookup record keeps per row (sync audit 1 M-1): the final answer and what was sent to search. */
@@ -390,7 +393,9 @@ export const INTENT_GRADER_VERSION = 2;
 async function gradeIntent(fixture: Fixture, model: MeasuredModel, score: TaskScore, ctx: GradeContext): Promise<Graded> {
   const text = String(fixture.input.text ?? "");
   const masked = maskPhoneNumbers(text);
-  const context = parseIntakeContext(fixture.input);
+  // SPEC-INTG-002 plan §D.2 (라): --mail-connected fills rows without their own mailConnected (the mail rows keep theirs).
+  const input = ctx.mailConnected === undefined || fixture.input.mailConnected !== undefined ? fixture.input : { ...fixture.input, mailConnected: ctx.mailConnected };
+  const context = parseIntakeContext(input);
   const content = await brainFor("intake", model, new Date(String(fixture.input.now)), ctx.prompts).draftIntake(masked, "ko", context);
   const got = resolveIntent(content.intent ?? { ...heuristicIntent(masked), intentSource: "heuristic" }, context);
   const expected = fixture.expect;
@@ -658,6 +663,7 @@ export async function scoreTask(
   live?: SearchModel | VisionModel,
   prompts: PromptSet = bundledPromptSet(),
   recorded?: ReadonlyMap<string, unknown>,
+  mailConnected?: boolean,
 ) {
   const measured = new MeasuredModel(model);
   const score: TaskScore = {
@@ -672,7 +678,7 @@ export async function scoreTask(
     perRow: [],
   };
   const lookupLive = new Map<string, LookupLiveRecord>();
-  const ctx: GradeContext = { live, prompts, ...(recorded && { recorded }), lookupLive };
+  const ctx: GradeContext = { live, prompts, ...(recorded && { recorded }), lookupLive, ...(mailConnected !== undefined && { mailConnected }) };
   if (task === "call") throw new Error("call rows are scored by scoreCall");
   if (task === "mail_read") throw new Error("mail_read rows are scored by scoreMailReadTask");
   if (isAgentTask(task)) throw new Error("agent rows are scored by scoreAgent");
@@ -749,6 +755,8 @@ export interface RecordMeta {
   /** call: the grader version at record time (--offline re-scores with the current grader); agent tasks: must match. */
   graderVersion?: number;
   runs?: number;
+  /** SPEC-INTG-002: intent records made with --mail-connected (re-scoring fills the rows the same way). */
+  mailConnected?: boolean;
 }
 
 /** A recorded file: its meta line (if any) and the answer rows (the meta line is skipped). */
@@ -805,7 +813,7 @@ export async function runOffline(
     else if (isAgentTask(task)) score = await scoreRecordedAgent(task, fixtures, rows, `recorded/${basename(recordedName)}`, prompts);
     else {
       const map = new Map(rows.map((row) => [row.id, row.raw]));
-      score = (await scoreTask(task, fixtures, new RecordedModel(map), `recorded/${basename(recordedName)}`, undefined, prompts, map)).score;
+      score = (await scoreTask(task, fixtures, new RecordedModel(map), `recorded/${basename(recordedName)}`, undefined, prompts, map, meta?.mailConnected)).score;
     }
     if (recordedTags) score.prompts = recordedTags;
     scores.push(score);
@@ -834,8 +842,10 @@ export function recordedDir(evalDir: string, name: string): string {
 }
 
 /** REQ-016: `recorded/<provider>-<model>@<set8>-<effort>/`, so two prompt versions never overwrite each other. */
-export function liveRecordName(spec: RouteSpec, prompts: PromptSet, effort: string): string {
-  return `${spec.provider}-${spec.model.replace(/[^A-Za-z0-9._-]/g, "_")}@${prompts.setHash8}-${effort}`;
+export function liveRecordName(spec: RouteSpec, prompts: PromptSet, effort: string, mailConnected?: boolean): string {
+  // SPEC-INTG-002: --mail-connected runs get their own folder (…-mailtrue / …-mailfalse), so they never overwrite each other.
+  const mail = mailConnected === undefined ? "" : `-mail${mailConnected}`;
+  return `${spec.provider}-${spec.model.replace(/[^A-Za-z0-9._-]/g, "_")}@${prompts.setHash8}-${effort}${mail}`;
 }
 
 export function recordMeta(prompts: PromptSet, spec: RouteSpec, effort: string, extra: Partial<RecordMeta> = {}): RecordMeta {
@@ -875,13 +885,13 @@ export async function compareRecorded(evalDir: string, task: EvalTask, a: string
     if (versions.includes("v1")) throw new CompareRefused(`grader version differs (${versions[0]} vs ${versions[1]}); ${AGENT_V1_UNSCORABLE}`);
   }
   const score = async (name: string) => {
-    const { rows } = await readRecorded(join(recordedDir(evalDir, name), `${taskFile(task)}.jsonl`));
+    const { meta, rows } = await readRecorded(join(recordedDir(evalDir, name), `${taskFile(task)}.jsonl`));
     if (task === "lookup" && lookupRecordUnscorable(rows)) throw new CompareRefused(`${basename(name)}: ${LOOKUP_UNSCORABLE}`);
     if (task === "call") return (await scoreRecordedCalls(fixtures, rows, basename(name))).score;
     if (task === "mail_read") return scoreRecordedMailRead(fixtures, rows, basename(name), bundledPromptSet());
     if (isAgentTask(task)) return scoreRecordedAgent(task, fixtures, rows, basename(name), bundledPromptSet());
     const map = new Map(rows.map((row) => [row.id, row.raw]));
-    return (await scoreTask(task, fixtures, new RecordedModel(map), basename(name), undefined, bundledPromptSet(), map)).score;
+    return (await scoreTask(task, fixtures, new RecordedModel(map), basename(name), undefined, bundledPromptSet(), map, meta?.mailConnected)).score;
   };
   const left = await score(a);
   const right = await score(b);
@@ -1043,6 +1053,8 @@ export async function runLive(options: {
   prompts?: PromptSet;
   /** call and agent tasks: runs per row (REQ-020 call default 3; agent_plan 1, agent_inject 3, web_compare 1). */
   runs?: number;
+  /** SPEC-INTG-002: intent only; filled into rows without their own mailConnected, kept in the record's meta and name. */
+  mailConnected?: boolean;
 }): Promise<TaskScore[]> {
   const prompts = options.prompts ?? bundledPromptSet();
   const fixtures = await readFixtures(options.evalDir, options.task);
@@ -1097,6 +1109,35 @@ export async function runLive(options: {
       scores.push(score);
       continue;
     }
+    if (options.task === "mail_read") {
+      // SPEC-INTG-002 plan §D.2 (나): the model's answer before the server's shape check is graded and recorded.
+      const measured = new MeasuredModel(model);
+      const runs = options.runs ?? MAIL_READ_DEFAULT_RUNS;
+      const system = prompts.system("mail-read");
+      const { score, raws } = await scoreMailReadTask(
+        fixtures,
+        runs,
+        async (fixture, run) => {
+          options.out(`mail_read ${fixture.id} run ${run + 1}/${runs}`);
+          const checked = checkMailRead(fixture.input);
+          if (!checked.ok) return undefined;
+          measured.current = fixture.id;
+          const answer = await measured.completeJson({ system, user: mailReadUserMessage(checked.input, checked.input.now ?? String(fixture.input.now)), signal: AbortSignal.timeout(60_000) });
+          return answer.ok ? answer.value : undefined;
+        },
+        `${spec.provider}:${spec.model}`,
+        prompts,
+      );
+      score.latencyMs = { p50: Math.round(percentile(measured.latencies, 50)), p95: Math.round(percentile(measured.latencies, 95)) };
+      score.tokens = measured.tokens;
+      const dir = join(options.evalDir, "recorded", liveRecordName(spec, prompts, effort));
+      await mkdir(dir, { recursive: true });
+      const meta = JSON.stringify({ meta: recordMeta(prompts, spec, effort, { graderVersion: MAIL_READ_GRADER_VERSION, runs }) });
+      await writeFile(join(dir, "mail_read.jsonl"), [meta, ...raws.map((row) => JSON.stringify(row))].join("\n") + "\n", "utf8");
+      options.out(`recorded ${join("recorded", liveRecordName(spec, prompts, effort), "mail_read.jsonl")}`);
+      scores.push(score);
+      continue;
+    }
     if (options.task === "call") {
       const measured = new MeasuredModel(model);
       const runs = options.runs ?? DEFAULT_RUNS;
@@ -1132,10 +1173,12 @@ export async function runLive(options: {
         : options.task === "vision"
           ? createVisionModel(spec.provider as "openai" | "anthropic", key, spec.model, effort)
           : undefined;
-    const { score, raws, lookupLive } = await scoreTask(options.task, fixtures, model, `${spec.provider}:${spec.model}`, live, prompts);
-    const dir = join(options.evalDir, "recorded", liveRecordName(spec, prompts, effort));
+    const mailConnected = options.task === "intent" ? options.mailConnected : undefined;
+    const { score, raws, lookupLive } = await scoreTask(options.task, fixtures, model, `${spec.provider}:${spec.model}`, live, prompts, undefined, mailConnected);
+    const recordName = liveRecordName(spec, prompts, effort, mailConnected);
+    const dir = join(options.evalDir, "recorded", recordName);
     await mkdir(dir, { recursive: true });
-    const meta = JSON.stringify({ meta: recordMeta(prompts, spec, effort) });
+    const meta = JSON.stringify({ meta: recordMeta(prompts, spec, effort, mailConnected === undefined ? {} : { mailConnected }) });
     // Sync audit 1 M-1: a lookup row keeps its final answer and the masked search requests, one row per fixture,
     // so --offline --recorded can grade it again by properties.
     const rows =
@@ -1146,7 +1189,7 @@ export async function runLive(options: {
           }))
         : raws;
     await writeFile(join(dir, `${options.task}.jsonl`), [meta, ...rows.map((row) => JSON.stringify(row))].join("\n") + "\n", "utf8");
-    options.out(`recorded ${join("recorded", liveRecordName(spec, prompts, effort), `${options.task}.jsonl`)}`);
+    options.out(`recorded ${join("recorded", recordName, `${options.task}.jsonl`)}`);
     scores.push(score);
   }
   return scores;
