@@ -4,9 +4,9 @@
 
 ```yaml
 plan_status: audit-ready
-plan_audit: round-1 FAIL 0.77 → 0.1.1 반영, round-2 FAIL 0.84 → 0.1.2 반영, 3회차 대기   # 보고서 .moai/reports/plan-audit/SPEC-INTG-002-audit-{1,2}.md(커밋 안 함)
-spec_version: "0.1.2"
-plan_complete_at: 2026-12-13
+plan_audit: PASS 0.89 (3회)   # round-1 FAIL 0.77 → 0.1.1, round-2 FAIL 0.84 → 0.1.2, round-3 PASS 0.89 → 0.2.0(Nit 4개 반영). 보고서 .moai/reports/plan-audit/SPEC-INTG-002-audit-{1,2,3}.md(커밋 안 함)
+spec_version: "0.2.0"
+plan_complete_at: 2026-12-13   # 감사 3차 PASS·소유자 OD 결정 같은 날
 base_sha: 3c8baf0   # main, Merge pull request #21 (WEB-001)
 branch: feat/SPEC-INTG-002
 worktree: wt-intg-002
@@ -18,10 +18,11 @@ milestones: 6   # M1 kolbi_core 순수 계산, M2 서버 메일 읽기, M3 앱 �
 pr_split: PR① 서버(M2, 사전 등록 live 평가 포함) → PR②a 앱 공통·Gmail(M1, M3·M4 Gmail 몫, M5) → PR②b 앱 Microsoft(msal_auth, 플랫폼 설정, iOS 16). M6 회귀는 PR마다
 server_change: additive (intent mail_lookup + context.mailConnected(없음/거짓/참 구분), intake 판 10 [mail] 블록, history 역할 mail, POST /v1/mail/read, prompts/mail-read.md, features mail_read, eval task mail_read)
 token_location: device (INTG-001 OD-2 유지) — Google은 google_sign_in, Microsoft는 msal_auth(OD-5 (A)) 기기 저장소
-mail_content_to_server: 고른 메일 최대 5통 일부, 보관 0, 로그는 수치만 (OD-2 (A), 결정 대기)
-new_dependency: app msal_auth(OD-5 (A), 결정 대기, 앱 iOS 최소판 15→16). 서버 없음
-open_decisions: 14   # OD-1~OD-14 모두 권장값 (A), 소유자 결정 대기. 0.1.1에서 OD-4·5·7·11·13 고침, OD-14 새로. 0.1.2에서 OD-7·13·14 이유·대가 고침(권장값 그대로)
+mail_content_to_server: 고른 메일 최대 5통 일부, 보관 0, 로그는 수치만 (OD-2 (A), 결정됨)
+new_dependency: app msal_auth(OD-5 (A), 결정됨, 앱 iOS 최소판 15→16). 서버 없음
+open_decisions: 0   # OD-1~OD-14 모두 (A)로 결정(소유자 2026-12-13, "권장안으로 모두 진행"). 0.1.1에서 OD-4·5·7·11·13 고침, OD-14 새로. 0.1.2에서 OD-7·13·14 이유·대가 고침(권장값 그대로)
 eval_preregistration: plan §D.2 (mail_read 25행·채점 판 1·문턱, intent 새 행 18행·intent 채점 판 2, 기존 109행은 mailConnected 참·거짓 두 조건 각각 ≥100/109·전화 오탐 0, 기존 묶음 54행 묶음별 문턱, 한 커밋으로 고정 후 live)
+decisions: {OD-1~OD-14: "(A)", decided_by: owner, decided_at: 2026-12-13, quote: "권장안으로 모두 진행"}
 prompt_tuning_passes: 0   # plan §D.2 사전 등록 규칙: 튜닝할 때마다 회차·판·묶음별 점수를 §E.2에 적음
 dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버만, 8787 건드리지 않음
 owner_setup_before_real_check: Google Cloud Gmail API·gmail.readonly·테스트 사용자, Entra 앱 등록·권한·리디렉션, 빌드 값 KOLBI_GMAIL_ENABLED·KOLBI_MS_CLIENT_ID (plan §A.3)
@@ -35,6 +36,12 @@ committed: true
 - 확인하지 못한 것: research.md R10의 12개 항목(run 첫 확인 plan §F), 시험 기준선(run에서 잼).
 - 하지 않은 것: `server/.env` 읽기, 서버 시작, 패키지 받기(`pub get`·`npm install`), 기존 문서(12·10·overview) 수정, 기본 체크아웃 접근, push. 감사 2차 대응 때만 기록 재채점을 위해 `npm ci --prefix server --ignore-scripts`를 한 번 했다(추적 파일 변화 없음, 서버 시작·`.env` 없음).
 
+## Implementation Kickoff Approval
+
+- 승인: 소유자, 2026-12-13("권장안으로 모두 진행", OD-1~OD-14 모두 (A)).
+- 모드: 끝까지 자동(지난 SPEC들과 같음). run → 검토 → sync를 소유자에게 다시 묻지 않고 이어 간다. 다만 소유자 몫은 그대로 남는다: 문턱 미달(plan §D.2 미달 진단 규칙), 실기기 실제 연결(plan §A.3·§D.1-3), KAT 통화.
+- 전제: 계획 감사 PASS 0.89(3회), spec 0.2.0, base `3c8baf0`, 작업 트리 `wt-intg-002`.
+
 ## §E.2 Run-phase Evidence
 
 (run에서 채움)
@@ -46,6 +53,19 @@ committed: true
 ## §E.4 Sync-phase Audit-Ready Signal
 
 (sync에서 채움)
+
+## §G 계획 감사 3차 반영과 결정 기록 (2026-12-13, 판 0.2.0)
+
+보고서: `.moai/reports/plan-audit/SPEC-INTG-002-audit-3.md`(PASS 0.89, 커밋하지 않음). 2차 지적 11개 해소 확인. Nit 4개를 모두 반영했다.
+
+| 지적 | 반영 |
+|---|---|
+| N-12 1회 live에 만점 문턱이 많음 | plan §D.2 (마)에 "미달 진단 규칙" 미리 적음: 틀린 행을 칸 없는 조건 기록·기준선 기록 4개와 행 단위로 맞춰 "흔들림"/"블록 영향"으로 분류, 문턱은 바꾸지 않고 분류표와 함께 소유자 결정으로 |
+| N-13 평가 경로와 운영 경로 | design §2.4: `mail` 줄 버리기는 평가와 같은 길인 `aiBrain.draftIntake` 쪽. design §4.1: 칸 지우기만 `app.ts`(`withAgentRuns` 옆) |
+| N-14 확인 안 된 사실 | REQ-004와 OD-14 대가 (6)에 "(plan §F-3에서 확인하고, 다르면 문장을 고침)" |
+| N-15 `mail_followup` 기대가 넓음 | plan §D.2 (라): 판정 회마다 두 행의 `lookupQuery`(또는 `task` 목표 글)와 답 글을 §E.2에 그대로 적음(판정에는 안 씀) |
+
+결정: 소유자가 OD-1~OD-14를 모두 권장 (A)로 정함(2026-12-13, "권장안으로 모두 진행"). spec §5와 plan §B에 "결정: (A), 소유자 2026-12-13"으로 적었다. `[NEEDS CLARIFICATION]` 표시는 없다.
 
 ## §G 계획 감사 2차 반영 (2026-12-13, 판 0.1.2)
 
