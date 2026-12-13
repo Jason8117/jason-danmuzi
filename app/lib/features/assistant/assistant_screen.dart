@@ -1078,13 +1078,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         return;
       }
     }
-    if (!ref.read(settingsProvider).hasProfile) {
-      _closeForNewRequest();
-      // REQ-005: the name form instead of settings; intake waits for [저장하고 계속].
-      chat.show((id, at) => ProfilePrompt(id: id, createdAt: at, text: text));
-      _finish(spoken: spoken);
-      return;
-    }
+    // SPEC-WEB-001 screen check 1 (finding 1): the name is asked where a call is set up (_needsName), not
+    // here, so a lookup or a web-only run goes on without it.
     await _intake(text, spoken: spoken, before: state, askedBack: askedBack);
   }
 
@@ -1554,6 +1549,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   /// REQ-015: a candidate's call goes through the confirm card (with its number) or the place list (by its
   /// name); never a countdown, never an automatic pick.
   void _callCandidate(LookupCandidate candidate, {required String goal}) {
+    if (_needsName(
+      candidate.name,
+      () => _callCandidate(candidate, goal: goal),
+    )) {
+      return;
+    }
     final draft = PlanDraft(
       targetName: candidate.name,
       phoneNumber: candidate.phone,
@@ -1581,6 +1582,26 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     );
   }
 
+  /// What [저장하고 계속] on the name form goes on with; the sentence's intake again when unset (a stored form).
+  Future<void> Function()? _afterName;
+
+  /// SPEC-CHAT-001 REQ-005, moved by SPEC-WEB-001 screen check 1 (finding 1): every way to a call card asks for
+  /// the caller's name first when there is none, and [then] continues once it is saved. Other requests never ask.
+  bool _needsName(String text, FutureOr<void> Function() then) {
+    if (ref.read(settingsProvider).hasProfile) return false;
+    _closeForNewRequest();
+    _afterName = () async => then();
+    _chat.show((id, at) => ProfilePrompt(id: id, createdAt: at, text: text));
+    return true;
+  }
+
+  Future<void> _nameSaved(String text) async {
+    final then = _afterName;
+    _afterName = null;
+    if (then != null) return then();
+    return _intake(text, spoken: false);
+  }
+
   /// Today's call flow: the person and call-time branches, the countdown, place selection or the confirm card.
   Future<void> _callFlow(
     String text,
@@ -1590,6 +1611,18 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     required bool targetAware,
   }) async {
     final chat = _chat;
+    if (_needsName(
+      text,
+      () => _callFlow(
+        text,
+        result,
+        auto: auto,
+        server: server,
+        targetAware: targetAware,
+      ),
+    )) {
+      return;
+    }
     if (await _targetBranch(text, result, targetAware: targetAware)) return;
     if (!mounted) return;
     // @MX:ANCHOR: [AUTO] The one attachment-flow gate every path to a countdown or an automatic pick passes.
@@ -2465,7 +2498,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
           key: ValueKey('chat-profile-${view.entry.id}'),
           prompt: view.entry as ProfilePrompt,
           callbacks: callbacks,
-          onSaved: (text) => _intake(text, spoken: false),
+          onSaved: _nameSaved,
         ),
         _ => registry.pending(context, view, callbacks),
       };

@@ -46,8 +46,11 @@ export interface ToolOutput {
   callTaskId?: string;
   /** Text for step summaries and records when it must differ from the model text (URLs as host and path, REQ-015). */
   recordText?: string;
-  /** SPEC-WEB-001 design.md §2.3: pages this step used, host and path only (no query), with their titles. */
-  sources?: { where: string; title?: string }[];
+  /**
+   * SPEC-WEB-001 design.md §2.3: pages this step used, host and path only (no query), with their titles. `key` is the
+   * page's source key (query included) for telling pages apart in server memory; it is never shown or stored.
+   */
+  sources?: { where: string; title?: string; key?: string }[];
 }
 
 export interface ToolAdapter {

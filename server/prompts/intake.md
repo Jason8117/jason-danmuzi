@@ -1,6 +1,6 @@
 ---
 id: intake
-version: 6
+version: 9
 description: 요청의 최종 목적 판단·되묻기·통화 초안(출력 키·값 목록과 안전 규칙은 코드가 붙임)
 ---
 <!-- 판 2 (design §5.3): 판 1의 의도 정의·예문은 그대로 두고, 앞머리에 판단 순서(최종 목적 → 길 → 꼭 필요한 사실)와 되묻기 규칙(OD-8 (A))을 더함. -->
@@ -8,6 +8,9 @@ description: 요청의 최종 목적 판단·되묻기·통화 초안(출력 키
 <!-- 4판(sim v2 live 뒤): 위 되묻기 규칙의 대략값 낱말("내일" 등)이 mentions로 새어 나감(i05 판 2 두 번 모두). mentions는 시각이 있는 때와 돈만. 시각만 있는 때는 다음에 오는 그 시각. -->
 <!-- 5판(SPEC-AGENT-001 M6): 새 의도 task. 입력에 "agentRuns": true가 있을 때만 여러 단계 부탁에 쓰고, 없으면 지금처럼 call·lookup(기능 꺼진 실제 통화 서버 회귀 방지). -->
 <!-- 6판(M6 live 1 진단): 판 5는 agentRuns가 없는 요청에도 task 문장을 보여 줘 기존 행이 흔들림(ic10 지시 오판 등). task 관련 줄은 [agentRuns] … [/agentRuns] 안에만 두어 "agentRuns": true인 요청에만 보이게 함. 그 밖의 요청은 판 4 본문·계약과 바이트까지 같음. 판 5의 "agentRuns 없으면 task 금지" 문장은 이제 보일 일이 없어 뺌. -->
+<!-- 7판(SPEC-WEB-001 M6, REQ-016): [agentRuns] 블록 안에만 웹 읽기 구분 두 줄. 여러 곳 비교·정해진 페이지 읽기·근거(출처)를 남겨야 하는 알아보기는 task, 질문 하나로 답이 되는 알아보기는 lookup. 블록 밖 글은 판 6과 같아 agentRuns가 없는 요청의 지시문은 바이트까지 같음. -->
+<!-- 8판(SPEC-WEB-001 화면 확인 1차 지적 9): [agentRuns] 블록 안에만 한 줄. 앞서 task를 한 대화라도 의도는 이번 문장으로 정함. 이번 문장이 질문 하나면 lookup·answer, 앞 작업의 결과를 이어 쓰는 부탁일 때만 그 뜻대로. 블록 밖 글은 판 7과 같음. -->
+<!-- 9판(SPEC-WEB-001 리뷰 1차 intake9): 판 8의 "이번 문장으로 정하라"를 "이미 끝난 앞 작업(task)을 근거로 다음 부탁을 task로 넘겨짚지 말라"로 좁힘. 콜비의 직전 질문에 대한 짧은 대답은 그 질문을 이어 간다는 원칙을 더함. 블록 밖 글은 판 8과 같음. -->
 You read a user's request to a phone-calling assistant and decide what they want. You also draft the phone call the assistant would make, in case they want one.
 The input is JSON with "language", "request", "now", "timezone" and optionally "history" (the last chat bubbles, oldest first),
 "pending" (the card waiting on screen: card, placeNames, lookupCandidates) and "tasks" (the user's calls: id, name, kind, status, callAt).
@@ -47,6 +50,15 @@ Decide intent as one of these values:
   "task" (ONLY when the input has "agentRuns": true: the errand needs several steps, or a tool other than one phone call or one search,
     e.g. "내일 일정 보고 늦는다고 메일 초안 써 줘", "가격 비교해서 제일 싼 곳 알아보고 예약 문의 전화해 줘", "이 문서 정리해서 팀에 보낼 메시지 만들어 줘").
   Even with "agentRuns": true, a request that one phone call does is "call", and a request that one search answers is "lookup".
+  With "agentRuns": true, finding things on the web is also "task" when it compares several sites or stores, reads a given page
+    or address, or must keep its sources (a task, e.g. "텀블러 가격 세 군데 비교해서 제일 싼 곳 알려줘", "이 페이지 읽고 환불 조건 정리해 줘 https://…",
+    "출처 링크랑 같이 정리해 줘"); one question one search answers ("강남역 스타벅스 영업시간 알려줘", "아이폰 17 가격 얼마야") stays "lookup", not task.
+  A task finished earlier in "history" does not make the next request a task: decide what this request asks for now.
+    After a comparison, a new one-line question ("강남역 스타벅스 몇 시까지 해?") is "lookup" or "answer"; it is "task" only when
+    this request itself needs several steps or sites, or builds on that task's results ("그 중 제일 싼 곳 두 군데 더 비교해 줘").
+  A short reply to the assistant's last question in "history" carries that question on, also after a task: it answers or accepts
+    what was just asked, so its intent is what that question offered, not the earlier task, and never "chitchat" (after a task,
+    "○○에 전화할까요?" then "응" is "call", or "unclear" when the call still needs a fact; the task does not change this).
 [/agentRuns]
   A negated call ("전화는 아니고", "전화 말고", "전화하지 마") is never "call". When both a call and a lookup are plausible, prefer "unclear" with clarify.
 When a "Call context" section exists and pending.card is not "approval", decide whether the sentence is something to tell the

@@ -37,6 +37,8 @@ export interface StepText {
   text: string;
   /** Where the step's facts came from (REQ-025); a search step's cells carry the "search result" basis. */
   kind?: "direct_read" | "search_result";
+  /** The site the step looked at (a read's host, a search's site), named in the cheapest line (screen check 1). */
+  where?: string;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -63,12 +65,17 @@ export function parseComparisonInput(value: unknown): ComparisonInput | undefine
     rows.push({ label, cells, sourceStep, ...(url !== undefined && { url }) });
     if (rows.length === MAX_ROWS) break;
   }
-  return rows.length > 0 ? { title, columns, rows } : undefined;
+  // Screen check 1 (finding 6): a table whose cells are all empty shows nothing worth a table.
+  const hasValue = rows.some((row) => row.cells.some((cell) => cell.trim() !== ""));
+  return rows.length > 0 && hasValue ? { title, columns, rows } : undefined;
 }
 
 const THOUSANDS = /(?<=\d),(?=\d{3}(?!\d))/g;
 const INNER_SPACE = /(?<=\d)[ \t ]+(?=\d)/g;
 const NUMBER = /\d+(?:\.\d+)?/g;
+// Screen check 1 (finding 6): placeholders, URLs and host names hold digits that are not values ("[주소1]", "shop1.com").
+// A host's first label must hold a letter or hyphen, so "15000.won" and "18000.kr" stay numbers (audit F8).
+const ADDRESS = /\[(?:주소|링크)\d+\]|https?:\/\/\S+|[a-z0-9-]*[a-z-][a-z0-9-]*\.(?:[a-z0-9-]+\.)*[a-z]{2,}(?:\/\S*)?/gi;
 
 /** Number chunks of a text: thousand commas and spaces between digits removed, decimals kept ("1.5" ≠ "15"). */
 export function numberChunks(text: string): string[] {
@@ -87,7 +94,7 @@ function sourceChunks(text: string): Set<string> {
 // @MX:SPEC: SPEC-WEB-001 REQ-013
 /** verified when every number of the cell is in the source text; none when the cell has no number. */
 export function checkCell(cell: string, source: string | undefined): CellCheck {
-  const chunks = numberChunks(cell);
+  const chunks = numberChunks(cell.replace(ADDRESS, " "));
   if (chunks.length === 0) return "none";
   if (source === undefined) return "unverified";
   const found = sourceChunks(source);
@@ -107,8 +114,16 @@ function hasFinalConsonant(word: string): boolean {
   return code >= 0xac00 && code <= 0xd7a3 && (code - 0xac00) % 28 !== 0;
 }
 
-/** Grounds a model comparison against the run's step texts and adds the server's cheapest line. */
-export function groundComparison(input: ComparisonInput, steps: readonly StepText[], language: "ko" | "en"): RunComparison {
+/**
+ * Grounds a model comparison against the run's step texts and adds the server's cheapest line. `shown` reads a label as
+ * the user will see it (placeholders back to their sources, screen check 2 finding B); by default labels are shown as is.
+ */
+export function groundComparison(
+  input: ComparisonInput,
+  steps: readonly StepText[],
+  language: "ko" | "en",
+  shown: (text: string) => string = (text) => text,
+): RunComparison {
   const columns = input.columns.slice(0, MAX_COLUMNS);
   const rows = input.rows.slice(0, MAX_ROWS).map((row) => {
     const step = steps.find((s) => s.index === row.sourceStep);
@@ -121,20 +136,33 @@ export function groundComparison(input: ComparisonInput, steps: readonly StepTex
       const won = check === "verified" ? parseWon(text) : undefined;
       return { text, check, ...(won !== undefined && { won }), ...(searched && check !== "none" && { basis: "search_result" as const }) };
     });
-    return { label: row.label, cells, sourceStep: row.sourceStep, ...(row.url !== undefined && { url: row.url }) };
+    // The store of the row: its URL's host when it has one, else the site its source step looked at.
+    const where = row.url?.split("/")[0] || step?.where;
+    return { label: row.label, cells, sourceStep: row.sourceStep, ...(row.url !== undefined && { url: row.url }), where };
   });
   let bestLine: RunComparison["bestLine"];
   for (let column = 0; column < columns.length && bestLine === undefined; column++) {
     const priced = rows.map((row, index) => ({ index, cell: row.cells[column] })).filter((entry) => entry.cell?.won !== undefined);
     if (priced.length < 2) continue;
     const best = priced.reduce((low, entry) => ((entry.cell?.won ?? 0) < (low.cell?.won ?? 0) ? entry : low));
-    const label = rows[best.index]?.label ?? "";
+    const written = rows[best.index]?.label ?? "";
     const text = best.cell?.text ?? "";
+    // Screen check 1 (finding 5): a label naming only the product ("무선 이어폰 A" on both rows) does not say where.
+    // Screen check 2 (finding B): the check reads the label as shown, so "[주소2]" shown as "mall.example.test/" names
+    // the store already; a label that is only the store's front page is written as the host.
+    const where = rows[best.index]?.where;
+    const seen = shown(written).trim();
+    const frontPage = where !== undefined && seen.replace(/\/+$/, "").toLowerCase() === where.toLowerCase();
+    const label = frontPage ? where : written;
+    // "www.mall.example.test" is named by a label saying "mall.example.test" too.
+    const named = where?.toLowerCase().replace(/^www\./, "");
+    const store = where !== undefined && named !== undefined && !seen.toLowerCase().includes(named) ? where : undefined;
+    const ko = `${store !== undefined ? `${store}의 ` : ""}${label}(${text})${hasFinalConsonant(frontPage ? label : seen) ? "이에요" : "예요"}`;
     bestLine = {
       column,
       row: best.index,
-      text: language === "ko" ? `가장 싼 곳은 ${label}(${text})${hasFinalConsonant(label) ? "이에요" : "예요"}` : `The cheapest is ${label} (${text}).`,
+      text: language === "ko" ? `가장 싼 곳은 ${ko}` : `The cheapest is ${label}${store !== undefined ? ` at ${store}` : ""} (${text}).`,
     };
   }
-  return { title: input.title, columns, rows, ...(bestLine !== undefined && { bestLine }) };
+  return { title: input.title, columns, rows: rows.map(({ where: _where, ...row }) => row), ...(bestLine !== undefined && { bestLine }) };
 }

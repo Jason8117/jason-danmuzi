@@ -38,6 +38,7 @@ import { FakeFetcher } from "./agent/web/fakeFetcher.js";
 import { HttpsPageFetcher } from "./agent/web/fetcher.js";
 import { DailyCounter, WebGate } from "./agent/web/hostGate.js";
 import { PracticeRoute } from "./agent/web/practiceRoute.js";
+import { PracticeWebSearch } from "./agent/web/practiceSearch.js";
 import { callStarterFor } from "./services/runCallStarter.js";
 import { bridgeRunEvents } from "./services/runEvents.js";
 
@@ -221,7 +222,13 @@ export function createContainer(
         ...(config.WEB_FETCH_FAKE && { practice: new PracticeRoute(new FakeFetcher()) }),
         log,
       }),
-      "web.search": new WebSearchTool({ models: lookupSteps.map((step) => step.search), counter: webCounter, practice: config.WEB_FETCH_FAKE, log }),
+      // Screen check 1 (finding 4): a practice server searches the practice pages, so its results can be read on.
+      "web.search": new WebSearchTool({
+        models: config.LOOKUP_PRACTICE_FAKE ? [new PracticeWebSearch()] : lookupSteps.map((step) => step.search),
+        counter: webCounter,
+        practice: config.WEB_FETCH_FAKE,
+        log,
+      }),
     };
     runs = new RunService({
       store: agent.runStore ?? new InMemoryRunStore(),

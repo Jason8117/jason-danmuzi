@@ -400,6 +400,15 @@ describe("replans (REQ-007, REQ-008)", () => {
     if (status === "awaiting_plan_approval") expect(run.steps.some((s) => s.changed)).toBe(true);
   });
 
+  it("a replan that fails the gate leaves a Korean line, not the bare code (screen check 1, finding 8)", async () => {
+    let run = await started([a(), b()]);
+    h.planner.push({ steps: [{ tool: "no.such.tool", args: {}, purpose: "x" }] });
+    run = await approve(run);
+    expect(run.status).toBe("failed");
+    const line = run.records.find((r) => r.type === "plan_replanned");
+    expect(line?.text).toBe("남은 단계를 다시 계획하지 못했어요.");
+  });
+
   it("accepting a replan rewrites list and steps together; index = list position (AC-008c, M-2)", async () => {
     let run = await started([a(), b(), c(), d()]);
     h.planner.push({ steps: [c(), d()] });
@@ -594,6 +603,8 @@ describe("cancel, delete, retention, restart, shutdown (REQ-001, REQ-014)", () =
     expect(h.store.get(young.id)?.status).toBe("completed");
     expect(h.store.get(idle.id)).toMatchObject({ status: "canceled", cancelReason: "idle_timeout" });
     expect(h.store.get(idle.id)!.records.at(-1)).toMatchObject({ type: "run_canceled", actor: "system" });
+    // Screen check 1 (finding 8): the line is a Korean sentence, not the code.
+    expect(h.store.get(idle.id)!.records.at(-1)!.text).toBe("오래 답이 없어 멈췄어요.");
     expect(h.store.get(fresh.id)).toMatchObject({ status: "canceled", cancelReason: "idle_timeout" });
   });
 
@@ -637,5 +648,21 @@ describe("cancel, delete, retention, restart, shutdown (REQ-001, REQ-014)", () =
     await h.service.settled(run.id);
     run = h.service.get(run.id);
     expect(run.steps.every((s) => s.status === "pending")).toBe(true);
+  });
+});
+
+describe("the run record ends in the run's language (screen check 1, finding 8)", () => {
+  it("Korean runs end with a Korean status line, never the English status word", async () => {
+    const done = await started([plan.search()], { tools: { "web.search": new RecordingTool("web.search") } });
+    await h.service.settled(done.id);
+    expect(h.service.get(done.id).records.at(-1)).toMatchObject({ type: "run_finished", text: "다 마쳤어요." });
+    const failed = await started([], {});
+    expect(failed.records.at(-1)).toMatchObject({ type: "run_finished", text: "마치지 못했어요." });
+  });
+
+  it("English runs keep the status and the code", async () => {
+    h = harness({ replies: [{ steps: [] }] });
+    const run = await h.service.create({ text: "look it up", language: "en" });
+    expect(run.records.at(-1)).toMatchObject({ type: "run_finished", text: "Failed (plan_empty)." });
   });
 });

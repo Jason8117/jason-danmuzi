@@ -35,8 +35,10 @@ import type {
 } from "./types.js";
 import { groundComparison, parseComparisonInput } from "./web/grounding.js";
 import { RunProvenance } from "./web/provenance.js";
+import { isPracticeHost } from "./web/practiceRoute.js";
 import { checkFirstQuery, checkReplanQuery } from "./web/searchQuery.js";
 import { prepareRequest, recordUrl } from "./web/urlMask.js";
+import { checkUrlShape } from "./web/url.js";
 
 // SPEC-AGENT-001 M2 (REQ-001, 004, 006~010, 012~015, 017, 018): the run executor. Every decision about plans, risk,
 // sites, fingerprints and numbers is a call into the M1 pure gates; this class only applies their outcomes, keeps the
@@ -164,8 +166,35 @@ interface WebState {
   note?: string;
   /** A direct read was refused by robots or the site (§B.4): a later search result gets the disclosure line. */
   refusedRead?: true;
-  /** Pages and search sources the finished steps used, in order, host and path only. */
-  sources: RunSource[];
+  /**
+   * Pages and search sources the finished steps used, in order, host and path only, with the step that used each.
+   * `key` is the source key (query included), kept here to tell pages apart and never shown (audit F9).
+   */
+  sources: (RunSource & { stepId: string; key?: string })[];
+}
+
+/** The last record line of a run (screen check 1, finding 8); the failure code stays on the run itself. */
+const FINISHED: Record<"completed" | "failed" | "refused", Record<Lang, (code?: string) => string>> = {
+  completed: { ko: () => "다 마쳤어요.", en: () => "Completed." },
+  failed: { ko: () => "마치지 못했어요.", en: (code) => (code ? `Failed (${code}).` : "Failed.") },
+  refused: { ko: () => "할 수 없는 부탁이라 멈췄어요.", en: () => "Refused." },
+};
+
+/** Other system lines the user reads in the record (screen check 1, finding 8): no bare English codes in a Korean run. */
+const SYSTEM_LINE = {
+  idle: { ko: "오래 답이 없어 멈췄어요.", en: "Canceled (idle_timeout)." },
+  replanFailed: { ko: (_code: string) => "남은 단계를 다시 계획하지 못했어요.", en: (code: string) => `Replan failed (${code}).` },
+} as const;
+
+/** The site a web step looked at, for the cheapest line (screen check 1, finding 5): a read's host or a search's site. */
+function stepSite(step: RunStep): string | undefined {
+  if (step.tool === "web.search") return typeof step.args.site === "string" ? step.args.site : undefined;
+  if (step.tool !== "web.read" || typeof step.args.url !== "string") return undefined;
+  try {
+    return new URL(step.args.url).hostname;
+  } catch {
+    return undefined;
+  }
 }
 
 export class RunService {
@@ -263,7 +292,7 @@ export class RunService {
     }
     const language: Lang = input.language === "en" ? "en" : "ko";
     // SPEC-WEB-001 REQ-024: URLs out first (they become [주소n] and sources), then numbers, then masking.
-    const provenance = new RunProvenance();
+    const provenance = this.newProvenance();
     const { masked, numbers } = prepareRequest(input.text.trim(), provenance, { practice: this.practiceWeb });
     const at = this.now();
     const run: AgentRun = {
@@ -434,7 +463,7 @@ export class RunService {
     this.controllers.get(run.id)?.abort();
     this.transition(run, "canceled");
     run.endedAt = this.now();
-    this.record(run, "run_canceled", reason === "user" ? "user" : "system", reason === "user" ? (run.language === "ko" ? "취소했어요." : "Canceled.") : "idle_timeout");
+    this.record(run, "run_canceled", reason === "user" ? "user" : "system", reason === "user" ? (run.language === "ko" ? "취소했어요." : "Canceled.") : SYSTEM_LINE.idle[run.language]);
     this.persist(run);
     this.cleanup(run.id);
     await this.cancelCalls(run, { activeToo: true });
@@ -629,7 +658,7 @@ export class RunService {
       run.language === "ko" ? `남은 단계를 ${count}개로 다시 계획했어요(앞 계획 ${run.steps.length - processed.length}개).` : `Replanned the rest as ${count} steps (was ${run.steps.length - processed.length}).`;
     switch (outcome.status) {
       case "failed":
-        this.record(run, "plan_replanned", "system", outcome.failureCode);
+        this.record(run, "plan_replanned", "system", SYSTEM_LINE.replanFailed[run.language](outcome.failureCode));
         return this.fail(run, outcome.failureCode);
       case "refused":
         for (const step of run.steps) if (step.status === "pending") step.status = "refused";
@@ -978,7 +1007,7 @@ export class RunService {
     const kind: SourceKindLabel | undefined = step.tool === "web.read" ? "direct_read" : step.tool === "web.search" ? "search_result" : undefined;
     if (kind !== undefined) {
       step.sourceKind = kind;
-      for (const source of output.sources ?? []) web.sources.push({ ...source, kind });
+      for (const source of output.sources ?? []) web.sources.push({ ...source, kind, stepId: step.id });
     }
     this.persist(run);
     // REQ-007: the only replan trigger is a replanAfter step of the approved plan finishing.
@@ -1070,9 +1099,14 @@ export class RunService {
     return placeholder === undefined ? args : { ...args, url: placeholder };
   }
 
+  /** Screen check 1 (finding 4): on a practice server (WEB_FETCH_FAKE) practice-host search results are sources too. */
+  private newProvenance(): RunProvenance {
+    return this.practiceWeb ? new RunProvenance({ acceptSource: (url) => checkUrlShape(url).ok || isPracticeHost(url.hostname) }) : new RunProvenance();
+  }
+
   private webOf(run: AgentRun): WebState {
     let state = this.web.get(run.id);
-    if (!state) this.web.set(run.id, (state = { provenance: new RunProvenance(), firstPlan: new Set(), sources: [] }));
+    if (!state) this.web.set(run.id, (state = { provenance: this.newProvenance(), firstPlan: new Set(), sources: [] }));
     return state;
   }
 
@@ -1119,8 +1153,9 @@ export class RunService {
       if (typeof index === "number" && step?.tool === "web.read" && step.status === "done") step.loginLikely = true;
     }
     const comparison = this.comparisonOf(run, value.comparison);
-    const sourceKinds = [...new Set(run.steps.map((s) => (s.status === "done" ? s.sourceKind : undefined)).filter((k): k is SourceKindLabel => k !== undefined))];
-    const sources = this.uniqueSources(web?.sources ?? []);
+    const shownSources = this.uniqueSources(web?.sources ?? []);
+    const sourceKinds = this.sourceKindsOf(run, web?.sources ?? [], shownSources, comparison);
+    const sources = shownSources.slice(0, RESULT_SOURCES).map(({ key: _key, ...source }) => source);
     run.result = {
       outcome: fullySuccessful ? "success" : "partial",
       // §B.4: the disclosure is the server's line, added after the model text so a long summary never cuts it.
@@ -1148,16 +1183,63 @@ export class RunService {
       const resolved = url !== undefined ? provenance?.resolve(url) : undefined;
       return resolved?.ok ? { ...row, url: recordUrl(resolved.url) } : row;
     });
-    const steps = run.steps.map((s) => ({ index: s.index, ok: s.status === "done", text: texts?.get(s.id) ?? "", ...(s.sourceKind && { kind: s.sourceKind }) }));
-    const grounded = groundComparison({ ...input, title: maskRecordText(input.title, 80), rows: rows.map((row) => ({ ...row, label: maskRecordText(row.label, 60) })) }, steps, run.language);
+    const steps = run.steps.map((s) => {
+      const where = stepSite(s);
+      return { index: s.index, ok: s.status === "done", text: texts?.get(s.id) ?? "", ...(s.sourceKind && { kind: s.sourceKind }), ...(where && { where }) };
+    });
+    // Screen check 2 (finding B): the cheapest line judges a label as publicRun will show it (placeholders as sources).
+    const names = new Map((provenance?.placeholders() ?? []).map(([placeholder, url]) => [placeholder, recordUrl(url)]));
+    const shown = (text: string) => text.replace(/\[(?:주소|링크)\d+\]/g, (placeholder) => names.get(placeholder) ?? placeholder);
+    const grounded = groundComparison(
+      { ...input, title: maskRecordText(input.title, 80), rows: rows.map((row) => ({ ...row, label: maskRecordText(row.label, 60) })) },
+      steps,
+      run.language,
+      shown,
+    );
     // Cells are checked as written, then masked for showing (a phone number a model copied never leaves).
     const rowsShown = grounded.rows.map((row) => ({ ...row, cells: row.cells.map((cell) => ({ ...cell, text: maskRecordText(cell.text, 60) })) }));
     return { ...grounded, rows: rowsShown };
   }
 
-  private uniqueSources(sources: readonly RunSource[]): RunSource[] {
-    const seen = new Set<string>();
-    return sources.filter((source) => !seen.has(source.where) && seen.add(source.where)).slice(0, RESULT_SOURCES);
+  /**
+   * One entry per page, in first-use order (screen check 2, finding A; REQ-025): a page a web.read opened is a direct
+   * read even when a search listed it first, and it keeps the page's own title; a page only a search listed stays a
+   * search result.
+   */
+  private uniqueSources(sources: readonly (RunSource & { key?: string })[]): (RunSource & { key: string })[] {
+    // Audit F9: pages are told apart by their source key (query included), the same key the provenance gate uses;
+    // host and path alone would merge "?id=1" and "?id=2". A source with no key falls back to host and path.
+    const byKey = new Map<string, RunSource & { key: string }>();
+    for (const { where, title, kind, key: written } of sources) {
+      const key = written ?? where;
+      const seen = byKey.get(key);
+      if (seen === undefined) byKey.set(key, { where, ...(title !== undefined && { title }), kind, key });
+      else if (seen.kind === "search_result" && kind === "direct_read") byKey.set(key, { where, ...((title ?? seen.title) !== undefined && { title: title ?? seen.title }), kind, key });
+    }
+    return [...byKey.values()];
+  }
+
+  /**
+   * The kinds of sources the facts came from (REQ-025), in step order: a finished web step's sources as finally shown
+   * (a search page later read counts as read), the step's own kind when it listed no source, and search_result when a
+   * comparison cell was checked against a search text. A search whose pages were all read adds no search-result kind.
+   */
+  private sourceKindsOf(
+    run: AgentRun,
+    used: readonly (RunSource & { stepId: string; key?: string })[],
+    shown: readonly (RunSource & { key: string })[],
+    comparison: RunResult["comparison"],
+  ): SourceKindLabel[] {
+    const finalKind = new Map(shown.map((source) => [source.key, source.kind]));
+    const kinds = new Set<SourceKindLabel>();
+    for (const step of run.steps) {
+      if (step.status !== "done" || step.sourceKind === undefined) continue;
+      const own = used.filter((source) => source.stepId === step.id);
+      if (own.length === 0) kinds.add(step.sourceKind);
+      for (const source of own) kinds.add(finalKind.get(source.key ?? source.where) ?? source.kind);
+    }
+    if (comparison?.rows.some((row) => row.cells.some((cell) => cell.basis === "search_result"))) kinds.add("search_result");
+    return [...kinds];
   }
 
   // ── state helpers ─────────────────────────────────────────────────────────
@@ -1195,7 +1277,8 @@ export class RunService {
   private finish(run: AgentRun, status: Extract<RunStatus, "completed" | "failed" | "refused">): void {
     this.transition(run, status);
     run.endedAt = this.now();
-    this.record(run, "run_finished", "system", run.failureCode ? `${status}: ${run.failureCode}` : status);
+    // Screen check 1 (finding 8): the record is read by the user, so the status is a sentence in the run's language.
+    this.record(run, "run_finished", "system", FINISHED[status][run.language](run.failureCode));
     this.persist(run);
     this.cleanup(run.id);
   }
@@ -1260,6 +1343,10 @@ export class RunService {
   }
 
   private persist(run: AgentRun): void {
+    // Screen check 1 (finding 2): the placeholders handed out so far, kept on the run so publicRun can put the
+    // sources back even after a restart (the provenance itself lives in memory only).
+    const names = this.web.get(run.id)?.provenance.placeholders() ?? [];
+    if (names.length > 0) run.sourceNames = Object.fromEntries(names.map(([placeholder, url]) => [placeholder, recordUrl(url)]));
     run.version += 1;
     run.updatedAt = this.now();
     this.store.save(run);

@@ -327,7 +327,7 @@ void main() {
       },
     );
 
-    testWidgets('reminders first, then the name form, then intake', (
+    testWidgets('reminders first, then intake, then the name form for a call', (
       tester,
     ) async {
       var app = await pumpChat(tester, intake: readyResult());
@@ -353,7 +353,9 @@ void main() {
       await sendText(tester, '내일 치과 예약');
       expect(find.byKey(const Key('chat-profile')), findsOneWidget);
       expect(find.byType(SettingsScreen), findsNothing);
-      expect(app.calls.intakeCalls, isEmpty);
+      // SPEC-WEB-001 screen check 1 (finding 1): the sentence is read first; the name form opens because it
+      // is a call, and [저장하고 계속] goes on with that reading.
+      expect(app.calls.intakeCalls, ['내일 치과 예약']);
       expect(input(tester).text, isEmpty);
       // SPEC-INTENT-001 REQ-010: "저장" is no longer a device word; with an empty name the button stays off.
       expect(
