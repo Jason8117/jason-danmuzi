@@ -83,8 +83,8 @@ ConnectionStatus googleCalendarStateFor({
       : ConnectionStatus.connected;
 }
 
-/// SPEC-INTG-002 design.md §2.1: a mail connection (Gmail now, Outlook in PR②b). [supported] is false on the web
-/// or without a client id; [enabled] is the release switch (`KOLBI_GMAIL_ENABLED`, OD-4).
+/// SPEC-INTG-002 design.md §2.1: Gmail, Outlook mail and Outlook calendar. [supported] is false on the web or
+/// without a client id; [enabled] is the release switch (`KOLBI_GMAIL_ENABLED`, `KOLBI_OUTLOOK_ENABLED`, OD-4).
 ConnectionStatus mailStateFor({
   required bool supported,
   required bool enabled,
@@ -109,11 +109,15 @@ const locationConsentVersion = 1;
 /// SPEC-INTG-002 REQ-005: the mail consent sheet (Gmail, Outlook mail).
 const mailConsentVersion = 1;
 
+/// SPEC-INTG-002 design.md §2.1: the Outlook calendar sheet (it asks for its own Microsoft permission).
+const outlookCalendarConsentVersion = 1;
+
 /// The version the stored consent of [id] is compared with.
 int consentVersionFor(ConnectionId id) => switch (id) {
   ConnectionId.deviceContacts => contactsConsentVersion,
   ConnectionId.location => locationConsentVersion,
   ConnectionId.gmail || ConnectionId.outlookMail => mailConsentVersion,
+  ConnectionId.outlookCalendar => outlookCalendarConsentVersion,
   _ => calendarConsentVersion,
 };
 
@@ -139,7 +143,7 @@ class ConnectionInfo {
   final List<String> sends;
   final List<String> notSent;
 
-  /// `soon` for Outlook (until PR②b), `infoOnly` for device mail; null when the state is computed.
+  /// `infoOnly` for device mail; null when the state is computed.
   final ConnectionStatus? fixedState;
 }
 
@@ -213,15 +217,20 @@ const _infos = <ConnectionInfo>[
   ),
   ConnectionInfo(
     id: ConnectionId.outlookMail,
-    group: ConnectionGroup.soon,
+    group: ConnectionGroup.microsoft,
     title: 'Outlook 메일',
-    fixedState: ConnectionStatus.soon,
+    reads: ['채팅에서 메일을 찾아 달라고 할 때만, 관계있는 메일 최대 5통의 보낸 사람·제목·날짜·본문 일부'],
+    sends: ['Kolbi 서버·AI 제공자(고른 메일 일부, 예약·일정을 읽을 때만). 서버는 메일을 저장하지 않아요'],
+    notSent: ['메일 보내기·지우기', '첨부', '묻지 않을 때 읽기', 'Microsoft 로그인 정보'],
   ),
   ConnectionInfo(
     id: ConnectionId.outlookCalendar,
-    group: ConnectionGroup.soon,
+    group: ConnectionGroup.microsoft,
     title: 'Outlook 캘린더',
-    fixedState: ConnectionStatus.soon,
+    reads: ['기본 캘린더 일정의 시작·끝·제목(기기 안에서만)'],
+    writes: ['[추가]를 누른 일정 하나'],
+    sends: _calendarSends,
+    notSent: [..._calendarNotSent, 'Microsoft 로그인 정보'],
   ),
 ];
 

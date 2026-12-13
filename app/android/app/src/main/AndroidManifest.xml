@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- SPEC-INTG-002: MSAL checks the network before the browser sign-in (msal_auth Android setup). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <!-- SPEC-ASSIST-001: dictation through the device speech recognizer. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <!-- SPEC-PLACE-001: one rough position for "근처" place searches; no fine or background location. -->
@@ -44,6 +46,21 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <!-- SPEC-INTG-002 OD-5: the Microsoft sign-in (msal_auth) returns here from the browser. The path is the
+             app's signature hash, filled from -PKOLBI_MS_SIGNATURE_HASH (build.gradle.kts). -->
+        <activity
+            android:name="com.microsoft.identity.client.BrowserTabActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="${applicationId}"
+                    android:path="/${msalSignatureHash}"
+                    android:scheme="msauth" />
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

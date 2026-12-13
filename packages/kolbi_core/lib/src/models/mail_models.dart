@@ -83,6 +83,31 @@ MailQuery clampMailQuery(MailQuery raw) => MailQuery(
 String gmailQ(MailQuery q) =>
     [...q.keywords, 'newer_than:${q.sinceDays}d'].join(' ');
 
+/// The words of a clamped query for Graph: quotes, colons and backslashes become spaces, so a word can never turn
+/// into a KQL property clause (`subject:`) or end the OData string early.
+List<String> _graphWords(MailQuery q) => [
+  for (final k in q.keywords)
+    ...k
+        .replaceAll(RegExp(r'["\\:]'), ' ')
+        .split(_space)
+        .where((w) => w.isNotEmpty && w != 'OR' && w != 'AND' && w != 'NOT'),
+];
+
+/// The Graph `$search` value for messages: `"제주 AND 호텔 AND 예약"` (SPEC-INTG-002 design.md §2.2, plan §F-4).
+/// Microsoft does not document whether one quoted multi-word value is matched as a phrase on messages, so each
+/// word stands alone and `AND` (upper case, outside any inner quotes) joins them — the same "every word" meaning as
+/// the Gmail `q`. The received-date limit is applied on the device afterwards.
+String graphSearch(MailQuery q) => '"${_graphWords(q).join(' AND ')}"';
+
+/// The device-side filter for the Graph fallback (`$filter` by date when `$search` is refused, AC-007 b): every
+/// query word appears in the subject or the body, ignoring case.
+bool mailMatchesQuery(MailMessage message, MailQuery q) {
+  final words = _graphWords(q);
+  if (words.isEmpty) return false;
+  final text = '${message.subject}\n${message.body}'.toLowerCase();
+  return words.every((w) => text.contains(w.toLowerCase()));
+}
+
 /// One message found on the device; only the batch goes to the server, nothing of it is stored.
 @immutable
 class MailMessage {
