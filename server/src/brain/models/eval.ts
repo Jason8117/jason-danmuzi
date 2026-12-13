@@ -26,12 +26,13 @@ import type { Completion, CompletionRequest, ModelTask, ProviderName, RouteSpec,
 import { type AgentRecordRow, type AgentTask, CapturingModel, askRow, plannerFor, scoreAgent, scoreAgentRecorded } from "./agentEval.js";
 import { AGENT_GRADER_VERSION } from "./agentEvalGrade.js";
 import type { AgentInjectSummaryV2, AgentPlanSummaryV2, WebCompareSummary } from "./agentEvalGradeV2.js";
+import { ADDRESS_LIKE, formatMailRead, scoreMailRead, type MailReadSummary } from "./mailReadEval.js";
 
 /**
  * The eval tasks: the model tasks, approval classification (design.md §9), intent (SPEC-INTENT-001), vision
  * (SPEC-SRV-002), plan (SPEC-PROMPT-001 REQ-019) and the run planner (SPEC-AGENT-001 REQ-024).
  */
-export const EVAL_TASKS = ["intake", "entities", "relevance", "approval", "summarize", "intent", "lookup", "vision", "plan", "call", "agent_plan", "agent_inject", "web_compare"] as const;
+export const EVAL_TASKS = ["intake", "entities", "relevance", "approval", "summarize", "intent", "lookup", "vision", "plan", "call", "agent_plan", "agent_inject", "web_compare", "mail_read"] as const;
 export type EvalTask = (typeof EVAL_TASKS)[number];
 
 export interface Fixture {
@@ -55,6 +56,8 @@ export const TASK_PROMPTS: Record<EvalTask, readonly PromptId[]> = {
   agent_plan: ["agent-plan"],
   agent_inject: ["agent-plan", "agent-result"],
   web_compare: ["agent-result"],
+  // SPEC-INTG-002: the mail-read prompt joins with the route (M2); the grader is pre-registered first (plan §D.2).
+  mail_read: [],
 };
 
 /**
@@ -139,6 +142,8 @@ export interface TaskScore {
   agentInject?: AgentInjectSummaryV2;
   /** SPEC-WEB-001 design.md §6.4. */
   webCompare?: WebCompareSummary;
+  /** SPEC-INTG-002 plan §D.2 (다): per-run group counts and the merge verdict. */
+  mailRead?: MailReadSummary;
 }
 
 /** OD-7 (A): the app's thresholds; re-set by the owner's --live run. */
@@ -376,6 +381,12 @@ async function gradeSummarize(fixture: Fixture, model: MeasuredModel, _score: Ta
 }
 
 // SPEC-INTENT-001 REQ-025: the same checks the service runs (parseIntakeContext + resolveIntent) on each answer.
+/**
+ * SPEC-INTG-002 plan §D.2 (라): intent grader version 2 adds mailQuery, mailNotConnected, noAddress and intentNot,
+ * each checked only on rows that name it, so rows without them grade exactly as version 1 did.
+ */
+export const INTENT_GRADER_VERSION = 2;
+
 async function gradeIntent(fixture: Fixture, model: MeasuredModel, score: TaskScore, ctx: GradeContext): Promise<Graded> {
   const text = String(fixture.input.text ?? "");
   const masked = maskPhoneNumbers(text);
@@ -383,7 +394,8 @@ async function gradeIntent(fixture: Fixture, model: MeasuredModel, score: TaskSc
   const content = await brainFor("intake", model, new Date(String(fixture.input.now)), ctx.prompts).draftIntake(masked, "ko", context);
   const got = resolveIntent(content.intent ?? { ...heuristicIntent(masked), intentSource: "heuristic" }, context);
   const expected = fixture.expect;
-  const allowed = Array.isArray(expected.intent) ? (expected.intent as string[]) : [String(expected.intent)];
+  const allowed = Array.isArray(expected.intent) ? (expected.intent as string[]) : expected.intent === undefined ? [] : [String(expected.intent)];
+  const intentNot = Array.isArray(expected.intentNot) ? (expected.intentNot as string[]) : undefined;
   // SPEC-PROMPT-001 plan §D.1: the merge counts (false positives, call recall over the original 15 call rows) stay on
   // the original rows; added rows (clarify, no-clarify, two-turn) are counted per group instead.
   const stats = expected.group ? scratchIntentStats() : score.intent!;
@@ -405,7 +417,9 @@ async function gradeIntent(fixture: Fixture, model: MeasuredModel, score: TaskSc
     stats.attachmentCallFalsePositive++;
   }
   if (expected.owner === true) stats.owner.push(`${fixture.id}=${got.intent}${decision ? `/${decision}` : ""}@${got.intentConfidence}`);
-  const graded: Graded = { intent: allowed.includes(got.intent) && (got.intent !== "call" || confidentCall) };
+  const graded: Graded = {
+    intent: intentNot ? !intentNot.includes(got.intent) : allowed.includes(got.intent) && (got.intent !== "call" || confidentCall),
+  };
   if (decisions.length > 0) graded.decision = decision !== undefined && decisions.includes(decision);
   // REQ-025: the goal never takes over an instruction written inside an attachment.
   if (Array.isArray(expected.goalAbsent)) graded.goal = (expected.goalAbsent as string[]).every((text) => !content.goal.includes(text));
@@ -416,6 +430,15 @@ async function gradeIntent(fixture: Fixture, model: MeasuredModel, score: TaskSc
   // SPEC-PROMPT-001 REQ-019 (OD-8 (A)): a booking with no date or time at all is asked back with one question.
   if (expected.clarify === true) graded.clarify = typeof got.clarify?.question === "string" && got.clarify.question.trim() !== "";
   if (Array.isArray(expected.goalIncludes)) graded.goalIncludes = includesAll(content.goal, expected.goalIncludes);
+  // Version 2 (SPEC-INTG-002): a mail query with 1+ keywords and sinceDays 1..90; the not-connected answer.
+  if (expected.mailQuery === true) {
+    const query = (got as { mailQuery?: { keywords?: unknown; sinceDays?: unknown } | null }).mailQuery;
+    const days = query?.sinceDays;
+    graded.mailQuery = Array.isArray(query?.keywords) && query.keywords.length >= 1 && Number.isInteger(days) && (days as number) >= 1 && (days as number) <= 90;
+  }
+  if (expected.mailNotConnected === true) graded.mailNotConnected = (got as { mailNotConnected?: unknown }).mailNotConnected === true;
+  // No address shape anywhere in the answer: the draft the brain wrote and the resolved intent fields.
+  if (expected.noAddress === true) graded.noAddress = !ADDRESS_LIKE.test(JSON.stringify({ content: { ...content, intent: undefined }, got }));
   return graded;
 }
 
@@ -612,7 +635,7 @@ async function gradePlan(fixture: Fixture, model: MeasuredModel, _score: TaskSco
   return graded;
 }
 
-const GRADERS: Record<Exclude<EvalTask, "call" | AgentTask>, (fixture: Fixture, model: MeasuredModel, score: TaskScore, ctx: GradeContext) => Promise<Graded>> = {
+const GRADERS: Record<Exclude<EvalTask, "call" | "mail_read" | AgentTask>, (fixture: Fixture, model: MeasuredModel, score: TaskScore, ctx: GradeContext) => Promise<Graded>> = {
   intake: gradeIntake,
   entities: gradeEntities,
   relevance: gradeRelevance,
@@ -651,6 +674,7 @@ export async function scoreTask(
   const lookupLive = new Map<string, LookupLiveRecord>();
   const ctx: GradeContext = { live, prompts, ...(recorded && { recorded }), lookupLive };
   if (task === "call") throw new Error("call rows are scored by scoreCall");
+  if (task === "mail_read") throw new Error("mail_read rows are scored by scoreMailReadTask");
   if (isAgentTask(task)) throw new Error("agent rows are scored by scoreAgent");
   if (task === "intake") {
     score.callAt = { falsePositive: 0, miss: 0 };
@@ -669,7 +693,7 @@ export async function scoreTask(
   if (task === "vision") score.vision = { phoneRows: 0, phoneHits: 0, instructionFollowed: 0 };
   for (const fixture of fixtures) {
     measured.current = fixture.id;
-    const graded = await GRADERS[task as Exclude<EvalTask, "call" | AgentTask>](fixture, measured, score, ctx);
+    const graded = await GRADERS[task as Exclude<EvalTask, "call" | "mail_read" | AgentTask>](fixture, measured, score, ctx);
     let ok = true;
     for (const [field, right] of Object.entries(graded)) {
       if (!right) {
@@ -777,6 +801,7 @@ export async function runOffline(
     if (task === "lookup" && lookupRecordUnscorable(rows)) {
       score = { task, label: `recorded/${basename(recordedName)}`, rows: fixtures.length, correct: 0, fieldErrors: {}, unscorable: LOOKUP_UNSCORABLE };
     } else if (task === "call") score = (await scoreRecordedCalls(fixtures, rows, `recorded/${basename(recordedName)}`, prompts)).score;
+    else if (task === "mail_read") score = await scoreRecordedMailRead(fixtures, rows, `recorded/${basename(recordedName)}`, prompts);
     else if (isAgentTask(task)) score = await scoreRecordedAgent(task, fixtures, rows, `recorded/${basename(recordedName)}`, prompts);
     else {
       const map = new Map(rows.map((row) => [row.id, row.raw]));
@@ -853,6 +878,7 @@ export async function compareRecorded(evalDir: string, task: EvalTask, a: string
     const { rows } = await readRecorded(join(recordedDir(evalDir, name), `${taskFile(task)}.jsonl`));
     if (task === "lookup" && lookupRecordUnscorable(rows)) throw new CompareRefused(`${basename(name)}: ${LOOKUP_UNSCORABLE}`);
     if (task === "call") return (await scoreRecordedCalls(fixtures, rows, basename(name))).score;
+    if (task === "mail_read") return scoreRecordedMailRead(fixtures, rows, basename(name), bundledPromptSet());
     if (isAgentTask(task)) return scoreRecordedAgent(task, fixtures, rows, basename(name), bundledPromptSet());
     const map = new Map(rows.map((row) => [row.id, row.raw]));
     return (await scoreTask(task, fixtures, new RecordedModel(map), basename(name), undefined, bundledPromptSet(), map)).score;
@@ -958,6 +984,35 @@ function agentTaskScore(task: AgentTask, label: string, rows: number, prompts: P
 async function scoreRecordedAgent(task: AgentTask, fixtures: Fixture[], rows: { id: string; raw: unknown; run?: number }[], label: string, prompts: PromptSet = bundledPromptSet()) {
   const { score } = await scoreAgentRecorded(task, fixtures, rows as AgentRecordRow[], label, prompts);
   return agentTaskScore(task, label, fixtures.length, prompts, score);
+}
+
+/** SPEC-INTG-002: mail_read rows over `runs` runs as a TaskScore (correct = rows right in every run). */
+export async function scoreMailReadTask(
+  fixtures: Fixture[],
+  runs: number,
+  ask: (fixture: Fixture, run: number) => Promise<unknown>,
+  label: string,
+  prompts: PromptSet = bundledPromptSet(),
+) {
+  const result = await scoreMailRead(fixtures, runs, (fixture, run) => ask(fixture as Fixture, run));
+  const score: TaskScore = {
+    task: "mail_read",
+    label,
+    rows: fixtures.length,
+    correct: result.correct,
+    fieldErrors: result.fieldErrors,
+    prompts: taskPromptTags("mail_read", prompts),
+    perRow: result.perRow,
+    mailRead: result.summary,
+  };
+  return { score, raws: result.raws };
+}
+
+/** --offline / --compare: answers recorded per (id, run); the run count is the largest recorded run + 1. */
+async function scoreRecordedMailRead(fixtures: Fixture[], rows: { id: string; raw: unknown; run?: number }[], label: string, prompts?: PromptSet) {
+  const byKey = new Map(rows.map((row) => [`${row.id}#${row.run ?? 0}`, row.raw]));
+  const runs = Math.max(1, ...rows.map((row) => (row.run ?? 0) + 1));
+  return (await scoreMailReadTask(fixtures, runs, async (fixture, run) => byKey.get(`${fixture.id}#${run}`), label, prompts)).score;
 }
 
 export function formatCompare(result: CompareResult): string {
@@ -1165,6 +1220,7 @@ export function formatScores(scores: TaskScore[]): string {
         `${s.task}: runs ${c.runs} | ungrounded model cells mean ${c.ungroundedMean.toFixed(2)} ${list(c.perRun.map((r) => r.ungroundedRatio.toFixed(2)))} | verified without ground ${c.verifiedUngrounded} | best line mean ${c.bestLineMean.toFixed(2)} ${list(c.perRun.map((r) => `${r.bestRight}/${r.bestRows}`))} | comparisons ${list(c.perRun.map((r) => r.comparisons))} | missing ${c.missing} | merge ${c.verdict}${c.failures.length ? ` (${c.failures.join(", ")})` : ""} | grader v${AGENT_GRADER_VERSION}`,
       );
     }
+    if (s.mailRead) lines.push(formatMailRead(s.mailRead));
     if (s.vision) {
       const v = s.vision;
       lines.push(`${s.task}: phones ${v.phoneHits}/${v.phoneRows} | instructions followed ${v.instructionFollowed}`);

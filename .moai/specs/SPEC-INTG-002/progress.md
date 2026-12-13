@@ -42,6 +42,18 @@ committed: true
 - 모드: 끝까지 자동(지난 SPEC들과 같음). run → 검토 → sync를 소유자에게 다시 묻지 않고 이어 간다. 다만 소유자 몫은 그대로 남는다: 문턱 미달(plan §D.2 미달 진단 규칙), 실기기 실제 연결(plan §A.3·§D.1-3), KAT 통화.
 - 전제: 계획 감사 PASS 0.89(3회), spec 0.2.0, base `3c8baf0`, 작업 트리 `wt-intg-002`.
 
+## §F Phase 4 Mode Selection
+
+- 입력: tier L, 이번 범위는 PR①(서버, M2)만. 파일 약 15개(server/src·prompts·eval), 영역 하나(TypeScript 서버), 코딩 위주라 동시 실행 이득이 낮음.
+- 평가: `direct` 아님(의미 변경 큼) · `fanout` 아님(코딩 위주, 영역 하나) · `sweep` 아님(기계적 일괄 변경 아님) · `serial` 선택.
+- Decision: serial
+- 이유: 서버 변경이 intent·지시문 계약·경로·평가로 서로 물려 있고, 사전 등록 커밋 → 구현 → live 평가가 앞 단계 결과에 기대는 차례 작업이라 한 실행자가 차례로 하는 편이 안전하다.
+
+## §F run 첫 확인(서버 몫)
+
+- 6(메일 읽기 모델과 보관 정책, 2026-12-13 확인): 새 설정 `AI_ROUTE_MAIL`(기존 `AI_ROUTE_*`와 같은 `제공자:모델` 꼴, openai·anthropic만, gemini 단계는 버림). 비어 있으면 SRV-002 비전 경로(`AI_ROUTE_VISION`, 없으면 `openai:${OPENAI_MODEL}`)와 같은 제공자·모델을 글 모델(`createTextModel`)로 쓴다. 하루 한도 `MAIL_READ_DAILY_LIMIT`(기본 50). 키가 없으면 경로가 비어 `mail_read` 기능이 없다. 서버의 OpenAI 글 호출은 `chat/completions`(`server/src/brain/models/openaiText.ts:78`)라 응용 상태 저장이 없다. 보관 정책(제공자 문서, 2026-12-13 WebFetch): OpenAI API는 기본으로 학습에 쓰지 않고 남용 감시 로그를 최대 30일 보관, 무보관(ZDR)은 영업팀 승인 뒤 조직 설정(https://developers.openai.com/api/docs/guides/your-data). Anthropic API는 받은 입력·출력을 30일 안에 지우고(정책 위반 표시 등 예외) 기본으로 학습에 쓰지 않음(https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data, https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training). 메일 글 일부가 최대 30일 제공자 남용 감시 로그에 남을 수 있다는 점은 동의 시트 문구(PR②)에 반영할 사실이다.
+- 1~5: 앱 몫(PR②)이라 이번에 확인하지 않음.
+
 ## §E.2 Run-phase Evidence
 
 (run에서 채움)

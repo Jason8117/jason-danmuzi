@@ -2,7 +2,7 @@
 id: SPEC-INTG-002
 title: "연결 서비스 2단계 — Gmail 읽기, Outlook 메일·캘린더, 채팅에서 내 메일의 예약·일정 찾기"
 version: "0.2.0"
-status: approved
+status: in-progress
 created: 2026-12-13
 updated: 2026-12-13
 author: jason
