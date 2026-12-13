@@ -92,6 +92,10 @@ const EnvSchema = z.object({
   AI_ROUTE_VISION: optional,
   /** SPEC-SRV-002 REQ-014 (OD-9 (A)): attachment reads started per Seoul day, server-wide. */
   ATTACHMENT_DAILY_LIMIT: z.coerce.number().int().positive().default(100),
+  /** SPEC-INTG-002 REQ-015: the mail-read route; unset means the vision route's providers and models; gemini dropped. */
+  AI_ROUTE_MAIL: optional,
+  /** SPEC-INTG-002 REQ-012 (OD-11 (A)): mail reads started per Seoul day, server-wide. */
+  MAIL_READ_DAILY_LIMIT: z.coerce.number().int().positive().default(50),
   /** Practice servers only (plan §D web review): a fixed fake attachment reading without any AI key. */
   ATTACHMENT_PRACTICE_FAKE: z
     .enum(["true", "false"])
@@ -140,6 +144,8 @@ export type AppConfig = z.infer<typeof EnvSchema> & {
   visionRoute: (RouteSpec & { provider: "openai" | "anthropic" })[];
   /** Gemini steps removed from AI_ROUTE_VISION (a count only, for the start warning). */
   visionGeminiDropped: number;
+  /** SPEC-INTG-002 REQ-015: the mail-read route (text models) without keyless providers; empty means no mail_read. */
+  mailRoute: (RouteSpec & { provider: "openai" | "anthropic" })[];
   /** AI_TIMEOUT_<TASK>_MS values that were set. */
   aiTimeouts: Partial<Record<ModelTask, number>>;
   /** The routines file actually used; computed once here, never again elsewhere (SPEC-ROUTINE-001 design.md D2). */
@@ -216,8 +222,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     gemini: parsed.GEMINI_API_KEY,
   });
 
+  // SPEC-INTG-002 run first check 6: AI_ROUTE_MAIL, or the vision route's provider and model as a text model.
+  const mailRoute = parsed.AI_ROUTE_MAIL?.trim()
+    ? visionRouteSpecs(parsed.AI_ROUTE_MAIL, parsed.OPENAI_MODEL, { openai: parsed.OPENAI_API_KEY, anthropic: parsed.ANTHROPIC_API_KEY, gemini: parsed.GEMINI_API_KEY }, "AI_ROUTE_MAIL").specs
+    : vision.specs;
+
   return {
     ...parsed,
+    mailRoute,
     visionRoute: vision.specs,
     visionGeminiDropped: vision.geminiDropped,
     routinesFile,

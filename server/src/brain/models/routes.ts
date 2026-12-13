@@ -120,9 +120,10 @@ export function visionRouteSpecs(
   raw: string | undefined,
   defaultModel: string,
   keys: ProviderKeys,
+  key = "AI_ROUTE_VISION",
 ): { specs: (RouteSpec & { provider: "openai" | "anthropic" })[]; geminiDropped: number } {
   const value = raw?.trim();
-  const parsed = value ? parseRouteValue("AI_ROUTE_VISION", value) : [{ provider: "openai" as const, model: defaultModel }];
+  const parsed = value ? parseRouteValue(key, value) : [{ provider: "openai" as const, model: defaultModel }];
   const { specs, dropped } = withoutGemini(parsed);
   return {
     specs: specs.filter((spec) => Boolean(keys[spec.provider])) as (RouteSpec & { provider: "openai" | "anthropic" })[],

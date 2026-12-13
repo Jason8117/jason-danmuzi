@@ -32,6 +32,7 @@ const {
   entitiesEnabled,
   lookup,
   vision,
+  mailReader,
   agentRunsEnabled,
   runs,
 } = createContainer(config, store, logger, routineStore, prompts, { runStore });
@@ -53,6 +54,7 @@ const app = await buildApp({
   schedulerEnabled: config.SCHEDULER_ENABLED,
   lookup,
   vision,
+  mailReader,
   runs,
 });
 
@@ -75,6 +77,8 @@ logger.info(
     lookup: lookup?.describe() ?? "off",
     // SPEC-SRV-002: "off", or the attachment-read route as provider:model names.
     vision: vision?.describe() ?? "off",
+    // SPEC-INTG-002: "off", or the mail-read route as provider:model names.
+    mailRead: mailReader?.describe() ?? "off",
     port: config.PORT,
     // Which place search is wired, never the key (SPEC-PLACE-001 AC-001).
     placeSearch: places?.source ?? "off",

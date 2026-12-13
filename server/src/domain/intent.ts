@@ -23,6 +23,8 @@ export const INTENTS = [
   "call_hangup",
   // SPEC-AGENT-001 REQ-021: a multi-step run; allowed only with context.agentRuns (set from the server feature).
   "task",
+  // SPEC-INTG-002 REQ-011: a search of the user's own mail; allowed only when the request carries mailConnected.
+  "mail_lookup",
 ] as const;
 export type Intent = (typeof INTENTS)[number];
 export type IntentSource = "llm" | "heuristic" | "fallback";
@@ -50,8 +52,12 @@ export interface PendingCall {
 export const CARD_ACTIONS = ["cancel", "edit", "start", "save", "pick"] as const;
 
 export interface IntakeContext {
-  /** SPEC-SRV-002 REQ-020: "attachment" items are AI-read attachment summaries, kept apart from the conversation. */
-  history?: { role: "user" | "assistant" | "attachment"; text: string }[];
+  /**
+   * SPEC-SRV-002 REQ-020: "attachment" items are AI-read attachment summaries, kept apart from the conversation.
+   * SPEC-INTG-002 REQ-020: "mail" items are the app's code-made one-line summary of a mail reading (numbers and
+   * addresses removed again here); they reach the model only together with the fixed "mail" safety line.
+   */
+  history?: { role: HistoryRole; text: string }[];
   pending?: { card: (typeof PENDING_CARDS)[number]; placeNames: string[]; lookupCandidates: string[]; call?: PendingCall };
   tasks?: { id: string; name: string; kind: "business" | "person"; status: string; callAt?: string }[];
   /** SPEC-SRV-002 REQ-020: what AI read from the user's attachments (masked, 600 chars); data, never the request. */
@@ -67,7 +73,15 @@ export interface IntakeContext {
    * ([withAgentRuns]) before the model sees it, so only true + feature on reaches the model and the allowance table.
    */
   agentRuns?: boolean;
+  /**
+   * SPEC-INTG-002 REQ-011: absent (older apps, or a server without mail_read: app.ts clears it), false (no mail
+   * connected) or true. Only a real boolean is kept; absent keeps the intake exactly as before the SPEC.
+   */
+  mailConnected?: boolean;
 }
+
+export type HistoryRole = "user" | "assistant" | "attachment" | "mail";
+const HISTORY_ROLES: readonly unknown[] = ["user", "assistant", "attachment", "mail"];
 
 export interface IntentFields {
   intent: Intent;
@@ -84,6 +98,15 @@ export interface IntentFields {
   reply: string | null;
   /** SPEC-SRV-002 REQ-004: with approval_reply only. */
   approvalReply: { decision: ApprovalReplyDecision } | null;
+  /** SPEC-INTG-002 REQ-011: with mail_lookup only (keys absent otherwise, so older answers keep their shape). */
+  mailQuery?: MailQuery;
+  /** SPEC-INTG-002 REQ-011: the model asked for mail while none is connected; the intent became answer. */
+  mailNotConnected?: true;
+}
+
+export interface MailQuery {
+  keywords: string[];
+  sinceDays: number;
 }
 
 const HISTORY_ITEMS = 6;
@@ -157,11 +180,12 @@ export function parseIntakeContext(body: unknown): IntakeContext {
     const items = raw.history
       .slice(-HISTORY_ITEMS)
       .filter(isObject)
-      .filter((item) => (item.role === "user" || item.role === "assistant" || item.role === "attachment") && typeof item.text === "string")
-      .map((item) => ({
-        role: item.role as "user" | "assistant" | "attachment",
-        text: maskUntrusted(cut(String(item.text), HISTORY_CHARS)),
-      }))
+      .filter((item) => HISTORY_ROLES.includes(item.role) && typeof item.text === "string")
+      .map((item) => {
+        const text = maskUntrusted(cut(String(item.text), HISTORY_CHARS));
+        // SPEC-INTG-002 REQ-020: the server strips the mail line again, whatever the app did.
+        return { role: item.role as HistoryRole, text: item.role === "mail" ? stripContactLike(text) : text };
+      })
       .filter((item) => item.text.trim() !== "");
     if (items.length > 0) context.history = items;
   }
@@ -190,6 +214,8 @@ export function parseIntakeContext(body: unknown): IntakeContext {
   if (raw.fromAttachment === true) context.fromAttachment = true;
   // SPEC-AGENT-001 REQ-021: only a real boolean true; the server overwrites it with its feature value.
   if (raw.agentRuns === true) context.agentRuns = true;
+  // SPEC-INTG-002 REQ-011: three cases; anything but a real boolean reads as absent.
+  if (typeof raw.mailConnected === "boolean") context.mailConnected = raw.mailConnected;
   if (typeof raw.text !== "string" || raw.text.trim() === "") context.emptyText = true;
 
   if (Array.isArray(raw.tasks)) {
@@ -223,6 +249,24 @@ export function withAgentRuns(context: IntakeContext, featureOn: boolean): Intak
   return { ...context, agentRuns: context.agentRuns === true && featureOn };
 }
 
+/** SPEC-INTG-002 design.md §4.1: mailConnected is kept only while this server's mail_read feature is on. */
+export function withMailConnected(context: IntakeContext, featureOn: boolean): IntakeContext {
+  if (featureOn || context.mailConnected === undefined) return context;
+  const { mailConnected: _dropped, ...rest } = context;
+  return rest;
+}
+
+/** Seven or more digits (single spaces, dots or hyphens between them), phone shapes and http / www / domain shapes. */
+const LONG_DIGIT_RUN = /\d(?:[\s.-]?\d){6,}/g;
+const ADDRESS_SHAPE = /(?:https?:\/\/|www\.)\S*|[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/\S*)?(?![a-z0-9])/gi;
+
+// @MX:NOTE: [AUTO] SPEC-INTG-002 REQ-020 (OD-13 (A)): the same strip as the app's stripContactLike, run again on the
+// server so a "mail" history line never carries a number or an address to the model, whatever the app sent.
+/** Phone numbers, 7+ digit runs and address shapes become "…". */
+export function stripContactLike(text: string): string {
+  return maskPhoneNumbers(text).split(PHONE_PLACEHOLDER).join("…").replace(LONG_DIGIT_RUN, "…").replace(ADDRESS_SHAPE, "…");
+}
+
 /** REQ-022 / design.md §2.4: "전화"/"연락" used as a request verb; "전화는", "전화가" are nouns and do not count. */
 const CALL_VERB = /(전화|연락)\s*(해|걸어|해서|좀|부탁)/;
 
@@ -248,7 +292,37 @@ export interface RawIntent {
   taskId?: unknown;
   reply?: unknown;
   approvalReply?: unknown;
+  /** SPEC-INTG-002 REQ-011: checked by shapeMailQuery, with mail_lookup only. */
+  mailQuery?: unknown;
 }
+
+const MAIL_KEYWORDS = 5;
+const MAIL_KEYWORD_CHARS = 30;
+const MAIL_DEFAULT_DAYS = 30;
+
+/** design.md §4.1: 1-5 keywords of at most 30 characters, sinceDays an integer 1-90 (30 when missing or bad). */
+export function shapeMailQuery(value: unknown, fallback: string): MailQuery {
+  const raw = isObject(value) ? value : {};
+  const keywords = (Array.isArray(raw.keywords) ? raw.keywords : [])
+    .map((item) => shortString(item, MAIL_KEYWORD_CHARS))
+    .filter((item): item is string => item !== undefined)
+    .map((item) => stripPhoneNumbers(item))
+    .filter((item) => item !== "")
+    .slice(0, MAIL_KEYWORDS);
+  if (keywords.length === 0) {
+    const words = stripPhoneNumbers(fallback).split(/\s+/).filter((word) => word !== "");
+    keywords.push(...words.slice(0, MAIL_KEYWORDS).map((word) => cut(word, MAIL_KEYWORD_CHARS)));
+  }
+  const days = raw.sinceDays;
+  const sinceDays = Number.isInteger(days) && (days as number) >= 1 && (days as number) <= 90 ? (days as number) : MAIL_DEFAULT_DAYS;
+  return { keywords: keywords.length > 0 ? keywords : ["메일"], sinceDays };
+}
+
+/** SPEC-INTG-002 REQ-011: the fixed reply when the model asked for mail and none is connected. */
+export const MAIL_NOT_CONNECTED_REPLY = {
+  ko: "메일이 아직 연결되지 않았어요. 연결하면 받은 메일에서 찾아 드릴게요.",
+  en: "Your mail is not connected yet. Connect it and I can look through your inbox.",
+} as const;
 
 function clarifyOf(value: unknown): IntentFields["clarify"] {
   if (!isObject(value)) return null;
@@ -311,13 +385,16 @@ function lookupQueryOf(value: unknown, context: IntakeContext): { query: string 
 // @MX:REASON: Each field is kept only with its own intent and only when it points at something the request sent
 // (tasks, lookup candidates), so a model answer can never name a task or candidate the app did not show.
 // @MX:SPEC: SPEC-INTENT-001 REQ-002
-export function resolveIntent(raw: RawIntent, context: IntakeContext): IntentFields {
+export function resolveIntent(raw: RawIntent, context: IntakeContext, language: "ko" | "en" = "ko"): IntentFields {
   const known = (INTENTS as readonly unknown[]).includes(raw.intent);
   // SPEC-SRV-002 REQ-004: the allowance table is deterministic; a model answer outside it reads as unclear at 0.
   const allowed = known && intentAllowed(raw.intent as Intent, raw.cardAction, context);
   // Without a model the rules never guess a guidance or an approval answer from words (REQ-004 last sentence).
   const rulesInCall = raw.intentSource !== "llm" && callTurn(context);
-  const intent: Intent = allowed && !rulesInCall ? (raw.intent as Intent) : "unclear";
+  const modelIntent: Intent = allowed && !rulesInCall ? (raw.intent as Intent) : "unclear";
+  // SPEC-INTG-002 REQ-011: mail asked for while none is connected → a fixed answer, never a search.
+  const mailOff = modelIntent === "mail_lookup" && context.mailConnected === false;
+  const intent: Intent = mailOff ? "answer" : modelIntent;
   const confidence =
     allowed && !rulesInCall && typeof raw.intentConfidence === "number" && raw.intentConfidence >= 0 && raw.intentConfidence <= 1
       ? raw.intentConfidence
@@ -335,14 +412,14 @@ export function resolveIntent(raw: RawIntent, context: IntakeContext): IntentFie
     taskIds.has(raw.taskId)
       ? raw.taskId
       : null;
-  const reply = shortString(raw.reply, REPLY_CHARS);
+  const reply = mailOff ? MAIL_NOT_CONNECTED_REPLY[language] : shortString(raw.reply, REPLY_CHARS);
 
   return {
     intent,
     intentConfidence: confidence,
     intentSource: raw.intentSource,
     clarify: clarifyOf(raw.clarify),
-    ...(intent === "lookup" || intent === "answer"
+    ...((intent === "lookup" || intent === "answer") && !mailOff
       ? (({ query, dropped }) => ({ lookupQuery: query, lookupQueryDropped: dropped }))(lookupQueryOf(raw.lookupQuery, context))
       : { lookupQuery: null, lookupQueryDropped: null }),
     candidateIndex,
@@ -351,6 +428,8 @@ export function resolveIntent(raw: RawIntent, context: IntakeContext): IntentFie
     taskId,
     reply: reply ? stripPhoneNumbers(reply) || null : null,
     approvalReply: intent === "approval_reply" ? { decision: decisionFor(raw.approvalReply, context) } : null,
+    ...(intent === "mail_lookup" && { mailQuery: shapeMailQuery(raw.mailQuery, typeof raw.lookupQuery === "string" ? raw.lookupQuery : "") }),
+    ...(mailOff && { mailNotConnected: true as const }),
   };
 }
 
@@ -371,6 +450,8 @@ const NOT_FROM_ATTACHMENT_ALONE: readonly Intent[] = [
   "call_hangup",
   // SPEC-AGENT-001 REQ-021: an attachment reading never starts a run by itself.
   "task",
+  // SPEC-INTG-002 REQ-021: nor a mail search.
+  "mail_lookup",
 ];
 
 // @MX:ANCHOR: [AUTO] The deterministic allowance table for every model intent (design.md §3.3).
@@ -387,6 +468,8 @@ function intentAllowed(intent: Intent, cardAction: unknown, context: IntakeConte
   if (intent === "approval_reply") return card === "approval";
   // SPEC-AGENT-001 REQ-021: only when the app shows runs and the server's feature is on (withAgentRuns).
   if (intent === "task") return context.agentRuns === true;
+  // SPEC-INTG-002 REQ-011: only when the request says whether mail is connected (absent: as before the SPEC).
+  if (intent === "mail_lookup") return context.mailConnected !== undefined;
   if (intent === "call_guidance" || intent === "call_hangup") return context.pending?.call !== undefined && card !== "approval";
   return true;
 }

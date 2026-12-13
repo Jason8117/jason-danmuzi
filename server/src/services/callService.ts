@@ -594,7 +594,7 @@ export class CallService {
       entities: entitySpans(text, content.mentions),
       contactQueries: contactQueriesFor(targetKind, content.contactQueries, targetName || null),
       // SPEC-INTENT-001 REQ-002: a brain without an intent answer (older fakes) reads as the rules path's.
-      ...resolveIntent(content.intent ?? { ...heuristicIntent(masked), intentSource: "heuristic" }, intakeContext),
+      ...resolveIntent(content.intent ?? { ...heuristicIntent(masked), intentSource: "heuristic" }, intakeContext, language),
     };
   }
 

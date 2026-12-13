@@ -12,8 +12,9 @@ describe("intake version 7 web task lines (SPEC-WEB-001 REQ-016)", () => {
   const set = testPromptSet();
 
   // Screen check 1 (finding 9): version 8 added one line inside the block; version 9 narrows it (intake9).
-  it("is version 9", () => {
-    expect(set.get("intake").tag).toMatch(/^intake@9#[0-9a-f]{8}$/);
+  // SPEC-INTG-002 M2: version 10 adds the [mail] block; the [agentRuns] lines below are unchanged.
+  it("is version 10", () => {
+    expect(set.get("intake").tag).toMatch(/^intake@10#[0-9a-f]{8}$/);
   });
 
   // Screen check 1 (finding 9): after a comparison, "강남역 스타벅스 몇 시까지 해?" went to a task card.

@@ -24,6 +24,7 @@ import { practiceLookupSteps } from "./services/practiceLookup.js";
 import { practiceVisionModels } from "./services/practiceVision.js";
 import { createVisionModel } from "./brain/models/vision.js";
 import { VisionService } from "./brain/models/visionService.js";
+import { MailReadService } from "./brain/models/mailReadService.js";
 import type { TaskStore } from "./store/taskStore.js";
 import { existsSync } from "node:fs";
 import { PRACTICE_ALLOWLIST, SERVER_ALLOWLIST } from "./agent/allowlist.js";
@@ -65,6 +66,8 @@ export interface Container {
   lookup?: LookupService;
   /** SPEC-SRV-002 REQ-015, REQ-023: wired only when a vision route (or the practice fake) exists. */
   vision?: VisionService;
+  /** SPEC-INTG-002 REQ-015: wired only when a mail route (AI_ROUTE_MAIL or the vision route) has a key. */
+  mailReader?: MailReadService;
   /** SPEC-PROMPT-001: the prompt set every brain and service was built with. */
   prompts: PromptSet;
   /** SPEC-AGENT-001 REQ-020: `AGENT_RUNS_ENABLED ?? !realCalls`. */
@@ -199,6 +202,10 @@ export function createContainer(
     : config.visionRoute.map((spec) => createVisionModel(spec.provider, keys[spec.provider]!, spec.model, config.OPENAI_REASONING_EFFORT));
   const vision =
     visionModels.length > 0 ? new VisionService(visionModels, { dailyLimit: config.ATTACHMENT_DAILY_LIMIT, log, prompts }) : undefined;
+  // SPEC-INTG-002 REQ-015 (run first check 6): text models over AI_ROUTE_MAIL, or the vision route's providers.
+  const mailModels = config.mailRoute.map((spec) => createTextModel(spec, keys, config.OPENAI_REASONING_EFFORT));
+  const mailReader =
+    mailModels.length > 0 ? new MailReadService(mailModels, { dailyLimit: config.MAIL_READ_DAILY_LIMIT, log, prompts }) : undefined;
 
   // SPEC-AGENT-001 REQ-020: decided on the assembled provider, like places above; an explicit setting wins.
   const agentRunsEnabled = config.AGENT_RUNS_ENABLED ?? !realCalls;
@@ -268,6 +275,7 @@ export function createContainer(
     entitiesEnabled: router.has("entities"),
     ...(lookup && { lookup }),
     ...(vision && { vision }),
+    ...(mailReader && { mailReader }),
     prompts,
     agentRunsEnabled,
     ...(runs && { runs }),

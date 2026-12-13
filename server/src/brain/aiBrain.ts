@@ -150,6 +150,8 @@ const IntakeSchema = z.object({
   reply: z.unknown().optional(),
   // SPEC-SRV-002 REQ-004: checked by domain/intent.ts like the other intent fields.
   approvalReply: z.unknown().optional(),
+  // SPEC-INTG-002 REQ-011: checked by domain/intent.ts (shapeMailQuery), with mail_lookup only.
+  mailQuery: z.unknown().optional(),
 });
 
 const EntitiesSchema = z.object({
@@ -196,6 +198,13 @@ export function intakeUserMessage(maskedText: string, language: Language, now: s
   return sections.join("\n\n");
 }
 
+/** The context without "mail" history items (the other items keep their order and text). */
+function withoutMailHistory(context: IntakeContext): IntakeContext {
+  const history = context.history!.filter((item) => item.role !== "mail");
+  const { history: _all, ...rest } = context;
+  return history.length > 0 ? { ...rest, history } : rest;
+}
+
 /** design.md §6.2: at most 80 lines of 300 characters each go to the entities task. */
 const ENTITY_LINES = 80;
 const ENTITY_LINE_CHARS = 300;
@@ -236,9 +245,13 @@ export class AiBrain implements CallBrain {
    */
   async draftIntake(maskedText: string, language: Language, context: IntakeContext = {}): Promise<IntakeContent> {
     // SPEC-INTENT-001 REQ-001: the context goes only to this call (no search tool), already masked by the caller.
-    const user = intakeUserMessage(maskedText, language, seoulIso(this.clock()), context);
+    // SPEC-INTG-002 REQ-020 (design.md §2.4): the [mail] block and its fixed "mail" safety line come only with
+    // mailConnected; without them, "mail" history lines never reach the model (the eval goes through here too).
+    const mail = context.mailConnected !== undefined;
+    const input = mail || !context.history?.some((item) => item.role === "mail") ? context : withoutMailHistory(context);
+    const user = intakeUserMessage(maskedText, language, seoulIso(this.clock()), input);
     // SPEC-AGENT-001 M6 live 1 diagnosis: the task lines and contract only with agentRuns; otherwise the pre-M6 prompt.
-    const system = this.prompts.system("intake", { agentRuns: context.agentRuns === true });
+    const system = this.prompts.system("intake", { agentRuns: context.agentRuns === true, mail });
     const answer = await this.router.run("intake", { system, user, promptTag: this.prompts.get("intake").tag }, IntakeSchema);
     if (!answer.ok) {
       // REQ-022: same rules as a server without a key, but the app says the AI did not answer.
@@ -262,6 +275,7 @@ export class AiBrain implements CallBrain {
       taskId,
       reply,
       approvalReply,
+      mailQuery,
       ...rest
     } = answer.value;
     return {
@@ -278,6 +292,7 @@ export class AiBrain implements CallBrain {
         taskId,
         reply,
         approvalReply,
+        ...(mailQuery !== undefined && { mailQuery }),
         intentSource: "llm",
       },
       ...(placeQuery !== undefined && { placeQuery }),
