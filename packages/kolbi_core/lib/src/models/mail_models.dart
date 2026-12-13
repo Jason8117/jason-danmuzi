@@ -153,6 +153,14 @@ class MailMessage {
   );
 }
 
+/// `/v1/mail/read` takes at most this many code points of `request` (server `MAIL_READ_LIMITS.requestChars`).
+const mailRequestChars = 500;
+
+/// Review 1 S-1: the chat box allows 1,000 characters, the mail route 500; the sentence is cut before it goes
+/// out, so a long request never meets a 400 that [다시 시도] would only repeat.
+String clampMailRequest(String request) =>
+    truncateToCodePoints(request.trim(), mailRequestChars);
+
 const mailBatchSize = 5;
 const mailBodyChars = 4000;
 const mailBatchChars = 16000;
@@ -333,9 +341,11 @@ class MailReading {
     this.notice,
     this.limitReached = false,
     List<String> reconnect = const [],
+    List<String> missed = const [],
   }) : items = List.unmodifiable(items),
        sources = List.unmodifiable(sources),
-       reconnect = List.unmodifiable(reconnect);
+       reconnect = List.unmodifiable(reconnect),
+       missed = List.unmodifiable(missed);
 
   final String answer;
 
@@ -350,11 +360,15 @@ class MailReading {
   /// REQ-019: the accounts that failed with a permission error while another succeeded (`Gmail`).
   final List<String> reconnect;
 
+  /// REQ-019: the accounts that could not be searched for another reason (network, 5xx) while another succeeded.
+  final List<String> missed;
+
   /// Reads the server answer; [sources] are the messages this app sent (the server never echoes them).
   static MailReading fromServer(
     Map<String, Object?> json,
     List<MailSource> sources, {
     List<String> reconnect = const [],
+    List<String> missed = const [],
   }) {
     if (json['limitReached'] == true) {
       return MailReading(answer: '', limitReached: true);
@@ -370,6 +384,7 @@ class MailReading {
       sources: sources,
       notice: MailItem._optional(json['notice']),
       reconnect: reconnect,
+      missed: missed,
     );
   }
 
@@ -379,6 +394,7 @@ class MailReading {
     'sources': [for (final s in sources) s.toJson()],
     'notice': notice,
     if (reconnect.isNotEmpty) 'reconnect': reconnect,
+    if (missed.isNotEmpty) 'missed': missed,
   };
 
   /// The stored form; null when a field is broken (the whole entry is then dropped, CHAT-004 rule).
@@ -397,6 +413,7 @@ class MailReading {
     ];
     if (items.any((i) => i == null)) return null;
     final reconnect = json['reconnect'];
+    final missed = json['missed'];
     return MailReading(
       answer: answer,
       items: items.cast(),
@@ -405,6 +422,7 @@ class MailReading {
       reconnect: reconnect is List
           ? reconnect.whereType<String>().toList()
           : const [],
+      missed: missed is List ? missed.whereType<String>().toList() : const [],
     );
   }
 
@@ -435,6 +453,7 @@ class MailReading {
     notice: notice == null ? null : clean(notice!),
     limitReached: limitReached,
     reconnect: reconnect,
+    missed: missed,
   );
 }
 

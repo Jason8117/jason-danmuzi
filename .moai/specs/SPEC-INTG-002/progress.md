@@ -244,6 +244,40 @@ PR①(서버, M2)만. 작업 트리 `wt-intg-002`, 브랜치 `feat/SPEC-INTG-002
 
 **기기 확인 몫(소유자)**: Entra 앱 등록(지원 계정 "모든 조직 디렉터리 + 개인 Microsoft 계정", 위임 권한 `Mail.Read`·`Calendars.ReadWrite`·`offline_access`·`User.Read`), iOS redirect `msauth.com.callmate.callmate://auth`·Android redirect(패키지 + 서명 해시) 등록, `--dart-define=KOLBI_MS_CLIENT_ID=…`(Android는 `KOLBI_MS_ANDROID_REDIRECT_URI`, `-PKOLBI_MS_SIGNATURE_HASH`도), 출시 빌드는 `KOLBI_OUTLOOK_ENABLED=true`. 실제 개인·회사 계정 로그인, 둘째 항목이 새 권한만 묻는지, 한 항목 끊은 뒤 다른 항목이 계속 되는지, 둘 다 끊으면 다음 연결에서 계정 고르기부터 나오는지, 한국어 `$search` 결과와 400 대안, `calendarView` 시간대, 만든 일정이 Outlook에 서울 시각으로 보이는지, 키체인 공유 서명 빌드.
 
+### 독립 검토 1차 반영(`.moai/reports/sync-audit/SPEC-INTG-002-review-1.md`, PASS 86)
+
+브랜치 `feat/SPEC-INTG-002-outlook`(바탕 `9d68bd5`) 위 커밋 하나로 고쳤다. 앞 PR(②a) 범위의 지적도 이 브랜치에서 고쳤다(세 PR은 함께 병합). 서버 폴더 변경 0줄.
+
+| 지적 | 처리 | 시험 |
+|---|---|---|
+| S-1 요청 글 길이 | kolbi_core에 `mailRequestChars = 500`·`clampMailRequest`(앞뒤 공백 정리 뒤 코드 포인트 500개, 서버 `Array.from` 기준과 같음)를 두고, 앱 `runMailLookup`과 `CallsRepository.readMail` 양쪽에서 자른다. 서버가 4xx(408·429 제외)를 돌려주면 새 결과 `MailLookupRejected` → 카드 "이 요청으로는 메일을 찾지 못했어요. 다른 말로 다시 찾아 보세요" + [다른 말로 찾기]만 보이고 [다시 시도]는 없다. 메일은 다시 보내지 않는다 | `mail_lookup_flow_test` "S-1: a 1,000-character sentence …"(서버 호출 500자 이하·앞부분 일치), "S-1: a 400 bad_request offers no [다시 시도] …"(호출 1회 그대로), `mail_core_test` "clampMailRequest (S-1)" 3건(1,000자 → 500, 이모지 쌍 안 깨짐, `readMail` 본문 500자 이하) |
+| S-2 부분 실패 안내 | 실패한 계정을 원인별로 모은다. 권한 실패는 `reconnect`, 네트워크·5xx·그 밖은 `missed`. `MailLookupEmpty`·`MailLookupFailed`·`MailReading`(저장 칸 `missed` 추가, 없으면 JSON에 안 씀)에 넘긴다. 진행 카드와 결과 카드 모두 계정마다 "○○ 다시 연결이 필요해요" + [다시 연결](그 계정 상세를 연다) 또는 "○○에서는 찾지 못했어요"를 한 줄씩 보인다. 모든 계정이 다시 로그인이 필요할 때의 줄도 "Gmail" 고정 대신 그 계정 이름을 쓴다 | `mail_lookup_flow_test` "S-2 a: Gmail 401 and Outlook 0 messages …", "S-2 b: Gmail 5xx and Outlook found …"(저장된 `missed == ['Gmail']`), "S-2 c: Gmail offline and Outlook 0 …", "S-2 d: the stored result's reconnect line carries its own [다시 연결]", `mail_core_test` "S-2: reconnect and missed accounts survive the stored round trip" |
+| Nit 1 nextLink | Outlook 캘린더는 `https`이면서 호스트가 `graph.microsoft.com`일 때만 다음 쪽을 따른다 | `outlook_calendar_adapter_test` "a3: a nextLink on Graph's host but not https is not followed" |
+| Nit 2 MSAL 오류 분류 | pub cache `msal_auth-3.5.3/lib/src/models/exception/`의 종류를 `MsalFailureKind`로 옮겨 `silentMsalFailure`가 가른다. UI 필요·계정 없음·범위 거부·사용자 취소·보호 정책·작업 공간 가입·기기 강도, `MsalServiceException`의 `access_denied`·`unauthorized_client`·`invalid_scope`·`invalid_grant`·`interaction_required`·`consent_required`·`login_required` 또는 HTTP 401·403, `MsalClientException`의 `user_mismatch`·`no_account_found`는 reauth(토큰 null). 그 밖(서비스 503·시간 초과, 기기 네트워크, iOS 서버·내부 오류, 모르는 것)은 네트워크 | `connections_gate_test` "silent Microsoft token failures (msal_auth 3.5.3 kinds)" 2건 |
+| Nit 3 Gmail 403 | 오류 본문의 `error.errors[].reason`·`error.details[].reason`·`error.status`가 사용량 한도 꼴(`rateLimitExceeded`·`userRateLimitExceeded`·`quotaExceeded`·`dailyLimitExceeded`·`concurrentLimitExceeded`·`RESOURCE_EXHAUSTED`, 대소문자·`_` 무시)이면 `server` 실패로 보고 연결 상태를 바꾸지 않는다. 권한 꼴 403은 전처럼 `permission` + failed | `gmail_mail_adapter_test` "d: 403 {rateLimitExceeded, userRateLimitExceeded, quotaExceeded, dailyLimitExceeded} …" 4건, "d: 403 RATE_LIMIT_EXCEEDED in details …", "d: 403 insufficientPermissions stays a permission failure" |
+| Nit 8 `WidgetRef` | `runMailLookup`에 `mounted` 콜백을 받는다. 기다림 뒤에 쓸 설정·저장소·시계는 기다리기 전에 읽어 두고, 메일함 검색 뒤 화면이 없으면 `ref`를 쓰지 않고 서버에도 보내지 않은 채 끝낸다 | `mail_lookup_flow_test` "Nit 8: the screen going away while the mailbox is searched …"(확인 검사를 빼면 `Bad state: Using "ref" when a widget is about to or has been unmounted is unsafe.`로 실패함을 직접 봄) |
+
+Nit 4·6·7은 지시대로 바꾸지 않았다.
+
+**RED 기록**: Nit 1(a3 실패 1건), Nit 3(403 한도 꼴 5건 실패), Nit 2·S-1·S-2(새 이름이 없어 컴파일 실패)는 구현 전에 실패를 확인했다. Nit 8은 구현 뒤 확인 검사를 잠시 빼서 실패를 확인했다.
+
+**검증(이 트리, 커밋 전 작업본)**
+
+| 명령 | 결과 |
+|---|---|
+| `flutter analyze`(app) | `1 issue found.` — 기존 info `use_null_aware_elements • test/support/fakes.dart:74:5`(이번에 고친 줄 아님). 새 error·warning 0 |
+| `flutter test`(app) | `00:47 +971: All tests passed!`(955 → 971) |
+| `dart analyze`(kolbi_core) | `No issues found!` |
+| `dart test`(kolbi_core) | `00:01 +635: All tests passed!`(631 → 635) |
+| `dart format --output=none --set-exit-if-changed`(고친 Dart 파일 15개만) | `Formatted 15 files (0 changed)`, exit 0 |
+
+증거 파일: `.moai/state/verify/intg-002-review1/{app-analyze,app-test,core-analyze,core-test}.txt`(gitignore 대상).
+
+**알려진 한계(이번에 고치지 않음, sync에서 문서로 옮김)**
+
+- Nit 5: 메일에서 찾은 종일 항목은 캘린더에 24시간짜리 시각 일정(예: 12/24 00:00~12/25 00:00)으로 들어간다. Google·Outlook 넣기가 시각 일정만 쓰기 때문이다(§F-4).
+- Nit 9: REQ-020의 "주소 꼴" 지우기는 링크·도메인 꼴(`www.…`, `….com/…` 등)을 뜻한다. 한국어 도로명 주소("연동 123-45")는 지우지 않는다. history 줄에는 제목만 들어가고 장소는 빠지므로 위험은 낮다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 ```yaml

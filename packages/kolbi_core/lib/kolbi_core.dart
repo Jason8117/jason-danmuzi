@@ -396,6 +396,8 @@ export 'src/models/mail_models.dart'
         mailMatchesQuery,
         MailMessage,
         mailBatchSize,
+        mailRequestChars,
+        clampMailRequest,
         mailBodyChars,
         mailBatchChars,
         prepareMailBatch,

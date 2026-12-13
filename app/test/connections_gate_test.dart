@@ -537,6 +537,94 @@ void main() {
   });
 
   // SPEC-INTG-002 AC-001 e, AC-010 a/b, OD-4: the Outlook rows and the Outlook default calendar in the shell.
+  // Nit 2: a silent Microsoft token failure is "reconnect" when only an interactive sign-in can fix it; only the
+  // ones that pass by themselves read as "not reached".
+  group('silent Microsoft token failures (msal_auth 3.5.3 kinds)', () {
+    test('interaction or a missing permission → reauth', () {
+      for (final kind in [
+        MsalFailureKind.uiRequired,
+        MsalFailureKind.noCurrentAccount,
+        MsalFailureKind.declinedScope,
+        MsalFailureKind.userCancel,
+        MsalFailureKind.protectionPolicyRequired,
+        MsalFailureKind.workplaceJoinRequired,
+        MsalFailureKind.insufficientDeviceStrength,
+      ]) {
+        expect(
+          silentMsalFailure(kind),
+          MicrosoftSilentFailure.reauth,
+          reason: kind.name,
+        );
+      }
+      for (final code in [
+        'access_denied',
+        'unauthorized_client',
+        'invalid_scope',
+        'invalid_grant',
+        'interaction_required',
+        'consent_required',
+      ]) {
+        expect(
+          silentMsalFailure(
+            MsalFailureKind.service,
+            errorCode: code,
+            httpStatus: 400,
+          ),
+          MicrosoftSilentFailure.reauth,
+          reason: code,
+        );
+      }
+      expect(
+        silentMsalFailure(
+          MsalFailureKind.service,
+          errorCode: 'unknown_error',
+          httpStatus: 401,
+        ),
+        MicrosoftSilentFailure.reauth,
+      );
+      expect(
+        silentMsalFailure(MsalFailureKind.client, errorCode: 'user_mismatch'),
+        MicrosoftSilentFailure.reauth,
+      );
+    });
+
+    test('the service or the network not answering → network', () {
+      for (final (code, status) in [
+        ('service_not_available', 503),
+        ('request_timeout', 0),
+        ('unknown_error', 500),
+      ]) {
+        expect(
+          silentMsalFailure(
+            MsalFailureKind.service,
+            errorCode: code,
+            httpStatus: status,
+          ),
+          MicrosoftSilentFailure.network,
+          reason: code,
+        );
+      }
+      for (final code in ['device_network_not_available', 'io_error']) {
+        expect(
+          silentMsalFailure(MsalFailureKind.client, errorCode: code),
+          MicrosoftSilentFailure.network,
+          reason: code,
+        );
+      }
+      for (final kind in [
+        MsalFailureKind.server,
+        MsalFailureKind.internal,
+        MsalFailureKind.other,
+      ]) {
+        expect(
+          silentMsalFailure(kind),
+          MicrosoftSilentFailure.network,
+          reason: kind.name,
+        );
+      }
+    });
+  });
+
   group('Outlook (SPEC-INTG-002)', () {
     const outlookOn = <String, Object>{
       'connections.outlookCalendar.linked': true,

@@ -140,6 +140,103 @@ MicrosoftSignInException _signInFailure(Object error) => switch (error) {
   _ => const MicrosoftSignInException(MicrosoftSignInFailure.failed),
 };
 
+/// The msal_auth 3.5.3 exception kinds (`lib/src/models/exception/`), named here so the rule below needs no
+/// package type (only this file imports msal_auth).
+enum MsalFailureKind {
+  uiRequired,
+  noCurrentAccount,
+  declinedScope,
+  userCancel,
+  protectionPolicyRequired,
+  workplaceJoinRequired,
+  insufficientDeviceStrength,
+  service,
+  client,
+  server,
+  internal,
+  other,
+}
+
+/// What a failed silent token request means for the Outlook rows.
+enum MicrosoftSilentFailure {
+  /// Only an interactive sign-in can fix it ([다시 연결]).
+  reauth,
+
+  /// Microsoft did not answer; it passes by itself ([다시 시도]).
+  network,
+}
+
+/// `MsalServiceException.errorCode`s that mean the permission is gone or a sign-in screen is needed.
+const _serviceReauthCodes = {
+  'access_denied',
+  'unauthorized_client',
+  'invalid_scope',
+  'invalid_grant',
+  'interaction_required',
+  'consent_required',
+  'login_required',
+};
+
+/// `MsalClientException.errorCode`s that need the account picked again.
+const _clientReauthCodes = {'user_mismatch', 'no_account_found'};
+
+/// Nit 2 (review 1): a silent failure is [MicrosoftSilentFailure.reauth] when interaction is required or the
+/// permission is missing; the service or the device network not answering, and anything unknown, stay network.
+MicrosoftSilentFailure silentMsalFailure(
+  MsalFailureKind kind, {
+  String? errorCode,
+  int? httpStatus,
+}) => switch (kind) {
+  MsalFailureKind.uiRequired ||
+  MsalFailureKind.noCurrentAccount ||
+  MsalFailureKind.declinedScope ||
+  MsalFailureKind.userCancel ||
+  MsalFailureKind.protectionPolicyRequired ||
+  MsalFailureKind.workplaceJoinRequired ||
+  MsalFailureKind.insufficientDeviceStrength => MicrosoftSilentFailure.reauth,
+  MsalFailureKind.service
+      when _serviceReauthCodes.contains(errorCode) ||
+          httpStatus == 401 ||
+          httpStatus == 403 =>
+    MicrosoftSilentFailure.reauth,
+  MsalFailureKind.client when _clientReauthCodes.contains(errorCode) =>
+    MicrosoftSilentFailure.reauth,
+  _ => MicrosoftSilentFailure.network,
+};
+
+MicrosoftSilentFailure _silentFailureOf(MsalException e) => switch (e) {
+  MsalUiRequiredException() => silentMsalFailure(MsalFailureKind.uiRequired),
+  MsalNoCurrentAccountException() => silentMsalFailure(
+    MsalFailureKind.noCurrentAccount,
+  ),
+  MsalDeclinedScopeException() => silentMsalFailure(
+    MsalFailureKind.declinedScope,
+  ),
+  MsalUserCancelException() => silentMsalFailure(MsalFailureKind.userCancel),
+  MsalProtectionPolicyRequiredException() => silentMsalFailure(
+    MsalFailureKind.protectionPolicyRequired,
+  ),
+  MsalWorkplaceJoinRequiredException() => silentMsalFailure(
+    MsalFailureKind.workplaceJoinRequired,
+  ),
+  MsalInsufficientDeviceStrengthException() => silentMsalFailure(
+    MsalFailureKind.insufficientDeviceStrength,
+  ),
+  MsalServiceException(:final errorCode, :final httpStatusCode) =>
+    silentMsalFailure(
+      MsalFailureKind.service,
+      errorCode: errorCode,
+      httpStatus: httpStatusCode,
+    ),
+  MsalClientException(:final errorCode) => silentMsalFailure(
+    MsalFailureKind.client,
+    errorCode: errorCode,
+  ),
+  MsalServerException() => silentMsalFailure(MsalFailureKind.server),
+  MsalInternalException() => silentMsalFailure(MsalFailureKind.internal),
+  _ => silentMsalFailure(MsalFailureKind.other),
+};
+
 // @MX:WARN: [AUTO] The only place a Microsoft access token is handed to the app; callers keep it in a local
 // variable for one request (the Graph adapters), and nothing prints, stores or sends it elsewhere.
 // @MX:REASON: one Graph token carries every permission the app holds for that resource (OD-7, OD-14), so a leak
@@ -212,12 +309,9 @@ class PlatformMicrosoftAuth implements MicrosoftAuth {
         scopes: _requestScopes(scopes),
       );
       return result.accessToken;
-    } on MsalUiRequiredException {
-      return null;
-    } on MsalNoCurrentAccountException {
-      return null;
-    } on MsalDeclinedScopeException {
-      return null;
+    } on MsalException catch (e) {
+      if (_silentFailureOf(e) == MicrosoftSilentFailure.reauth) return null;
+      throw const MicrosoftNetworkException();
     } catch (_) {
       throw const MicrosoftNetworkException();
     }

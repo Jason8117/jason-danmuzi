@@ -277,6 +277,55 @@ void main() {
     expect(card, findsNothing);
   });
 
+  testWidgets(
+    'S-1: a 1,000-character sentence reaches /v1/mail/read as at most 500 characters',
+    (tester) async {
+      final app = await start(tester);
+      final long = '제주 호텔 예약 언제였지? ${'아주 긴 설명 ' * 200}'.substring(0, 1000);
+      expect(long.length, 1000);
+      await sendText(tester, long);
+      expect(app.calls.mailReadCalls, hasLength(1));
+      final sent = app.calls.mailReadCalls.single.request;
+      expect(sent.runes.length, lessThanOrEqualTo(500));
+      expect(long, startsWith(sent));
+      expect(result, findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'S-1: a 400 bad_request offers no [다시 시도]; the mail is not sent again',
+    (tester) async {
+      final app = await start(
+        tester,
+        error: const ApiException('bad_request', 'x', statusCode: 400),
+      );
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      expect(card, findsOneWidget);
+      expect(find.byKey(const Key('mail-lookup-retry')), findsNothing);
+      expect(find.byKey(const Key('mail-lookup-rephrase')), findsOneWidget);
+      expect(line(tester), mailRejectedLine);
+      await settle(tester);
+      expect(app.calls.mailReadCalls, hasLength(1));
+      expect(chatOf(tester).entries.whereType<MailLookupResult>(), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'Nit 8: the screen going away while the mailbox is searched uses no WidgetRef and sends nothing',
+    (tester) async {
+      final gate = Completer<void>();
+      final app = await start(tester, mail: HeldMail(gate));
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      expect(card, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      gate.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
+      expect(app.calls.mailReadCalls, isEmpty);
+    },
+  );
+
   testWidgets('AC-020b limit: the line, no button, nothing stored', (
     tester,
   ) async {
@@ -323,6 +372,7 @@ void main() {
           home: Scaffold(
             body: MailLookupCard(
               onAddToCalendar: (_) {},
+              onReconnect: (_) {},
               reading: MailReading.fromServer(
                 readJson,
                 [
@@ -430,6 +480,39 @@ class RefusingMail implements MailPort {
       throw const MailFailure(MailFailureKind.permission);
 }
 
+/// A mailbox of [kind] that fails with [failure] on every search.
+class FailingMail implements MailPort {
+  FailingMail(this.kind, this.failure);
+  @override
+  final MailAccountKind kind;
+  final MailFailureKind failure;
+  @override
+  Future<List<MailMessage>> search(MailQuery query) async =>
+      throw MailFailure(failure);
+}
+
+/// An empty mailbox of [kind].
+class EmptyBox implements MailPort {
+  EmptyBox(this.kind);
+  @override
+  final MailAccountKind kind;
+  @override
+  Future<List<MailMessage>> search(MailQuery query) async => const [];
+}
+
+/// A mailbox whose search waits for [gate] (the screen can go away meanwhile).
+class HeldMail implements MailPort {
+  HeldMail(this.gate);
+  final Completer<void> gate;
+  @override
+  MailAccountKind get kind => MailAccountKind.gmail;
+  @override
+  Future<List<MailMessage>> search(MailQuery query) async {
+    await gate.future;
+    return OneMail(MailAccountKind.gmail).search(query);
+  }
+}
+
 /// One message from [kind], received [hoursAgo] before the shell's now.
 class OneMail implements MailPort {
   OneMail(this.kind, {this.hoursAgo = 2});
@@ -520,6 +603,94 @@ void outlookMailTests() {
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('connections.gmail.lastUsedAt'), isNull);
       expect(prefs.getString('connections.outlookMail.lastUsedAt'), isNotNull);
+    },
+  );
+
+  testWidgets(
+    'S-2 a: Gmail 401 and Outlook 0 messages → "없어요" plus "Gmail 다시 연결이 필요해요" and its [다시 연결]',
+    (tester) async {
+      final app = await start(
+        tester,
+        prefs: both,
+        mail: RefusingMail(),
+        outlook: EmptyBox(MailAccountKind.outlook),
+      );
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      expect(app.calls.mailReadCalls, isEmpty);
+      expect(card, findsOneWidget);
+      expect(line(tester), mailEmptyLine);
+      expect(find.byKey(const Key('mail-lookup-rephrase')), findsOneWidget);
+      expect(find.text('Gmail 다시 연결이 필요해요'), findsOneWidget);
+      final button = find.byKey(
+        const Key('mail-lookup-reconnect-button-Gmail'),
+      );
+      expect(button, findsOneWidget);
+      expect(
+        find.byKey(const Key('mail-lookup-reconnect-Outlook')),
+        findsNothing,
+      );
+      await tapAndSettle(tester, button);
+      expect(find.byKey(const Key('connection-detail')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'S-2 b: Gmail 5xx and Outlook found → the result plus "Gmail에서는 찾지 못했어요"',
+    (tester) async {
+      final app = await start(
+        tester,
+        prefs: both,
+        mail: FailingMail(MailAccountKind.gmail, MailFailureKind.server),
+        outlook: OneMail(MailAccountKind.outlook),
+      );
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      final sent = app.calls.mailReadCalls.single;
+      expect(sent.messages.map((m) => m.account).toSet(), {
+        MailAccountKind.outlook,
+      });
+      expect(result, findsOneWidget);
+      expect(find.text('Gmail에서는 찾지 못했어요'), findsOneWidget);
+      expect(
+        find.byKey(const Key('mail-lookup-reconnect-Gmail')),
+        findsNothing,
+      );
+      final stored = chatOf(tester).entries.whereType<MailLookupResult>();
+      expect(stored.single.reading.missed, ['Gmail']);
+    },
+  );
+
+  testWidgets(
+    'S-2 c: Gmail offline and Outlook 0 messages → "없어요" plus "Gmail에서는 찾지 못했어요"',
+    (tester) async {
+      await start(
+        tester,
+        prefs: both,
+        mail: FailingMail(MailAccountKind.gmail, MailFailureKind.network),
+        outlook: EmptyBox(MailAccountKind.outlook),
+      );
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      expect(line(tester), mailEmptyLine);
+      expect(find.text('Gmail에서는 찾지 못했어요'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'S-2 d: the stored result\'s reconnect line carries its own [다시 연결]',
+    (tester) async {
+      await start(
+        tester,
+        prefs: both,
+        mail: RefusingMail(),
+        outlook: OneMail(MailAccountKind.outlook),
+      );
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      expect(result, findsOneWidget);
+      final button = find.byKey(
+        const Key('mail-lookup-reconnect-button-Gmail'),
+      );
+      expect(button, findsOneWidget);
+      await tapAndSettle(tester, button);
+      expect(find.byKey(const Key('connection-detail')), findsOneWidget);
     },
   );
 

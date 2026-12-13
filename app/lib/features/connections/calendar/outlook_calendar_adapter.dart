@@ -152,8 +152,12 @@ class OutlookCalendarAdapter implements CalendarPort {
       final next = json['@odata.nextLink'];
       if (next is! String) break;
       final parsed = Uri.tryParse(next);
-      // Only Graph's own next page; anything else is not followed.
-      if (parsed == null || parsed.host != 'graph.microsoft.com') break;
+      // Only Graph's own next page over https (the Bearer header never goes in the clear); anything else stops.
+      if (parsed == null ||
+          parsed.scheme != 'https' ||
+          parsed.host != 'graph.microsoft.com') {
+        break;
+      }
       uri = parsed;
     }
     return views;

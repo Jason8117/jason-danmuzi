@@ -139,6 +139,18 @@ void main() {
     },
   );
 
+  test('a3: a nextLink on Graph\'s host but not https is not followed (no Bearer in the clear)', () async {
+    final a = adapter(
+      (r) async => json({
+        'value': [],
+        '@odata.nextLink': 'http://graph.microsoft.com/v1.0/me/calendar/calendarView?\$skip=200',
+      }),
+    );
+    await a.events(from, to);
+    expect(requests, hasLength(1));
+    expect(requests.single.url.scheme, 'https');
+  });
+
   test(
     'b: insert posts one event to the default calendar with Seoul wall times',
     () async {

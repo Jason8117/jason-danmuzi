@@ -136,11 +136,12 @@ class CallsRepository {
     List<MailMessage> messages, {
     DateTime? now,
     List<String> reconnect = const [],
+    List<String> missed = const [],
   }) async => MailReading.fromServer(
     (await _api.postWith(
       '/v1/mail/read',
       {
-        'request': request,
+        'request': clampMailRequest(request),
         'language': 'ko',
         if (now != null) 'now': now.toUtc().toIso8601String(),
         'messages': [for (final m in messages) m.toRequestJson()],
@@ -150,6 +151,7 @@ class CallsRepository {
     ) as Map).cast<String, Object?>(),
     [for (final m in messages) m.source],
     reconnect: reconnect,
+    missed: missed,
   );
 
   Future<CallTask> approvePlan(String id, {String? openingLine}) async => _task(

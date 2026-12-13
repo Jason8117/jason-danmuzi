@@ -9,6 +9,41 @@ import 'mail_port.dart';
 
 const _api = 'https://gmail.googleapis.com/gmail/v1/users/me';
 
+/// Google's usage-limit reasons (a 403 that is not a permission problem), compared without case or `_`.
+const _usageLimitReasons = {
+  'ratelimitexceeded',
+  'userratelimitexceeded',
+  'quotaexceeded',
+  'dailylimitexceeded',
+  'concurrentlimitexceeded',
+  'resourceexhausted',
+};
+
+/// Whether a Gmail error body is a usage limit (`error.errors[].reason`, `error.details[].reason` or
+/// `error.status`), which passes by itself, rather than a missing permission.
+bool gmailUsageLimited(String body) {
+  Object? json;
+  try {
+    json = jsonDecode(body);
+  } catch (_) {
+    return false;
+  }
+  if (json is! Map || json['error'] is! Map) return false;
+  final error = json['error'] as Map;
+  bool limited(Object? reason) =>
+      reason is String &&
+      _usageLimitReasons.contains(reason.replaceAll('_', '').toLowerCase());
+  if (limited(error['status'])) return true;
+  for (final key in ['errors', 'details']) {
+    final list = error[key];
+    if (list is! List) continue;
+    for (final e in list) {
+      if (e is Map && limited(e['reason'])) return true;
+    }
+  }
+  return false;
+}
+
 /// One Gmail request waits at most this long (the same budget as the calendar, SPEC-INTG-001 REQ-015).
 const gmailRequestLimit = Duration(seconds: 10);
 
@@ -67,6 +102,10 @@ class GmailMailAdapter implements MailPort {
           .timeout(gmailRequestLimit);
     } catch (_) {
       throw const MailFailure(MailFailureKind.network);
+    }
+    if (response.statusCode == 403 && gmailUsageLimited(response.body)) {
+      // A usage limit passes; the permission is still there, so the row keeps its state.
+      throw const MailFailure(MailFailureKind.server);
     }
     if (response.statusCode == 401 || response.statusCode == 403) {
       _onCheck(GoogleCheck.failed);
