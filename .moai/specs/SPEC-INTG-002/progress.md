@@ -4,8 +4,8 @@
 
 ```yaml
 plan_status: audit-ready
-plan_audit: round-1 FAIL 0.77 → 0.1.1 반영, 2회차 대기   # 보고서 .moai/reports/plan-audit/SPEC-INTG-002-audit-1.md(커밋 안 함)
-spec_version: "0.1.1"
+plan_audit: round-1 FAIL 0.77 → 0.1.1 반영, round-2 FAIL 0.84 → 0.1.2 반영, 3회차 대기   # 보고서 .moai/reports/plan-audit/SPEC-INTG-002-audit-{1,2}.md(커밋 안 함)
+spec_version: "0.1.2"
 plan_complete_at: 2026-12-13
 base_sha: 3c8baf0   # main, Merge pull request #21 (WEB-001)
 branch: feat/SPEC-INTG-002
@@ -20,8 +20,9 @@ server_change: additive (intent mail_lookup + context.mailConnected(없음/거�
 token_location: device (INTG-001 OD-2 유지) — Google은 google_sign_in, Microsoft는 msal_auth(OD-5 (A)) 기기 저장소
 mail_content_to_server: 고른 메일 최대 5통 일부, 보관 0, 로그는 수치만 (OD-2 (A), 결정 대기)
 new_dependency: app msal_auth(OD-5 (A), 결정 대기, 앱 iOS 최소판 15→16). 서버 없음
-open_decisions: 14   # OD-1~OD-14 모두 권장값 (A), 소유자 결정 대기. 0.1.1에서 OD-4·5·7·11·13 고침, OD-14 새로
-eval_preregistration: plan §D.2 (mail_read 25행·채점 판 1·문턱, intent 새 행 16행, 기존 행 기준선 100~103/109 = 후보 판 밖 live 기록 4개)
+open_decisions: 14   # OD-1~OD-14 모두 권장값 (A), 소유자 결정 대기. 0.1.1에서 OD-4·5·7·11·13 고침, OD-14 새로. 0.1.2에서 OD-7·13·14 이유·대가 고침(권장값 그대로)
+eval_preregistration: plan §D.2 (mail_read 25행·채점 판 1·문턱, intent 새 행 18행·intent 채점 판 2, 기존 109행은 mailConnected 참·거짓 두 조건 각각 ≥100/109·전화 오탐 0, 기존 묶음 54행 묶음별 문턱, 한 커밋으로 고정 후 live)
+prompt_tuning_passes: 0   # plan §D.2 사전 등록 규칙: 튜닝할 때마다 회차·판·묶음별 점수를 §E.2에 적음
 dev_server_coordination: required (D-11) — run은 따로 띄운 연습 서버만, 8787 건드리지 않음
 owner_setup_before_real_check: Google Cloud Gmail API·gmail.readonly·테스트 사용자, Entra 앱 등록·권한·리디렉션, 빌드 값 KOLBI_GMAIL_ENABLED·KOLBI_MS_CLIENT_ID (plan §A.3)
 committed: true
@@ -32,7 +33,7 @@ committed: true
 - 소유자 원칙(오케스트레이터가 전달): AI 우선(안전·개인 정보·돈 관문만 결정적), 서버 변경 허용(OD-2로 토큰과 메일 내용 흐름을 따로 정함), 확인 한 번·카드 하나(R3는 따로), 보내기는 MSG-001, live 평가는 평가 과정에서만.
 - 확인한 것: research.md R1의 줄 번호·이름(이 작업 트리에서 직접 읽음), R2~R8의 외부 쪽(2026-12-13 WebFetch), SPEC ID 꼴 검사(`[[ "SPEC-INTG-002" =~ ^SPEC(-[A-Z][A-Z0-9]*)+-[0-9]{3}$ ]]` → PASS).
 - 확인하지 못한 것: research.md R10의 12개 항목(run 첫 확인 plan §F), 시험 기준선(run에서 잼).
-- 하지 않은 것: `server/.env` 읽기, 서버 시작, 패키지 받기(`pub get`·`npm install`), 기존 문서(12·10·overview) 수정, 기본 체크아웃 접근, push.
+- 하지 않은 것: `server/.env` 읽기, 서버 시작, 패키지 받기(`pub get`·`npm install`), 기존 문서(12·10·overview) 수정, 기본 체크아웃 접근, push. 감사 2차 대응 때만 기록 재채점을 위해 `npm ci --prefix server --ignore-scripts`를 한 번 했다(추적 파일 변화 없음, 서버 시작·`.env` 없음).
 
 ## §E.2 Run-phase Evidence
 
@@ -45,6 +46,28 @@ committed: true
 ## §E.4 Sync-phase Audit-Ready Signal
 
 (sync에서 채움)
+
+## §G 계획 감사 2차 반영 (2026-12-13, 판 0.1.2)
+
+보고서: `.moai/reports/plan-audit/SPEC-INTG-002-audit-2.md`(판정 FAIL 0.84, 커밋하지 않음). 1차 지적 19개는 모두 해소로 확인됨. 새 지적 11개(M-4, S-10~S-15, N-8~N-11)를 모두 다뤘다. 반영하지 않은 지적은 없다. N-9는 이 SPEC의 결함이 아니어서 이 문서를 고치지 않고 sync 목록(plan §G)에 넣었다.
+
+기존 묶음 행 문턱의 근거: 2026-12-13 이 작업 트리에서 `npm --prefix server run eval -- --offline --task intent --recorded openai-gpt-6-luna@<기록>-low`로 기록 4개를 다시 채점했다(서버를 띄우지 않음, `.env` 없음, 네트워크 없음). 기존 109행 101·103·101·100, 전화 오탐 모두 0. 묶음 값은 plan §D.2 (마) 표 그대로다.
+
+| 지적 | 반영 |
+|---|---|
+| M-4 기준선이 운영 지시문을 재지 않음 | plan §D.2 (마) 다시 씀: 판 10 live를 `--mail-connected true`·`false` 두 조건으로 따로 재고 두 조건 각각 기존 109행 ≥100/109·전화 오탐 0. 기존 묶음 54행 11묶음에 문턱(그 묶음 줄이 들어간 판부터의 기록 최솟값: clarify ≥5/6, twoturn ≥2/3, task_off ≥4/5, 나머지 만점). 칸 없는 조건 측정은 흔들림 확인으로만, 판정에 안 씀. 조건마다 기록 폴더를 따로 두고 점수를 섞지 않음. `evalCli.ts`의 `--mail-connected` 옵션을 §C.2·§D에. REQ-025, AC-025a, §E 위험 행 |
+| S-10 출력 계약·플래그·파일 목록 | design §4.1에 `PROMPT_FLAGS.intake = ["agentRuns","mail"]`, 플래그 조합 넷의 계약 표(의도 줄·`mailQuery` 키 줄·안전 블록), `system()` 캐시 키, `fixedText()` 변화와 지문 고정. plan §C.2에 `promptFiles.ts`·`promptSafety.ts`·지문 시험 두 파일. REQ-011 끝 문장, AC-011e(`--check-prompts` 통과, 조합 넷 해시, 없음=`c03fd440`) |
+| S-11 데이터 규칙을 조정 가능한 파일에 둠 | 규칙을 `SAFETY.intake`의 `mail` 변형(코드 고정)으로 옮기고 `intake.md` 블록에서는 뺌. REQ-016·020, design §2.4·§4.1, spec §1.4, AC-016c(블록을 비워도 줄이 남음) |
+| S-12 기능이 꺼진 서버의 `mail` 줄 | 블록이 숨는 요청에서 서버가 `history`의 `mail` 항목을 모델 입력 전에 버림. REQ-020, design §2.4, plan §C.2(`intent.ts`), AC-020d2 |
+| S-13 Microsoft 항목 하나 끊기 안내 | OD-7 대가에 "encoded inside the access token is every permission…" 공식 문장, OD-14 대가 (5)(6), REQ-004·design §6에 "그러면 Outlook 캘린더(또는 메일)도 함께 끊겨요", AC-004c를 c(두 항목 중 하나)·c2(하나만)로 나눔. research R5에 출처, R10-13·plan §F-3에 앱 단위 삭제 확인 |
+| S-14 intent 채점 코드 사전 등록 | "intent 채점 판 2"로 이름 붙여 자료·`mail_read` 판 1·문턱과 한 커밋에 넣고 그 커밋을 고정 시점으로 정함(그 전 live 금지). 판 2로 기록 4개 재채점 값(101·103·101·100, 묶음 값)이 그대로여야 함 — §D 명령, AC-024a·b |
+| S-15 REQ-021과 OD-13 경계 | REQ-021에 "시작" 정의(사용자 문장 없이 메일 결과만으로는 시작 안 함 / 사용자 문장이 시작한 일은 요약 줄을 문맥으로 쓰고 R2·R3 확인을 따름, 번호·주소는 여전히 안 씀). OD-13 이유·대가 고침. 평가 묶음 `mail_followup` 2행(정상 이어 말하기), AC-021c |
+| N-8 OD-13 예와 `mail_history` 기대 | OD-13·§1.4의 "그 호텔에 전화해 줘" 예를 고침(대상 이름은 사용자 글·첨부 메모에서만, `callService.ts:536-538`). `mail_history` 기대에서 코드가 늘 지키는 "번호 칸 비어 있음"을 빼고 모델이 내는 값(`task` 아님, 주소 꼴 없음)만 남김, 번호 칸은 AC-020d 시험으로 |
+| N-9 WEB-001 근거 폴더 문장 | 이 SPEC 결함 아님. plan §G sync 목록에 `SPEC-WEB-001/progress.md` §G의 `@fc221b45` → `@e7b199d9` 고침을 더함 |
+| N-10 상호 참조·절 순서 | AC 완료 정의의 "plan §A.4" → "§A.3". plan 절 순서를 §D → §D.1 → §D.2로 바꿈 |
+| N-11 튜닝과 판정을 같은 자료로 | 사전 등록 규칙에 튜닝 회차·판·묶음별 점수와 "판정 회가 몇 번째 튜닝 뒤인지"를 progress에 적는 줄, §E.1 `prompt_tuning_passes`, AC-024b |
+
+REQ 25·AC 25 그대로(새 요구는 기존 REQ에 넣고 새 시험은 하위 행 AC-004c2·011e·016c·020d2·021c로). intent 새 행은 16 → 18.
 
 ## §G 계획 감사 1차 반영 (2026-12-13, 판 0.1.1)
 

@@ -58,6 +58,7 @@
 - `offline_access`(위임): "see and update the data you gave it access to, even when users are not currently using the app", AdminConsentRequired No. 개인 계정 표시는 그 구간에 없었다(확인 못 함).
 - `User.Read`(위임): 감사 1차(2026-12-13) 확인 — AdminConsentRequired No, "available for consent in personal Microsoft accounts".
 - 동적 동의(https://learn.microsoft.com/en-us/entra/identity-platform/permissions-consent-overview, 2026-12-13 읽음): 위임 권한의 동의 방법은 "Static: configured list on app registration"과 "Dynamic: request individual permissions at sign-in". 동의 화면이 뜨는 경우로 "When the application uses dynamic consent to ask for new permissions as needed at run time"을 든다. → 항목별로 권한을 더 받는 방식(OD-7 (A))은 플랫폼이 지원한다. `msal_auth`가 그 호출을 주는지는 확인 못 함(plan §F-3). 사용자가 준 동의를 앱이 거두는 방법은 이 쪽에 없다(확인 못 함).
+- 토큰에 든 권한(https://learn.microsoft.com/en-us/entra/identity-platform/consent-types-developer, 감사 2차 2026-12-13 확인): "These will be granted in addition to any other permissions that were already granted for that app (i.e. incremental). Incremental consent, only applies to delegated permissions." 같은 쪽에 "An access token can be used only for a single resource. But encoded inside the access token is every permission that your application is granted for that resource." 또 "the `offline_access` … and `User.Read` … permission are automatically included in the initial consent". → 점진 동의로 받을 때는 항목 것만 묻지만, 두 항목을 모두 연결한 뒤의 Graph 토큰에는 메일·캘린더 권한이 함께 들어 있다. 항목 하나를 앱에서 끄는 것은 토큰 범위를 줄이지 않는다(OD-7·OD-14 대가).
 - 참고(보조 출처, Microsoft 공식 아님): https://graphpermissions.merill.net/permission/Mail.Read 는 Mail.Read에 "Admin consent required"를 붙였는데, 위임·응용 중 어느 쪽인지 적혀 있지 않았다. 공식 참조의 위임 값(No)을 따른다.
 
 ## R6. Graph 메일·캘린더 호출
@@ -98,5 +99,5 @@
 9. 메일 읽기에 쓸 AI 제공자의 입력 보관·학습 사용 정책(SRV-002 설정 재사용 시 그 제공자의 현재 약관).
 10. Graph `POST /me/calendar/events` 요청 모양 원문.
 11. ~~앱 iOS 최소판~~ — 닫음: 15.0, OD-5 대가로 올림(R1·R8).
-13. `msal_auth`의 점진 동의 호출, 개인·회사 계정의 앱 권한 화면 주소(OD-7·OD-14).
+13. `msal_auth`의 점진 동의 호출, 개인·회사 계정의 앱 권한 화면 주소, 그 화면에서 지우는 것이 앱 단위인지(남은 Outlook 항목도 끊기는지)(OD-7·OD-14, plan §F-3).
 12. Gmail API·Graph 호출 한도(쿼터)와 오류 코드 꼴.
