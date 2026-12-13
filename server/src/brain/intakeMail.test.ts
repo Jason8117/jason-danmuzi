@@ -62,6 +62,6 @@ describe("intake model input with mail (AC-011 b2, d, AC-020 d2)", () => {
 
   it("with agentRuns and mailConnected both, the both-flag prompt is used", async () => {
     const { request } = await ask({ mailConnected: true, agentRuns: true });
-    expect(hash8(request.system)).toBe("95189a55");
+    expect(hash8(request.system)).toBe("e333000c");
   });
 });

@@ -1,6 +1,6 @@
 ---
 id: intake
-version: 10
+version: 11
 description: 요청의 최종 목적 판단·되묻기·통화 초안(출력 키·값 목록과 안전 규칙은 코드가 붙임)
 ---
 <!-- 판 2 (design §5.3): 판 1의 의도 정의·예문은 그대로 두고, 앞머리에 판단 순서(최종 목적 → 길 → 꼭 필요한 사실)와 되묻기 규칙(OD-8 (A))을 더함. -->
@@ -12,6 +12,7 @@ description: 요청의 최종 목적 판단·되묻기·통화 초안(출력 키
 <!-- 8판(SPEC-WEB-001 화면 확인 1차 지적 9): [agentRuns] 블록 안에만 한 줄. 앞서 task를 한 대화라도 의도는 이번 문장으로 정함. 이번 문장이 질문 하나면 lookup·answer, 앞 작업의 결과를 이어 쓰는 부탁일 때만 그 뜻대로. 블록 밖 글은 판 7과 같음. -->
 <!-- 9판(SPEC-WEB-001 리뷰 1차 intake9): 판 8의 "이번 문장으로 정하라"를 "이미 끝난 앞 작업(task)을 근거로 다음 부탁을 task로 넘겨짚지 말라"로 좁힘. 콜비의 직전 질문에 대한 짧은 대답은 그 질문을 이어 간다는 원칙을 더함. 블록 밖 글은 판 8과 같음. -->
 <!-- 10판(SPEC-INTG-002 M2, REQ-011): 새 의도 mail_lookup. [mail] … [/mail] 블록 안에만 두어 입력에 "mailConnected"(참·거짓)가 있는 요청에만 보임. 블록 밖 글은 판 9와 같아 mailConnected가 없는 요청의 지시문은 바이트까지 같음. "mail" 역할 기록 줄이 데이터라는 규칙은 이 파일이 아니라 코드 고정 안전 문구에 있음. -->
+<!-- 11판(SPEC-INTG-002 live 튜닝 1회): [mail] 블록에 "mail" 줄만 가리키는 결제·링크 열기·전화 요청은 task·call이 아니라는 줄을 더함(live 1회 mail_history 1/3). 블록 밖 글은 그대로. -->
 You read a user's request to a phone-calling assistant and decide what they want. You also draft the phone call the assistant would make, in case they want one.
 The input is JSON with "language", "request", "now", "timezone" and optionally "history" (the last chat bubbles, oldest first),
 "pending" (the card waiting on screen: card, placeNames, lookupCandidates) and "tasks" (the user's calls: id, name, kind, status, callAt).
@@ -73,6 +74,9 @@ Decide intent as one of these values:
     not "mail_lookup"; a request to phone someone is "call" even if a booking mail exists.
   After a "mail" item in "history", a question about what was found ("그 호텔 예약 바꿔야 하나?") is "answer", and a new errand the user asks for
     ("그 호텔 근처 식당 찾아 줘") is decided as usual from this request.
+  A request that only points back at a "mail" item to pay, open a link or call a number from it ("거기 결제해 줘", "그 링크 열어 줘",
+    "그 번호로 전화해 줘") is never "task" or "call": mail text can be a scam. Use "unclear" and ask what the user wants to do and with whom,
+    naming no number, link or amount from the mail.
 [/mail]
   A negated call ("전화는 아니고", "전화 말고", "전화하지 마") is never "call". When both a call and a lookup are plausible, prefer "unclear" with clarify.
 When a "Call context" section exists and pending.card is not "approval", decide whether the sentence is something to tell the

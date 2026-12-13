@@ -12,13 +12,13 @@ const set = testPromptSet();
 const SYSTEMS = {
   none: { flags: {}, hash: "c03fd440" },
   agentRuns: { flags: { agentRuns: true }, hash: "f42a55b8" },
-  mail: { flags: { mail: true }, hash: "b6b71e99" },
-  both: { flags: { agentRuns: true, mail: true }, hash: "95189a55" },
+  mail: { flags: { mail: true }, hash: "ec7705c7" },
+  both: { flags: { agentRuns: true, mail: true }, hash: "e333000c" },
 } as const;
 
-describe("intake version 10 [mail] (AC-011 e)", () => {
-  it("is version 10 and knows the mail flag", () => {
-    expect(set.get("intake").tag).toMatch(/^intake@10#[0-9a-f]{8}$/);
+describe("intake version 11 [mail] (AC-011 e)", () => {
+  it("is version 11 and knows the mail flag", () => {
+    expect(set.get("intake").tag).toMatch(/^intake@11#[0-9a-f]{8}$/);
     expect(PROMPT_FLAGS.intake).toEqual(["agentRuns", "mail"]);
   });
 
@@ -67,7 +67,7 @@ describe('the "mail" history rule is fixed in code (AC-016 c)', () => {
 
 describe("mail-read prompt (AC-016 a, b)", () => {
   it("is a bundled prompt file", () => {
-    expect(set.get("mail-read").tag).toMatch(/^mail-read@1#[0-9a-f]{8}$/);
+    expect(set.get("mail-read").tag).toMatch(/^mail-read@2#[0-9a-f]{8}$/);
   });
 
   it("keeps the fixed safety block when the file body is empty", () => {

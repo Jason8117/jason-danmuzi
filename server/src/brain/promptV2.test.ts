@@ -42,8 +42,8 @@ describe("version 2 files", () => {
     // SPEC-WEB-001 M6 (REQ-016): version 7 adds the web task lines inside [agentRuns].
     // SPEC-WEB-001 screen check 1 (finding 9): version 8 decides from this sentence, not an earlier task.
     // SPEC-WEB-001 review 1 intake9: version 9 narrows that line to a finished task and keeps short replies on the last question.
-    // SPEC-INTG-002 M2 (REQ-011): version 10 adds the mail_lookup lines inside [mail].
-    expect(set.get("intake").version).toBe(10);
+    // SPEC-INTG-002 M2 (REQ-011): version 10 adds the mail_lookup lines inside [mail]; version 11 is live tuning 1.
+    expect(set.get("intake").version).toBe(11);
     for (const id of ["entities", "relevance", "lookup-search", "lookup-organize", "vision", "opening-business-ko", "opening-business-en", "opening-person-ko", "opening-person-en"] as const) {
       expect(set.get(id).version, id).toBe(1);
     }
