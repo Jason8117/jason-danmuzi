@@ -79,3 +79,45 @@ class FakeGoogleAuth implements GoogleAuth {
   @override
   Future<void> disconnect() async {}
 }
+
+/// SPEC-INTG-002 REQ-023: the review mode's Outlook calendar — one sample event the day after tomorrow, adds kept in
+/// [added] only. Like every review calendar it never feeds busy ranges (the shell checks the review mode first).
+class FakeOutlookCalendar implements CalendarPort {
+  FakeOutlookCalendar({DateTime? now})
+    : _events = [
+        () {
+          final wall = (now ?? DateTime.now()).toUtc().add(seoulOffset);
+          return CalendarEventView(
+            start: seoulToUtc(wall.year, wall.month, wall.day + 2, 16, 0),
+            end: seoulToUtc(wall.year, wall.month, wall.day + 2, 17, 0),
+            title: '검토용 Outlook 회의',
+          );
+        }(),
+      ];
+
+  final List<CalendarEventView> _events;
+  final List<CalendarEventDraft> added = [];
+
+  @override
+  Future<List<WritableCalendar>> calendars() async => const [
+    WritableCalendar(id: 'default', name: '검토용 Outlook 캘린더', isDefault: true),
+  ];
+
+  @override
+  Future<List<CalendarEventView>> events(
+    DateTime from,
+    DateTime to, {
+    List<String>? calendarIds,
+  }) async => [
+    for (final e in [
+      ..._events,
+      for (final d in added)
+        CalendarEventView(start: d.start, end: d.end, title: d.title),
+    ])
+      if (e.end.isAfter(from) && e.start.isBefore(to)) e,
+  ];
+
+  @override
+  Future<void> insert(CalendarEventDraft draft, {String? calendarId}) async =>
+      added.add(draft);
+}

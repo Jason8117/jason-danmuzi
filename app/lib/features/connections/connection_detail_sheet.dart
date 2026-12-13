@@ -61,12 +61,16 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
       Future.microtask(() => checkGoogleOnce(ref));
     }
     if (id == ConnectionId.gmail) Future.microtask(() => checkGmailOnce(ref));
+    if (microsoftItems.contains(id)) {
+      Future.microtask(() => checkOutlookOnce(ref, id));
+    }
     _loadTargets();
   }
 
   Future<void> _loadTargets() async {
     if (id != ConnectionId.deviceCalendar &&
-        id != ConnectionId.googleCalendar) {
+        id != ConnectionId.googleCalendar &&
+        id != ConnectionId.outlookCalendar) {
       return;
     }
     final targets = await calendarTargets(ref);
@@ -96,6 +100,11 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
   Future<void> _disconnect() async {
     final other = otherGoogleItem(id);
     final together = other != null && otherGoogleLinked(ref, id);
+    // SPEC-INTG-002 AC-004 c/c2: the Microsoft account page line, then (when the other Outlook item is on) that
+    // removing Kolbi there ends it too.
+    final microsoftOther = otherMicrosoftItem(id);
+    final microsoft = microsoftOther != null;
+    final microsoftTogether = microsoft && otherMicrosoftLinked(ref, id);
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -114,8 +123,24 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
             Text(switch (id) {
               ConnectionId.googleCalendar => '콜비가 구글 캘린더를 더 읽거나 쓰지 않아요',
               ConnectionId.gmail => '콜비가 Gmail을 더 검색하지 않아요',
+              ConnectionId.outlookMail => '콜비가 이 기기에서 Outlook 메일을 더 검색하지 않아요',
+              ConnectionId.outlookCalendar =>
+                '콜비가 이 기기에서 Outlook 캘린더를 더 읽거나 쓰지 않아요',
               _ => '콜비가 이 정보를 더 읽지 않아요. 휴대폰 권한은 설정에서 끌 수 있어요',
             }),
+            if (microsoft) ...[
+              const SizedBox(height: AppSpace.sm),
+              const Text(
+                microsoftAccountLine,
+                key: Key('connection-disconnect-account'),
+              ),
+              if (microsoftTogether)
+                Text(
+                  microsoftTogetherLine(microsoftOther),
+                  key: const Key('connection-disconnect-microsoft-together'),
+                ),
+              _consentPageLinks(),
+            ],
           ],
         ),
         actions: [
@@ -137,6 +162,23 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
       if (mounted && together) setState(() => _reconnect = other);
     }
   }
+
+  /// OD-14 (A): the two Microsoft account pages where Kolbi's consent is removed.
+  Widget _consentPageLinks() => Wrap(
+    spacing: AppSpace.sm,
+    children: [
+      TextButton(
+        key: const Key('connection-microsoft-personal-page'),
+        onPressed: () => openMicrosoftConsentPage(ref, work: false),
+        child: const Text('개인 계정 권한 화면 열기'),
+      ),
+      TextButton(
+        key: const Key('connection-microsoft-work-page'),
+        onPressed: () => openMicrosoftConsentPage(ref, work: true),
+        child: const Text('회사·학교 계정 앱 화면 열기'),
+      ),
+    ],
+  );
 
   Widget _part(String label, List<String> lines) {
     final theme = Theme.of(context);
@@ -252,7 +294,9 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
     final row = rows.where((r) => r.id == id).firstOrNull;
     final status = row?.status;
     final calendar =
-        id == ConnectionId.deviceCalendar || id == ConnectionId.googleCalendar;
+        id == ConnectionId.deviceCalendar ||
+        id == ConnectionId.googleCalendar ||
+        id == ConnectionId.outlookCalendar;
     final device =
         id == ConnectionId.deviceContacts ||
         id == ConnectionId.deviceCalendar ||
@@ -263,7 +307,7 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
         status == ConnectionStatus.needsReauth;
     final canDisconnect =
         status == ConnectionStatus.connected &&
-        (device || googleItems.contains(id));
+        (device || googleItems.contains(id) || microsoftItems.contains(id));
     final settings =
         device &&
         (status == ConnectionStatus.off || status == ConnectionStatus.denied);
@@ -298,11 +342,12 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
                   const SizedBox(height: AppSpace.md),
                 ],
                 if (status == ConnectionStatus.needsReauth)
-                  Text(
-                    id == ConnectionId.gmail
-                        ? 'Gmail을 다시 연결해 주세요'
-                        : 'Google 캘린더를 다시 연결해 주세요',
-                  ),
+                  Text(switch (id) {
+                    ConnectionId.gmail => 'Gmail을 다시 연결해 주세요',
+                    ConnectionId.outlookMail => 'Outlook 메일을 다시 연결해 주세요',
+                    ConnectionId.outlookCalendar => 'Outlook 캘린더를 다시 연결해 주세요',
+                    _ => 'Google 캘린더를 다시 연결해 주세요',
+                  }),
                 if (info.fixedState == null) ...[
                   _part('읽는 것', info.reads),
                   _part('쓰는 것', info.writes),
@@ -314,6 +359,16 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
                   _readChoice(prefs),
                 if (calendar && status == ConnectionStatus.connected)
                   _calendarOptions(prefs),
+                // REQ-004: the detail says where the Microsoft consent is removed, too.
+                if (microsoftItems.contains(id) &&
+                    status != ConnectionStatus.unsupported &&
+                    status != ConnectionStatus.soon) ...[
+                  const Text(
+                    microsoftAccountLine,
+                    key: Key('connection-detail-account'),
+                  ),
+                  _consentPageLinks(),
+                ],
               ],
               if (_message case final message?) ...[
                 const SizedBox(height: AppSpace.sm),

@@ -1,6 +1,7 @@
 // SPEC-INTG-001: scripted calendars and Google sign-in; nothing touches a real calendar, Google or a plugin (D-6).
 import 'package:callmate/features/assistant/contacts/contacts_port.dart';
 import 'package:callmate/features/connections/calendar/calendar_port.dart';
+import 'package:callmate/features/connections/microsoft_auth.dart';
 import 'package:callmate/shell/connections.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:kolbi_core/kolbi_core.dart';
@@ -165,3 +166,51 @@ List<Override> connectionFakes({
   googleCalendarPortProvider.overrideWithValue(google ?? ScriptedCalendar()),
   fakeConnectionsEnabledProvider.overrideWithValue(false),
 ];
+
+/// SPEC-INTG-002: a Microsoft sign-in with counters (never the real msal_auth).
+class ScriptedMicrosoftAuth implements MicrosoftAuth {
+  ScriptedMicrosoftAuth({this.token = 'ms-fake-token-456'});
+
+  @override
+  bool configured = true;
+
+  /// What [silentToken] answers; null means the sign-in or the permission is gone.
+  String? token;
+
+  /// When set, [silentToken] throws [MicrosoftNetworkException].
+  bool offline = false;
+
+  /// When set, [signIn] / [addScopes] throw with this kind.
+  MicrosoftSignInFailure? failWith;
+  bool signOutThrows = false;
+
+  final signIns = <List<String>>[];
+  final added = <List<String>>[];
+  final silentScopes = <List<String>>[];
+  int signOuts = 0;
+
+  @override
+  Future<void> signIn(List<String> scopes) async {
+    signIns.add(scopes);
+    if (failWith case final kind?) throw MicrosoftSignInException(kind);
+  }
+
+  @override
+  Future<void> addScopes(List<String> scopes) async {
+    added.add(scopes);
+    if (failWith case final kind?) throw MicrosoftSignInException(kind);
+  }
+
+  @override
+  Future<String?> silentToken(List<String> scopes) async {
+    silentScopes.add(scopes);
+    if (offline) throw const MicrosoftNetworkException();
+    return token;
+  }
+
+  @override
+  Future<void> signOut() async {
+    signOuts++;
+    if (signOutThrows) throw StateError('sign-out failed');
+  }
+}

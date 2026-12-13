@@ -20,16 +20,29 @@ import 'server_info.dart';
 // SPEC-INTG-002 design.md §5.1–5.2: the assistant reaches the mail connections only through the shell
 // (`allowedCrossFeature` stays empty). Results come back as kolbi_core shapes only.
 
-/// Whether a mailbox is linked on this device (Gmail now; a linked one that needs a new sign-in still counts —
-/// the card then offers [다시 연결]). False on the web.
-final mailConnectedProvider = Provider<bool>((ref) {
-  ref.watch(connectionPrefsProvider);
-  if (ref.watch(connectionPlatformProvider) == MapPlatform.web) return false;
+/// The mailboxes this build offers and the user linked (a linked one that needs a new sign-in still counts — the
+/// card then offers [다시 연결]). Empty on the web.
+List<ConnectionId> _linkedMailIds(Ref ref) {
+  final prefs = ref.watch(connectionPrefsProvider);
+  if (ref.watch(connectionPlatformProvider) == MapPlatform.web) return const [];
   final fake = ref.watch(fakeConnectionsEnabledProvider);
-  final supported = fake || ref.watch(googleAuthProvider).configured;
-  final enabled = fake || ref.watch(gmailEnabledProvider);
-  return supported && enabled && ref.read(connectionPrefsProvider).gmailLinked;
-});
+  final gmail =
+      (fake || ref.watch(googleAuthProvider).configured) &&
+      (fake || ref.watch(gmailEnabledProvider)) &&
+      prefs.gmailLinked;
+  final outlook =
+      (fake || ref.watch(microsoftAuthProvider).configured) &&
+      (fake || ref.watch(outlookEnabledProvider)) &&
+      prefs.microsoftLinked(ConnectionId.outlookMail);
+  return [if (gmail) ConnectionId.gmail, if (outlook) ConnectionId.outlookMail];
+}
+
+final _linkedMailIdsProvider = Provider<List<ConnectionId>>(_linkedMailIds);
+
+/// Whether any mailbox (Gmail, Outlook mail) is linked on this device. False on the web.
+final mailConnectedProvider = Provider<bool>(
+  (ref) => ref.watch(_linkedMailIdsProvider).isNotEmpty,
+);
 
 /// REQ-011 / S-8: `mailConnected` goes only to a server that lists `mail_read`; otherwise the field is absent
 /// (null), so an older server sees the request it always saw.
@@ -75,15 +88,25 @@ final class MailLookupDone extends MailLookupOutcome {
   final MailReading reading;
 }
 
-/// The linked mailboxes, each with whether its last check failed.
-List<({MailPort port, bool reauth})> _linkedMailboxes(WidgetRef ref) {
-  if (!ref.read(mailConnectedProvider)) return const [];
+/// The linked mailboxes, each with its connection and whether its last check failed.
+List<({ConnectionId id, MailPort port, bool reauth})> _linkedMailboxes(
+  WidgetRef ref,
+) {
   final prefs = ref.read(connectionPrefsProvider);
   return [
-    (
-      port: ref.read(gmailMailPortProvider),
-      reauth: prefs.gmailLastCheck == GoogleCheck.failed,
-    ),
+    for (final id in ref.read(_linkedMailIdsProvider))
+      if (id == ConnectionId.gmail)
+        (
+          id: id,
+          port: ref.read(gmailMailPortProvider),
+          reauth: prefs.gmailLastCheck == GoogleCheck.failed,
+        )
+      else
+        (
+          id: id,
+          port: ref.read(outlookMailPortProvider),
+          reauth: prefs.microsoftLastCheck(id) == GoogleCheck.failed,
+        ),
   ];
 }
 
@@ -103,35 +126,44 @@ Future<MailLookupOutcome> runMailLookup(
   if (boxes.isEmpty) return const MailLookupNotConnected();
   final ready = [
     for (final b in boxes)
-      if (!b.reauth) b.port,
+      if (!b.reauth) b,
   ];
   if (ready.isEmpty) return const MailLookupNeedsReauth();
+  // REQ-019: a linked mailbox that already needs a new sign-in is named under the result, too.
+  final reconnect = <String>[
+    for (final b in boxes)
+      if (b.reauth) b.port.kind.label,
+  ];
   final query = clampMailQuery(
     rawQuery ?? const MailQuery(keywords: [], sinceDays: 30),
   );
   if (query.keywords.isEmpty) return const MailLookupEmpty();
 
   final found = <MailMessage>[];
-  final reconnect = <String>[];
+  final searched = <ConnectionId>[];
+  var failures = 0;
   var otherFailure = false;
   await Future.wait([
-    for (final port in ready)
+    for (final box in ready)
       () async {
         try {
-          found.addAll(await port.search(query));
+          found.addAll(await box.port.search(query));
+          searched.add(box.id);
         } on MailFailure catch (failure) {
+          failures++;
           if (failure.kind == MailFailureKind.permission) {
-            reconnect.add(port.kind.label);
+            reconnect.add(box.port.kind.label);
           } else {
             otherFailure = true;
           }
         } catch (_) {
+          failures++;
           otherFailure = true;
         }
       }(),
   ]);
   ref.invalidate(connectionsProvider);
-  final failedAll = reconnect.length + (otherFailure ? 1 : 0) >= ready.length;
+  final failedAll = failures >= ready.length;
   if (found.isEmpty && failedAll) {
     return otherFailure
         ? const MailLookupFailed()
@@ -145,18 +177,31 @@ Future<MailLookupOutcome> runMailLookup(
     final reading = await ref
         .read(callsRepositoryProvider)
         .readMail(request, batch, now: now, reconnect: reconnect);
-    unawaited(
-      ref.read(connectionPrefsProvider).markUsed(ConnectionId.gmail, now),
-    );
+    for (final id in searched) {
+      unawaited(ref.read(connectionPrefsProvider).markUsed(id, now));
+    }
     return MailLookupDone(reading);
   } catch (_) {
     return const MailLookupFailed();
   }
 }
 
-/// [연결하기] / [다시 연결] on the card: the Gmail detail (its [연결] runs the consent sheet first).
-Future<void> openMailConnection(BuildContext context) =>
-    showConnectionDetail(context, ConnectionId.gmail);
+/// [연결하기] / [다시 연결] on the card: the detail of the mailbox that needs a new sign-in, else Gmail when this
+/// build offers it, else Outlook mail (its [연결] runs the consent sheet first).
+Future<void> openMailConnection(BuildContext context, WidgetRef ref) {
+  final boxes = _linkedMailboxes(ref);
+  final reauth = boxes.where((b) => b.reauth).firstOrNull;
+  final fake = ref.read(fakeConnectionsEnabledProvider);
+  final gmailOffered =
+      (fake || ref.read(googleAuthProvider).configured) &&
+      (fake || ref.read(gmailEnabledProvider));
+  final id =
+      reauth?.id ??
+      (gmailOffered || !ref.read(microsoftAuthProvider).configured
+          ? ConnectionId.gmail
+          : ConnectionId.outlookMail);
+  return showConnectionDetail(context, id);
+}
 
 /// REQ-018: [캘린더에 추가] for one mail item. The draft has no task id, so nothing is recorded as "already
 /// added"; the event goes in only on the sheet's [추가]. No calendar → connect one or get the `.ics` file.

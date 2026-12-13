@@ -394,7 +394,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     final ask = _mailAsk;
     switch (action) {
       case MailCardAction.connect || MailCardAction.reconnect:
-        await openMailConnection(context);
+        await openMailConnection(context, ref);
       case MailCardAction.rephrase:
         _dropIntentSlot();
         if (ask != null) _restoreInput(ask.request);
