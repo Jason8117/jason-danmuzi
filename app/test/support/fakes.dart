@@ -6,7 +6,12 @@ import 'package:callmate/features/calls/data/calls_repository.dart';
 import 'package:callmate/features/calls/domain/call_models.dart';
 import 'package:callmate/features/calls/domain/intake_models.dart';
 import 'package:kolbi_core/kolbi_core.dart'
-    show AttachmentReadResult, LookupKind, LookupResult;
+    show
+        AttachmentReadResult,
+        LookupKind,
+        LookupResult,
+        MailMessage,
+        MailReading;
 
 Map<String, dynamic> taskJson({
   String id = 'task-1',
@@ -147,6 +152,36 @@ class FakeCallsRepository extends CallsRepository {
     if (intakeError case final error?) throw error;
     await intakeHold?.future;
     return intakeResult ?? IntakeResult(draft: PlanDraft.blank(text));
+  }
+
+  /// SPEC-INTG-002: every `/v1/mail/read` (the request and the messages sent), in order.
+  final mailReadCalls = <({String request, List<MailMessage> messages})>[];
+
+  /// What `/v1/mail/read` answers (the server JSON); an empty answer when unset.
+  Map<String, Object?>? mailReadJson;
+
+  /// When set, `readMail` throws this.
+  Object? mailReadError;
+
+  /// When set, `readMail` waits for it (the "N통 읽는 중" line).
+  Completer<void>? mailReadHold;
+
+  @override
+  Future<MailReading> readMail(
+    String request,
+    List<MailMessage> messages, {
+    DateTime? now,
+    List<String> reconnect = const [],
+  }) async {
+    callLog.add('readMail');
+    mailReadCalls.add((request: request, messages: messages));
+    await mailReadHold?.future;
+    if (mailReadError case final error?) throw error;
+    return MailReading.fromServer(
+      mailReadJson ?? const {'answer': '', 'items': <Object>[]},
+      [for (final m in messages) m.source],
+      reconnect: reconnect,
+    );
   }
 
   /// SPEC-SRV-002: every note sent to a live call (task ID, text), in order.

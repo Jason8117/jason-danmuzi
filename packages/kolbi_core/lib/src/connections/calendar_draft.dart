@@ -3,6 +3,7 @@ import 'package:meta/meta.dart';
 import '../follow_up.dart'
     show appointmentEndOf, appointmentTitleOf, offersCalendarDraft, seoulOffset;
 import '../models/call_models.dart' show CallTask;
+import '../models/mail_models.dart' show MailItem, MailSource;
 import '../routines/reminder_text.dart' show clockLabel, koreanWeekdayNames;
 
 /// The sentence the preview shows and the event's description ends with (REQ-016).
@@ -16,7 +17,8 @@ class CalendarEventDraft {
     required this.start,
     required this.end,
     required this.note,
-    required this.taskId,
+    this.taskId,
+    this.place,
   });
 
   final String title;
@@ -25,7 +27,30 @@ class CalendarEventDraft {
 
   /// The event description: the call summary, then [calendarDraftNote].
   final String note;
-  final String taskId;
+
+  /// The call task it came from; null for a draft from mail (SPEC-INTG-002 REQ-018: not kept in `addedTaskIds`).
+  final String? taskId;
+
+  /// SPEC-INTG-002 REQ-018: the place a mail item named; null for call drafts.
+  final String? place;
+}
+
+/// SPEC-INTG-002 REQ-018: the draft for one mail item — the title, times and place the AI read, and
+/// `메일: {from} · {subject}` as the note. An item without an end lasts an hour (a whole day when all-day).
+CalendarEventDraft mailEventDraftFor(MailItem item, MailSource? source) {
+  final start = item.startAt;
+  final end =
+      item.endAt ??
+      start.add(
+        item.allDay ? const Duration(days: 1) : const Duration(hours: 1),
+      );
+  return CalendarEventDraft(
+    title: item.title,
+    start: start,
+    end: end.isAfter(start) ? end : start.add(const Duration(hours: 1)),
+    note: source == null ? '메일' : '메일: ${source.from} · ${source.subject}',
+    place: item.place,
+  );
 }
 
 /// Null unless the follow-up offers a calendar draft (an LLM-checked success with an appointment).

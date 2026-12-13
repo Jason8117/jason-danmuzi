@@ -44,6 +44,9 @@ class ConnectionDetailSheet extends ConsumerStatefulWidget {
 class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
   String? _message;
   bool _busy = false;
+
+  /// SPEC-INTG-002 OD-14: the other Google item that ended with this one, offered [다시 연결].
+  ConnectionId? _reconnect;
   List<({String target, String name})>? _targets;
   List<ReadableCalendar>? _readable;
   bool _readableFailed = false;
@@ -57,6 +60,7 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
       // REQ-014: one silent check when the Google detail opens.
       Future.microtask(() => checkGoogleOnce(ref));
     }
+    if (id == ConnectionId.gmail) Future.microtask(() => checkGmailOnce(ref));
     _loadTargets();
   }
 
@@ -90,14 +94,29 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
   }
 
   Future<void> _disconnect() async {
+    final other = otherGoogleItem(id);
+    final together = other != null && otherGoogleLinked(ref, id);
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('연결을 끊을까요?'),
-        content: Text(
-          id == ConnectionId.googleCalendar
-              ? '콜비가 구글 캘린더를 더 읽거나 쓰지 않아요'
-              : '콜비가 이 정보를 더 읽지 않아요. 휴대폰 권한은 설정에서 끌 수 있어요',
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // SPEC-INTG-002 AC-004 a: the shared grant is said first.
+            if (together)
+              Text(
+                googleTogetherLine(other),
+                key: const Key('connection-disconnect-together'),
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            Text(switch (id) {
+              ConnectionId.googleCalendar => '콜비가 구글 캘린더를 더 읽거나 쓰지 않아요',
+              ConnectionId.gmail => '콜비가 Gmail을 더 검색하지 않아요',
+              _ => '콜비가 이 정보를 더 읽지 않아요. 휴대폰 권한은 설정에서 끌 수 있어요',
+            }),
+          ],
         ),
         actions: [
           TextButton(
@@ -113,7 +132,10 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
         ],
       ),
     );
-    if (ok == true && mounted) await _run(() => disconnectConnection(ref, id));
+    if (ok == true && mounted) {
+      await _run(() => disconnectConnection(ref, id));
+      if (mounted && together) setState(() => _reconnect = other);
+    }
   }
 
   Widget _part(String label, List<String> lines) {
@@ -241,7 +263,7 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
         status == ConnectionStatus.needsReauth;
     final canDisconnect =
         status == ConnectionStatus.connected &&
-        (device || id == ConnectionId.googleCalendar);
+        (device || googleItems.contains(id));
     final settings =
         device &&
         (status == ConnectionStatus.off || status == ConnectionStatus.denied);
@@ -276,7 +298,11 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
                   const SizedBox(height: AppSpace.md),
                 ],
                 if (status == ConnectionStatus.needsReauth)
-                  const Text('Google 캘린더를 다시 연결해 주세요'),
+                  Text(
+                    id == ConnectionId.gmail
+                        ? 'Gmail을 다시 연결해 주세요'
+                        : 'Google 캘린더를 다시 연결해 주세요',
+                  ),
                 if (info.fixedState == null) ...[
                   _part('읽는 것', info.reads),
                   _part('쓰는 것', info.writes),
@@ -307,6 +333,24 @@ class _ConnectionDetailSheetState extends ConsumerState<ConnectionDetailSheet> {
                       ? null
                       : () => _run(() => connectConnection(context, ref, id)),
                   child: const Text('연결'),
+                ),
+              if (_reconnect case final other?)
+                TextButton(
+                  key: const Key('connection-reconnect-other'),
+                  onPressed: _busy
+                      ? null
+                      : () => _run(() async {
+                          final line = await connectConnection(
+                            context,
+                            ref,
+                            other,
+                          );
+                          if (mounted) setState(() => _reconnect = null);
+                          return line;
+                        }),
+                  child: Text(
+                    '${other == ConnectionId.gmail ? 'Gmail' : 'Google 캘린더'} 다시 연결',
+                  ),
                 ),
               if (canDisconnect)
                 OutlinedButton(

@@ -77,9 +77,15 @@ class _ConnectionsListState extends ConsumerState<ConnectionsList> {
   Widget build(BuildContext context) {
     final rows = ref.watch(connectionsProvider).value;
     final theme = Theme.of(context);
+    // SPEC-INTG-002 OD-4: a Google item this build does not offer yet (Gmail without the release flag) reads as
+    // "soon" and sits with the other soon rows.
+    bool isSoon(ConnectionRow r) =>
+        r.info.group == ConnectionGroup.soon ||
+        (r.info.group == ConnectionGroup.google &&
+            r.status == ConnectionStatus.soon);
     List<Widget> group(ConnectionGroup g) => [
       for (final r in rows ?? const <ConnectionRow>[])
-        if (r.info.group == g)
+        if (r.info.group == g && !isSoon(r))
           _row(
             context,
             key: r.id.name,
@@ -91,7 +97,7 @@ class _ConnectionsListState extends ConsumerState<ConnectionsList> {
     ];
     final soon = [
       for (final r in rows ?? const <ConnectionRow>[])
-        if (r.info.group == ConnectionGroup.soon) r,
+        if (isSoon(r)) r,
     ];
     return Column(
       key: const Key('connections-list'),

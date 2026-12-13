@@ -18,6 +18,10 @@ import '../features/connections/calendar/calendar_port.dart';
 import '../features/connections/calendar/device_calendar_adapter.dart';
 import '../features/connections/calendar/fake_calendar.dart';
 import '../features/connections/calendar/google_calendar_adapter.dart';
+import '../features/connections/mail/fake_mail.dart';
+import '../features/connections/mail/gmail_mail_adapter.dart';
+import '../features/connections/mail/mail_port.dart';
+import '../features/connections/mail_consent_sheet.dart';
 import '../features/places/location/location_reader.dart';
 import '../features/places/location_consent_sheet.dart';
 import 'place_search.dart' show locationReaderProvider;
@@ -61,6 +65,8 @@ const mapAppKey = '${_prefix}maps.app';
 const addedTaskIdsKey = '${_prefix}calendar.addedTaskIds';
 const googleLinkedKey = '${_prefix}google.linked';
 const googleLastCheckKey = '${_prefix}google.lastCheck';
+const gmailLinkedKey = '${_prefix}gmail.linked';
+const gmailLastCheckKey = '${_prefix}gmail.lastCheck';
 
 /// Sync audit 1 M1 (REQ-009): the device calendars that are read ("쓸 캘린더"); unset until first connected.
 const readCalendarIdsKey = '${_prefix}deviceCalendar.readIds';
@@ -157,6 +163,21 @@ class ConnectionPrefs {
         ? _prefs.remove(googleLastCheckKey)
         : _prefs.setString(googleLastCheckKey, check.name),
   );
+
+  /// SPEC-INTG-002: Gmail's own link and last check (the Google grant is shared, the items are not).
+  bool get gmailLinked => _prefs.getBool(gmailLinkedKey) ?? false;
+
+  GoogleCheck get gmailLastCheck =>
+      GoogleCheck.parse(_prefs.getString(gmailLastCheckKey));
+
+  Future<void> setGmailLinked(bool linked) =>
+      _done(_prefs.setBool(gmailLinkedKey, linked));
+
+  Future<void> setGmailCheck(GoogleCheck check) => _done(
+    check == GoogleCheck.none
+        ? _prefs.remove(gmailLastCheckKey)
+        : _prefs.setString(gmailLastCheckKey, check.name),
+  );
 }
 
 class _PrefsRevision extends Notifier<int> {
@@ -209,6 +230,25 @@ final googleCalendarPortProvider = Provider<CalendarPort>((ref) {
     client: ref.watch(googleHttpClientProvider),
     onCheck: (check) =>
         unawaited(ref.read(connectionPrefsProvider).setGoogleCheck(check)),
+  );
+});
+
+/// SPEC-INTG-002 OD-4: a release build shows Gmail only with `--dart-define=KOLBI_GMAIL_ENABLED=true` (the Google
+/// app review); other builds always do.
+final gmailEnabledProvider = Provider<bool>(
+  (ref) => !kReleaseMode || const bool.fromEnvironment('KOLBI_GMAIL_ENABLED'),
+);
+
+/// SPEC-INTG-002 REQ-006: the Gmail mailbox — the sample mailbox in review mode.
+final gmailMailPortProvider = Provider<MailPort>((ref) {
+  if (ref.watch(fakeConnectionsEnabledProvider)) {
+    return FakeMailPort(now: ref.read(clockProvider)());
+  }
+  return GmailMailAdapter(
+    auth: ref.watch(googleAuthProvider),
+    client: ref.watch(googleHttpClientProvider),
+    onCheck: (check) =>
+        unawaited(ref.read(connectionPrefsProvider).setGmailCheck(check)),
   );
 });
 
@@ -305,8 +345,14 @@ Future<ConnectionStatus> connectionStatusOf(Ref ref, ConnectionId id) async {
         linked: prefs.googleLinked,
         lastCheck: prefs.googleLastCheck,
       );
+    case ConnectionId.gmail:
+      return mailStateFor(
+        supported: fake || (!web && ref.read(googleAuthProvider).configured),
+        enabled: fake || ref.read(gmailEnabledProvider),
+        linked: prefs.gmailLinked,
+        lastCheck: prefs.gmailLastCheck,
+      );
     case ConnectionId.deviceMail ||
-        ConnectionId.gmail ||
         ConnectionId.outlookMail ||
         ConnectionId.outlookCalendar:
       return ConnectionStatus.soon;
@@ -317,7 +363,7 @@ String _lineFor(Ref ref, ConnectionId id, ConnectionStatus status) {
   final web = ref.read(connectionPlatformProvider) == MapPlatform.web;
   final prefs = ref.read(connectionPrefsProvider);
   if (status == ConnectionStatus.unsupported) {
-    if (id == ConnectionId.googleCalendar) {
+    if (id == ConnectionId.googleCalendar || id == ConnectionId.gmail) {
       return web ? webGoogleLine : noGoogleSetupLine;
     }
     if (web) return webDeviceLine;
@@ -601,6 +647,7 @@ Future<bool> _consented(
   final Future<bool> sheet = switch (id) {
     ConnectionId.deviceContacts => showContactsConsentSheet(context),
     ConnectionId.location => _showLocationConsent(context),
+    ConnectionId.gmail => showMailConsentSheet(context, info),
     _ => showCalendarConsentSheet(context, info),
   };
   final allowed = await sheet;
@@ -621,20 +668,33 @@ Future<String?> connectConnection(
   final prefs = ref.read(connectionPrefsProvider);
   if (!await _consented(context, prefs, id)) return null;
   try {
-    if (id == ConnectionId.googleCalendar) {
+    if (googleItems.contains(id)) {
+      // SPEC-INTG-002 REQ-002: each Google item asks only for its own scope; a second item reuses the account.
+      final gmail = id == ConnectionId.gmail;
+      final scope = gmail ? gmailReadonlyScope : googleCalendarScope;
+      Future<void> link(bool on) =>
+          gmail ? prefs.setGmailLinked(on) : prefs.setGoogleLinked(on);
       final auth = ref.read(googleAuthProvider);
-      try {
-        await auth.authenticate();
-      } catch (_) {
-        await prefs.setGoogleLinked(false);
-        return googleFailedLine;
+      final other = otherGoogleItem(id)!;
+      final signedIn = other == ConnectionId.gmail
+          ? prefs.gmailLinked
+          : prefs.googleLinked;
+      if (!signedIn) {
+        try {
+          await auth.authenticate(scopeHint: [scope]);
+        } catch (_) {
+          await link(false);
+          return googleFailedLine;
+        }
       }
-      if (!await auth.authorize(const [googleCalendarScope])) {
-        await prefs.setGoogleLinked(false);
+      if (!await auth.authorize([scope])) {
+        await link(false);
         return googleRefusedLine;
       }
-      await prefs.setGoogleLinked(true);
-      await prefs.setGoogleCheck(GoogleCheck.ok);
+      await link(true);
+      await (gmail ? prefs.setGmailCheck : prefs.setGoogleCheck)(
+        GoogleCheck.ok,
+      );
       return null;
     }
     final PermissionView view;
@@ -673,13 +733,31 @@ Future<String?> connectConnection(
   }
 }
 
+/// SPEC-INTG-002 OD-14 (A): the Google items share one grant.
+const googleItems = {ConnectionId.googleCalendar, ConnectionId.gmail};
+
+/// The other Google item, or null for a connection outside Google.
+ConnectionId? otherGoogleItem(ConnectionId id) => switch (id) {
+  ConnectionId.googleCalendar => ConnectionId.gmail,
+  ConnectionId.gmail => ConnectionId.googleCalendar,
+  _ => null,
+};
+
+/// SPEC-INTG-002 AC-004 a: "Google 캘린더도 함께 끊겨요" / "Gmail도 함께 끊겨요".
+String googleTogetherLine(ConnectionId other) =>
+    '${other == ConnectionId.gmail ? 'Gmail' : 'Google 캘린더'}도 함께 끊겨요';
+
+// @MX:ANCHOR: [AUTO] The one disconnect path; Google revokes the whole grant, so both Google items end together.
+// @MX:REASON: OD-14 (A) — Google's revoke drops every scope; leaving the other item "connected" would show a link
+// that no longer works.
+// @MX:SPEC: SPEC-INTG-002 REQ-004
 /// [연결 끊기] after the confirmation (REQ-004, OD-9). Device connections only switch off (the OS permission
 /// stays, [설정 열기] is shown); Google tries to revoke and forgets the link whatever happens. Consent is kept.
 /// Returns a hint to show, or null.
 Future<String?> disconnectConnection(WidgetRef ref, ConnectionId id) async {
   final prefs = ref.read(connectionPrefsProvider);
   String? hint;
-  if (id == ConnectionId.googleCalendar) {
+  if (googleItems.contains(id)) {
     try {
       await ref.read(googleAuthProvider).disconnect();
     } catch (_) {
@@ -687,6 +765,8 @@ Future<String?> disconnectConnection(WidgetRef ref, ConnectionId id) async {
     }
     await prefs.setGoogleLinked(false);
     await prefs.setGoogleCheck(GoogleCheck.none);
+    await prefs.setGmailLinked(false);
+    await prefs.setGmailCheck(GoogleCheck.none);
   } else {
     await prefs.setEnabled(id, false);
   }
@@ -719,6 +799,25 @@ Future<void> checkGoogleOnce(WidgetRef ref) async {
   ref.invalidate(connectionsProvider);
 }
 
+/// SPEC-INTG-002: the Gmail detail checks once when it opens, the same way.
+Future<void> checkGmailOnce(WidgetRef ref) async {
+  final prefs = ref.read(connectionPrefsProvider);
+  if (!prefs.gmailLinked) return;
+  final port = ref.read(gmailMailPortProvider);
+  if (port is GmailMailAdapter) await port.check();
+  ref.invalidate(connectionsProvider);
+}
+
+/// SPEC-INTG-002 OD-14: whether the other Google item is linked now (the confirm sheet then says it ends too).
+bool otherGoogleLinked(WidgetRef ref, ConnectionId id) {
+  final prefs = ref.read(connectionPrefsProvider);
+  return switch (otherGoogleItem(id)) {
+    ConnectionId.gmail => prefs.gmailLinked,
+    ConnectionId.googleCalendar => prefs.googleLinked,
+    _ => false,
+  };
+}
+
 /// The calendars an event can go to: the device ones, then Google's primary (REQ-009, REQ-015).
 Future<List<({String target, String name})>> calendarTargets(
   WidgetRef ref,
@@ -742,13 +841,26 @@ Future<void> openCalendarAddSheet(
   CallTask task, {
   required Future<void> Function() onIcs,
   VoidCallback? onAdded,
+}) => openCalendarAddSheetFor(
+  context,
+  calendarEventDraftFor(task),
+  onIcs: onIcs,
+  onAdded: onAdded,
+);
+
+/// SPEC-INTG-002 REQ-018: the one entry to the add sheet, for any draft (a call's appointment or a mail item).
+Future<void> openCalendarAddSheetFor(
+  BuildContext context,
+  CalendarEventDraft? draft, {
+  required Future<void> Function() onIcs,
+  VoidCallback? onAdded,
 }) => showModalBottomSheet<void>(
   useRootNavigator: true,
   context: context,
   showDragHandle: true,
   isScrollControlled: true,
   builder: (context) =>
-      CalendarAddSheet(task: task, onIcs: onIcs, onAdded: onAdded),
+      CalendarAddSheet(draft: draft, onIcs: onIcs, onAdded: onAdded),
 );
 
 /// SPEC-CHAT-003 REQ-014: whether [taskId]'s appointment was already put into a calendar on this device.

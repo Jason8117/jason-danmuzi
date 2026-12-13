@@ -37,7 +37,8 @@ bool _isAssistantSide(StoredChatEntry entry) =>
     entry is ChatTaskStatus ||
     entry is LookupAnswer ||
     entry is AttachmentReading ||
-    entry is ChatRun;
+    entry is ChatRun ||
+    entry is MailLookupResult;
 
 /// The words a history entry's [복사] copies; null for entries without words to copy.
 String? _copyText(StoredChatEntry entry) => switch (entry) {
@@ -50,6 +51,8 @@ String? _copyText(StoredChatEntry entry) => switch (entry) {
   AttachmentReading(:final combined) => combined,
   // SPEC-AGENT-001: the stored result line, or the request while the run goes on.
   ChatRun(:final resultSummary, :final request) => resultSummary ?? request,
+  // SPEC-INTG-002 REQ-020: the stored answer only (never a mail body).
+  MailLookupResult(:final reading) => reading.answer,
   ChatTaskStatus() || UserAttachment() || ChatRoutine() => null,
 };
 
@@ -87,6 +90,7 @@ class ChatThread extends StatefulWidget {
     required this.taskStatus,
     this.routineCard,
     this.lookupAnswer,
+    this.mailLookup,
     this.attachmentReading,
     this.runCard,
     required this.bottom,
@@ -113,6 +117,10 @@ class ChatThread extends StatefulWidget {
 
   /// SPEC-INTENT-001 REQ-024: the answer block of a [LookupAnswer] entry; the answer text when not given.
   final Widget Function(BuildContext context, LookupAnswer entry)? lookupAnswer;
+
+  /// SPEC-INTG-002 REQ-017: the stored mail card, drawn by the screen (its [캘린더에 추가] goes through the shell).
+  final Widget Function(BuildContext context, MailLookupResult entry)?
+  mailLookup;
 
   /// SPEC-SRV-002 REQ-019: draws a stored attachment reading; null shows its combined text as a bubble.
   final Widget Function(BuildContext context, AttachmentReading entry)?
@@ -426,6 +434,13 @@ class _ChatThreadState extends State<ChatThread> {
         widget.lookupAnswer?.call(context, entry) ??
             KolbiChatBubble.assistant(
               result.answer,
+              group: item.group,
+              time: item.time,
+            ),
+      MailLookupResult(:final reading) =>
+        widget.mailLookup?.call(context, entry) ??
+            KolbiChatBubble.assistant(
+              reading.answer,
               group: item.group,
               time: item.time,
             ),

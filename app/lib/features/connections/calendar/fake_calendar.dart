@@ -68,7 +68,7 @@ class FakeGoogleAuth implements GoogleAuth {
   bool get configured => true;
 
   @override
-  Future<void> authenticate() async {}
+  Future<void> authenticate({List<String> scopeHint = const []}) async {}
 
   @override
   Future<bool> authorize(List<String> scopes) async => true;

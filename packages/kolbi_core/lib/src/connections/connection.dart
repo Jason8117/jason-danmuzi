@@ -3,7 +3,7 @@ import 'package:meta/meta.dart';
 import '../follow_up.dart' show seoulOffset;
 import '../routines/reminder_text.dart' show clockLabel;
 
-/// SPEC-INTG-001 REQ-001: every connection the list shows. Gmail and Outlook stay `soon` until SPEC-INTG-002.
+/// SPEC-INTG-001 REQ-001: every connection the list shows. SPEC-INTG-002: Gmail joins Google, Outlook Microsoft.
 enum ConnectionId {
   deviceContacts,
   deviceCalendar,
@@ -16,7 +16,7 @@ enum ConnectionId {
   outlookCalendar,
 }
 
-enum ConnectionGroup { device, google, soon }
+enum ConnectionGroup { device, google, microsoft, soon }
 
 /// REQ-001/002: one state per connection; [label] is the status word the list shows.
 enum ConnectionStatus {
@@ -83,6 +83,22 @@ ConnectionStatus googleCalendarStateFor({
       : ConnectionStatus.connected;
 }
 
+/// SPEC-INTG-002 design.md §2.1: a mail connection (Gmail now, Outlook in PR②b). [supported] is false on the web
+/// or without a client id; [enabled] is the release switch (`KOLBI_GMAIL_ENABLED`, OD-4).
+ConnectionStatus mailStateFor({
+  required bool supported,
+  required bool enabled,
+  required bool linked,
+  required GoogleCheck lastCheck,
+}) {
+  if (!supported) return ConnectionStatus.unsupported;
+  if (!enabled) return ConnectionStatus.soon;
+  if (!linked) return ConnectionStatus.notConnected;
+  return lastCheck == GoogleCheck.failed
+      ? ConnectionStatus.needsReauth
+      : ConnectionStatus.connected;
+}
+
 /// The consent sentence version for the calendar connections; raise it when what leaves the device changes (REQ-003).
 const calendarConsentVersion = 1;
 
@@ -90,10 +106,14 @@ const calendarConsentVersion = 1;
 const contactsConsentVersion = 1;
 const locationConsentVersion = 1;
 
+/// SPEC-INTG-002 REQ-005: the mail consent sheet (Gmail, Outlook mail).
+const mailConsentVersion = 1;
+
 /// The version the stored consent of [id] is compared with.
 int consentVersionFor(ConnectionId id) => switch (id) {
   ConnectionId.deviceContacts => contactsConsentVersion,
   ConnectionId.location => locationConsentVersion,
+  ConnectionId.gmail || ConnectionId.outlookMail => mailConsentVersion,
   _ => calendarConsentVersion,
 };
 
@@ -119,7 +139,7 @@ class ConnectionInfo {
   final List<String> sends;
   final List<String> notSent;
 
-  /// `soon` for Gmail/Outlook, `infoOnly` for device mail; null when the state is computed.
+  /// `soon` for Outlook (until PR②b), `infoOnly` for device mail; null when the state is computed.
   final ConnectionStatus? fixedState;
 }
 
@@ -185,9 +205,11 @@ const _infos = <ConnectionInfo>[
   ),
   ConnectionInfo(
     id: ConnectionId.gmail,
-    group: ConnectionGroup.soon,
+    group: ConnectionGroup.google,
     title: 'Gmail',
-    fixedState: ConnectionStatus.soon,
+    reads: ['채팅에서 메일을 찾아 달라고 할 때만, 관계있는 메일 최대 5통의 보낸 사람·제목·날짜·본문 일부'],
+    sends: ['Kolbi 서버·AI 제공자(고른 메일 일부, 예약·일정을 읽을 때만). 서버는 메일을 저장하지 않아요'],
+    notSent: ['메일 보내기·지우기', '첨부', '묻지 않을 때 읽기', 'Google 로그인 정보'],
   ),
   ConnectionInfo(
     id: ConnectionId.outlookMail,

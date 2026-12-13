@@ -2,6 +2,8 @@
 // AC-009 (calendar choice), AC-010 (mail), AC-012 (map app), AC-013 (Google connect), AC-022 (web).
 import 'package:callmate/features/assistant/contacts/contacts_port.dart';
 import 'package:callmate/features/connections/calendar/calendar_port.dart';
+import 'package:callmate/features/connections/mail/fake_mail.dart';
+import 'package:callmate/features/connections/mail_consent_sheet.dart';
 import 'package:callmate/features/places/location/location_reader.dart';
 import 'package:callmate/shell/connections.dart';
 import 'package:callmate/shell/place_search.dart';
@@ -47,6 +49,8 @@ class World {
     deviceCalendarPortProvider.overrideWithValue(device),
     googleAuthProvider.overrideWithValue(auth),
     googleCalendarPortProvider.overrideWithValue(google),
+    // SPEC-INTG-002: the sample mailbox (the real adapter refuses to run in tests).
+    gmailMailPortProvider.overrideWithValue(FakeMailPort()),
     connectionPlatformProvider.overrideWithValue(platform),
     fakeConnectionsEnabledProvider.overrideWithValue(false),
     urlOpenerProvider.overrideWithValue(opener),
@@ -88,7 +92,7 @@ final consentLater = find.byKey(const Key('calendar-consent-later'));
 
 void main() {
   testWidgets(
-    'AC-002: groups, status words, last use, soon folded as (3), rows open the detail',
+    'AC-002: groups, status words, last use, soon folded as (2), rows open the detail',
     (tester) async {
       final world = World(
         contacts: FakeContacts(status: ContactsPermission.granted),
@@ -106,7 +110,8 @@ void main() {
       expect(find.byKey(const Key('connections-list')), findsOneWidget);
       expect(find.text('기기'), findsOneWidget);
       expect(find.text('Google'), findsOneWidget);
-      expect(find.text('곧 연결할 수 있어요 (3)'), findsOneWidget);
+      // SPEC-INTG-002 AC-001 b: Gmail left "soon" for the Google group (a non-release build offers it).
+      expect(find.text('곧 연결할 수 있어요 (2)'), findsOneWidget);
       expect(find.text('곧 연결할 수 있어요 (7)'), findsNothing);
       expect(inRow('deviceContacts', '연결됨 · 오늘 오후 3:10에 씀'), findsOneWidget);
       expect(inRow('deviceCalendar', '연결 안 됨'), findsOneWidget);
@@ -114,9 +119,8 @@ void main() {
       expect(inRow('googleCalendar', '다시 연결해 주세요'), findsOneWidget);
       expect(inRow('deviceMail', '읽기 없음'), findsOneWidget);
       expect(inRow('maps', '카카오맵으로 열어요'), findsOneWidget);
-      expect(row('gmail'), findsNothing);
+      expect(inRow('gmail', '연결 안 됨'), findsOneWidget);
       await tapAndSettle(tester, find.byKey(const Key('connections-soon')));
-      expect(inRow('gmail', '준비 중'), findsOneWidget);
       expect(inRow('outlookMail', '준비 중'), findsOneWidget);
       expect(inRow('outlookCalendar', '준비 중'), findsOneWidget);
       expect(find.text('연결하지 않은 앱의 정보는 읽지 않아요'), findsOneWidget);
@@ -563,4 +567,157 @@ void main() {
       expect(connect, findsNothing);
     },
   );
+
+  group('Gmail (SPEC-INTG-002 AC-002a, AC-004, AC-005a)', () {
+    const both = <String, Object>{
+      'connections.google.linked': true,
+      'connections.google.lastCheck': 'ok',
+      'connections.gmail.linked': true,
+      'connections.gmail.lastCheck': 'ok',
+    };
+
+    testWidgets(
+      'AC-005a + AC-002a: our consent sheet first, then only gmail.readonly; the calendar link is untouched',
+      (tester) async {
+        final world = World();
+        final prefs = await openConnections(tester, world);
+        await openRow(tester, 'gmail');
+        await tapAndSettle(tester, connect);
+        expect(find.byKey(const Key('mail-consent-sheet')), findsOneWidget);
+        expect(find.textContaining(mailConsentReads), findsOneWidget);
+        expect(find.textContaining(mailConsentProviderLog), findsOneWidget);
+        expect(find.textContaining(mailConsentNotDone), findsOneWidget);
+        expect(world.auth.authentications + world.auth.authorizations, 0);
+        await tapAndSettle(tester, find.byKey(const Key('mail-consent-allow')));
+        expect(world.auth.scopesAsked.single, [
+          'https://www.googleapis.com/auth/gmail.readonly',
+        ]);
+        expect(world.auth.scopeHints.single, [
+          'https://www.googleapis.com/auth/gmail.readonly',
+        ]);
+        expect(prefs.getBool('connections.gmail.linked'), isTrue);
+        expect(prefs.getBool('connections.google.linked') ?? false, isFalse);
+        // AC-002c: the consent version is kept; no token anywhere in the settings.
+        expect(
+          prefs.getInt('connections.gmail.consentVersion'),
+          mailConsentVersion,
+        );
+        for (final key in prefs.getKeys()) {
+          expect(
+            '${prefs.get(key)}',
+            isNot(contains('fake-token')),
+            reason: key,
+          );
+        }
+      },
+    );
+
+    testWidgets('[나중에] on the mail consent asks Google nothing', (
+      tester,
+    ) async {
+      final world = World();
+      final prefs = await openConnections(tester, world);
+      await openRow(tester, 'gmail');
+      await tapAndSettle(tester, connect);
+      await tapAndSettle(tester, find.byKey(const Key('mail-consent-later')));
+      expect(world.auth.authentications + world.auth.authorizations, 0);
+      expect(prefs.getBool('connections.gmail.linked') ?? false, isFalse);
+    });
+
+    testWidgets(
+      'AC-002a: with the calendar already linked, Gmail is authorized without a second sign-in',
+      (tester) async {
+        final world = World();
+        final prefs = await openConnections(
+          tester,
+          world,
+          prefs: {
+            'connections.google.linked': true,
+            'connections.google.lastCheck': 'ok',
+            'connections.gmail.consentVersion': mailConsentVersion,
+          },
+        );
+        await openRow(tester, 'gmail');
+        await tapAndSettle(tester, connect);
+        expect(world.auth.authentications, 0);
+        expect(world.auth.scopesAsked.single, [
+          'https://www.googleapis.com/auth/gmail.readonly',
+        ]);
+        expect(prefs.getBool('connections.gmail.linked'), isTrue);
+      },
+    );
+
+    for (final (from, other, line) in [
+      ('gmail', 'googleCalendar', 'Google 캘린더도 함께 끊겨요'),
+      ('googleCalendar', 'gmail', 'Gmail도 함께 끊겨요'),
+    ]) {
+      testWidgets(
+        'AC-004 OD-14 (A): disconnecting $from says "$line" first, revokes once, ends both, offers $other again',
+        (tester) async {
+          final world = World();
+          final prefs = await openConnections(tester, world, prefs: both);
+          await openRow(tester, from);
+          await tapAndSettle(tester, disconnect);
+          final together = find.byKey(
+            const Key('connection-disconnect-together'),
+          );
+          expect(together, findsOneWidget);
+          expect(tester.widget<Text>(together).data, line);
+          await tapAndSettle(tester, confirmDisconnect);
+          expect(world.auth.disconnects, 1);
+          for (final key in [
+            'connections.google.linked',
+            'connections.gmail.linked',
+          ]) {
+            expect(prefs.getBool(key) ?? false, isFalse, reason: key);
+          }
+          expect(prefs.containsKey('connections.gmail.lastCheck'), isFalse);
+          expect(prefs.containsKey('connections.google.lastCheck'), isFalse);
+          final again = find.byKey(const Key('connection-reconnect-other'));
+          expect(again, findsOneWidget);
+          await tapAndSettle(tester, again);
+          // The other item asks only its own scope (its consent sheet first when not yet given).
+          if (find
+              .byKey(const Key('mail-consent-allow'))
+              .evaluate()
+              .isNotEmpty) {
+            await tapAndSettle(
+              tester,
+              find.byKey(const Key('mail-consent-allow')),
+            );
+          }
+          if (consentAllow.evaluate().isNotEmpty) {
+            await tapAndSettle(tester, consentAllow);
+          }
+          expect(world.auth.scopesAsked.single, [
+            other == 'gmail'
+                ? 'https://www.googleapis.com/auth/gmail.readonly'
+                : 'https://www.googleapis.com/auth/calendar.events.owned',
+          ]);
+        },
+      );
+    }
+
+    testWidgets(
+      'AC-004: with only Gmail linked the confirm sheet has no "together" line',
+      (tester) async {
+        final world = World();
+        await openConnections(
+          tester,
+          world,
+          prefs: {
+            'connections.gmail.linked': true,
+            'connections.gmail.lastCheck': 'ok',
+          },
+        );
+        await openRow(tester, 'gmail');
+        await tapAndSettle(tester, disconnect);
+        expect(
+          find.byKey(const Key('connection-disconnect-together')),
+          findsNothing,
+        );
+        expect(find.textContaining('콜비가 Gmail을 더 검색하지 않아요'), findsOneWidget);
+      },
+    );
+  });
 }

@@ -22,15 +22,19 @@ const calendarListFailedOverlapLine = '캘린더 목록을 읽지 못해 겹치�
 // @MX:NOTE: [AUTO] SPEC-INTG-001 REQ-016/017/025 (OD-7): the event comes only from the server AI's appointment;
 // it is added only on [추가]; the overlap lines are read on the device and never sent anywhere.
 /// The preview of one event before it goes into a connected calendar. [onIcs] shares the `.ics` file instead.
+///
+/// SPEC-INTG-002 REQ-018: the sheet takes a draft — a call's appointment or a mail item. Only a draft with a
+/// task id is recorded in `addedTaskIds`.
 class CalendarAddSheet extends ConsumerStatefulWidget {
   const CalendarAddSheet({
     super.key,
-    required this.task,
+    required this.draft,
     required this.onIcs,
     this.onAdded,
   });
 
-  final CallTask task;
+  /// Null shows nothing (a task without an appointment).
+  final CalendarEventDraft? draft;
   final Future<void> Function() onIcs;
 
   /// SPEC-CHAT-003 REQ-014: after an event went in (the conversation's summary line); nothing else changes.
@@ -43,7 +47,7 @@ class CalendarAddSheet extends ConsumerStatefulWidget {
 typedef _Target = ({ConnectedCalendar calendar, WritableCalendar target});
 
 class _CalendarAddSheetState extends ConsumerState<CalendarAddSheet> {
-  late final CalendarEventDraft? _draft = calendarEventDraftFor(widget.task);
+  late final CalendarEventDraft? _draft = widget.draft;
   List<_Target>? _targets;
   String? _chosen;
   List<CalendarEventView> _overlaps = const [];
@@ -119,7 +123,7 @@ class _CalendarAddSheetState extends ConsumerState<CalendarAddSheet> {
     final prefs = ref.read(connectionPrefsProvider);
     try {
       await target.calendar.port.insert(draft, calendarId: target.target.id);
-      await prefs.addTaskId(draft.taskId);
+      if (draft.taskId case final taskId?) await prefs.addTaskId(taskId);
       await prefs.markUsed(target.calendar.id, ref.read(clockProvider)());
       if (mounted) setState(() => _done = '${target.target.name}에 넣었어요');
       widget.onAdded?.call();
@@ -150,7 +154,8 @@ class _CalendarAddSheetState extends ConsumerState<CalendarAddSheet> {
     final draft = _draft;
     if (draft == null) return const SizedBox.shrink();
     final prefs = ref.watch(connectionPrefsProvider);
-    final again = prefs.addedTaskIds.contains(draft.taskId);
+    final again =
+        draft.taskId != null && prefs.addedTaskIds.contains(draft.taskId);
     final targets = _targets;
     return SafeArea(
       child: SingleChildScrollView(
@@ -165,6 +170,8 @@ class _CalendarAddSheetState extends ConsumerState<CalendarAddSheet> {
               const SizedBox(height: AppSpace.xs),
               Text(draft.title, style: theme.textTheme.titleMedium),
               Text(calendarDraftTimeLabel(draft)),
+              if (draft.place case final place?)
+                Text(place, key: const Key('calendar-add-place')),
               const SizedBox(height: AppSpace.md),
               if (targets == null)
                 const LinearProgressIndicator()
@@ -219,7 +226,8 @@ class _CalendarAddSheetState extends ConsumerState<CalendarAddSheet> {
                   ),
                 ),
               Text(
-                calendarDraftNote,
+                draft.taskId == null ? draft.note : calendarDraftNote,
+                key: const Key('calendar-add-note'),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),

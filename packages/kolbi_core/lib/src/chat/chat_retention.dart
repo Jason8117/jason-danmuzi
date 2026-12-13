@@ -169,6 +169,12 @@ StoredChatEntry sanitizeForStorage(StoredChatEntry entry) => switch (entry) {
       ],
       combined: _clean(maskPhonesForStorage(combined)),
     ),
+  // SPEC-INTG-002 REQ-020: every text masked and cut, phone numbers too (like an attachment reading).
+  MailLookupResult(:final reading) => MailLookupResult(
+    id: entry.id,
+    createdAt: entry.createdAt,
+    reading: reading.mapTexts((t) => _clean(maskPhonesForStorage(t))),
+  ),
   // SPEC-AGENT-001 REQ-014: every text masked and cut like any other line (no candidates or numbers are kept).
   ChatRun() => ChatRun(
     id: entry.id,

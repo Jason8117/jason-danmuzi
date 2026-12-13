@@ -3,6 +3,7 @@ import 'package:meta/meta.dart';
 import '../chat/chat_entities.dart';
 import 'call_models.dart';
 import 'entity_json.dart';
+import 'mail_models.dart' show MailQuery;
 import 'routine_models.dart';
 
 /// Where the draft's number came from. Shown on the plan card so the user can judge it (SPEC-INTAKE-001 REQ-019).
@@ -68,7 +69,10 @@ enum ChatIntent {
   callHangup,
 
   /// SPEC-AGENT-001 REQ-021: a multi-step run (`POST /v1/runs`); only when the app sent `agentRuns`.
-  task;
+  task,
+
+  /// SPEC-INTG-002 REQ-011: a search of the user's own mail; see [IntakeResult.mailQuery].
+  mailLookup;
 
   static const _wire = {
     'call': call,
@@ -85,6 +89,7 @@ enum ChatIntent {
     'approval_reply': approvalReply,
     'call_hangup': callHangup,
     'task': task,
+    'mail_lookup': mailLookup,
   };
 
   static ChatIntent parse(Object? value) => _wire[value] ?? unclear;
@@ -250,6 +255,8 @@ class IntakeResult {
     this.taskId,
     this.reply,
     this.approvalDecision,
+    this.mailQuery,
+    this.mailNotConnected = false,
   });
 
   factory IntakeResult.fromJson(Map<String, dynamic> json) {
@@ -305,6 +312,8 @@ class IntakeResult {
       taskId: _string(json['taskId']),
       reply: _string(json['reply']),
       approvalDecision: ApprovalReplyDecision.parse(json['approvalReply']),
+      mailQuery: MailQuery.tryParse(json['mailQuery']),
+      mailNotConnected: json['mailNotConnected'] == true,
     );
   }
 
@@ -370,6 +379,12 @@ class IntakeResult {
 
   /// SPEC-SRV-002: with [ChatIntent.approvalReply] only; null otherwise and from older servers.
   final ApprovalReplyDecision? approvalDecision;
+
+  /// SPEC-INTG-002 REQ-011: with [ChatIntent.mailLookup] only; pass it through [clampMailQuery] before use.
+  final MailQuery? mailQuery;
+
+  /// SPEC-INTG-002 REQ-011: the model asked for mail while the app said none is connected ([reply] says so).
+  final bool mailNotConnected;
 
   /// The call-time signal: no automatic start of any kind for this request (REQ-012, OD-6 (A)).
   bool get scheduled => callAt != null || callAtRequested;

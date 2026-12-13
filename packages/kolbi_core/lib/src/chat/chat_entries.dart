@@ -6,6 +6,7 @@ import '../autopilot/autopilot.dart';
 import '../models/agent_models.dart';
 import '../models/intake_models.dart';
 import '../models/lookup_models.dart';
+import '../models/mail_models.dart';
 import '../models/place_models.dart';
 import 'chat_attachments.dart';
 
@@ -124,6 +125,11 @@ sealed class StoredChatEntry extends ChatEntry {
           items: read.cast(),
           combined: combined,
         );
+      case 'mailLookup':
+        // SPEC-INTG-002 REQ-020: an older app skips this kind; a broken field drops the whole row.
+        final reading = MailReading.fromJson(p);
+        if (reading == null) return null;
+        return MailLookupResult(id: id, createdAt: at, reading: reading);
       case 'run':
         // SPEC-AGENT-001 REQ-014 / AC-014d: an older app skips this kind (the default below).
         return ChatRun.fromPayload(id, at, p);
@@ -541,6 +547,24 @@ final class AttachmentReading extends StoredChatEntry {
     ],
     'combined': combined,
   };
+}
+
+/// SPEC-INTG-002 REQ-020 (OD-13): what was read from the user's mail — the answer, the items and the source lines
+/// (sender, subject, date). Never a mail body. The intake history sees it only as [mailHistoryLine].
+final class MailLookupResult extends StoredChatEntry {
+  MailLookupResult({
+    required super.id,
+    required super.createdAt,
+    required this.reading,
+  });
+
+  final MailReading reading;
+
+  @override
+  String get kind => 'mailLookup';
+
+  @override
+  Map<String, Object?> get payload => reading.toJson();
 }
 
 /// One attachment's summary in an [AttachmentReading].

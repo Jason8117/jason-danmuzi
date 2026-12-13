@@ -26,6 +26,7 @@ import '../../shell/chat_pinned_bar.dart';
 import '../../shell/task_feed.dart' show taskListProvider;
 import '../../shell/chat_tab.dart';
 import '../../shell/navigation.dart';
+import '../../shell/mail_lookup.dart';
 import '../../shell/request_intake.dart';
 import '../../shell/route_cover.dart';
 import '../../shell/run_feed.dart'
@@ -49,6 +50,7 @@ import 'clarify_chips.dart';
 import 'in_call_chips.dart';
 import 'intent_router.dart';
 import 'lookup_answer_block.dart';
+import 'mail/mail_lookup_card.dart';
 import 'conversation.dart';
 import 'mic_consent_sheet.dart';
 import 'profile_card.dart';
@@ -274,6 +276,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
   /// SPEC-SRV-002: the approval-card and in-call note (screen memory only).
   _CallNote? _note;
 
+  /// SPEC-INTG-002 REQ-017/019: the one mail card while it works or when it cannot finish (screen memory only);
+  /// its result is a stored entry. The request and query are kept for [다시 시도] / [다른 말로 찾기].
+  MailCardState? _mailCard;
+  ({String request, MailQuery? query})? _mailAsk;
+  Object? _mailRun;
+
   /// SPEC-AGENT-001 REQ-023: the step confirm in the slot, for a spoken "승인".
   final _runLink = RunConfirmLink();
 
@@ -326,8 +334,73 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
 
   void _dropIntentSlot() {
     _askedBack = null;
-    if (_intentSlot == null) return;
-    setState(() => _intentSlot = null);
+    _mailRun = null;
+    if (_intentSlot == null && _mailCard == null) return;
+    setState(() {
+      _intentSlot = null;
+      _mailCard = null;
+    });
+  }
+
+  void _showMailCard(MailCardState card) => setState(() {
+    _intentSlot = null;
+    _mailCard = card;
+  });
+
+  // @MX:NOTE: [AUTO] SPEC-INTG-002 REQ-017/019/021: one card per request; nothing here dials, sends, pays, runs or
+  // searches again by itself — every next step is a button the user presses.
+  Future<void> _mailLookup(String request, MailQuery? query) async {
+    final run = Object();
+    _mailRun = run;
+    _mailAsk = (request: request, query: query);
+    _showMailCard(const MailCardState(MailCardStage.reading));
+    final outcome = await runMailLookup(
+      ref,
+      request,
+      query,
+      onFound: (count) {
+        if (mounted && identical(_mailRun, run)) {
+          _showMailCard(MailCardState(MailCardStage.reading, count: count));
+        }
+      },
+    );
+    // A late answer after another sentence took the slot is dropped.
+    if (!mounted || !identical(_mailRun, run)) return;
+    _mailRun = null;
+    switch (outcome) {
+      case MailLookupDone(:final reading) when reading.limitReached:
+        _showMailCard(const MailCardState(MailCardStage.limit));
+      case MailLookupDone(:final reading):
+        setState(() => _mailCard = null);
+        _chat.mailRead(reading);
+      case MailLookupNotConnected():
+        _showMailCard(
+          MailCardState(
+            mailConnectable(ref)
+                ? MailCardStage.notConnected
+                : MailCardStage.web,
+          ),
+        );
+      case MailLookupNeedsReauth():
+        _showMailCard(const MailCardState(MailCardStage.needsReauth));
+      case MailLookupEmpty():
+        _showMailCard(const MailCardState(MailCardStage.empty));
+      case MailLookupFailed():
+        _showMailCard(const MailCardState(MailCardStage.failed));
+    }
+  }
+
+  Future<void> _onMailAction(MailCardAction action) async {
+    final ask = _mailAsk;
+    switch (action) {
+      case MailCardAction.connect || MailCardAction.reconnect:
+        await openMailConnection(context);
+      case MailCardAction.rephrase:
+        _dropIntentSlot();
+        if (ask != null) _restoreInput(ask.request);
+      case MailCardAction.retry:
+        if (ask != null) await _mailLookup(ask.request, ask.query);
+    }
   }
 
   void _openRoutineForm(ChatRoutineFormRequest request) {
@@ -1161,6 +1234,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       fromAttachment: _attachmentFlowNow(),
       // SPEC-AGENT-001 REQ-021: only while the server lists agent_runs.
       agentRuns: ref.read(agentRunsEnabledProvider),
+      // SPEC-INTG-002 REQ-011: only to a server that lists mail_read.
+      mailConnected: mailConnectedForIntake(ref),
     );
   }
 
@@ -1319,6 +1394,17 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         );
       case LookupRoute(:final query, :final kind):
         await _lookup(query ?? text, kind, result: result, sentence: text);
+      case MailLookupRoute(:final query):
+        await _mailLookup(text, query);
+      case MailNotConnectedRoute(:final reply):
+        _showMailCard(
+          MailCardState(
+            mailConnectable(ref)
+                ? MailCardStage.notConnected
+                : MailCardStage.web,
+            text: reply,
+          ),
+        );
       case ReminderRoute(:final draft):
         _openRoutineForm(
           ChatRoutineFormRequest(
@@ -2475,6 +2561,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         onSaved: _routineSaved,
         onCancel: _dropRoutineForm,
       );
+    } else if (_mailCard case final mail?) {
+      card = MailLookupStatusCard(state: mail, onAction: _onMailAction);
     } else if (_intentSlot case final slot?) {
       card = ChatIntentLine(
         key: const Key('chat-intent-slot'),
@@ -2564,6 +2652,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         onPhone: (candidate) =>
             _onLookupAction(LookupActionKind.callAsk, candidate, entry.result),
         onOpenLink: (url) => ref.read(urlOpenerProvider).open(url),
+      ),
+      mailLookup: (context, entry) => MailLookupCard(
+        key: ValueKey('mail-lookup-${entry.id}'),
+        reading: entry.reading,
+        onAddToCalendar: (item) =>
+            openMailItemCalendar(context, ref, entry.reading, item),
       ),
       taskStatus: (context, entry) =>
           registry.taskStatus?.call(context, entry, _taskActions(queue)) ??

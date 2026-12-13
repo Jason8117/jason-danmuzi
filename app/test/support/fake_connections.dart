@@ -119,8 +119,14 @@ class ScriptedGoogleAuth implements GoogleAuth {
   int disconnects = 0;
   final scopesAsked = <List<String>>[];
 
+  /// SPEC-INTG-002: the scope hint of every sign-in.
+  final scopeHints = <List<String>>[];
+
   @override
-  Future<void> authenticate() async => authentications++;
+  Future<void> authenticate({List<String> scopeHint = const []}) async {
+    authentications++;
+    scopeHints.add(scopeHint);
+  }
 
   @override
   Future<bool> authorize(List<String> scopes) async {

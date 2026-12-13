@@ -143,6 +143,7 @@ class GoogleCalendarAdapter implements CalendarPort {
       body: jsonEncode({
         'summary': draft.title,
         'description': draft.note,
+        'location': ?draft.place,
         'start': {'dateTime': seoulIsoOf(draft.start)},
         'end': {'dateTime': seoulIsoOf(draft.end)},
       }),
@@ -217,16 +218,21 @@ class PlatformGoogleAuth implements GoogleAuth {
   );
 
   @override
-  Future<void> authenticate() async {
+  Future<void> authenticate({List<String> scopeHint = const []}) async {
     await _init();
-    _account = await _signIn.authenticate(
-      scopeHint: const [googleCalendarScope],
-    );
+    _account = await _signIn.authenticate(scopeHint: scopeHint);
   }
 
+  /// SPEC-INTG-002 REQ-002: a second Google item reuses the signed-in account (a silent restore when needed), so
+  /// only the new scope is asked for.
   @override
   Future<bool> authorize(List<String> scopes) async {
     await _init();
+    try {
+      _account ??= await _signIn.attemptLightweightAuthentication();
+    } on GoogleSignInException {
+      return false;
+    }
     final account = _account;
     if (account == null) return false;
     try {
@@ -255,6 +261,7 @@ class PlatformGoogleAuth implements GoogleAuth {
   }
 
   /// Android revokes only accounts seen in this run, so the account and its grant are looked up first.
+  /// SPEC-INTG-002 OD-14 (A): this revokes every scope the app holds (calendar and Gmail together).
   @override
   Future<void> disconnect() async {
     await _init();

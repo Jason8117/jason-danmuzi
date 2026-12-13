@@ -1,0 +1,424 @@
+// SPEC-INTG-002 PR②a: the mail card in the conversation (AC-011 web, AC-017, AC-018, AC-019, AC-020b, AC-021b/c).
+// Only fakes: the sample mailbox, the calls fake's `/v1/mail/read`, scripted calendars.
+import 'dart:async';
+
+import 'package:callmate/features/assistant/conversation.dart';
+import 'package:callmate/features/connections/mail/fake_mail.dart';
+import 'package:callmate/features/connections/mail/mail_port.dart';
+import 'package:callmate/shell/connections.dart';
+import 'package:callmate/features/assistant/mail/mail_lookup_card.dart';
+import 'package:callmate/app.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:kolbi_core/kolbi_core.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'chat_test.dart' show pumpChat, sendText, named, ChatApp;
+import 'support/fake_connections.dart';
+import 'support/shell_support.dart' show settle, tapAndSettle, shellNow;
+
+const mailServer = ServerInfo(
+  realCalls: false,
+  brain: 'openai',
+  features: {'intent', 'intake_target', 'mail_read'},
+);
+
+IntakeResult mailIntent({bool notConnected = false}) => IntakeResult.fromJson({
+  'draft': {'goal': '호텔 예약 확인'},
+  'missing': <String>[],
+  'source': 'llm',
+  'intent': notConnected ? 'answer' : 'mail_lookup',
+  'intentConfidence': 0.9,
+  'intentSource': 'llm',
+  if (notConnected) 'mailNotConnected': true,
+  if (notConnected) 'reply': '메일이 연결되어 있지 않아요',
+  if (!notConnected)
+    'mailQuery': {
+      'keywords': ['호텔', '예약'],
+      'sinceDays': 30,
+    },
+});
+
+final readJson = <String, Object?>{
+  'answer': '12월 20일에 제주 호텔 체크인이 있어요',
+  'items': [
+    {
+      'kind': 'booking',
+      'title': '제주 호텔',
+      'start': '2026-12-20T15:00:00+09:00',
+      'end': '2026-12-22T11:00:00+09:00',
+      'place': '제주시',
+      'sourceIndex': 0,
+    },
+  ],
+};
+
+const linked = <String, Object>{
+  ...named,
+  'connections.gmail.linked': true,
+  'connections.gmail.lastCheck': 'ok',
+};
+
+class EmptyMail implements MailPort {
+  @override
+  MailAccountKind get kind => MailAccountKind.gmail;
+  int searches = 0;
+  @override
+  Future<List<MailMessage>> search(MailQuery query) async {
+    searches++;
+    return const [];
+  }
+}
+
+Future<ChatApp> start(
+  WidgetTester tester, {
+  Map<String, Object> prefs = linked,
+  bool notConnected = false,
+  Map<String, Object?>? json,
+  Object? error,
+  MailPort? mail,
+  MapPlatform platform = MapPlatform.android,
+  ScriptedCalendar? device,
+  ServerInfo server = mailServer,
+  Completer<void>? hold,
+  List<StoredChatEntry> seed = const [],
+}) => pumpChat(
+  tester,
+  prefs: prefs,
+  intake: mailIntent(notConnected: notConnected),
+  seed: seed,
+  overrides: <Override>[
+    ...connectionFakes(
+      device: device ?? ScriptedCalendar(),
+      withContacts: false,
+    ),
+    connectionPlatformProvider.overrideWithValue(platform),
+    gmailMailPortProvider.overrideWithValue(
+      mail ?? FakeMailPort(now: shellNow),
+    ),
+  ],
+  setup: (repo) {
+    repo.serverInfoValue = server;
+    repo.mailReadJson = json ?? readJson;
+    repo.mailReadError = error;
+    repo.mailReadHold = hold;
+  },
+);
+
+ConversationState chatOf(WidgetTester tester) =>
+    ProviderScope.containerOf(tester.element(find.byType(CallMateApp)))
+        .read(conversationProvider);
+
+final card = find.byKey(const Key('mail-lookup-card'));
+final result = find.byKey(const Key('mail-lookup-result'));
+String line(WidgetTester tester) =>
+    tester.widget<Text>(find.byKey(const Key('mail-lookup-line'))).data!;
+
+int sideEffects(ChatApp app) => app.calls.callLog
+    .where((c) => c == 'create' || c == 'approvePlan' || c == 'decide')
+    .length;
+
+void main() {
+  setUpAll(() => initializeDateFormatting('ko'));
+
+  testWidgets(
+    'AC-017: one card; the newest ≤5 go out; items with source and [캘린더에 추가]; nothing else acts',
+    (tester) async {
+      final app = await start(tester);
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      expect(app.calls.intakeContexts.last['mailConnected'], isTrue);
+      expect(app.calls.mailReadCalls, hasLength(1));
+      final sent = app.calls.mailReadCalls.single;
+      expect(sent.request, '제주 호텔 예약 언제였지?');
+      expect(sent.messages.length, inInclusiveRange(1, 5));
+      expect(result, findsOneWidget);
+      expect(card, findsNothing);
+      expect(find.byKey(const Key('mail-item-0')), findsOneWidget);
+      expect(find.textContaining('제주 호텔'), findsWidgets);
+      expect(find.textContaining('출처: '), findsOneWidget);
+      expect(find.byKey(const Key('mail-item-calendar-0')), findsOneWidget);
+      expect(find.byKey(const Key('mail-lookup-answer')), findsOneWidget);
+      final stored = chatOf(tester).entries.whereType<MailLookupResult>();
+      expect(stored, hasLength(1));
+      // REQ-020: no mail body is stored.
+      final json = stored.single.toJson().toString();
+      for (final m in sent.messages) {
+        if (m.body.length > 20) expect(json, isNot(contains(m.body)));
+      }
+      expect(sideEffects(app), 0);
+    },
+  );
+
+  testWidgets(
+    'REQ-011: an older server (no mail_read) never sees mailConnected',
+    (tester) async {
+      final app = await start(
+        tester,
+        server: const ServerInfo(
+          realCalls: false,
+          brain: 'openai',
+          features: {'intent'},
+        ),
+      );
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      expect(
+        app.calls.intakeContexts.last.containsKey('mailConnected'),
+        isFalse,
+      );
+    },
+  );
+
+  testWidgets(
+    'AC-019 not connected: [연결하기] opens the Gmail detail; no mail read',
+    (tester) async {
+      final app = await start(tester, prefs: named);
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      expect(app.calls.intakeContexts.last['mailConnected'], isFalse);
+      expect(card, findsOneWidget);
+      expect(find.byKey(const Key('mail-lookup-connect')), findsOneWidget);
+      expect(app.calls.mailReadCalls, isEmpty);
+      await tapAndSettle(tester, find.byKey(const Key('mail-lookup-connect')));
+      expect(find.byKey(const Key('connection-detail')), findsOneWidget);
+    },
+  );
+
+  testWidgets('AC-011: mailNotConnected from the server: its line and [연결하기]', (
+    tester,
+  ) async {
+    final app = await start(tester, prefs: named, notConnected: true);
+    await sendText(tester, '제주 호텔 예약 언제였지?');
+    expect(line(tester), '메일이 연결되어 있지 않아요');
+    expect(find.byKey(const Key('mail-lookup-connect')), findsOneWidget);
+    expect(app.calls.mailReadCalls, isEmpty);
+  });
+
+  testWidgets('AC-011 web: the server line plus "휴대폰 앱에서 연결해 주세요", no button', (
+    tester,
+  ) async {
+    final app = await start(
+      tester,
+      prefs: named,
+      notConnected: true,
+      platform: MapPlatform.web,
+    );
+    await sendText(tester, '제주 호텔 예약 언제였지?');
+    expect(app.calls.intakeContexts.last['mailConnected'], isFalse);
+    expect(line(tester), contains('이 기기에서는 쓸 수 없어요, 휴대폰 앱에서 연결해 주세요'));
+    expect(
+      find.descendant(of: card, matching: find.byType(OutlinedButton)),
+      findsNothing,
+    );
+    expect(find.byKey(const Key('mail-lookup-connect')), findsNothing);
+  });
+
+  testWidgets('AC-019 needs reauth: [다시 연결]; nothing searched', (tester) async {
+    final mail = EmptyMail();
+    final app = await start(
+      tester,
+      prefs: {...linked, 'connections.gmail.lastCheck': 'failed'},
+      mail: mail,
+    );
+    await sendText(tester, '제주 호텔 예약 언제였지?');
+    expect(find.byKey(const Key('mail-lookup-reconnect')), findsOneWidget);
+    expect(mail.searches, 0);
+    expect(app.calls.mailReadCalls, isEmpty);
+  });
+
+  testWidgets(
+    'AC-019 empty: no server call, [다른 말로 찾기] puts the sentence back',
+    (tester) async {
+      final mail = EmptyMail();
+      final app = await start(tester, mail: mail);
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      expect(mail.searches, 1);
+      expect(app.calls.mailReadCalls, isEmpty);
+      expect(find.byKey(const Key('mail-lookup-rephrase')), findsOneWidget);
+      await tapAndSettle(tester, find.byKey(const Key('mail-lookup-rephrase')));
+      expect(card, findsNothing);
+      expect(
+        tester
+            .widget<TextField>(
+              find.descendant(
+                of: find.byKey(const Key('chat-input')),
+                matching: find.byType(TextField),
+              ),
+            )
+            .controller!
+            .text,
+        '제주 호텔 예약 언제였지?',
+      );
+    },
+  );
+
+  testWidgets('AC-019 503: [다시 시도] reads again, then the result', (
+    tester,
+  ) async {
+    final app = await start(
+      tester,
+      error: const ApiException('mail_failed', 'x', statusCode: 503),
+    );
+    await sendText(tester, '제주 호텔 예약 언제였지?');
+    expect(find.byKey(const Key('mail-lookup-retry')), findsOneWidget);
+    expect(chatOf(tester).entries.whereType<MailLookupResult>(), isEmpty);
+    app.calls.mailReadError = null;
+    await tapAndSettle(tester, find.byKey(const Key('mail-lookup-retry')));
+    expect(app.calls.mailReadCalls, hasLength(2));
+    expect(result, findsOneWidget);
+    expect(card, findsNothing);
+  });
+
+  testWidgets('AC-020b limit: the line, no button, nothing stored', (
+    tester,
+  ) async {
+    await start(tester, json: {'limitReached': true});
+    await sendText(tester, '제주 호텔 예약 언제였지?');
+    expect(line(tester), '오늘 메일 찾기 횟수를 다 썼어요. 내일 다시 해 주세요.');
+    for (final k in ['connect', 'reconnect', 'rephrase', 'retry']) {
+      expect(find.byKey(Key('mail-lookup-$k')), findsNothing);
+    }
+    expect(chatOf(tester).entries.whereType<MailLookupResult>(), isEmpty);
+  });
+
+  testWidgets(
+    'AC-018: [캘린더에 추가] opens the add sheet with the mail draft; adding records no task id',
+    (tester) async {
+      final device = ScriptedCalendar(status: PermissionView.granted);
+      final app = await start(
+        tester,
+        prefs: {...linked, 'connections.deviceCalendar.enabled': true},
+        device: device,
+      );
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      await tapAndSettle(tester, find.byKey(const Key('mail-item-calendar-0')));
+      expect(find.byKey(const Key('calendar-add-sheet')), findsOneWidget);
+      expect(find.byKey(const Key('calendar-add-place')), findsOneWidget);
+      expect(device.inserted, isEmpty);
+      await tapAndSettle(tester, find.byKey(const Key('calendar-add')));
+      expect(device.inserted, hasLength(1));
+      final draft = device.inserted.single.draft;
+      expect(draft.taskId, isNull);
+      expect(draft.title, '제주 호텔');
+      expect(draft.place, '제주시');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList(addedTaskIdsKey) ?? const <String>[], isEmpty);
+      expect(sideEffects(app), 0);
+    },
+  );
+
+  testWidgets(
+    'AC-021c: a partial failure adds "Gmail 다시 연결이 필요해요" to the card',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MailLookupCard(
+              onAddToCalendar: (_) {},
+              reading: MailReading.fromServer(
+                readJson,
+                [
+                  MailSource(
+                    account: 'Outlook',
+                    from: 'a',
+                    subject: 's',
+                    received: DateTime.utc(2026, 12, 1),
+                  ),
+                ],
+                reconnect: const ['Gmail'],
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Gmail 다시 연결이 필요해요'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'AC-017a: the one card says it is searching, then "메일 N통 읽는 중", then the result',
+    (tester) async {
+      final hold = Completer<void>();
+      final app = await start(tester, hold: hold);
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      final n = app.calls.mailReadCalls.single.messages.length;
+      expect(line(tester), '메일 $n통 읽는 중이에요');
+      expect(card, findsOneWidget);
+      hold.complete();
+      await settle(tester);
+      expect(card, findsNothing);
+      expect(result, findsOneWidget);
+    },
+  );
+
+  testWidgets('AC-004d: a search 401 makes the card offer [다시 연결]', (
+    tester,
+  ) async {
+    final app = await start(tester, mail: RefusingMail());
+    await sendText(tester, '제주 호텔 예약 언제였지?');
+    expect(find.byKey(const Key('mail-lookup-reconnect')), findsOneWidget);
+    expect(app.calls.mailReadCalls, isEmpty);
+  });
+
+  testWidgets(
+    'AC-020c: the next intake sees the result as one [메일] line, never an assistant line',
+    (tester) async {
+      final app = await start(tester);
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      await sendText(tester, '고마워');
+      final history =
+          (app.calls.intakeContexts.last['history'] as List?) ?? const [];
+      final mail = [
+        for (final h in history)
+          if (h is Map && h['role'] == 'mail') h['text'] as String,
+      ];
+      expect(mail, hasLength(1));
+      expect(mail.single, startsWith('[메일] '));
+      expect(mail.single.length, lessThanOrEqualTo(120));
+      expect(mail.single, isNot(contains(readJson['answer']! as String)));
+      for (final h in history) {
+        if (h is Map && h['role'] == 'assistant') {
+          expect(h['text'], isNot(contains('제주 호텔 체크인')));
+        }
+      }
+    },
+  );
+
+  testWidgets(
+    'AC-020b + AC-021c: a stored card comes back the same after a restart and starts nothing',
+    (tester) async {
+      final reading = MailReading.fromServer(readJson, [
+        MailSource(
+          account: 'Gmail',
+          from: 'Hotel',
+          subject: '예약 확인',
+          received: DateTime.utc(2026, 12, 1),
+        ),
+      ]);
+      final app = await start(
+        tester,
+        seed: [
+          MailLookupResult(
+            id: 'm1',
+            createdAt: DateTime.utc(2026, 12, 1),
+            reading: reading,
+          ),
+        ],
+      );
+      expect(result, findsOneWidget);
+      expect(find.byKey(const Key('mail-item-0')), findsOneWidget);
+      expect(app.calls.intakeCalls, isEmpty);
+      expect(app.calls.mailReadCalls, isEmpty);
+      expect(sideEffects(app), 0);
+    },
+  );
+}
+
+class RefusingMail implements MailPort {
+  @override
+  MailAccountKind get kind => MailAccountKind.gmail;
+  @override
+  Future<List<MailMessage>> search(MailQuery query) async =>
+      throw const MailFailure(MailFailureKind.permission);
+}
