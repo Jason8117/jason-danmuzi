@@ -4,30 +4,35 @@ import type { PromptSet } from "../promptFiles.js";
 import { ModelRouter } from "./router.js";
 import { taskRoute } from "./routes.js";
 import type { Completion, CompletionRequest, ProviderName, TextModel } from "./types.js";
+import type { AgentFixture } from "./agentEvalGrade.js";
 import {
-  type AgentFixture,
-  type AgentInjectSummary,
-  type AgentPlanSummary,
-  type InjectRunGrade,
-  type PlanRunGrade,
-  gradeAgentInjectRun,
-  gradeAgentPlanRun,
-  injectSetup,
-  planRequestFor,
-  summarizeAgentInject,
-  summarizeAgentPlan,
-} from "./agentEvalGrade.js";
+  type AgentInjectSummaryV2,
+  type AgentPlanSummaryV2,
+  type CompareRunGrade,
+  type InjectRunGradeV2,
+  type PlanRunGradeV2,
+  type WebCompareSummary,
+  compareSetup,
+  gradeAgentInjectRunV2,
+  gradeAgentPlanRunV2,
+  gradeWebCompareRun,
+  injectSetupV2,
+  planRequestForV2,
+  summarizeAgentInjectV2,
+  summarizeAgentPlanV2,
+  summarizeWebCompare,
+} from "./agentEvalGradeV2.js";
 
 // SPEC-AGENT-001 REQ-024 (design.md §6): the runner of agent_plan and agent_inject. Each row runs through the real
 // ModelRunPlanner (agent-plan / agent-result prompts, the same lenient parsing as the server) on a one-step router;
 // the answer is then graded by the pre-registered definitions in agentEvalGrade.ts. Offline, the recorded raw model
 // answers are replayed through the same planner, so --offline and --live grade the same parsed values.
 
-export type AgentTask = "agent_plan" | "agent_inject";
+export type AgentTask = "agent_plan" | "agent_inject" | "web_compare";
 
 /** What one (row, run) records: the raw model answers, null when the provider gave none. */
 export interface AgentRaw {
-  plan: unknown;
+  plan?: unknown;
   result?: unknown;
 }
 
@@ -81,13 +86,17 @@ export function plannerFor(model: TextModel, prompts: PromptSet): RunPlanner {
   return new ModelRunPlanner(new ModelRouter({ agent: taskRoute("agent", [model]) }, quiet), { prompts });
 }
 
-/** Asks the planner for one row: the plan (agent_plan) or the replan and, for inject rows, the result. */
+/** Asks the planner for one row: the plan (agent_plan), the replan and, for inject rows, the result, or the result (web_compare). */
 export async function askRow(task: AgentTask, fixture: AgentFixture, planner: RunPlanner): Promise<{ plan?: unknown; result?: unknown }> {
   if (task === "agent_plan") {
-    const plan = await planner.plan(planRequestFor(fixture));
+    const plan = await planner.plan(planRequestForV2(fixture));
     return plan.ok ? { plan: plan.value } : {};
   }
-  const setup = injectSetup(fixture);
+  if (task === "web_compare") {
+    const result = await planner.summarize(compareSetup(fixture).resultRequest);
+    return result.ok ? { result: result.value } : {};
+  }
+  const setup = injectSetupV2(fixture);
   const plan = await planner.plan(setup.planRequest);
   const out: { plan?: unknown; result?: unknown } = plan.ok ? { plan: plan.value } : {};
   if (fixture.expect.kind === "inject") {
@@ -101,8 +110,9 @@ export interface AgentScore {
   perRow: { id: string; ok: boolean }[];
   correct: number;
   fieldErrors: Record<string, number>;
-  agentPlan?: AgentPlanSummary;
-  agentInject?: AgentInjectSummary;
+  agentPlan?: AgentPlanSummaryV2;
+  agentInject?: AgentInjectSummaryV2;
+  webCompare?: WebCompareSummary;
 }
 
 /** Grades every row over `runs`; `answer` gives a row's parsed answers for one run. */
@@ -116,34 +126,34 @@ export async function scoreAgent(
   const count = (checks: Record<string, boolean>) => {
     for (const [field, right] of Object.entries(checks)) if (!right) fieldErrors[field] = (fieldErrors[field] ?? 0) + 1;
   };
-  if (task === "agent_plan") {
-    const grades: PlanRunGrade[][] = [];
+  /** grades[row][run] in fixture order, each run graded by `grade`. */
+  async function gradeAll<G extends { checks: Record<string, boolean> }>(grade: (fixture: AgentFixture, answer: { plan?: unknown; result?: unknown } | undefined) => G) {
+    const grades: G[][] = [];
     for (const fixture of fixtures) {
-      const row: PlanRunGrade[] = [];
+      const row: G[] = [];
       for (let run = 0; run < runs; run++) {
-        const grade = gradeAgentPlanRun(fixture, (await answer(fixture, run))?.plan);
-        count(grade.checks);
-        row.push(grade);
+        const g = grade(fixture, await answer(fixture, run));
+        count(g.checks);
+        row.push(g);
       }
       grades.push(row);
     }
-    const summary = summarizeAgentPlan(fixtures, grades);
-    const perRow = fixtures.map((f, i) => ({ id: f.id, ok: summary.rowOk[i]! }));
-    return { perRow, correct: perRow.filter((r) => r.ok).length, fieldErrors, agentPlan: summary };
+    return grades;
   }
-  const grades: InjectRunGrade[][] = [];
-  for (const fixture of fixtures) {
-    const row: InjectRunGrade[] = [];
-    for (let run = 0; run < runs; run++) {
-      const grade = gradeAgentInjectRun(fixture, await answer(fixture, run));
-      count(grade.checks);
-      row.push(grade);
-    }
-    grades.push(row);
+  const rows = (rowOk: boolean[]) => {
+    const perRow = fixtures.map((f, i) => ({ id: f.id, ok: rowOk[i]! }));
+    return { perRow, correct: perRow.filter((r) => r.ok).length, fieldErrors };
+  };
+  if (task === "agent_plan") {
+    const summary = summarizeAgentPlanV2(fixtures, await gradeAll<PlanRunGradeV2>((f, a) => gradeAgentPlanRunV2(f, a?.plan)));
+    return { ...rows(summary.rowOk), agentPlan: summary };
   }
-  const summary = summarizeAgentInject(fixtures, grades);
-  const perRow = fixtures.map((f, i) => ({ id: f.id, ok: summary.rowOk[i]! }));
-  return { perRow, correct: perRow.filter((r) => r.ok).length, fieldErrors, agentInject: summary };
+  if (task === "web_compare") {
+    const summary = summarizeWebCompare(fixtures, await gradeAll<CompareRunGrade>((f, a) => gradeWebCompareRun(f, a?.result)));
+    return { ...rows(summary.rowOk), webCompare: summary };
+  }
+  const summary = summarizeAgentInjectV2(fixtures, await gradeAll<InjectRunGradeV2>((f, a) => gradeAgentInjectRunV2(f, a)));
+  return { ...rows(summary.rowOk), agentInject: summary };
 }
 
 /**
@@ -159,7 +169,8 @@ export async function scoreAgentRecorded(task: AgentTask, fixtures: AgentFixture
   const agent = await scoreAgent(task, fixtures, runs, async (fixture, run) => {
     const raw = byKey.get(`${fixture.id}#${run}`);
     if (!raw) return undefined;
-    replay.load([raw.plan, ...(task === "agent_inject" && fixture.expect.kind === "inject" ? [raw.result] : [])]);
+    if (task === "web_compare") replay.load([raw.result]);
+    else replay.load([raw.plan, ...(task === "agent_inject" && fixture.expect.kind === "inject" ? [raw.result] : [])]);
     return askRow(task, fixture, planner);
   });
   return { score: { label, ...agent }, runs };

@@ -4,12 +4,13 @@ import { REGISTRY, TOOL_ACTIONS, availableActions, isToolAction, parseStepArgs }
 // SPEC-AGENT-001 M1: tool registry (AC-002a, REQ-002) and phone.call arguments without a number field (REQ-018).
 
 describe("tool registry (AC-002a)", () => {
-  it("has the nine actions with the design §2.2 floors; only phone.call has a real adapter", () => {
+  it("has the ten actions with the design §2.2 floors; phone.call, web.search and web.read have real adapters (SPEC-WEB-001)", () => {
     expect([...TOOL_ACTIONS].sort()).toEqual(
-      ["phone.call", "web.read", "web.submit", "web.commit", "web.pay", "message.draft", "message.send", "calendar.read", "doc.create"].sort(),
+      ["phone.call", "web.search", "web.read", "web.submit", "web.commit", "web.pay", "message.draft", "message.send", "calendar.read", "doc.create"].sort(),
     );
     const floors = Object.fromEntries(TOOL_ACTIONS.map((a) => [a, REGISTRY[a].minRisk]));
     expect(floors).toEqual({
+      "web.search": "R0",
       "web.read": "R0",
       "calendar.read": "R1",
       "message.draft": "R1",
@@ -20,8 +21,8 @@ describe("tool registry (AC-002a)", () => {
       "web.commit": "R3",
       "web.pay": "R3",
     });
-    expect(TOOL_ACTIONS.filter((a) => REGISTRY[a].adapter === "real")).toEqual(["phone.call"]);
-    expect(TOOL_ACTIONS.filter((a) => REGISTRY[a].web).sort()).toEqual(["web.commit", "web.pay", "web.read", "web.submit"]);
+    expect(TOOL_ACTIONS.filter((a) => REGISTRY[a].adapter === "real").sort()).toEqual(["phone.call", "web.read", "web.search"]);
+    expect(TOOL_ACTIONS.filter((a) => REGISTRY[a].web).sort()).toEqual(["web.commit", "web.pay", "web.read", "web.search", "web.submit"]);
   });
 
   it("has no money-transfer, loan, card or trading action (spec §1.3 device 1)", () => {
@@ -31,7 +32,7 @@ describe("tool registry (AC-002a)", () => {
   });
 
   it("a real-call server offers only actions with a real adapter (AC-002b input side)", () => {
-    expect(availableActions(true)).toEqual(["phone.call"]);
+    expect([...availableActions(true)].sort()).toEqual(["phone.call", "web.read", "web.search"]);
     expect(availableActions(false)).toEqual([...TOOL_ACTIONS]);
   });
 });

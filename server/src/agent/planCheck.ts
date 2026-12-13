@@ -1,11 +1,13 @@
 import { PURPOSE_CHARS, maskRecordText } from "./mask.js";
-import { REGISTRY, availableActions, isToolAction, parseStepArgs } from "./registry.js";
+import { OPTIONAL_ACTIONS, REGISTRY, availableActions, isToolAction, parseStepArgs } from "./registry.js";
 import { parseCategory, parseRisk } from "./risk.js";
 import type { CategoryId, RiskLevel, StepArgs, ToolActionId } from "./types.js";
 
 // SPEC-AGENT-001 REQ-002, REQ-003, REQ-004: gate ① of design.md §2.5.1, the same for a first plan and a replan.
 
 export const MAX_STEPS = 8;
+/** SPEC-WEB-001 REQ-002 (AC-002c): web.search steps per run, counting steps already processed. */
+export const MAX_SEARCH_STEPS = 3;
 
 export interface PlannedStep {
   action: ToolActionId;
@@ -17,6 +19,8 @@ export interface PlannedStep {
   /** Indexes in the run's numbering (after `processed` steps for a replan), each lower than the step's own. */
   dependsOn: number[];
   replanAfter: boolean;
+  /** SPEC-WEB-001 AC-004f: a failed optional web.search / web.read step lets the run go on. */
+  optional?: boolean;
 }
 
 export type PlanCheck =
@@ -29,6 +33,8 @@ export interface PlanCheckOptions {
   processed?: number;
   /** A replan may drop every remaining step (design.md §2.5.1: summarizing). */
   allowEmpty?: boolean;
+  /** web.search steps of the run already processed (SPEC-WEB-001 AC-012d). */
+  processedSearches?: number;
 }
 
 const invalid = (reason: string): PlanCheck => ({ ok: false, code: "plan_invalid", reason });
@@ -55,6 +61,7 @@ export function checkPlan(raw: unknown, options: PlanCheckOptions): PlanCheck {
     const category = parseCategory(step.category);
     if (category === null) return invalid(`${at}.category`);
     if (step.replanAfter !== undefined && typeof step.replanAfter !== "boolean") return invalid(`${at}.replanAfter`);
+    if (step.optional !== undefined && (typeof step.optional !== "boolean" || !OPTIONAL_ACTIONS.includes(action))) return invalid(`${at}.optional`);
 
     const own = processed + i;
     const dependsOn = step.dependsOn ?? [];
@@ -69,12 +76,15 @@ export function checkPlan(raw: unknown, options: PlanCheckOptions): PlanCheck {
       category,
       dependsOn: [...new Set(dependsOn as number[])],
       replanAfter: step.replanAfter === true,
+      ...(step.optional === true && { optional: true }),
     });
   }
+  const searches = (options.processedSearches ?? 0) + steps.filter((step) => step.action === "web.search").length;
+  if (searches > MAX_SEARCH_STEPS) return { ok: false, code: "plan_too_long", reason: "web.search" };
   return { ok: true, steps };
 }
 
-/** The site a web.* step targets (validated by the registry shape), for the allowlist gate. */
+/** The site an allowlist web step targets, for the allowlist gate; read steps (sitePolicy "open") give null (AC-001b). */
 export function stepSite(step: Pick<PlannedStep, "action" | "args">): string | null {
-  return REGISTRY[step.action].web && typeof step.args.site === "string" ? step.args.site : null;
+  return REGISTRY[step.action].sitePolicy === "allowlist" && typeof step.args.site === "string" ? step.args.site : null;
 }

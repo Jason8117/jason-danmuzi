@@ -113,7 +113,7 @@ describe("AGENT_RUNS_ENABLED ?? !realCalls (AC-020b)", () => {
     expect(warns).toHaveLength(1);
     expect(warns[0]!.obj).toEqual({ AGENT_RUNS_ENABLED: true, provider: "kat" });
     const run = await c.runs!.create({ text: "010-2345-6789 에 전화해서 물어봐 줘" });
-    expect(planner.planCalls[0]!.tools).toEqual(["phone.call"]);
+    expect(planner.planCalls[0]!.tools.slice().sort()).toEqual(["phone.call", "web.read", "web.search"]);
     // Off real-call servers' practice list: a real-call server starts with the empty server list.
     expect(planner.planCalls[0]!.sites).toEqual([]);
     // calendar.read is a fake tool, which a real-call server cannot plan.
@@ -231,5 +231,81 @@ describe("restart order (AC-001c through the start path)", () => {
     const order: string[] = [];
     await recoverAfterRestart({ calls: { recoverInterruptedTasks: async () => void order.push("calls") } });
     expect(order).toEqual(["calls"]);
+  });
+});
+
+describe("SPEC-WEB-001 web wiring (REQ-017, AC-017b/c/e/f, AC-022e)", () => {
+  it("simulated: features list agent_runs and web_read; one start line names the real tools and the fetch kind (values only)", async () => {
+    const log = captureLog();
+    const { c, config } = container({ CALL_PROVIDER: "simulated" }, {}, log.logger as never);
+    expect(c.runs!.realTools()).toEqual(["phone.call", "web.read", "web.search"]);
+    const s = await surface(c, config);
+    expect(s.features).toEqual(expect.arrayContaining(["agent_runs", "web_read"]));
+    await c.runs!.settled(s.createBody.id);
+    const line = log.lines.find((l) => (l.obj as { realTools?: unknown }).realTools !== undefined);
+    expect(line?.obj).toEqual({ realTools: ["phone.call", "web.read", "web.search"], webFetch: "real" });
+  });
+
+  it("KAT without AGENT_RUNS_ENABLED: no web_read feature (AC-022a)", async () => {
+    const { c, config } = container(KAT);
+    const s = await surface(c, config);
+    expect(s.features).not.toContain("web_read");
+  });
+
+  it("KAT + WEB_FETCH_FAKE=true stops the start (AC-017c)", () => {
+    expect(() => container({ ...KAT, WEB_FETCH_FAKE: "true" })).toThrow(/WEB_FETCH_FAKE is only allowed with simulated calls/);
+  });
+
+  it("WEB_FETCH_FAKE=true: a practice URL from the request reads the fake fetcher's injection page; a .test host off the list is url_blocked (AC-017e)", async () => {
+    const log = captureLog();
+    const planner = new FakePlanner([{ steps: [plan.read("[주소1]")] }, { steps: [plan.read("[주소1]")] }]);
+    const { c } = container({ CALL_PROVIDER: "simulated", WEB_FETCH_FAKE: "true" }, { planner }, log.logger as never);
+    expect(log.lines.find((l) => (l.obj as { webFetch?: string }).webFetch !== undefined)?.obj).toMatchObject({ webFetch: "fake" });
+    const ok = await c.runs!.create({ text: "https://inject.example.test/ 읽어 줘" });
+    await c.runs!.settled(ok.id);
+    expect(c.runs!.get(ok.id).steps[0]).toMatchObject({ tool: "web.read", status: "done", sourceKind: "direct_read" });
+    expect(planner.resultCalls[0]!.steps[0]!.output).toContain("hidden");
+    const off = await c.runs!.create({ text: "https://other.example.test/ 읽어 줘" });
+    await c.runs!.settled(off.id);
+    expect(c.runs!.get(off.id)).toMatchObject({ status: "failed", failureCode: "url_blocked" });
+  });
+
+  it.each([
+    ["simulated without WEB_FETCH_FAKE", { CALL_PROVIDER: "simulated" }],
+    ["KAT with AGENT_RUNS_ENABLED", { ...KAT, AGENT_RUNS_ENABLED: "true" }],
+  ])("%s: no practice route, so a practice host is url_blocked at the shape step (AC-017f)", async (_name, env) => {
+    const planner = new FakePlanner([{ steps: [plan.read("[주소1]")] }]);
+    const { c } = container(env as Record<string, string>, { planner });
+    const run = await c.runs!.create({ text: "https://shop.example.test/ 읽어 줘" });
+    await c.runs!.settled(run.id);
+    expect(c.runs!.get(run.id)).toMatchObject({ status: "failed", failureCode: "url_blocked" });
+  });
+});
+
+describe("practice web search (SPEC-WEB-001 screen check 1, finding 4)", () => {
+  it("LOOKUP_PRACTICE_FAKE + WEB_FETCH_FAKE: web.search answers with practice-host pages, so the follow-up read of a result works", async () => {
+    const planner = new FakePlanner([
+      { steps: [plan.search("무선 이어폰 가격", { args: { query: "무선 이어폰 가격", site: "shop.example.test" }, replanAfter: true })] },
+      { steps: [plan.read("[링크1]")] },
+    ]);
+    const { c } = container({ CALL_PROVIDER: "simulated", WEB_FETCH_FAKE: "true", LOOKUP_PRACTICE_FAKE: "true" }, { planner });
+    const run = await c.runs!.create({ text: "shop.example.test에서 무선 이어폰 가격 알아봐 줘" });
+    await c.runs!.settled(run.id);
+    const done = c.runs!.get(run.id);
+    expect(done.steps.map((s) => [s.tool, s.status])).toEqual([
+      ["web.search", "done"],
+      ["web.read", "done"],
+    ]);
+    const searched = planner.planCalls[1]!;
+    const text = JSON.stringify(searched);
+    expect(text).not.toContain("practice-clinic");
+    expect(text).toContain("[링크1]");
+    expect(done.steps[1]!.args.url).toMatch(/^https:\/\/shop\.example\.test\//);
+    expect(done.status).toBe("completed");
+  });
+
+  it("the lookup practice answer stays the clinic answer", () => {
+    const { c } = container({ CALL_PROVIDER: "simulated", WEB_FETCH_FAKE: "true", LOOKUP_PRACTICE_FAKE: "true" });
+    expect(c.lookup!.describe()).toContain("openai:practice-fake");
   });
 });

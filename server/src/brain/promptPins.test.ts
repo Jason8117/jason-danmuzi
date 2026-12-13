@@ -14,7 +14,10 @@ const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
   plan: "2#e2dd9d95",
   // SPEC-AGENT-001 M6 (REQ-021): version 5 adds the task intent (was 4#5374cf3d).
   // SPEC-AGENT-001 M6 live 1 diagnosis: version 6 shows the task lines only with "agentRuns": true (was 5#7a8a0dc2).
-  intake: "6#906b9e94",
+  // SPEC-WEB-001 M6 (REQ-016): version 7 adds the web compare / page / sources → task lines inside [agentRuns] (was 6#906b9e94).
+  // SPEC-WEB-001 screen check 1 (finding 9): version 8 decides from this sentence, not an earlier task in history (was 7#4fb88e9a).
+  // SPEC-WEB-001 review 1 intake9: version 9 narrows that line to a finished task and keeps a short reply on the last question (was 8#f0bd4602).
+  intake: "9#cfd1699e",
   summary: "2#069d5f04",
   entities: "1#17f41518",
   relevance: "1#da08fc25",
@@ -23,14 +26,21 @@ const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
   vision: "1#21d80723",
   // SPEC-AGENT-001 REQ-016.
   // SPEC-AGENT-001 live 1 diagnosis: version 2 (whole errand at once, no dropped forbidden part, identity step, no repeated done step).
-  "agent-plan": "6#26724ab0",
-  "agent-result": "1#4698046c",
+  // SPEC-WEB-001 design §6.1: version 7 adds web reading (was 6#26724ab0).
+  // SPEC-WEB-001 live 1 fix: version 8 checks every part of the request and adds no unasked call or write in a replan (was 7#217fbb24).
+  // SPEC-WEB-001 screen check 1 (finding 3): version 9 gives every site named by its domain its own step (was 8#5721f137).
+  "agent-plan": "9#70572845",
+  // SPEC-WEB-001 design §6.1: version 2 adds the comparison table and loginLikely (was 1#4698046c).
+  // SPEC-WEB-001 live 1 fix: version 3 puts one final price per price cell, other amounts in their own columns (was 2#e51e3b39).
+  // SPEC-WEB-001 screen check 2 (finding C): version 4 writes the Korean summary and follow-ups in 해요체 (was 3#da350553).
+  "agent-result": "4#aa687b40",
 };
 // SPEC-AGENT-001 (G-7): the agent-plan / agent-result contracts and safety blocks joined the fixed text (was 21bcc0cc).
 // SPEC-AGENT-001 live 1 diagnosis: the agent-plan contract no longer allows an empty first plan (was d43d9743).
 // SPEC-AGENT-001 M6 (REQ-021): the intake contract lists "task" (was ba7513c4).
 // SPEC-AGENT-001 M6 live 1 diagnosis: the "task" intent line moved to the agentRuns contract variant (was 1b35ab95).
-const FIXED8 = "f0b201d6";
+// SPEC-WEB-001 (AC-011b): the new A7 and the agent-plan / agent-result contracts (was f0b201d6).
+const FIXED8 = "6b296715";
 
 describe("prompt file pins (SPEC-PROMPT-001 REQ-005, OD-4 (A))", () => {
   const set = testPromptSet();

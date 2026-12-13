@@ -29,6 +29,11 @@ export interface PlanRequest {
   processed?: number;
   /** Replan only: outputs of finished steps, untrusted data (masked, at most 4000 characters each). */
   toolOutputs?: { stepIndex: number; tool: ToolActionId; text: string }[];
+  /**
+   * Replan only (SPEC-WEB-001 REQ-023, §B.4): one fixed line chosen by the server when a step failed a deterministic
+   * gate (query gate, robots, blocked read). Never model text or tool output.
+   */
+  serverNote?: string;
 }
 
 export type PlanAnswer = { ok: true; value: unknown; promptTag?: string } | { ok: false };

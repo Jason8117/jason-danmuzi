@@ -548,6 +548,25 @@ void main() {
       },
     );
 
+    testWidgets(
+      'screen check 1 (finding 8): a server line the AI line repeats shows once; English status reads in Korean',
+      (tester) async {
+        await pump(
+          tester,
+          RunRecordSheet(
+            records: [
+              rec('2026-12-06T05:00:01Z', 'system', '가격 알아보기'),
+              rec('2026-12-06T05:00:02Z', 'ai', '가격 알아보기'),
+              rec('2026-12-06T05:00:03Z', 'system', 'completed'),
+            ],
+          ),
+        );
+        expect(find.text('가격 알아보기'), findsOneWidget);
+        expect(find.text('completed'), findsNothing);
+        expect(find.text('다 마쳤어요.'), findsOneWidget);
+      },
+    );
+
     testWidgets('evidence that was removed says so', (tester) async {
       await pump(
         tester,

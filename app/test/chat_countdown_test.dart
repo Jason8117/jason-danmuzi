@@ -1614,7 +1614,7 @@ void main() {
     );
 
     testWidgets(
-      'reminders and the name form come first; the server is untouched',
+      'reminders come first; a call without a name opens the name form, no countdown',
       (tester) async {
         var app = await pumpFlow(tester, intake: ready);
         await sendText(tester, '매일 밤 9시에 ○○앱 출석 알려 줘');
@@ -1630,7 +1630,8 @@ void main() {
         await settle(tester);
         expect(find.byKey(const Key('chat-profile')), findsOneWidget);
         expect(currentPath(tester), '/');
-        expect(app.calls.intakeCalls, isEmpty);
+        // SPEC-WEB-001 screen check 1 (finding 1): read first, the name form before the call card.
+        expect(app.calls.intakeCalls, [request]);
         expect(countdown, findsNothing);
       },
     );

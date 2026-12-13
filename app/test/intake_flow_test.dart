@@ -95,7 +95,7 @@ void main() {
     expect(find.text('이렇게 전화할게요'), findsOneWidget);
   });
 
-  testWidgets('home sends one line to intake: without a name it opens settings first', (tester) async {
+  testWidgets('home sends one line to intake: a call without a name opens the name form', (tester) async {
     final repo = await pumpHome(tester, [], requesterName: '');
 
     await tester.enterText(find.byKey(field), '라 파스타에 전화해서 7시 예약');
@@ -104,7 +104,8 @@ void main() {
 
     // SPEC-CHAT-001 REQ-005: the name form in the conversation; the sentence is the user's line.
     expect(find.byKey(const Key('chat-profile')), findsOneWidget);
-    expect(repo.intakeCalls, isEmpty);
+    // SPEC-WEB-001 screen check 1 (finding 1): the sentence is read first; a call asks for the name.
+    expect(repo.intakeCalls, ['라 파스타에 전화해서 7시 예약']);
     expect(find.text('라 파스타에 전화해서 7시 예약'), findsOneWidget);
   });
 

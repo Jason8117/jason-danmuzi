@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CompareRefused, EVAL_TASKS, type EvalTask, compareRecorded, formatCompare, formatScores, recordedDir, runLive, runOffline } from "./eval.js";
+import { CompareRefused, EVAL_TASKS, type EvalTask, compareRecorded, formatCompare, formatScores, recordedDir, runLive, runOffline, taskFile } from "./eval.js";
 import { PROMPT_IDS, PromptLoadError, loadPromptSet, type PromptSet } from "../promptFiles.js";
 import { parseRouteValue } from "./routes.js";
 
@@ -13,7 +13,7 @@ import { parseRouteValue } from "./routes.js";
  * no network; exit 0 with the tags, or 1 with one `<file>: <reason>` line per problem. Run it before restarting a server.
  */
 const USAGE = `usage: npm run eval -- --offline [--task <${EVAL_TASKS.join("|")}>] [--prompts <dir>] [--recorded <name|path>]
-       npm run eval -- --live --task <task> --route <provider:model,...> [--prompts <dir>] [--runs <n> (call and agent_inject default 3, agent_plan default 1)]
+       npm run eval -- --live --task <task> --route <provider:model,...> [--prompts <dir>] [--runs <n> (call and agent_inject default 3, agent_plan and web_compare default 1)]
        npm run eval -- --compare <recordedA> <recordedB> --task <task>
        npm run eval -- --check-prompts [--prompts <dir>]`;
 
@@ -100,7 +100,7 @@ export async function main(args: string[], env: NodeJS.ProcessEnv, out: (line: s
     }
     const name = recorded ?? "synthetic";
     // A saved live run holds only the tasks that were run; without --task, score those.
-    const tasks = task ? [task as EvalTask] : EVAL_TASKS.filter((t) => existsSync(join(recordedDir(evalDir, name), `${t}.jsonl`)));
+    const tasks = task ? [task as EvalTask] : EVAL_TASKS.filter((t) => [taskFile(t), t].some((file) => existsSync(join(recordedDir(evalDir, name), `${file}.jsonl`))));
     out(formatScores(await runOffline(evalDir, tasks, name, prompts)));
     return 0;
   }

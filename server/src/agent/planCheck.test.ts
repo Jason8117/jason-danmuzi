@@ -5,7 +5,7 @@ import { MAX_STEPS, checkPlan } from "./planCheck.js";
 
 const read = (extra: object = {}) => ({
   action: "web.read",
-  args: { site: "shop.example.test", query: "가격" },
+  args: { url: "https://shop.example.com/item" },
   purpose: "가격 알아보기",
   risk: "R0",
   category: "general",
@@ -71,7 +71,8 @@ describe("checkPlan (REQ-002, REQ-003, REQ-004)", () => {
   });
 
   it("a real-call server rejects actions without a real adapter (AC-002b)", () => {
-    expect(checkPlan({ steps: [read()] }, { realCalls: true })).toMatchObject({ ok: false, code: "plan_invalid" });
+    // SPEC-WEB-001: web.read is a real adapter now, so a fake action stands for "not offered on a real-call server".
+    expect(checkPlan({ steps: [read({ action: "calendar.read", args: { range: "이번 주" } })] }, { realCalls: true })).toMatchObject({ ok: false, code: "plan_invalid" });
     expect(checkPlan({ steps: [call()] }, { realCalls: true }).ok).toBe(true);
   });
 

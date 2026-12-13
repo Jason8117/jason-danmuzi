@@ -182,6 +182,8 @@ final class ChatRun extends StoredChatEntry {
     this.steps = const [],
     this.resultSummary,
     this.records = const [],
+    this.comparison,
+    this.sourceHosts = const [],
   });
 
   /// The stored copy of [run] (design.md §7): step purposes and levels, no confirm card contents.
@@ -207,6 +209,9 @@ final class ChatRun extends StoredChatEntry {
               : run.records)
         ChatRunRecord(at: r.at, actor: r.actor, text: r.text),
     ],
+    // SPEC-WEB-001 REQ-020 (design.md §8): the table, the summary and the source hosts; never evidence text.
+    comparison: run.comparison?.storedCopy((t) => t),
+    sourceHosts: {for (final s in run.sources) s.host}.take(10).toList(),
   );
 
   static ChatRun? fromPayload(String id, DateTime at, Map<String, Object?> p) {
@@ -249,6 +254,14 @@ final class ChatRun extends StoredChatEntry {
       steps: readSteps.cast(),
       resultSummary: p['resultSummary'] as String?,
       records: readRecords.cast(),
+      comparison: RunComparison.fromJson(p['comparison']),
+      sourceHosts: [
+        for (final h
+            in (p['sourceHosts'] is List
+                ? p['sourceHosts']! as List
+                : const []))
+          if (h is String) h,
+      ],
     );
   }
 
@@ -258,6 +271,10 @@ final class ChatRun extends StoredChatEntry {
   final List<ChatRunStep> steps;
   final String? resultSummary;
   final List<ChatRunRecord> records;
+
+  /// SPEC-WEB-001: the comparison table (rows keep only their host) and the hosts of the sources used.
+  final RunComparison? comparison;
+  final List<String> sourceHosts;
 
   @override
   String get kind => 'run';
@@ -276,6 +293,8 @@ final class ChatRun extends StoredChatEntry {
       for (final r in records)
         {'at': r.at.toIso8601String(), 'actor': r.actor.name, 'text': r.text},
     ],
+    'comparison': ?comparison?.toJson(),
+    if (sourceHosts.isNotEmpty) 'sourceHosts': sourceHosts,
   };
 }
 

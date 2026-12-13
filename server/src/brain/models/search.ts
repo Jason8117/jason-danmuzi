@@ -22,8 +22,14 @@ export interface SearchRequest {
   signal: AbortSignal;
 }
 
+/** A provider action that was not a search (opening a page and the like); `url` when the response names one. */
+export interface NonSearchAction {
+  type: string;
+  url?: string;
+}
+
 export type SearchResult =
-  | { ok: true; text: string; citations: Citation[]; searchCount: number }
+  | { ok: true; text: string; citations: Citation[]; searchCount: number; nonSearch?: NonSearchAction[] }
   | { ok: false; reason: SearchFailure; status?: number };
 
 export interface SearchModel {
@@ -64,6 +70,12 @@ const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : [
 const asRecord = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 
+/** SPEC-WEB-001 REQ-023: a non-search provider action, with its URL when the response gives one. */
+function nonSearchOf(type: unknown, url: unknown): NonSearchAction {
+  const name = typeof type === "string" && type !== "" ? type : "unknown";
+  return typeof url === "string" && url !== "" ? { type: name, url } : { type: name };
+}
+
 function citationOf(url: unknown, title: unknown): Citation | undefined {
   return typeof url === "string" && url !== "" ? { url, title: typeof title === "string" ? title : "" } : undefined;
 }
@@ -75,12 +87,14 @@ function citationOf(url: unknown, title: unknown): Citation | undefined {
 export function parseOpenAiSearch(body: unknown): SearchResult {
   const texts: string[] = [];
   const citations: Citation[] = [];
+  const nonSearch: NonSearchAction[] = [];
   let searchCount = 0;
   for (const raw of asArray(asRecord(body).output)) {
     const item = asRecord(raw);
     if (item.type === "web_search_call") {
       const action = asRecord(item.action);
       if (action.type === undefined || action.type === "search") searchCount++;
+      else nonSearch.push(nonSearchOf(action.type, action.url));
       continue;
     }
     if (item.type !== "message") continue;
@@ -97,7 +111,8 @@ export function parseOpenAiSearch(body: unknown): SearchResult {
     }
   }
   const text = texts.join("\n").trim();
-  return text ? { ok: true, text, citations, searchCount } : { ok: false, reason: "empty_content" };
+  if (!text) return { ok: false, reason: "empty_content" };
+  return nonSearch.length > 0 ? { ok: true, text, citations, searchCount, nonSearch } : { ok: true, text, citations, searchCount };
 }
 
 /**
@@ -108,8 +123,10 @@ export function parseAnthropicSearch(body: unknown): SearchResult {
   const record = asRecord(body);
   const texts: string[] = [];
   const citations: Citation[] = [];
+  const nonSearch: NonSearchAction[] = [];
   for (const raw of asArray(record.content)) {
     const block = asRecord(raw);
+    if (block.type === "server_tool_use" && block.name !== "web_search") nonSearch.push(nonSearchOf(block.name, asRecord(block.input).url));
     if (block.type !== "text" || typeof block.text !== "string") continue;
     texts.push(block.text);
     for (const rawCite of asArray(block.citations)) {
@@ -122,7 +139,8 @@ export function parseAnthropicSearch(body: unknown): SearchResult {
   const requests = asRecord(asRecord(record.usage).server_tool_use).web_search_requests;
   const searchCount = typeof requests === "number" && Number.isFinite(requests) ? requests : 0;
   const text = texts.join("").trim();
-  return text ? { ok: true, text, citations, searchCount } : { ok: false, reason: "empty_content" };
+  if (!text) return { ok: false, reason: "empty_content" };
+  return nonSearch.length > 0 ? { ok: true, text, citations, searchCount, nonSearch } : { ok: true, text, citations, searchCount };
 }
 
 /**

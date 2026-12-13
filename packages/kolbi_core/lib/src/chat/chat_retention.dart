@@ -187,6 +187,9 @@ StoredChatEntry sanitizeForStorage(StoredChatEntry entry) => switch (entry) {
       for (final r in entry.records)
         ChatRunRecord(at: r.at, actor: r.actor, text: _clean(r.text)),
     ],
+    // SPEC-WEB-001 REQ-020: the table and the source hosts are masked and cut like any other text.
+    comparison: entry.comparison?.storedCopy(_clean),
+    sourceHosts: [for (final h in entry.sourceHosts) _clean(h)],
   ),
   // SPEC-CHAT-005 design.md §11.3: the names are masked and cut like any other text.
   UserAttachment(:final items) => UserAttachment(

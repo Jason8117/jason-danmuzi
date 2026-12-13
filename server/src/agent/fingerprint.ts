@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { dialableNumberSpans } from "../domain/intake.js";
 import { normalizeSite } from "./allowlist.js";
 import { maxRisk, strongerCategory } from "./risk.js";
+import { sourceKey } from "./web/url.js";
 import type { ApprovedFingerprints, ApprovedLevel, ArgValue, CategoryId, RiskLevel, StepArgs, ToolActionId } from "./types.js";
 
 // SPEC-AGENT-001 REQ-008, design.md §2.4: what the user confirmed is an ordered list of step fingerprints.
@@ -23,6 +24,8 @@ function normalizeValue(key: string, value: ArgValue): ArgValue {
   if (typeof value === "boolean") return value;
   if (Array.isArray(value)) return value.map((item) => normalizeValue(key, item) as string);
   if (key === "site") return normalizeSite(value) ?? value.trim().toLowerCase();
+  // SPEC-WEB-001 design.md §2.2: a URL is compared by its source key (query order and values kept).
+  if (key === "url") return sourceKey(value.trim()) ?? value.trim();
   return normalizeNumbers(value.normalize("NFC")).replace(/\s+/g, " ").trim().toLowerCase();
 }
 
@@ -36,9 +39,12 @@ export function normalizeArgs(args: StepArgs): StepArgs {
   return out;
 }
 
-/** sha256(tool \n canonical args \n replanAfter). phone.call's number source lives in args, so it is covered. */
-export function stepFingerprint(step: { tool: ToolActionId; args: StepArgs; replanAfter?: boolean }): string {
-  const body = `${step.tool}\n${JSON.stringify(normalizeArgs(step.args))}\n${step.replanAfter ? "1" : "0"}`;
+/**
+ * sha256(tool \n canonical args \n replanAfter [\n optional]). phone.call's number source lives in args, so it is
+ * covered. `optional` is appended only when true, so every fingerprint from before SPEC-WEB-001 stays the same.
+ */
+export function stepFingerprint(step: { tool: ToolActionId; args: StepArgs; replanAfter?: boolean; optional?: boolean }): string {
+  const body = `${step.tool}\n${JSON.stringify(normalizeArgs(step.args))}\n${step.replanAfter ? "1" : "0"}${step.optional ? "\noptional" : ""}`;
   return createHash("sha256").update(body).digest("hex");
 }
 

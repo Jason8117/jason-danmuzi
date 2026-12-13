@@ -41,11 +41,29 @@ export class FakePlanner implements RunPlanner {
 
 /** Plan step builders in the model's answer shape (design.md §5.2 agent_plan contract). */
 export const plan = {
-  read: (site = "shop.example.test", extra: object = {}) => ({
-    action: "web.read",
-    args: { site, query: "가격" },
+  /** SPEC-WEB-001: an R0 step that needs no source (the general words keep the replan word limit open). */
+  search: (query = "가격", extra: object = {}) => ({
+    action: "web.search",
+    args: { query },
     purpose: "가격 알아보기",
     risk: "R0",
+    category: "general",
+    ...extra,
+  }),
+  /** SPEC-WEB-001: web.read takes a URL that must be a source of the run (a request URL or a [주소n] / [링크n]). */
+  read: (url = "[주소1]", extra: object = {}) => ({
+    action: "web.read",
+    args: { url },
+    purpose: "페이지 읽기",
+    risk: "R0",
+    category: "general",
+    ...extra,
+  }),
+  submit: (site = "form.example.test", extra: object = {}) => ({
+    action: "web.submit",
+    args: { site, form: "문의", content: "내용" },
+    purpose: "양식 내기",
+    risk: "R2",
     category: "general",
     ...extra,
   }),

@@ -56,5 +56,7 @@ export 'src/widgets/risk_chip.dart' show RiskChip;
 export 'src/widgets/run_card.dart' show RunCard, HandoffCard;
 export 'src/widgets/run_confirm_card.dart' show RunConfirmCard, RunPhoneView;
 export 'src/widgets/run_record_sheet.dart' show RunRecordSheet;
+export 'src/widgets/run_web.dart'
+    show RunWebStepLine, RunComparisonView, RunSourcesView, RunTextEvidenceView;
 export 'src/widgets/tab_badge.dart' show KolbiTabBadge;
 export 'src/widgets/transcript_view.dart' show TranscriptView;

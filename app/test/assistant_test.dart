@@ -632,7 +632,8 @@ void main() {
       findsOneWidget,
     ); // SPEC-CHAT-003: the pill stays
     expect(tester.takeException(), isNull);
-    expect(repo.intakeCalls, isEmpty);
+    // SPEC-WEB-001 screen check 1 (finding 1): read first; the name form because it is a call.
+    expect(repo.intakeCalls, ['내일 치과 예약']);
     expect(find.text('내일 치과 예약'), findsOneWidget);
     expect(input(tester).text, isEmpty);
 
@@ -685,7 +686,8 @@ void main() {
       await tester.pump();
       await tapAndSettle(tester, find.byKey(send));
       expect(find.byKey(const Key('chat-profile')), findsOneWidget);
-      expect(repo.intakeCalls, isEmpty);
+      // SPEC-WEB-001 screen check 1 (finding 1): the sentence is read before the name form.
+      expect(repo.intakeCalls, ['내일 치과 예약']);
       expect(tester.takeException(), isNull);
 
       // Submit: the confirm card in the conversation; [이대로 시작] stays in the assistant (SPEC-CHAT-001).

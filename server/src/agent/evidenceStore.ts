@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
-import { copyFile, mkdir, readFile, rm } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { maskSensitiveDigits } from "../domain/approvalComment.js";
+import { maskPhoneNumbers } from "../domain/intake.js";
 import type { EvidenceRef } from "./types.js";
 
 // SPEC-AGENT-001 REQ-013, REQ-014 (F-WEB-05): evidence files live in one folder per run under the data folder.
@@ -12,6 +14,25 @@ export const PLACEHOLDER_PNG = fileURLToPath(new URL("../../src/agent/fixtures/p
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const EXTENSIONS: Record<string, string> = { "image/png": "png", "text/plain": "txt" };
+
+/** Largest text evidence file, header included (SPEC-WEB-001 REQ-014). */
+export const TEXT_EVIDENCE_BYTES = 200 * 1024;
+
+/** Cuts UTF-8 text to at most `max` bytes without splitting a character. */
+function cutUtf8(text: string, max: number): Buffer {
+  const bytes = Buffer.from(text, "utf8");
+  if (bytes.length <= max) return bytes;
+  let end = max;
+  while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end--;
+  return bytes.subarray(0, end);
+}
+
+export interface TextEvidenceInput {
+  /** Host and path of the page (no query string). */
+  where: string;
+  fetchedAt: string;
+  status?: number;
+}
 
 export interface EvidenceStoreOptions {
   clock?: () => Date;
@@ -41,6 +62,21 @@ export class EvidenceStore {
     await mkdir(join(this.root, runId), { recursive: true });
     await copyFile(this.placeholder, path);
     const bytes = await readFile(path);
+    return { ...ref, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"), at: this.clock().toISOString() };
+  }
+
+  // @MX:NOTE: [AUTO] Masks here as well as in the caller, so no text evidence is ever stored unmasked (REQ-014).
+  // @MX:SPEC: SPEC-WEB-001 REQ-014
+  /** Writes a masked text copy (header: where, when, status) capped at 200 KB, and describes it. */
+  async addText(runId: string, content: string, meta: TextEvidenceInput): Promise<EvidenceRef> {
+    const id = randomUUID();
+    const ref = { id, kind: "text" as const, mime: "text/plain" };
+    const path = this.pathOf(runId, ref);
+    if (path === null) throw new Error("Invalid run id for evidence");
+    const header = [`url: ${meta.where}`, `fetched: ${meta.fetchedAt}`, ...(meta.status !== undefined ? [`status: ${meta.status}`] : []), "", ""].join("\n");
+    const bytes = cutUtf8(maskSensitiveDigits(maskPhoneNumbers(header + content)), TEXT_EVIDENCE_BYTES);
+    await mkdir(join(this.root, runId), { recursive: true });
+    await writeFile(path, bytes);
     return { ...ref, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"), at: this.clock().toISOString() };
   }
 

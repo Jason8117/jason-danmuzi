@@ -99,6 +99,190 @@ List<Map<String, Object?>> _maps(Object? value) => value is List
       ]
     : const [];
 
+/// SPEC-WEB-001 §B.4 (REQ-025): where a web step's facts came from.
+enum RunSourceKind {
+  directRead('direct_read', '직접 읽음'),
+  searchResult('search_result', '검색 결과');
+
+  const RunSourceKind(this.wire, this.label);
+  final String wire;
+  final String label;
+
+  static RunSourceKind? parse(Object? value) =>
+      values.where((k) => k.wire == value).firstOrNull;
+}
+
+/// SPEC-WEB-001 REQ-013: the server's number check of one table cell.
+enum RunCellCheck {
+  verified,
+  unverified,
+  none;
+
+  // @MX:NOTE: [AUTO] Closed side: a value this app does not know is never shown as checked.
+  static RunCellCheck parse(Object? value) => switch (value) {
+    'verified' => verified,
+    'none' => none,
+    _ => unverified,
+  };
+}
+
+/// One evidence file of a step (shown only when asked, REQ-014).
+@immutable
+class RunEvidence {
+  const RunEvidence({required this.id, required this.kind});
+  final String id;
+
+  /// `text` or `screenshot`.
+  final String kind;
+  bool get isText => kind == 'text';
+}
+
+@immutable
+class RunCell {
+  const RunCell({
+    required this.text,
+    required this.check,
+    this.searchBasis = false,
+  });
+
+  factory RunCell.fromJson(Object? json) {
+    final map = _map(json);
+    return RunCell(
+      text: _str(map['text']),
+      check: RunCellCheck.parse(map['check']),
+      searchBasis: map['basis'] == 'search_result',
+    );
+  }
+
+  final String text;
+  final RunCellCheck check;
+
+  /// REQ-025: checked against a search result's text only ("검색 결과 기준").
+  final bool searchBasis;
+
+  Map<String, Object?> toJson() => {
+    'text': text,
+    'check': check.name,
+    if (searchBasis) 'basis': 'search_result',
+  };
+
+  RunCell mapText(String Function(String) f) =>
+      RunCell(text: f(text), check: check, searchBasis: searchBasis);
+}
+
+@immutable
+class RunComparisonRow {
+  const RunComparisonRow({
+    required this.label,
+    required this.cells,
+    this.where,
+  });
+
+  final String label;
+  final List<RunCell> cells;
+
+  /// The row's source page as host and path (or only the host in a stored copy).
+  final String? where;
+
+  String? get host {
+    final w = where;
+    if (w == null || w.isEmpty) return null;
+    final slash = w.indexOf('/');
+    return slash == -1 ? w : w.substring(0, slash);
+  }
+}
+
+/// SPEC-WEB-001 design.md §2.3: the model's table with the server's cell checks and the server's cheapest line.
+@immutable
+class RunComparison {
+  const RunComparison({
+    required this.title,
+    required this.columns,
+    required this.rows,
+    this.bestLine,
+  });
+
+  /// Null for anything that is not a table (no title, no columns or no rows).
+  static RunComparison? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final map = _map(json);
+    final columns = [
+      for (final c in (map['columns'] is List ? map['columns']! as List : []))
+        if (c is String) c,
+    ];
+    final rows = [
+      for (final r in _maps(map['rows']))
+        RunComparisonRow(
+          label: _str(r['label']),
+          cells: [
+            for (final c in (r['cells'] is List ? r['cells']! as List : []))
+              RunCell.fromJson(c),
+          ],
+          where: r['url'] is String ? r['url']! as String : null,
+        ),
+    ];
+    final title = _str(map['title']);
+    if (title.isEmpty || columns.isEmpty || rows.isEmpty) return null;
+    final best = _map(map['bestLine'])['text'];
+    return RunComparison(
+      title: title,
+      columns: columns,
+      rows: rows,
+      bestLine: best is String && best.isNotEmpty ? best : null,
+    );
+  }
+
+  final String title;
+  final List<String> columns;
+  final List<RunComparisonRow> rows;
+
+  /// The server's "가장 싼 곳은 …" line (never the model's).
+  final String? bestLine;
+
+  /// The stored shape (CHAT-004): rows keep only their host, every text goes through [f].
+  RunComparison storedCopy(String Function(String) f) => RunComparison(
+    title: f(title),
+    columns: [for (final c in columns) f(c)],
+    rows: [
+      for (final r in rows)
+        RunComparisonRow(
+          label: f(r.label),
+          cells: [for (final c in r.cells) c.mapText(f)],
+          where: r.host == null ? null : f(r.host!),
+        ),
+    ],
+    bestLine: bestLine == null ? null : f(bestLine!),
+  );
+
+  Map<String, Object?> toJson() => {
+    'title': title,
+    'columns': columns,
+    'rows': [
+      for (final r in rows)
+        {
+          'label': r.label,
+          'cells': [for (final c in r.cells) c.toJson()],
+          'url': ?r.where,
+        },
+    ],
+    if (bestLine != null) 'bestLine': {'text': bestLine},
+  };
+}
+
+/// A page or search source the result used (host and path, no query, REQ-015).
+@immutable
+class RunSource {
+  const RunSource({required this.where, this.title, this.kind});
+  final String where;
+  final String? title;
+  final RunSourceKind? kind;
+
+  String get host {
+    final slash = where.indexOf('/');
+    return slash == -1 ? where : where.substring(0, slash);
+  }
+}
+
 /// One place-search choice (shown only while the confirm waits; never stored, design.md §2.6).
 @immutable
 class PhoneChoice {
@@ -223,6 +407,12 @@ class RunStep {
     this.previouslyDeclined = false,
     this.outputSummary,
     this.startPreview,
+    this.query,
+    this.site,
+    this.url,
+    this.loginLikely = false,
+    this.sourceKind,
+    this.evidence = const [],
   });
 
   factory RunStep.fromJson(Map<String, Object?> json) => RunStep(
@@ -241,6 +431,16 @@ class RunStep {
     previouslyDeclined: json['previouslyDeclined'] == true,
     outputSummary: _map(json['output'])['summary'] as String?,
     startPreview: RunStartPreview.fromJson(json['startPreview']),
+    query: _map(json['args'])['query'] as String?,
+    site: _map(json['args'])['site'] as String?,
+    url: _map(json['args'])['url'] as String?,
+    loginLikely: json['loginLikely'] == true,
+    sourceKind: RunSourceKind.parse(json['sourceKind']),
+    evidence: [
+      for (final e in _maps(json['evidence']))
+        if (e['id'] is String)
+          RunEvidence(id: e['id']! as String, kind: _str(e['kind'])),
+    ],
   );
 
   final String id;
@@ -258,6 +458,16 @@ class RunStep {
 
   /// Set while the plan is shown when [시작] approves this step with the content above (no second confirm).
   final RunStartPreview? startPreview;
+
+  /// SPEC-WEB-001: `web.search` query and site, `web.read` address (as the server resolved it).
+  final String? query;
+  final String? site;
+  final String? url;
+
+  /// REQ-010: the result model judged this page to show only what a login allows.
+  final bool loginLikely;
+  final RunSourceKind? sourceKind;
+  final List<RunEvidence> evidence;
 }
 
 @immutable
@@ -269,6 +479,7 @@ class RunRecord {
     this.type = '',
     this.risk,
     this.evidenceId,
+    this.stepId,
   });
 
   factory RunRecord.fromJson(Map<String, Object?> json) => RunRecord(
@@ -278,6 +489,7 @@ class RunRecord {
     type: _str(json['type']),
     risk: json['risk'] == null ? null : RiskLevel.parse(json['risk']),
     evidenceId: json['evidenceId'] as String?,
+    stepId: json['stepId'] as String?,
   );
 
   final DateTime at;
@@ -286,6 +498,7 @@ class RunRecord {
   final String type;
   final RiskLevel? risk;
   final String? evidenceId;
+  final String? stepId;
 }
 
 @immutable
@@ -304,6 +517,9 @@ class AgentRun {
     this.refusalMessage,
     this.failureCode,
     required this.createdAt,
+    this.comparison,
+    this.sources = const [],
+    this.sourceKinds = const {},
   });
 
   factory AgentRun.fromJson(Map<String, Object?> json) {
@@ -328,6 +544,23 @@ class AgentRun {
       refusalMessage: _map(json['refusal'])['message'] as String?,
       failureCode: json['failureCode'] as String?,
       createdAt: _date(json['createdAt']) ?? DateTime.utc(1970),
+      comparison: RunComparison.fromJson(result['comparison']),
+      sources: [
+        for (final src in _maps(result['sources']))
+          if (src['where'] is String)
+            RunSource(
+              where: src['where']! as String,
+              title: src['title'] as String?,
+              kind: RunSourceKind.parse(src['kind']),
+            ),
+      ],
+      sourceKinds: {
+        for (final k
+            in (result['sourceKinds'] is List
+                ? result['sourceKinds']! as List
+                : const []))
+          ?RunSourceKind.parse(k),
+      },
     );
   }
 
@@ -346,6 +579,11 @@ class AgentRun {
   final String? refusalMessage;
   final String? failureCode;
   final DateTime createdAt;
+
+  /// SPEC-WEB-001 REQ-019: the comparison table, the sources used and their kinds.
+  final RunComparison? comparison;
+  final List<RunSource> sources;
+  final Set<RunSourceKind> sourceKinds;
 
   /// The step waiting on a confirm card, with its confirm.
   ({RunStep step, StepConfirm confirm})? get pendingConfirm {

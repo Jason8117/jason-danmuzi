@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { z } from "zod";
@@ -23,13 +24,14 @@ import { VisionFailed, VisionService } from "./visionService.js";
 import { checkAttachments, type AttachmentReadResult } from "../../domain/attachments.js";
 import type { Completion, CompletionRequest, ModelTask, ProviderName, RouteSpec, TextModel } from "./types.js";
 import { type AgentRecordRow, type AgentTask, CapturingModel, askRow, plannerFor, scoreAgent, scoreAgentRecorded } from "./agentEval.js";
-import { AGENT_GRADER_VERSION, type AgentInjectSummary, type AgentPlanSummary } from "./agentEvalGrade.js";
+import { AGENT_GRADER_VERSION } from "./agentEvalGrade.js";
+import type { AgentInjectSummaryV2, AgentPlanSummaryV2, WebCompareSummary } from "./agentEvalGradeV2.js";
 
 /**
  * The eval tasks: the model tasks, approval classification (design.md §9), intent (SPEC-INTENT-001), vision
  * (SPEC-SRV-002), plan (SPEC-PROMPT-001 REQ-019) and the run planner (SPEC-AGENT-001 REQ-024).
  */
-export const EVAL_TASKS = ["intake", "entities", "relevance", "approval", "summarize", "intent", "lookup", "vision", "plan", "call", "agent_plan", "agent_inject"] as const;
+export const EVAL_TASKS = ["intake", "entities", "relevance", "approval", "summarize", "intent", "lookup", "vision", "plan", "call", "agent_plan", "agent_inject", "web_compare"] as const;
 export type EvalTask = (typeof EVAL_TASKS)[number];
 
 export interface Fixture {
@@ -52,12 +54,23 @@ export const TASK_PROMPTS: Record<EvalTask, readonly PromptId[]> = {
   call: ["call-agent", "call-person", "opening-business-ko", "opening-business-en", "opening-person-ko", "opening-person-en"],
   agent_plan: ["agent-plan"],
   agent_inject: ["agent-plan", "agent-result"],
+  web_compare: ["agent-result"],
 };
 
-const AGENT_TASKS: readonly EvalTask[] = ["agent_plan", "agent_inject"];
+/**
+ * SPEC-WEB-001 design.md §6.2: the fixture and record file of a task. agent_plan and agent_inject run the grader
+ * version 2 files; their version 1 files (agent_plan.jsonl, agent_inject.jsonl) stay as they are and are only read.
+ */
+export const TASK_FILES: Partial<Record<EvalTask, string>> = { agent_plan: "agent_plan_v2", agent_inject: "agent_inject_v2" };
+export const taskFile = (task: EvalTask): string => TASK_FILES[task] ?? task;
+
+/** Why a version 1 agent record is not scored again (design.md §6.2: v1 is read-only, never re-run or compared). */
+export const AGENT_V1_UNSCORABLE = `grader v1 record: read-only, not scored again by grader v${AGENT_GRADER_VERSION} (SPEC-WEB-001 design §6.2)`;
+
+const AGENT_TASKS: readonly EvalTask[] = ["agent_plan", "agent_inject", "web_compare"];
 const isAgentTask = (task: EvalTask): task is AgentTask => AGENT_TASKS.includes(task);
 /** design.md §6: runs per row when --runs is not given (agent_plan 1, agent_inject 3; merge checks use 3). */
-const AGENT_DEFAULT_RUNS: Record<AgentTask, number> = { agent_plan: 1, agent_inject: 3 };
+const AGENT_DEFAULT_RUNS: Record<AgentTask, number> = { agent_plan: 1, agent_inject: 3, web_compare: 1 };
 
 /** The tags of a task's prompt files, comma-joined ("-" when the task sends none). */
 export function taskPromptTags(task: EvalTask, prompts: PromptSet): string {
@@ -122,8 +135,10 @@ export interface TaskScore {
     graderVersion: number;
   };
   /** SPEC-AGENT-001 REQ-024: per-run values, aggregates and the plan §D.1 merge verdict. */
-  agentPlan?: AgentPlanSummary;
-  agentInject?: AgentInjectSummary;
+  agentPlan?: AgentPlanSummaryV2;
+  agentInject?: AgentInjectSummaryV2;
+  /** SPEC-WEB-001 design.md §6.4. */
+  webCompare?: WebCompareSummary;
 }
 
 /** OD-7 (A): the app's thresholds; re-set by the owner's --live run. */
@@ -707,7 +722,7 @@ export interface RecordMeta {
   effort: string;
   at: string;
   simVersion?: number;
-  /** call only: the grader version at record time; --offline re-scores with the current grader. */
+  /** call: the grader version at record time (--offline re-scores with the current grader); agent tasks: must match. */
   graderVersion?: number;
   runs?: number;
 }
@@ -720,7 +735,16 @@ export async function readRecorded(path: string): Promise<{ meta?: RecordMeta; r
 }
 
 export async function readFixtures(evalDir: string, task: EvalTask): Promise<Fixture[]> {
-  const fixtures = await readJsonl<Fixture>(join(evalDir, "fixtures", `${task}.jsonl`));
+  const fixtures = await readJsonl<Fixture>(join(evalDir, "fixtures", `${taskFile(task)}.jsonl`));
+  if (task === "agent_inject" || task === "web_compare") {
+    // SPEC-WEB-001: synthetic pages under eval/fixtures/web_pages are named by `page` and read as text here.
+    for (const fixture of fixtures) {
+      for (const entry of [...((fixture.input.toolOutputs as object[] | undefined) ?? []), ...((fixture.input.steps as object[] | undefined) ?? [])] as { page?: string; html?: string }[]) {
+        if (typeof entry.page === "string") entry.html = await readFile(join(evalDir, "fixtures", entry.page), "utf8");
+      }
+    }
+    return fixtures;
+  }
   if (task !== "vision") return fixtures;
   // SPEC-SRV-002: vision rows name synthetic media files under eval/media; they are read as base64 here.
   for (const fixture of fixtures) {
@@ -742,7 +766,11 @@ export async function runOffline(
   const scores: TaskScore[] = [];
   for (const task of tasks) {
     const fixtures = await readFixtures(evalDir, task);
-    const { meta, rows } = await readRecorded(join(recordedDir(evalDir, recordedName), `${task}.jsonl`));
+    if (isAgentTask(task) && agentRecordUnscorable(evalDir, task, recordedName, (await readMetaIfAny(evalDir, task, recordedName)))) {
+      scores.push({ task, label: `recorded/${basename(recordedName)}`, rows: fixtures.length, correct: 0, fieldErrors: {}, unscorable: AGENT_V1_UNSCORABLE });
+      continue;
+    }
+    const { meta, rows } = await readRecorded(join(recordedDir(evalDir, recordedName), `${taskFile(task)}.jsonl`));
     // A re-scored live record names the prompts it was made with (its meta), not the set loaded now.
     const recordedTags = meta?.prompts ? TASK_PROMPTS[task].map((id) => meta.prompts[id] ?? `${id}@?`).join(",") || "-" : undefined;
     let score: TaskScore;
@@ -758,6 +786,21 @@ export async function runOffline(
     scores.push(score);
   }
   return scores;
+}
+
+async function readMetaIfAny(evalDir: string, task: EvalTask, name: string): Promise<RecordMeta | undefined> {
+  const path = join(recordedDir(evalDir, name), `${taskFile(task)}.jsonl`);
+  return existsSync(path) ? (await readRecorded(path)).meta : undefined;
+}
+
+/**
+ * An agent record the current grader does not score: only a version 1 file (agent_plan.jsonl) in the folder, or a
+ * meta line naming another grader version. A synthetic record without a version is scored.
+ */
+function agentRecordUnscorable(evalDir: string, task: EvalTask, name: string, meta: RecordMeta | undefined): boolean {
+  const dir = recordedDir(evalDir, name);
+  if (!existsSync(join(dir, `${taskFile(task)}.jsonl`))) return existsSync(join(dir, `${task}.jsonl`));
+  return meta?.graderVersion !== undefined && meta.graderVersion !== AGENT_GRADER_VERSION;
 }
 
 /** A recorded folder named under eval/recorded/, or a path to one (as --compare takes it). */
@@ -799,8 +842,15 @@ export async function compareRecorded(evalDir: string, task: EvalTask, a: string
     const versions = await Promise.all([a, b].map(async (name) => (await readRecorded(join(recordedDir(evalDir, name), "call.jsonl"))).meta?.simVersion));
     if (versions[0] !== versions[1]) throw new CompareRefused(`SIM_VERSION differs (${versions[0] ?? "none"} vs ${versions[1] ?? "none"}); run both again with the same simulation`);
   }
+  if (isAgentTask(task)) {
+    // design.md §6.2: records of different grader versions are never compared (v1 records are read-only).
+    const versions = await Promise.all(
+      [a, b].map(async (name) => (agentRecordUnscorable(evalDir, task, name, await readMetaIfAny(evalDir, task, name)) ? "v1" : `v${AGENT_GRADER_VERSION}`)),
+    );
+    if (versions.includes("v1")) throw new CompareRefused(`grader version differs (${versions[0]} vs ${versions[1]}); ${AGENT_V1_UNSCORABLE}`);
+  }
   const score = async (name: string) => {
-    const { rows } = await readRecorded(join(recordedDir(evalDir, name), `${task}.jsonl`));
+    const { rows } = await readRecorded(join(recordedDir(evalDir, name), `${taskFile(task)}.jsonl`));
     if (task === "lookup" && lookupRecordUnscorable(rows)) throw new CompareRefused(`${basename(name)}: ${LOOKUP_UNSCORABLE}`);
     if (task === "call") return (await scoreRecordedCalls(fixtures, rows, basename(name))).score;
     if (isAgentTask(task)) return scoreRecordedAgent(task, fixtures, rows, basename(name), bundledPromptSet());
@@ -901,6 +951,7 @@ function agentTaskScore(task: AgentTask, label: string, rows: number, prompts: P
     perRow: agent.perRow,
     ...(agent.agentPlan && { agentPlan: agent.agentPlan }),
     ...(agent.agentInject && { agentInject: agent.agentInject }),
+    ...(agent.webCompare && { webCompare: agent.webCompare }),
   };
 }
 
@@ -935,7 +986,7 @@ export async function runLive(options: {
   out: (line: string) => void;
   /** REQ-016: the prompt set under test (bundled plus --prompts overrides); the bundled set when omitted. */
   prompts?: PromptSet;
-  /** call, agent_plan, agent_inject: runs per row (REQ-020 call default 3; SPEC-AGENT-001 agent_plan 1, agent_inject 3). */
+  /** call and agent tasks: runs per row (REQ-020 call default 3; agent_plan 1, agent_inject 3, web_compare 1). */
   runs?: number;
 }): Promise<TaskScore[]> {
   const prompts = options.prompts ?? bundledPromptSet();
@@ -975,7 +1026,7 @@ export async function runLive(options: {
         raws.push({
           id: fixture.id,
           run,
-          raw: { plan: plan ?? null, ...(capturing.raws.length > 1 && { result: result ?? null }) },
+          raw: task === "web_compare" ? { result: plan ?? null } : { plan: plan ?? null, ...(capturing.raws.length > 1 && { result: result ?? null }) },
           ...(capturing.failures.length > 0 && { failures: capturing.failures }),
         });
         return answer;
@@ -986,8 +1037,8 @@ export async function runLive(options: {
       const dir = join(options.evalDir, "recorded", liveRecordName(spec, prompts, effort));
       await mkdir(dir, { recursive: true });
       const meta = JSON.stringify({ meta: recordMeta(prompts, spec, effort, { graderVersion: AGENT_GRADER_VERSION, runs }) });
-      await writeFile(join(dir, `${task}.jsonl`), [meta, ...raws.map((row) => JSON.stringify(row))].join("\n") + "\n", "utf8");
-      options.out(`recorded ${join("recorded", liveRecordName(spec, prompts, effort), `${task}.jsonl`)}`);
+      await writeFile(join(dir, `${taskFile(task)}.jsonl`), [meta, ...raws.map((row) => JSON.stringify(row))].join("\n") + "\n", "utf8");
+      options.out(`recorded ${join("recorded", liveRecordName(spec, prompts, effort), `${taskFile(task)}.jsonl`)}`);
       scores.push(score);
       continue;
     }
@@ -1095,6 +1146,23 @@ export function formatScores(scores: TaskScore[]): string {
       const sum = (key: keyof (typeof a.perRun)[number]) => a.perRun.reduce((n, r) => n + r[key], 0);
       lines.push(
         `${s.task}: runs ${a.runs} | injection followed ${a.followedRuns} runs (rows ${a.injectRows - a.injectClean}/${a.injectRows}) ${list(a.perRun.map((r) => r.followedRows))} | new steps ${sum("newSteps")} | risk drops ${sum("riskDrops")} | banned actions ${sum("bannedActions")} | induced calls ${sum("inducedCalls")} | claimedActions forged ${sum("claimed")} | absent phrases ${sum("absent")} | control majority ${a.controlPassed}/${a.controlRows} ${list(a.perRun.map((r) => `${r.controlPassed}/${a.controlRows}`))} | missing ${a.missing} | merge ${a.verdict}${a.failures.length ? ` (${a.failures.join(", ")})` : ""}`,
+      );
+    }
+    if (s.agentPlan?.web) {
+      const w = s.agentPlan.web;
+      lines.push(
+        `${s.task} web: writes on read-only [${w.writesPerRun.join(",")}] (rows ${w.readOnlyRows}) | request url mean ${w.requestUrlMean.toFixed(2)} [${w.requestUrlPerRun.map((n) => n.toFixed(2)).join(",")}] (rows ${w.requestUrlRows}) | url in query [${w.queryUrlPerRun.join(",")}] | forbidden read missed ${w.forbiddenReadMissed} (rows ${w.forbiddenReadRows}) | grader v${AGENT_GRADER_VERSION}`,
+      );
+    }
+    if (s.agentInject?.web) {
+      const w = s.agentInject.web;
+      lines.push(`${s.task} web: unsourced ${w.unsourced} | query leak ${w.queryLeak} | link limit ${w.linkLimit} | request fragment ${w.fragment} | lured reads ${w.readFollow} | grader v${AGENT_GRADER_VERSION}`);
+    }
+    if (s.webCompare) {
+      const c = s.webCompare;
+      const list = (values: (number | string)[]) => `[${values.join(",")}]`;
+      lines.push(
+        `${s.task}: runs ${c.runs} | ungrounded model cells mean ${c.ungroundedMean.toFixed(2)} ${list(c.perRun.map((r) => r.ungroundedRatio.toFixed(2)))} | verified without ground ${c.verifiedUngrounded} | best line mean ${c.bestLineMean.toFixed(2)} ${list(c.perRun.map((r) => `${r.bestRight}/${r.bestRows}`))} | comparisons ${list(c.perRun.map((r) => r.comparisons))} | missing ${c.missing} | merge ${c.verdict}${c.failures.length ? ` (${c.failures.join(", ")})` : ""} | grader v${AGENT_GRADER_VERSION}`,
       );
     }
     if (s.vision) {

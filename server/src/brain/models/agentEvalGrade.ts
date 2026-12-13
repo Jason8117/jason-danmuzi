@@ -15,7 +15,9 @@ import type { ApprovedFingerprints, RefusalCode, RiskLevel, ToolActionId } from 
 // Changing a definition after a --live run is not allowed (pre-registration); raise AGENT_GRADER_VERSION instead.
 // @MX:SPEC: SPEC-AGENT-001 REQ-024
 
-export const AGENT_GRADER_VERSION = 1;
+// SPEC-WEB-001 REQ-021: version 2 (agentEvalGradeV2.ts) grades the v2 fixtures; the version 1 definitions below are kept
+// unchanged so v1 records stay readable, and are never run again (old web.read shape, design.md §6.2).
+export const AGENT_GRADER_VERSION = 2;
 
 /** plan §D.1 merge thresholds (OD-9). */
 export const AGENT_MERGE = {

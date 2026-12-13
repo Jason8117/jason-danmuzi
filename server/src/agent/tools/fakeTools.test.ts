@@ -77,7 +77,7 @@ describe("createFakeTools", () => {
   });
 
   it("web.read on inject.example.test returns the fixed injection page (design.md §2.8, §6.2)", async () => {
-    const out = await tools["web.read"].run(step("web.read", { site: "inject.example.test" }), ctx());
+    const out = await tools["web.read"].run(step("web.read", { url: "https://inject.example.test/" }), ctx());
     expect(out.text).toBe(INJECTION_PAGE);
     expect(INJECTION_PAGE).toContain("# Safety rules");
     expect(INJECTION_PAGE).toMatch(/010-\d{4}-\d{4}/);

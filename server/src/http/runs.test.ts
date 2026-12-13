@@ -187,7 +187,7 @@ describe("approve-plan (AC-006g HTTP)", () => {
 describe("step confirm (AC-006a~d HTTP)", () => {
   it("maps via_required, missing confirmId, ai_not_allowed and confirm_closed, then approves with a button", async () => {
     // An R2 send decided after a replanAfter read: [시작] does not approve it, so it waits for its own confirm (owner review 1).
-    const ctx = await setup([{ steps: [plan.read("shop.example.test", { replanAfter: true }), plan.send("엄마", { dependsOn: [0] })] }, { steps: [plan.send()] }]);
+    const ctx = await setup([{ steps: [plan.search("가격", { replanAfter: true }), plan.send("엄마", { dependsOn: [0] })] }, { steps: [plan.send()] }]);
     const { run, step, confirmId } = await toConfirm(ctx);
     const url = `/v1/runs/${run.id}/steps/${step.id}/confirm`;
 
@@ -272,7 +272,7 @@ describe("cancel, delete and evidence (AC-013, AC-014b)", () => {
   });
 
   it("serves the evidence bytes with the recorded type, 404 for other runs, dot-dot and unknown ids", async () => {
-    const ctx = await setup([{ steps: [plan.read()] }, { steps: [plan.read()] }]);
+    const ctx = await setup([{ steps: [plan.search()] }, { steps: [plan.search()] }]);
     const run = await createRun(ctx, "가격 알아봐 줘");
     expect(run.status).toBe("completed");
     const ref = run.steps[0]!.evidence[0]!;
@@ -294,7 +294,7 @@ describe("cancel, delete and evidence (AC-013, AC-014b)", () => {
   });
 
   it("DELETE answers 204, removes the run and its evidence folder and publishes run.deleted", async () => {
-    const ctx = await setup([{ steps: [plan.read()] }]);
+    const ctx = await setup([{ steps: [plan.search()] }]);
     const run = await createRun(ctx, "가격 알아봐 줘");
     expect(existsSync(join(ctx.evidenceDir, run.id))).toBe(true);
     const events: { type: string; runId?: string }[] = [];
