@@ -28,7 +28,7 @@ export interface Movable {
   routines: SourceCount<Routine>;
 }
 
-export type Moved = Record<keyof Movable, { moved: number; alreadyThere: number }>;
+export type Moved = Record<keyof Movable, { moved: number; skipped: number }>;
 
 type Files = Pick<AppConfig, "DATA_FILE" | "runsFile" | "routinesFile">;
 
@@ -49,7 +49,10 @@ export async function readMovable(files: Files, logger: Logger): Promise<Movable
   };
 }
 
-/** Moves everything or nothing, to an account that has agreed to the terms. A record that is there already stays as it is. */
+/**
+ * Moves everything or nothing, to an account that has agreed to the terms. Each record moves once ever: `moved_records`
+ * remembers its kind and id (no user), so one the user deleted later, or whose account is gone, never comes back.
+ */
 export async function moveTo(userId: string, movable: Movable, databaseFile: string, logger: Logger): Promise<Moved> {
   // Taking the lock also makes sure no accounts server is running on this database.
   const db = await openDatabase(databaseFile, { logger, mustExist: true });
@@ -57,19 +60,21 @@ export async function moveTo(userId: string, movable: Movable, databaseFile: str
     return transaction(db, () => {
       if (!db.prepare("SELECT 1 FROM accounts WHERE id = ?").get(userId)) throw new Error("There is no account with this id");
       if (!db.prepare("SELECT 1 FROM consents WHERE user_id = ? LIMIT 1").get(userId)) throw new Error("This account has not agreed to the terms yet");
-      const insert = <T extends CallTask | AgentRun | Routine>(rows: RecordRows<T>, records: readonly T[]) => {
+      const mark = db.prepare("INSERT INTO moved_records (kind, id) VALUES (?, ?) ON CONFLICT DO NOTHING");
+      const insert = <T extends CallTask | AgentRun | Routine>(kind: keyof Movable, records: readonly T[], serialize?: (record: T) => T) => {
+        const rows = new RecordRows<T>(db, kind, serialize);
         let moved = 0;
         for (const record of records) {
-          if (rows.has(record.id)) continue;
+          if (mark.run(kind, record.id).changes === 0) continue;
           rows.put({ ...record, userId });
           moved += 1;
         }
-        return { moved, alreadyThere: records.length - moved };
+        return { moved, skipped: records.length - moved };
       };
       return {
-        tasks: insert(new RecordRows<CallTask>(db, "tasks"), movable.tasks.records),
-        runs: insert(new RecordRows<AgentRun>(db, "runs", serializeRun), movable.runs.records),
-        routines: insert(new RecordRows<Routine>(db, "routines"), movable.routines.records),
+        tasks: insert("tasks", movable.tasks.records),
+        runs: insert("runs", movable.runs.records, serializeRun),
+        routines: insert("routines", movable.routines.records),
       };
     });
   } finally {

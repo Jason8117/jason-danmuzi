@@ -5,6 +5,8 @@ import type { SqliteStoreOptions } from "./recordStores.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const dayBefore = (day: string): string => new Date(Date.parse(`${day}T00:00:00.000Z`) - DAY_MS).toISOString().slice(0, 10);
+
 interface Row {
   subject: string;
   day: string;
@@ -20,6 +22,8 @@ export class SqliteDailyUsage implements DailyUsage {
   private day = "";
   private current!: DayUsage;
   private changed = new Set<Row>();
+  /** One object per day in use, so a count taken before the day changed is settled on the same numbers. */
+  private readonly days = new Map<string, DayUsage>();
   /** Days before this one are removed with the next write; yesterday stays for work settled after midnight. */
   private keepFrom = "";
   private readonly queue: WriteQueue;
@@ -44,18 +48,36 @@ export class SqliteDailyUsage implements DailyUsage {
       },
       { debounceMs: 0, ...options },
     );
+    // The day a server before this one had reached; see today().
+    const last = this.db.prepare("SELECT max(day) AS day FROM usage").get()?.day;
+    if (typeof last === "string" && last === seoulDay(new Date(this.clock().getTime() + DAY_MS))) this.enter(last);
     this.today();
+    // Counts of today or yesterday show that the clock goes on from where it was, so older days may go.
+    const yesterday = dayBefore(this.day);
+    if (this.db.prepare("SELECT 1 FROM usage WHERE day IN (?, ?) LIMIT 1").get(yesterday, this.day)) this.keepFrom = yesterday;
   }
 
+  /**
+   * A clock corrected back over midnight stays on the later day: the day's limits are not given out twice, and it is
+   * over within a day. A larger step back means the clock had been wrong, so the real day counts again; staying would
+   * lock every user out until the wrong date came. The real day's counts are still there, because a jump ahead
+   * removes nothing: old days go only when one day follows the other.
+   */
   today(): DayUsage {
-    const now = this.clock();
-    const day = seoulDay(now);
-    if (day !== this.day) {
-      this.current = this.load(day);
-      this.day = day;
-      this.keepFrom = seoulDay(new Date(now.getTime() - DAY_MS));
+    const day = seoulDay(this.clock());
+    if (day !== this.day && day !== (this.day && dayBefore(this.day))) {
+      if (this.day === dayBefore(day)) this.keepFrom = this.day;
+      this.enter(day);
     }
     return this.current;
+  }
+
+  private enter(day: string): void {
+    this.current = this.days.get(day) ?? this.load(day);
+    this.day = day;
+    this.days.delete(day);
+    this.days.set(day, this.current);
+    for (const old of this.days.keys()) if (this.days.size > 3) this.days.delete(old);
   }
 
   flush(): Promise<void> {

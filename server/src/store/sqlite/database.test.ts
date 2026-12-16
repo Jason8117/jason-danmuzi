@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type AppDatabase, closeQuietly, openDatabase, SCHEMA_VERSION } from "./database.js";
+import { type AppDatabase, applySchema, closeQuietly, openDatabase, SCHEMA_VERSION } from "./database.js";
 import { checkNodeVersion } from "./nodeVersion.js";
 
 // SPEC-AUTH-001 REQ-013, design.md §6 (AC-013 c, d, e; AC-002 f).
@@ -67,11 +67,35 @@ describe("opening the database", () => {
     newer.close();
     await expect(open()).rejects.toThrow(/newer/);
 
+  });
+
+  it.each([
+    ["no version", "PRAGMA user_version = 0"],
+    ["the version number we use", `PRAGMA user_version = ${SCHEMA_VERSION}`],
+    ["a higher version", "PRAGMA user_version = 99"],
+    ["its own WAL", "PRAGMA journal_mode = WAL"],
+    ["a WAL left by a crash", "PRAGMA journal_mode = WAL", true],
+  ] as const)("another program's database with %s is refused, its bytes and mode untouched", async (_name, setup, crash = false) => {
     path = join(dir, "other.db");
-    const other = await open();
-    other.exec("PRAGMA user_version = 0");
-    other.close();
-    await expect(open()).rejects.toThrow(/another program/);
+    const script = `const { DatabaseSync } = await import("node:sqlite");
+      const db = new DatabaseSync(process.argv[1]);
+      db.exec(process.argv[2]); db.exec("CREATE TABLE notes (a); INSERT INTO notes VALUES ('x')");
+      if (process.argv[3]) process.kill(process.pid, "SIGKILL"); db.close();`;
+    spawnSync(process.execPath, ["--input-type=module", "-e", script, path, setup, crash ? "crash" : ""]);
+    chmodSync(path, 0o644);
+    const files = crash ? [path, `${path}-wal`] : [path];
+    const look = () => files.map((file) => [mode(file), readFileSync(file).toString("hex")]);
+    const before = look();
+    expect(before.every(([, hex]) => hex !== "")).toBe(true);
+    await expect(open()).rejects.toThrow(/DATABASE_FILE .*(another program|newer)/);
+    expect(look()).toEqual(before);
+  });
+
+  it("a schema step that fails leaves no part of the schema", async () => {
+    const db = await open();
+    expect(() => applySchema(db, ["CREATE TABLE half (a)", "CREATE TABLE broken ("], 7)).toThrow();
+    expect(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'half'").get()).toBeUndefined();
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
   });
 
   it("mustExist never makes a new file", async () => {

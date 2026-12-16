@@ -9,6 +9,12 @@ export const FINAL_STORE_FLUSH_FAILED = "Final store flush failed";
 
 export type FinalFlushResult = { ok: true } | { ok: false; reason: "error" | "timeout"; error?: unknown };
 
+/** What a log may say about a failed write: codes, never the message. SQLite's `code` is always the same, so errcode too. */
+export function errorCodes(error: unknown): { code?: string; errcode?: number } {
+  const { code, errcode } = (error ?? {}) as { code?: string; errcode?: number };
+  return { code, ...(errcode !== undefined && { errcode }) };
+}
+
 export interface WriteQueueTiming {
   debounceMs?: number;
   /** Delay before the first retry after a failed write; doubles per failure up to `retryMaxMs`. */
@@ -108,8 +114,7 @@ export class WriteQueue {
    */
   private retryLater(error: unknown): void {
     this.consecutiveFailures++;
-    const code = (error as NodeJS.ErrnoException).code;
-    this.logger.error({ path: this.path, code, consecutiveFailures: this.consecutiveFailures }, this.failedMessage);
+    this.logger.error({ path: this.path, ...errorCodes(error), consecutiveFailures: this.consecutiveFailures }, this.failedMessage);
     const delay = Math.min(this.retryInitialMs * this.retryMultiplier ** (this.consecutiveFailures - 1), this.retryMaxMs);
     clearTimeout(this.timer);
     this.timer = this.closed ? undefined : setTimeout(() => this.flushInBackground(), delay);

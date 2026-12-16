@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Logger } from "../../logger.js";
@@ -29,6 +29,11 @@ const MIGRATIONS = [
      count INTEGER NOT NULL,
      PRIMARY KEY (subject, day, kind)
    ) STRICT;
+   CREATE TABLE moved_records (
+     kind TEXT NOT NULL,
+     id TEXT NOT NULL,
+     PRIMARY KEY (kind, id)
+   ) STRICT;
    ${["tasks", "runs", "routines"]
      .map(
        (table) => `CREATE TABLE ${table} (
@@ -44,6 +49,9 @@ const MIGRATIONS = [
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
+
+/** Tables of version 1; a database without them is another program's, whatever its version number says. */
+const OUR_TABLES = ["accounts", "consents", "usage", "moved_records", "tasks", "runs", "routines"];
 
 export interface OpenDatabaseOptions {
   logger: Logger;
@@ -64,12 +72,24 @@ export async function openDatabase(path: string, { logger, mustExist = false }: 
   const { DatabaseSync } = await import("node:sqlite");
   let db: AppDatabase | undefined;
   try {
-    const created = prepareFile(path);
+    const created = createFile(path);
+    if (!created) {
+      // Through a read-only connection first: even closing a writable one changes a file that has a WAL. A file that
+      // another server has locked fails here already.
+      const look = new DatabaseSync(path, { readOnly: true, timeout: 0 });
+      try {
+        checkOurs(look);
+      } finally {
+        closeQuietly(look);
+      }
+    }
     db = new DatabaseSync(path, { timeout: 0 });
     // Before the first read: in this mode SQLite takes the lock once and keeps it, also against readers.
     db.exec("PRAGMA locking_mode = EXCLUSIVE");
-    db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON; PRAGMA temp_store = MEMORY");
     db.exec("BEGIN EXCLUSIVE; COMMIT");
+    checkOurs(db); // again, now that nobody else can change it
+    closeToOthers(path);
+    db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON; PRAGMA temp_store = MEMORY");
     if (pragma(db, "journal_mode") !== "wal" || pragma(db, "secure_delete") !== 1) throw new Error("WAL or secure_delete is not available");
     migrateSchema(db);
     if (created) logger.info({ path }, "Accounts database created");
@@ -102,20 +122,43 @@ export function transaction<T>(db: AppDatabase, work: () => T): T {
   }
 }
 
-/** Empties the WAL, where the pages from before an erase would otherwise stay. */
-export function emptyWal(db: AppDatabase): void {
+/**
+ * Writes the whole database anew and empties the WAL, so no byte of a deleted row stays in either file. secure_delete
+ * alone is not enough: SQLite 3.47 leaves parts of old rows in pages it rearranged (seen in kolbi.db after an erase).
+ */
+// @MX:WARN: [AUTO] Synchronous: the server answers nothing meanwhile, and VACUUM needs about the database's size in memory.
+// @MX:REASON: Measured on an M-series Mac with 10,000 records: about 0.12 s at 42 MB and 0.28 s at 103 MB, growing with the
+// size. It also needs free disk space of that size for the WAL.
+// @MX:SPEC: SPEC-AUTH-001 REQ-017
+export function rewriteFile(db: AppDatabase): void {
+  db.exec("VACUUM");
   const result = db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get();
   if (result?.busy !== 0) throw new Error("The WAL could not be emptied");
 }
 
 /** True when the file is new. SQLite gives the WAL the mode of the database file, so it is set before the first open. */
-function prepareFile(path: string): boolean {
+function createFile(path: string): boolean {
   mkdirSync(dirname(path), { recursive: true });
-  const created = !existsSync(path);
   // An existing file is never opened here: closing it would drop the locks this process holds on it (POSIX).
-  if (created) closeSync(openSync(path, "wx", 0o600));
-  for (const file of [path, `${path}-wal`, `${path}-shm`]) if (existsSync(file)) chmodSync(file, 0o600);
-  return created;
+  if (existsSync(path)) return false;
+  closeSync(openSync(path, "wx", 0o600));
+  return true;
+}
+
+/** Only after the lock, and only for a database of ours. */
+function closeToOthers(path: string): void {
+  for (const file of [path, `${path}-wal`]) if (existsSync(file)) chmodSync(file, 0o600);
+  // Under the exclusive lock SQLite keeps this index in memory; the file is left over from a crash or the first look.
+  rmSync(`${path}-shm`, { force: true });
+}
+
+/** An empty database is ours to fill. Reads only. */
+function checkOurs(db: AppDatabase): void {
+  const tables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name));
+  const version = Number(pragma(db, "user_version"));
+  if (version === 0 && tables.size === 0) return;
+  if (version === 0 || !OUR_TABLES.every((name) => tables.has(name))) throw new Error("it belongs to another program");
+  if (version > SCHEMA_VERSION) throw new Error("it was written by a newer server");
 }
 
 /** `isOpen` is missing below Node 23.11, so closing twice is answered by the error instead. */
@@ -133,11 +176,13 @@ function pragma(db: AppDatabase, name: string): unknown {
 
 function migrateSchema(db: AppDatabase): void {
   const version = Number(pragma(db, "user_version"));
-  if (version > SCHEMA_VERSION) throw new Error("it was written by a newer server");
-  if (version === 0 && db.prepare("SELECT 1 FROM sqlite_master LIMIT 1").get()) throw new Error("it belongs to another program");
-  if (version === SCHEMA_VERSION) return;
+  if (version < SCHEMA_VERSION) applySchema(db, MIGRATIONS.slice(version), SCHEMA_VERSION);
+}
+
+/** All steps and the version number, or nothing. */
+export function applySchema(db: AppDatabase, steps: readonly string[], version: number): void {
   transaction(db, () => {
-    for (const step of MIGRATIONS.slice(version)) db.exec(step);
-    db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+    for (const step of steps) db.exec(step);
+    db.exec(`PRAGMA user_version = ${version}`);
   });
 }

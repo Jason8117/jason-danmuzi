@@ -6,8 +6,8 @@ import type { Logger } from "../../logger.js";
 import type { RoutineStore } from "../../routines/routineStore.js";
 import type { Routine } from "../../routines/types.js";
 import { InMemoryTaskStore } from "../taskStore.js";
-import { type FinalFlushResult, WriteQueue, type WriteQueueTiming } from "../writeQueue.js";
-import { type AppDatabase, emptyWal, transaction } from "./database.js";
+import { errorCodes, type FinalFlushResult, WriteQueue, type WriteQueueTiming } from "../writeQueue.js";
+import { type AppDatabase, rewriteFile, transaction } from "./database.js";
 
 // SPEC-AUTH-001 REQ-013, design.md §6: tasks, runs and routines of accounts mode. As with the JSON files, everything is
 // kept in memory, so the services' synchronous steps stay synchronous; only changed rows are written.
@@ -52,10 +52,19 @@ export class RecordRows<T extends StoredRecord> {
       .prepare(`SELECT user_id, json FROM ${this.table} ORDER BY rowid`)
       .all()
       .map((row) => {
-        const record = JSON.parse(String(row.json)) as T;
+        const record = this.parse(String(row.json));
         if (ownerOf(record) !== row.user_id) throw new Error(`A row of ${this.table} names another owner than its record`);
         return record;
       });
+  }
+
+  /** The parser's own message would quote the record into the start log. */
+  private parse(json: string): T {
+    try {
+      return JSON.parse(json) as T;
+    } catch {
+      throw new Error(`A row of ${this.table} is damaged (not valid JSON)`);
+    }
   }
 
   put(record: T): void {
@@ -66,10 +75,6 @@ export class RecordRows<T extends StoredRecord> {
          ON CONFLICT (id) DO UPDATE SET user_id = excluded.user_id, updated_at = excluded.updated_at, json = excluded.json${this.keyed ? ", idempotency_key = excluded.idempotency_key" : ""}`,
       )
       .run(...common, ...(this.keyed ? [record.idempotencyKey ?? null] : []));
-  }
-
-  has(id: string): boolean {
-    return this.db.prepare(`SELECT 1 FROM ${this.table} WHERE id = ?`).get(id) !== undefined;
   }
 
   remove(id: string): void {
@@ -208,7 +213,7 @@ export class SqliteRoutineStore implements RoutineStore {
         for (const id of known.keys()) if (!kept.has(id)) this.rows.remove(id);
       });
     } catch (error) {
-      this.options.logger.error({ path: this.options.path, code: (error as NodeJS.ErrnoException).code }, "Routines write failed");
+      this.options.logger.error({ path: this.options.path, ...errorCodes(error) }, "Routines write failed");
       throw error;
     }
     this.routines = [...routines];
@@ -221,8 +226,9 @@ export class SqliteRoutineStore implements RoutineStore {
 }
 
 /**
- * Removes one user's records from the database and the stores' memory, then empties the WAL: afterwards neither file
- * holds them. It may be repeated after a failure. Stopping the user's work, refusing later saves, evidence files and
+ * Removes one user's records from the database and the stores' memory, then rewrites the file and empties the WAL:
+ * afterwards neither holds them. When the rewrite fails the records stay erased and it throws; call it again later,
+ * until it succeeds. Stopping the user's work, refusing later saves, evidence files and
  * usage counts belong to the withdrawal (design.md §7.1, PR②c).
  */
 // @MX:WARN: [AUTO] The services may still hold the erased objects; a later save would bring them back.
@@ -240,5 +246,9 @@ export function eraseUserRecords(
   for (const task of stores.tasks.listByUser(userId)) stores.tasks.delete(task.id);
   for (const run of stores.runs.listByUser(userId)) stores.runs.delete(run.id);
   stores.routines.forget(userId);
-  emptyWal(db);
+  try {
+    rewriteFile(db);
+  } catch (error) {
+    throw new Error("The records are erased, but the database file could not be rewritten and may still hold parts of them", { cause: error });
+  }
 }

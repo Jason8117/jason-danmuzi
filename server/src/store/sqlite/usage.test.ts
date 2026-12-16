@@ -77,14 +77,58 @@ describe("SqliteDailyUsage", () => {
     ]);
   });
 
-  it("counts older than yesterday are removed", async () => {
+  it("counts older than yesterday are removed as the days go on", async () => {
     const counts = usage();
-    quota(counts).take("A", "calls");
+    for (const day of ["02", "03", "04"]) {
+      now = new Date(`2026-12-${day}T03:00:00.000Z`);
+      quota(counts).take("A", "calls");
+      await counts.flush();
+    }
+    expect(new Set(rows().map((row) => row.day))).toEqual(new Set(["2026-12-03", "2026-12-04"]));
+  });
+
+  it("old days go on a server that is restarted every day too", async () => {
+    for (const day of ["02", "03", "04"]) {
+      now = new Date(`2026-12-${day}T03:00:00.000Z`);
+      await restart();
+      const counts = usage();
+      quota(counts).take("A", "calls");
+      await counts.flush();
+    }
+    expect(new Set(rows().map((row) => row.day))).toEqual(new Set(["2026-12-03", "2026-12-04"]));
+  });
+
+  it("a clock that steps back over midnight stays on the later day, also after a restart", async () => {
+    now = new Date("2026-12-02T15:00:01.000Z"); // 3 December in Seoul
+    const counts = usage();
+    const limits = quota(counts, 1);
+    expect(limits.take("A", "calls")).toBeDefined();
+    now = new Date("2026-12-02T14:59:59.000Z");
+    expect(limits.take("A", "calls")).toBeUndefined();
     await counts.flush();
-    now = new Date("2026-12-04T03:00:00.000Z");
-    quota(counts).take("B", "calls");
+    await restart();
+    expect(quota(usage(), 1).take("A", "calls")).toBeUndefined();
+  });
+
+  it("a clock that was far ahead and came back locks nobody out, and gives nothing back either", async () => {
+    const counts = usage();
+    const limits = quota(counts, 2);
+    const hold = limits.take("A", "calls")!;
     await counts.flush();
-    expect(new Set(rows().map((row) => row.day))).toEqual(new Set(["2026-12-04"]));
+    now = new Date("2027-12-02T03:00:00.000Z");
+    limits.take("A", "calls");
+    limits.take("A", "calls");
+    await counts.flush();
+    expect(rows()).toContainEqual({ subject: "A", day: "2026-12-02", kind: "calls", count: 1 });
+    now = new Date("2026-12-02T04:00:00.000Z");
+    expect(limits.take("A", "calls")).toBeDefined();
+    expect(limits.take("A", "calls")).toBeUndefined();
+    hold.settle(0); // taken before the clock moved; it is still the same day's count
+    expect(limits.take("A", "calls")).toBeDefined();
+    expect(limits.take("A", "calls")).toBeUndefined();
+    await counts.flush();
+    await restart();
+    expect(quota(usage(), 2).take("A", "calls")).toBeUndefined();
   });
 
   it("a failed write keeps the counts in memory, so the limit still holds, and is written by the next one", async () => {

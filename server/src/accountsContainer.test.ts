@@ -194,6 +194,21 @@ describe("the server-wide limits of accounts mode (AC-012 b)", () => {
     expect(await s.runOnce("A", "무선 이어폰 가격 알려 줘", plan.search())).toMatchObject({ status: "failed", failureCode: "web_daily_limit" });
   });
 
+  it("attachments and mail say it is the service, at once and after a restart", async () => {
+    const env = { OPENAI_API_KEY: "sk-test", ATTACHMENT_DAILY_LIMIT: "1", MAIL_READ_DAILY_LIMIT: "1" };
+    const image = { items: [{ kind: "image", mime: "image/png", data: PNG }] };
+    const service = { status: 200, body: { limitReached: true, limitScope: "service" } };
+    const first = await serve(env);
+    expect((await first.post("B", "/v1/attachments/read", image)).body).toMatchObject({ limitReached: false });
+    first.storage.quota.take("B", "mail"); // as B's mail reading would, without calling a model
+    for (const s of [first, undefined]) {
+      if (!s) await first.close();
+      const server = s ?? (await serve(env));
+      expect(await server.post("A", "/v1/attachments/read", image)).toMatchObject(service);
+      expect(await server.post("A", "/v1/mail/read", MAIL)).toMatchObject(service);
+    }
+  });
+
   it("they hold after a restart", async () => {
     const env = { MAX_CALLS_PER_DAY: "1", LOOKUP_DAILY_LIMIT: "1" };
     const first = await serve(env);
@@ -286,6 +301,19 @@ describe("the static container", () => {
     container.runs!.stop();
     expect(container.quota).toBeUndefined();
     expect(appDeps(config, container).quota).toBeUndefined();
+  });
+});
+
+describe("the last write at shutdown", () => {
+  it.each(["tasks", "runs"] as const)("reports a failure of %s though the other stores are written", async (name) => {
+    const storage = await openAccountsStorage(configOf(), { logger: quietLog, nodeVersion: "24.24.0", clock: () => now });
+    try {
+      storage.quota.take("A", "calls");
+      storage[name].save({ id: "x", userId: "A" } as never); // no updatedAt, which the table refuses
+      expect(await storage.finalFlush()).toMatchObject({ ok: false, reason: "error" });
+    } finally {
+      storage.close();
+    }
   });
 });
 

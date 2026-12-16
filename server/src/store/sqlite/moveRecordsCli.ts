@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { loadConfig } from "../../config.js";
@@ -24,6 +25,12 @@ export async function main(args: string[], env: NodeJS.ProcessEnv, out: (line: s
   try {
     const { values } = parseArgs({ args, options: { apply: { type: "boolean", default: false }, user: { type: "string" } } });
     const config = loadConfig(env);
+    const files = { DATA_FILE: config.DATA_FILE, RUNS_FILE: config.runsFile, ROUTINES_FILE: config.routinesFile };
+    const missing = Object.entries(files).filter(([, path]) => !existsSync(path));
+    if (missing.length === Object.keys(files).length) {
+      throw new Error("No records file was found; check DATA_FILE and the folder this command runs in");
+    }
+    for (const [name] of missing) out(`${name}: not found, counted as no records`);
     const movable = await readMovable(config, logger);
     for (const table of TABLES) out(countLine(table, movable));
     if (!values.apply) {
@@ -32,7 +39,7 @@ export async function main(args: string[], env: NodeJS.ProcessEnv, out: (line: s
     }
     if (!values.user) throw new Error("--apply needs --user <account id>");
     const moved = await moveTo(values.user, movable, config.databaseFile, logger);
-    for (const table of TABLES) out(`${table}: ${moved[table].moved} moved, ${moved[table].alreadyThere} already there`);
+    for (const table of TABLES) out(`${table}: ${moved[table].moved} moved, ${moved[table].skipped} skipped (moved before)`);
     return 0;
   } catch (error) {
     // A JSON error quotes the file, which holds names and numbers.
