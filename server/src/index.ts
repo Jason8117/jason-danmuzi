@@ -50,7 +50,8 @@ if (config.SCHEDULER_ENABLED) scheduler.start();
 logger.info(
   {
     provider: config.provider,
-    auth: auth?.accounts.providerNames ?? "static",
+    // SPEC-AUTH-001: the login providers that are on, by name; static servers log what they always did.
+    ...(auth && { loginProviders: auth.accounts.providerNames }),
     brain: config.llm,
     // provider:model per task, never keys (SPEC-SRV-001 REQ-001, plan R3).
     aiRoutes,

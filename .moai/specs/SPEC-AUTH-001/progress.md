@@ -137,11 +137,88 @@ PR②b·②c가 이어서 할 일(끝나는 조건은 plan §F.3):
 
 지우기에 걸린 시간(기록 1만 건, 두 버전이 비슷함): 42MB에서 0.11~0.13초, 103MB에서 0.23~0.28초.
 
+### PR②b 로그인·토큰(M3)
+
+- 기준 `aad9bd2`(서버 시험 2,604개). 커밋 `457bb94`, `816aa7c`, `b3345cf`와 이 기록을 담은 커밋. 명령은 모두 `server/`에서 돌렸다.
+- Node 23.7.0과 24.24.0에서 각각 전체 시험 2,754개 통과, 건너뜀 0, `tsc` 0. `staticGolden` 시험과 파일은 바뀌지 않았다.
+- 더한 패키지는 `jose` 6.3.1 하나(판 고정). npm 레지스트리에서 관리자(panva), MIT, 딸린 의존성 0, 설치 스크립트 0, 출처 증명을 확인하고 `--ignore-scripts`로 설치했다. 잠금 파일의 변경도 `jose` 하나뿐이다.
+- 시험 순서: 설정·HTTP 부분은 시험을 먼저 썼다. 토큰·검증·저장소의 속 부분은 코드를 먼저 쓰고 바로 시험을 썼으며, 아래의 일부러 빼 보기로 시험이 실제로 잡는지 확인했다.
+
+| AC | 결과 | 확인한 시험(`npx vitest run <파일>`) |
+|---|---|---|
+| AC-001 c | 통과 | `src/accountsServer.test.ts`(등록된 경로를 모아 네 가지 주소 꼴로 부름), `src/http/isolation.test.ts` |
+| AC-002 b~d, f | 통과 | `src/config.test.ts`, `src/accountsServer.test.ts`, `src/store/sqlite/database.test.ts`(Node 판) |
+| AC-003 a~e | 통과 | `src/store/sqlite/login.test.ts`, `src/accountsServer.test.ts` |
+| AC-004 a~e | 통과 | `src/store/sqlite/login.test.ts`, `src/accountsServer.test.ts`. f는 PR②c |
+| AC-005 a, b | 통과 | `src/store/sqlite/sessions.test.ts`, `src/accountsServer.test.ts` |
+| AC-006 a~h | 통과 | `src/store/sqlite/sessions.test.ts`. c의 요청과 연결은 `src/accountsServer.test.ts`도 |
+| AC-007 a | 통과 | `src/accountsServer.test.ts`, `src/store/sqlite/sessions.test.ts`. b는 PR②c |
+| AC-009 d | 통과 | `src/accountsServer.test.ts`, 만료 순간은 `src/store/sqlite/sessions.test.ts` |
+| AC-013 a(로그인) | 통과 | `src/accountsServer.test.ts` |
+| AC-025 a~c | 통과(②b 범위) | `src/accountsServer.test.ts`(로그를 파일로 받아 찾음). 번호 확인은 PR④, 탈퇴는 PR②c |
+
+`src/auth/**`의 줄 덮임은 100%(문장 99%), 이 PR의 새 서버 파일은 줄 88% 이상이다.
+
+연습 서버: Node 24.24.0, 127.0.0.1의 빈 포트(8787 아님), 임시 데이터베이스와 `AUTH_SECRET`, `accounts` + 가짜 로그인으로 `src/index.ts`를 실제로 켰다. A·B 로그인 → 동의 전 403 → 동의 → A의 작업 만들기 → B에게 404·빈 목록·이벤트 0 → 갱신 → 재시작 뒤 같은 토큰 → 로그아웃 뒤 401과 연결 닫힘(4401)까지 모두 맞았다. 로그와 데이터베이스 파일에 비밀 값 11개가 없었다. `NODE_ENV=production`, 짧은 `AUTH_SECRET`, `API_TOKEN`과 함께인 경우는 시작하지 않고 1로 끝났다. 서버는 멈추고 임시 파일은 지웠다.
+
+일부러 하나씩 바꾸고 전체 시험을 돌린 결과(55가지, 모두 실패가 났고 모두 되돌림). 중요한 것:
+
+| 바꾼 것 | 실패한 시험 수 |
+|---|---|
+| 만료를 재사용보다 먼저 봄(AC-006 g) / 재사용 검사 빼기 / 폐기하지 않고 거부만 함 | 2 / 12 / 5 |
+| 쓰임 표시 빼기: 접근 / 갱신 | 8 / 3 |
+| 알고리즘 목록 / `iss` / `aud` / 발급 10분 / `nonce` 빼기 | 3 / 3 / 4 / 5 / 7 |
+| 쓴 토큰을 토큰 전체의 해시로 기억 / 기억하지 않음 | 1 / 3 |
+| JWKS: 실패 뒤 쉬기 / 모르는 `kid` 쉬기 / 시간 제한 빼기 | 1 / 1 / 2 |
+| 다른 경로 하나를 공개로 표시: `GET /v1/tasks` / `GET /v1/account` | 16 / 3 |
+| `buildApp`이 인증 객체 없이 시작 | 1 |
+| 동의 문 / 14세 확인 빼기 | 1 / 1 |
+| 로그아웃 / 도난 판정 / 옛 로그인 폐기 때 연결을 닫지 않음 | 3 / 2 / 1 |
+| `accounts` + `kat` 허용 / 짧은 `AUTH_SECRET` 허용 / 출시 설정의 가짜 로그인 허용 | 1 / 2 / 1 |
+| 로그에 주소의 물음표 뒤를 남김 / 갱신 토큰 원문 저장 | 1 / 26 |
+
+기대값을 바꾼 기존 시험(모두 조정자의 승인을 받음):
+
+| 시험 | 바꾼 것 | 이유 |
+|---|---|---|
+| `src/brain/models/routes.test.ts` | 의존성 목록에 `jose` | design §10. AI 제공자 SDK를 막는 뜻은 그대로 |
+| `src/config.test.ts` | `accounts`가 시작을 거부하던 시험을 "조건을 갖추면 시작, `AUTH_SECRET`이 없으면 거부"로 | plan §A.0 ②b |
+| `src/architecture.test.ts` | `auth/identity/`에만 `jose` 허용. `store/sqlite`는 `index.ts`가 `accounts`일 때만 | design §10, plan §F.3 |
+| `src/http/isolation.test.ts` | 경로 표에 `GET /v1/auth/config`, 인증 없는 요청 시험에서 이 경로만 200과 `{"mode":"static"}` | REQ-001, design §2 |
+
+설계에 없어 좁게 정한 것:
+
+- 가짜 로그인의 서명 열쇠는 서버가 켜질 때마다 새로 만들고 밖으로 내보내지 않는다. 그래서 앱이 토큰을 만들 수 없고, `POST /v1/auth/challenge`에 `{"provider":"fake","practiceUser":"A"}`를 보내면 응답의 `idToken`으로 서명한 토큰을 준다. 다른 제공자는 `practiceUser`를 400으로 거부한다. 저장소에 개인 열쇠를 두지 않으려는 것이다.
+- 가짜 로그인은 `NODE_ENV=production`이거나 실제 로그인 제공자가 하나라도 있으면 시작을 거부한다.
+- `aud`가 여러 개인 ID 토큰은 우리 값이 들어 있어도 거부한다. 앞으로의 발급 시각은 60초까지만 받는다.
+- `challenge`는 로그인이 실패해도, 공개키를 못 받아 503이 나도 쓴 것이 된다. 앱은 `challenge`부터 다시 한다.
+- JWKS 요청이 실패하면 10초 동안 다시 부르지 않고 바로 503을 준다. 라이브러리는 성공한 뒤에만 30초를 쉬기 때문이다.
+- IP 한도는 IPv6에서 `/64` 단위로 센다. 설정 이름은 `AUTH_IP_PER_MINUTE`와 `AUTH_REFRESH_PER_MINUTE`이고, 접근 토큰 수명과 갱신 기간도 설계에 적힌 이름으로 설정할 수 있다.
+- `TRUST_PROXY`는 IP 주소와 대역만 받는다. `true`나 단계 수는 거부한다.
+- 동의 요청은 `{termsVersion, privacyVersion, over14: true}`이고, 판이 지금 것과 다르면 409 `consent_outdated`다. 지금 판은 계정 응답의 `consent`에 있다. 판의 기본값은 둘 다 `1`이다.
+- `next`의 `name`은 늘 들어간다. 서버는 이름을 저장하지 않으므로 이미 이름이 있는 앱은 건너뛴다.
+- 교체로 무효가 된 접근 토큰에는 `token_expired`를 준다. 앱이 만료와 같은 길로 갱신하면 된다.
+- 닫힌 실시간 연결의 코드는 4401이고 이유는 `token_expired` 또는 `session_revoked`다.
+- 버려진 쌍의 갱신 토큰은 design §3.2 표의 마지막 줄을 따른다(뒤의 쌍이 쓰이지 않았으면 다시 줌). AC-006 b의 "버려진 쌍은 거부"는 접근 토큰으로 확인했다.
+- `accounts`의 요청 로그에는 주소의 물음표 뒤를 남기지 않고, 없는 주소의 404는 주소를 되풀이하지 않는다.
+- `accounts`의 실행 증거 파일은 `DATABASE_FILE` 옆의 `run-evidence`에 둔다. 두 방식이 같은 폴더를 쓰지 않게 하려는 것이다.
+- 옮기기 명령은 지금 판(`TERMS_VERSION`·`PRIVACY_VERSION`)에 둘 다 동의한 계정에만 옮긴다.
+
+PR②c가 이어서 할 일:
+
+- 갱신 표의 첫 줄(`withdrawn_tokens` → 401 `account_withdrawn`)을 `auth/session.ts`의 `refresh` 맨 앞에 넣고, 로그인 응답의 `previousLogin`과 409 `withdrawal_in_progress`를 더한다. 표는 다음 스키마 판으로 만든다.
+- 동의하지 않은 계정의 24시간 청소는 `identities.last_login_at`을 쓴다. Apple 폐기용 토큰은 `identities.provider_token`에 있고, 푸는 열쇠는 `deriveKey(secret, "provider-token")`, 묶는 값은 `providerTokenContext`다. 값이 없거나 안 풀리면 폐기용 토큰이 없는 것이다.
+- 탈퇴가 시작되면 그 사용자의 모든 로그인을 폐기하고 `SessionStreams.endSession`을 로그인마다 부른다.
+- 옮기기 명령은 증거 파일을 옮기지 않는다. `DATABASE_FILE`이 JSON 파일과 다른 폴더에 있으면 옮긴 실행의 증거 그림이 열리지 않는다.
+
+확인하지 못한 것: 실제 카카오·Apple·Google 토큰과 공개키 주소(부르지 않음), 실제 토큰의 `aud`(plan §C의 1·2), Apple 코드 교환의 실제 응답, 실제 프록시 뒤의 주소.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 - PR①(M1): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적한 빈틈을 메움.
 - PR②a(M2): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적을 반영함.
-- PR②b~④(M3~M7): 시작하지 않음.
+- PR②b(M3): 구현과 시험을 마침. 독립 검토 전.
+- PR②c~④(M4~M7): 시작하지 않음.
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
