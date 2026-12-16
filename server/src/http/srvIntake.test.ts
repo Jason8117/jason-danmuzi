@@ -84,7 +84,7 @@ describe("intake target, place source and call time (SPEC-SRV-001 AC-009)", () =
   it("returns the model's targetKind, nearby, callAt and callAtRequested", async () => {
     fakeModel({ intake: { targetName: "엄마", goal: "모닝콜", conditions: [], context: null, targetKind: "person", nearby: false, callAt: "2026-12-02T10:00:00+09:00", placeQuery: null } });
     const { calls } = service(aiBrain());
-    const result = await calls.draftIntake("내일 오전 10시에 엄마한테 전화해 줘", "ko");
+    const result = await calls.draftIntake("owner", "내일 오전 10시에 엄마한테 전화해 줘", "ko");
     expect(result).toMatchObject({
       source: "llm",
       targetKind: "person",
@@ -105,7 +105,7 @@ describe("intake target, place source and call time (SPEC-SRV-001 AC-009)", () =
   ])("a call time that is %s is dropped but still blocks auto start", async (_name, callAt) => {
     fakeModel({ intake: { ...BASE, targetName: "엄마", callAt } });
     const { calls } = service(aiBrain());
-    const result = await calls.draftIntake("엄마한테 전화해 줘", "ko");
+    const result = await calls.draftIntake("owner", "엄마한테 전화해 줘", "ko");
     expect(result.callAt).toBeNull();
     expect(result.callAtRequested).toBe(true);
   });
@@ -113,7 +113,7 @@ describe("intake target, place source and call time (SPEC-SRV-001 AC-009)", () =
   it.each([[{}], [{ callAt: null }], [{ callAt: "" }], [{ callAt: 7 }]])("no call time %j: null and false", async (extra) => {
     fakeModel({ intake: { ...BASE, ...extra } });
     const { calls } = service(aiBrain());
-    const result = await calls.draftIntake("내일 7시 예약해 줘", "ko");
+    const result = await calls.draftIntake("owner", "내일 7시 예약해 줘", "ko");
     expect(result.callAt).toBeNull();
     expect(result.callAtRequested).toBe(false);
   });
@@ -121,7 +121,7 @@ describe("intake target, place source and call time (SPEC-SRV-001 AC-009)", () =
   it("bad targetKind or nearby fall back to the defaults without leaving the AI path", async () => {
     fakeModel({ intake: { ...BASE, targetKind: "shop", nearby: "yes" } });
     const { calls } = service(aiBrain());
-    const result = await calls.draftIntake("예약해 줘", "ko");
+    const result = await calls.draftIntake("owner", "예약해 줘", "ko");
     expect(result).toMatchObject({ source: "llm", targetKind: "unknown", nearby: false });
   });
 
@@ -139,10 +139,10 @@ describe("intake target, place source and call time (SPEC-SRV-001 AC-009)", () =
 
   it("the rules path: unknown, false, null, false, and rule when it has a query", async () => {
     const { calls } = service(new HeuristicBrain());
-    const result = await calls.draftIntake("라 파스타에 전화해서 금요일 예약해줘", "ko");
+    const result = await calls.draftIntake("owner", "라 파스타에 전화해서 금요일 예약해줘", "ko");
     expect(result).toMatchObject({ source: "heuristic", targetKind: "unknown", nearby: false, callAt: null, callAtRequested: false, placeQuerySource: "rule" });
     expect(result.placeQuery).not.toBeNull();
-    const none = await calls.draftIntake("전화해 줘", "ko");
+    const none = await calls.draftIntake("owner", "전화해 줘", "ko");
     expect(none.placeQuery).toBeNull();
     expect(none.placeQuerySource).toBeNull();
   });
@@ -156,7 +156,7 @@ describe("intake target, place source and call time (SPEC-SRV-001 AC-009)", () =
   it("the intake input carries now and timezone", async () => {
     const { requests } = fakeModel({ intake: BASE });
     const { calls } = service(aiBrain());
-    await calls.draftIntake("예약해 줘", "ko");
+    await calls.draftIntake("owner", "예약해 줘", "ko");
     expect(requests[0]!.user).toMatchObject({ now: "2026-12-01T14:05:00+09:00", timezone: "Asia/Seoul" });
   });
 });
@@ -165,18 +165,18 @@ describe("AI-path place query (SPEC-SRV-001 AC-010)", () => {
   it("uses only the model's query on the AI path; no sentence rule", async () => {
     fakeModel({ intake: BASE });
     const { calls } = service(aiBrain());
-    const none = await calls.draftIntake("근처 치과 내일 오전 예약해 줘", "ko");
+    const none = await calls.draftIntake("owner", "근처 치과 내일 오전 예약해 줘", "ko");
     expect(none.placeQuery).toBeNull();
     expect(none.placeQuerySource).toBeNull();
 
     vi.unstubAllGlobals();
     fakeModel({ intake: { ...BASE, placeQuery: "   " } });
-    const blank = await calls.draftIntake("근처 치과 내일 오전 예약해 줘", "ko");
+    const blank = await calls.draftIntake("owner", "근처 치과 내일 오전 예약해 줘", "ko");
     expect(blank.placeQuery).toBeNull();
 
     vi.unstubAllGlobals();
     fakeModel({ intake: { ...BASE, placeQuery: "치과" } });
-    const given = await calls.draftIntake("근처 치과 010-1234-5678", "ko");
+    const given = await calls.draftIntake("owner", "근처 치과 010-1234-5678", "ko");
     expect(given.placeQuery).toBe("치과");
     expect(given.placeQuerySource).toBe("llm");
   });
@@ -195,7 +195,7 @@ describe("intake entities (SPEC-SRV-001 AC-018)", () => {
       },
     });
     const { calls } = service(aiBrain());
-    const result = await calls.draftIntake("라 파스타 02-111-0000 금요일 7시 예약", "ko");
+    const result = await calls.draftIntake("owner", "라 파스타 02-111-0000 금요일 7시 예약", "ko");
     expect(result.entities).toEqual([
       { kind: "phone", start: 6, end: 17, value: "+8221110000" },
       { kind: "time", start: 18, end: 24, value: "2026-12-04T19:00:00+09:00" },
@@ -205,10 +205,10 @@ describe("intake entities (SPEC-SRV-001 AC-018)", () => {
 
   it("the rules path has phone spans only; a blocked number has none", async () => {
     const { calls } = service(new HeuristicBrain());
-    expect((await calls.draftIntake("라 파스타 02-111-0000 금요일 7시 예약", "ko")).entities).toEqual([
+    expect((await calls.draftIntake("owner", "라 파스타 02-111-0000 금요일 7시 예약", "ko")).entities).toEqual([
       { kind: "phone", start: 6, end: 17, value: "+8221110000" },
     ]);
-    expect((await calls.draftIntake("119에 전화해 줘", "ko")).entities).toEqual([]);
+    expect((await calls.draftIntake("owner", "119에 전화해 줘", "ko")).entities).toEqual([]);
   });
 });
 
@@ -218,16 +218,16 @@ describe("summary and transcript entities (SPEC-SRV-001 AC-018, AC-019)", () => 
     const parts = service(aiBrain());
     const events: { type: string }[] = [];
     parts.bus.subscribe((event) => events.push(event));
-    const task = parts.calls.create({ targetName: "라 파스타", phoneNumber: "02-111-0000", goal: "예약", language: "ko", requesterName: "김민수" });
-    await vi.waitFor(() => expect(parts.calls.get(task.id).status).toBe("awaiting_approval"));
-    await parts.calls.approvePlan(task.id);
+    const task = parts.calls.create("owner", { targetName: "라 파스타", phoneNumber: "02-111-0000", goal: "예약", language: "ko", requesterName: "김민수" });
+    await vi.waitFor(() => expect(parts.calls.get("owner", task.id).status).toBe("awaiting_approval"));
+    await parts.calls.approvePlan("owner", task.id);
     const session = parts.provider.sessions.get(task.id)!;
     session.markRinging();
     session.markConnected();
     for (const [speaker, text] of lines) session.appendTranscript(speaker as "agent", text);
     const entityCallsDuringCall = model.requests.filter((r) => r.task === "entities").length;
     session.end();
-    await vi.waitFor(() => expect(parts.calls.get(task.id).status).toBe("completed"));
+    await vi.waitFor(() => expect(parts.calls.get("owner", task.id).status).toBe("completed"));
     return { ...parts, ...model, id: task.id, events, entityCallsDuringCall };
   }
 
@@ -263,9 +263,9 @@ describe("summary and transcript entities (SPEC-SRV-001 AC-018, AC-019)", () => 
       LINES,
     );
     await vi.waitFor(() => expect(run.requests.filter((r) => r.task === "entities")).toHaveLength(1));
-    await vi.waitFor(() => expect(run.calls.get(run.id).transcript[1]!.entities).toBeDefined());
+    await vi.waitFor(() => expect(run.calls.get("owner", run.id).transcript[1]!.entities).toBeDefined());
 
-    const task = run.calls.get(run.id);
+    const task = run.calls.get("owner", run.id);
     expect(run.entityCallsDuringCall).toBe(0);
     expect(task.status).toBe("completed");
     expect(task.outcome!.entities).toEqual([
@@ -293,7 +293,7 @@ describe("summary and transcript entities (SPEC-SRV-001 AC-018, AC-019)", () => 
     );
     await vi.waitFor(() => expect(run.requests.filter((r) => r.task === "entities")).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 20));
-    const task = run.calls.get(run.id);
+    const task = run.calls.get("owner", run.id);
     expect(task.status).toBe("completed");
     expect("entities" in task.outcome!).toBe(false);
     expect(task.transcript.filter((t) => t.speaker !== "system").every((t) => t.entities === undefined || t.entities.every((e) => e.kind === "phone"))).toBe(true);
@@ -405,7 +405,7 @@ describe("contactQueries (SPEC-SCHED-001 AC-011, OD-6 (A))", () => {
   ])("%s", async (_name, answer, expected) => {
     const { requests } = fakeModel({ intake: answer });
     const { calls } = service(aiBrain());
-    const result = await calls.draftIntake(TEXT, "ko");
+    const result = await calls.draftIntake("owner", TEXT, "ko");
     expect(result.contactQueries).toEqual(expected);
     // The server never receives or sends contacts: the request carries only these keys.
     expect(Object.keys(requests[0]!.user as object).sort()).toEqual(["language", "now", "request", "timezone"]);
@@ -414,7 +414,7 @@ describe("contactQueries (SPEC-SCHED-001 AC-011, OD-6 (A))", () => {
   it("(g) every provider failing: the rules path says unknown and []", async () => {
     fakeModel({});
     const { calls } = service(aiBrain());
-    const result = await calls.draftIntake("단무지에게 전화해서 모닝콜 해 줘", "ko");
+    const result = await calls.draftIntake("owner", "단무지에게 전화해서 모닝콜 해 줘", "ko");
     expect(result).toMatchObject({ source: "heuristic", targetKind: "unknown", contactQueries: [] });
     expect(result.draft.targetName).toBe("단무지");
   });
@@ -426,6 +426,6 @@ describe("contactQueries (SPEC-SCHED-001 AC-011, OD-6 (A))", () => {
 
   it("the rules brain alone (no model) also returns []", async () => {
     const { calls } = service(new HeuristicBrain());
-    expect((await calls.draftIntake("엄마한테 전화해 줘", "ko")).contactQueries).toEqual([]);
+    expect((await calls.draftIntake("owner", "엄마한테 전화해 줘", "ko")).contactQueries).toEqual([]);
   });
 });

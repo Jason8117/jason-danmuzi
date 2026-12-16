@@ -161,7 +161,7 @@ describe("person calls (SPEC-SCHED-001 AC-012, OD-8 (A))", () => {
       logger: { info: () => {}, warn: () => {}, error: () => {} },
     });
     const created = calls.create(
-      { targetName: "엄마", phoneNumber: "010-1111-2222", goal: "모닝콜", language: "ko", requesterName: "제이슨", targetKind: "person" },
+      "owner", { targetName: "엄마", phoneNumber: "010-1111-2222", goal: "모닝콜", language: "ko", requesterName: "제이슨", targetKind: "person" },
       { autoStart: true },
     );
     // Review 2026-12-02: bounded event-loop rounds, no wall-clock timeout.

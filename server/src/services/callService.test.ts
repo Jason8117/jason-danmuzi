@@ -130,7 +130,7 @@ function setup(
 
 /** Places an approved call and moves it to the given live status through the session API. */
 async function startCall(calls: CallService, provider: FakeProvider, id: string, status: TaskStatus = "in_progress") {
-  await calls.approvePlan(id);
+  await calls.approvePlan("owner", id);
   const session = provider.sessions.get(id)!;
   if (status === "ringing" || status === "in_progress") session.markRinging();
   if (status === "in_progress") session.markConnected();
@@ -147,9 +147,9 @@ describe("CallService provider call id (AC-006)", () => {
     provider.startImpl = async (session) => session.recordProviderCallId("c-1");
     const { calls, events } = setup({ provider, tasks: [makeTask({ provider: "kat" })] });
 
-    await calls.approvePlan("t-1");
+    await calls.approvePlan("owner", "t-1");
 
-    expect(calls.get("t-1").providerCallId).toBe("c-1");
+    expect(calls.get("owner", "t-1").providerCallId).toBe("c-1");
     expect(events.some((e) => e.type === "task.updated" && e.task.providerCallId === "c-1")).toBe(true);
   });
 });
@@ -164,10 +164,10 @@ describe("CallService session instructions (SPEC-ARCH-001 AC-007)", () => {
       service: { clock: () => now },
     });
 
-    await calls.approvePlan("t-1");
+    await calls.approvePlan("owner", "t-1");
     const session = provider.sessions.get("t-1")!;
 
-    expect(session.agentInstructions()).toBe(buildAgentInstructions(testPromptSet(), calls.get("t-1"), now));
+    expect(session.agentInstructions()).toBe(buildAgentInstructions(testPromptSet(), calls.get("owner", "t-1"), now));
     expect(session.agentInstructions()).toContain("2명, 창가 자리 선호");
   });
 });
@@ -179,9 +179,9 @@ describe("CallService provider ids (SPEC-ARCH-001 AC-013)", () => {
       tasks: [makeTask({ id: "old-sim", provider: "simulated" }), makeTask({ id: "old-kat", provider: "kat" })],
     });
 
-    expect(calls.create(INPUT).provider).toBe("fake");
-    expect(calls.get("old-sim").provider).toBe("simulated");
-    expect(calls.get("old-kat").provider).toBe("kat");
+    expect(calls.create("owner", INPUT).provider).toBe("fake");
+    expect(calls.get("owner", "old-sim").provider).toBe("simulated");
+    expect(calls.get("owner", "old-kat").provider).toBe("kat");
   });
 });
 
@@ -207,14 +207,14 @@ describe("CallService shutdown flag (AC-001)", () => {
       tasks: [makeTask({ id: "live" }), makeTask({ id: "waiting" })],
     });
     const session = await startCall(calls, provider, "live");
-    expect(calls.get("live").status).toBe("in_progress");
+    expect(calls.get("owner", "live").status).toBe("in_progress");
 
     calls.beginShutdown();
 
     // (a) create
     let createError: unknown;
     try {
-      calls.create(INPUT);
+      calls.create("owner", INPUT);
     } catch (error) {
       createError = error;
     }
@@ -222,15 +222,15 @@ describe("CallService shutdown flag (AC-001)", () => {
     expect(store.list()).toHaveLength(2);
 
     // (b) approvePlan
-    await expect(calls.approvePlan("waiting")).rejects.toMatchObject(SHUTTING_DOWN);
-    expect(calls.get("waiting").status).toBe("awaiting_approval");
+    await expect(calls.approvePlan("owner", "waiting")).rejects.toMatchObject(SHUTTING_DOWN);
+    expect(calls.get("owner", "waiting").status).toBe("awaiting_approval");
 
     // (c) a new mid-call approval is declined at once and not recorded
     await expect(session.requestApproval("예약금 1만 원을 결제할까요?")).resolves.toEqual({
       approved: false,
       reason: "canceled",
     });
-    expect(calls.get("live").approvals).toHaveLength(0);
+    expect(calls.get("owner", "live").approvals).toHaveLength(0);
   });
 
   it("approvePlan checks shutting_down before state and limits", async () => {
@@ -243,15 +243,15 @@ describe("CallService shutdown flag (AC-001)", () => {
     await startCall(calls, provider, "live");
 
     // Before shutdown the same calls fail with 409, 429 and 404.
-    await expect(calls.approvePlan("live")).rejects.toMatchObject({ statusCode: 409 });
-    await expect(calls.approvePlan("waiting")).rejects.toMatchObject({ statusCode: 429, code: "too_many_active_calls" });
-    await expect(calls.approvePlan("missing")).rejects.toMatchObject({ statusCode: 404 });
+    await expect(calls.approvePlan("owner", "live")).rejects.toMatchObject({ statusCode: 409 });
+    await expect(calls.approvePlan("owner", "waiting")).rejects.toMatchObject({ statusCode: 429, code: "too_many_active_calls" });
+    await expect(calls.approvePlan("owner", "missing")).rejects.toMatchObject({ statusCode: 404 });
 
     calls.beginShutdown();
 
-    await expect(calls.approvePlan("live")).rejects.toMatchObject(SHUTTING_DOWN);
-    await expect(calls.approvePlan("waiting")).rejects.toMatchObject(SHUTTING_DOWN);
-    await expect(calls.approvePlan("missing")).rejects.toMatchObject(SHUTTING_DOWN);
+    await expect(calls.approvePlan("owner", "live")).rejects.toMatchObject(SHUTTING_DOWN);
+    await expect(calls.approvePlan("owner", "waiting")).rejects.toMatchObject(SHUTTING_DOWN);
+    await expect(calls.approvePlan("owner", "missing")).rejects.toMatchObject(SHUTTING_DOWN);
   });
 });
 
@@ -289,7 +289,7 @@ describe("CallService terminateActiveCalls (AC-003, AC-004)", () => {
     session.appendTranscript("callee", "네, 가게입니다.");
     session.appendTranscript("agent", "영업시간 문의드립니다.");
     const decision = session.requestApproval("예약금 1만 원을 결제할까요?");
-    expect(calls.get("t-1").approvals[0]?.status).toBe("pending");
+    expect(calls.get("owner", "t-1").approvals[0]?.status).toBe("pending");
     calls.beginShutdown();
     events.length = 0;
 
@@ -297,7 +297,7 @@ describe("CallService terminateActiveCalls (AC-003, AC-004)", () => {
     await vi.advanceTimersByTimeAsync(3000);
     await done;
 
-    const task = calls.get("t-1");
+    const task = calls.get("owner", "t-1");
     expect(task.status).toBe("failed");
     expect(task.error).toBe("서버가 종료되어 통화를 끊었습니다.");
     expect(task.transcript).toHaveLength(2);
@@ -310,7 +310,7 @@ describe("CallService terminateActiveCalls (AC-003, AC-004)", () => {
     // Nothing summarizes the call later either.
     await vi.advanceTimersByTimeAsync(60_000);
     expect(brain.summaries).toBe(0);
-    expect(calls.get("t-1").status).toBe("failed");
+    expect(calls.get("owner", "t-1").status).toBe("failed");
   });
 });
 
@@ -347,7 +347,7 @@ describe("CallService restart recovery (AC-007, AC-008)", () => {
     expect(returned).toBe(true);
     expect(provider.terminated).toEqual(["c-2"]);
     expect(statusAtTerminate).toEqual(["c-2:in_progress"]);
-    expect(calls.get("live").status).toBe("failed");
+    expect(calls.get("owner", "live").status).toBe("failed");
     expect(log.warns()).toHaveLength(warns);
   });
 
@@ -366,10 +366,10 @@ describe("CallService restart recovery (AC-007, AC-008)", () => {
     await first.calls.recoverInterruptedTasks();
 
     expect(kat.terminated).toEqual([]);
-    expect(first.calls.get("no-id").status).toBe("failed");
-    expect(first.calls.get("summarizing").status).toBe("failed");
-    expect(first.calls.get("planning").status).toBe("failed");
-    expect(first.calls.get("waiting").status).toBe("awaiting_approval");
+    expect(first.calls.get("owner", "no-id").status).toBe("failed");
+    expect(first.calls.get("owner", "summarizing").status).toBe("failed");
+    expect(first.calls.get("owner", "planning").status).toBe("failed");
+    expect(first.calls.get("owner", "waiting").status).toBe("awaiting_approval");
     expect(first.log.warns()).toHaveLength(1);
     expect(first.log.warns()[0]!.obj).toMatchObject({ taskId: "no-id", reason: "no_provider_call_id" });
 
@@ -382,7 +382,7 @@ describe("CallService restart recovery (AC-007, AC-008)", () => {
     await second.calls.recoverInterruptedTasks();
 
     expect(simulated.terminated).toEqual([]);
-    expect(second.calls.get("other").status).toBe("failed");
+    expect(second.calls.get("owner", "other").status).toBe("failed");
     expect(second.log.warns()).toHaveLength(1);
     expect(second.log.warns()[0]!.obj).toMatchObject({ taskId: "other", reason: "provider_mismatch" });
   });
@@ -422,14 +422,14 @@ describe("CallService with a hung KAT call creation (AC-011)", () => {
       });
 
       const startedAt = Date.now();
-      await calls.approvePlan("A");
+      await calls.approvePlan("owner", "A");
       expect(Date.now() - startedAt).toBeLessThan(550);
 
-      await vi.waitFor(() => expect(calls.get("A").status).toBe("failed"), { timeout: 500, interval: 5 });
+      await vi.waitFor(() => expect(calls.get("owner", "A").status).toBe("failed"), { timeout: 500, interval: 5 });
       expect(Date.now() - startedAt).toBeLessThan(550);
-      expect(calls.get("A").error).toContain("KAT Cloud가 응답하지 않아");
+      expect(calls.get("owner", "A").error).toContain("KAT Cloud가 응답하지 않아");
 
-      await expect(calls.approvePlan("B")).resolves.toMatchObject({ id: "B" });
+      await expect(calls.approvePlan("owner", "B")).resolves.toMatchObject({ id: "B" });
     },
   );
 });
@@ -450,7 +450,7 @@ function thrownBy(fn: () => unknown): unknown {
 describe("CallService number policy at creation (SPEC-POLICY-001 AC-001..AC-004)", () => {
   it("create normalizes the target number", () => {
     const { calls, store } = setup();
-    const task = calls.create({ ...INPUT, phoneNumber: "010-1234-5678" });
+    const task = calls.create("owner", { ...INPUT, phoneNumber: "010-1234-5678" });
     expect(task.phoneNumber).toBe("+821012345678");
     expect(store.get(task.id)?.phoneNumber).toBe("+821012345678");
   });
@@ -458,9 +458,9 @@ describe("CallService number policy at creation (SPEC-POLICY-001 AC-001..AC-004)
   it("create rejects an invalid number without side effects", async () => {
     const { calls, events, brain } = setup();
     const createPlan = vi.spyOn(brain, "createPlan");
-    expect(thrownBy(() => calls.create({ ...INPUT, phoneNumber: "12" }))).toMatchObject(INVALID_PHONE);
+    expect(thrownBy(() => calls.create("owner", { ...INPUT, phoneNumber: "12" }))).toMatchObject(INVALID_PHONE);
     await new Promise((r) => setTimeout(r, 0));
-    expect(calls.list()).toEqual([]);
+    expect(calls.list("owner")).toEqual([]);
     expect(events).toHaveLength(0);
     expect(createPlan).not.toHaveBeenCalled();
   });
@@ -468,9 +468,9 @@ describe("CallService number policy at creation (SPEC-POLICY-001 AC-001..AC-004)
   it.each(["119", "+82 112"])("create blocks emergency and special numbers: %s", async (phoneNumber) => {
     const { calls, events, brain } = setup();
     const createPlan = vi.spyOn(brain, "createPlan");
-    expect(thrownBy(() => calls.create({ ...INPUT, phoneNumber }))).toMatchObject(BLOCKED_NUMBER);
+    expect(thrownBy(() => calls.create("owner", { ...INPUT, phoneNumber }))).toMatchObject(BLOCKED_NUMBER);
     await new Promise((r) => setTimeout(r, 0));
-    expect(calls.list()).toEqual([]);
+    expect(calls.list("owner")).toEqual([]);
     expect(events).toHaveLength(0);
     expect(createPlan).not.toHaveBeenCalled();
   });
@@ -483,7 +483,7 @@ describe("CallService number policy at creation (SPEC-POLICY-001 AC-001..AC-004)
   ])("create normalizes or drops the callback number: %s", (callbackNumber, expected) => {
     const { calls, store } = setup();
     const input = callbackNumber === undefined ? { ...INPUT } : { ...INPUT, callbackNumber };
-    const task = calls.create(input);
+    const task = calls.create("owner", input);
     expect(task.callbackNumber).toBe(expected);
     expect(store.get(task.id)?.callbackNumber).toBe(expected);
   });
@@ -493,10 +493,10 @@ describe("CallService number policy at creation (SPEC-POLICY-001 AC-001..AC-004)
     "create drops a blocked callback number and still creates the task: %s",
     (callbackNumber) => {
       const { calls, store } = setup();
-      const task = calls.create({ ...INPUT, callbackNumber });
+      const task = calls.create("owner", { ...INPUT, callbackNumber });
       expect(task.callbackNumber).toBeUndefined();
       expect(store.get(task.id)?.callbackNumber).toBeUndefined();
-      expect(calls.list()).toHaveLength(1);
+      expect(calls.list("owner")).toHaveLength(1);
     },
   );
 });
@@ -515,16 +515,16 @@ describe("CallService number policy before dialing (SPEC-POLICY-001 AC-010)", ()
       ],
     });
 
-    await expect(calls.approvePlan("blocked")).rejects.toMatchObject(BLOCKED_NUMBER);
-    await expect(calls.approvePlan("invalid")).rejects.toMatchObject(INVALID_PHONE);
+    await expect(calls.approvePlan("owner", "blocked")).rejects.toMatchObject(BLOCKED_NUMBER);
+    await expect(calls.approvePlan("owner", "invalid")).rejects.toMatchObject(INVALID_PHONE);
     for (const id of ["blocked", "invalid"]) {
-      expect(calls.get(id).status).toBe("awaiting_approval");
-      expect(calls.get(id).startedAt).toBeUndefined();
+      expect(calls.get("owner", id).status).toBe("awaiting_approval");
+      expect(calls.get("owner", id).startedAt).toBeUndefined();
     }
     expect(start).not.toHaveBeenCalled();
 
-    await calls.approvePlan("normal");
-    expect(calls.get("normal").status).toBe("dialing");
+    await calls.approvePlan("owner", "normal");
+    expect(calls.get("owner", "normal").status).toBe("dialing");
     expect(start).toHaveBeenCalledTimes(1);
   });
 
@@ -532,8 +532,8 @@ describe("CallService number policy before dialing (SPEC-POLICY-001 AC-010)", ()
     // (i) shutting down wins over a blocked number; a missing id is 503 too.
     const shutdown = setup({ tasks: [makeTask({ id: "blocked", phoneNumber: "+82119" })] });
     shutdown.calls.beginShutdown();
-    await expect(shutdown.calls.approvePlan("blocked")).rejects.toMatchObject(SHUTTING_DOWN);
-    await expect(shutdown.calls.approvePlan("missing")).rejects.toMatchObject(SHUTTING_DOWN);
+    await expect(shutdown.calls.approvePlan("owner", "blocked")).rejects.toMatchObject(SHUTTING_DOWN);
+    await expect(shutdown.calls.approvePlan("owner", "missing")).rejects.toMatchObject(SHUTTING_DOWN);
 
     // (ii) state wins over a blocked number; (iii) a blocked number wins over a full call limit.
     const provider = new FakeProvider();
@@ -546,10 +546,10 @@ describe("CallService number policy before dialing (SPEC-POLICY-001 AC-010)", ()
       ],
       service: { maxConcurrentCalls: 1 },
     });
-    await expect(calls.approvePlan("missing")).rejects.toMatchObject({ statusCode: 404, code: "not_found" });
-    await expect(calls.approvePlan("live")).rejects.toMatchObject({ statusCode: 409, code: "invalid_state" });
-    await expect(calls.approvePlan("blocked")).rejects.toMatchObject(BLOCKED_NUMBER);
-    expect(calls.get("blocked").status).toBe("awaiting_approval");
+    await expect(calls.approvePlan("owner", "missing")).rejects.toMatchObject({ statusCode: 404, code: "not_found" });
+    await expect(calls.approvePlan("owner", "live")).rejects.toMatchObject({ statusCode: 409, code: "invalid_state" });
+    await expect(calls.approvePlan("owner", "blocked")).rejects.toMatchObject(BLOCKED_NUMBER);
+    expect(calls.get("owner", "blocked").status).toBe("awaiting_approval");
     expect(start).not.toHaveBeenCalled();
   });
 });
@@ -560,9 +560,9 @@ describe("CallService number policy on the dialed form (SPEC-POLICY-001 audit F1
     async (phoneNumber) => {
       const { calls, events, brain } = setup();
       const createPlan = vi.spyOn(brain, "createPlan");
-      expect(thrownBy(() => calls.create({ ...INPUT, phoneNumber }))).toMatchObject(BLOCKED_NUMBER);
+      expect(thrownBy(() => calls.create("owner", { ...INPUT, phoneNumber }))).toMatchObject(BLOCKED_NUMBER);
       await new Promise((r) => setTimeout(r, 0));
-      expect(calls.list()).toEqual([]);
+      expect(calls.list("owner")).toEqual([]);
       expect(events).toHaveLength(0);
       expect(createPlan).not.toHaveBeenCalled();
     },
@@ -574,9 +574,9 @@ describe("CallService number policy on the dialed form (SPEC-POLICY-001 audit F1
       const provider = new FakeProvider();
       const start = vi.spyOn(provider, "start");
       const { calls } = setup({ provider, tasks: [makeTask({ id: "stored", phoneNumber })] });
-      await expect(calls.approvePlan("stored")).rejects.toMatchObject(BLOCKED_NUMBER);
-      expect(calls.get("stored").status).toBe("awaiting_approval");
-      expect(calls.get("stored").startedAt).toBeUndefined();
+      await expect(calls.approvePlan("owner", "stored")).rejects.toMatchObject(BLOCKED_NUMBER);
+      expect(calls.get("owner", "stored").status).toBe("awaiting_approval");
+      expect(calls.get("owner", "stored").startedAt).toBeUndefined();
       expect(start).not.toHaveBeenCalled();
     },
   );
@@ -594,7 +594,7 @@ async function askApproval(task: CallTask = makeTask()) {
     session.appendTranscript("agent", "확인했습니다");
     return decision;
   });
-  const approvalId = ctx.calls.get(task.id).approvals[0]!.id;
+  const approvalId = ctx.calls.get("owner", task.id).approvals[0]!.id;
   return { ...ctx, session, settled, approvalId };
 }
 
@@ -609,22 +609,22 @@ describe("CallService approval comments (SPEC-APPROVAL-001 AC-004, AC-005)", () 
   ] as const)("resolves the approval with the sanitized comment (approve: %s)", async (approve, reason) => {
     const { calls, settled, approvalId } = await askApproval();
 
-    calls.respondToApproval("t-1", approvalId, { approve, comment: CARD_COMMENT });
+    calls.respondToApproval("owner", "t-1", approvalId, { approve, comment: CARD_COMMENT });
 
     expect(await settled).toEqual({ approved: approve, comment: "카드 [민감정보 삭제] 말고 계좌이체", reason });
-    const approval = calls.get("t-1").approvals[0]!;
+    const approval = calls.get("owner", "t-1").approvals[0]!;
     expect(approval.status).toBe(approve ? "approved" : "rejected");
     expect(approval.userComment).toBe("카드 [민감정보 삭제] 말고 계좌이체");
-    expect(JSON.stringify(calls.get("t-1"))).not.toContain("1234 5678 9012 3456");
+    expect(JSON.stringify(calls.get("owner", "t-1"))).not.toContain("1234 5678 9012 3456");
   });
 
   it("never logs approval comments", async () => {
     const { calls, session, settled, approvalId, log } = await askApproval();
 
-    calls.respondToApproval("t-1", approvalId, { approve: true, comment: "비밀안내문구-XYZ 1234 5678 9012 3456" });
+    calls.respondToApproval("owner", "t-1", approvalId, { approve: true, comment: "비밀안내문구-XYZ 1234 5678 9012 3456" });
     await settled;
     session.end();
-    await vi.waitFor(() => expect(calls.get("t-1").status).toBe("completed"));
+    await vi.waitFor(() => expect(calls.get("owner", "t-1").status).toBe("completed"));
 
     const logged = JSON.stringify(log.entries);
     expect(logged).not.toContain("비밀안내문구-XYZ");
@@ -637,21 +637,21 @@ describe("CallService guidance line (SPEC-APPROVAL-001 AC-006)", () => {
   it("appends one guidance line per commented decision, before the provider's next line", async () => {
     const { calls, settled, approvalId } = await askApproval();
 
-    calls.respondToApproval("t-1", approvalId, { approve: true, comment: "1만 원까지만" });
+    calls.respondToApproval("owner", "t-1", approvalId, { approve: true, comment: "1만 원까지만" });
     await settled;
 
-    const texts = calls.get("t-1").transcript.map((t) => t.text);
-    expect(systemLines(calls.get("t-1"))).toEqual(["사용자 안내: 1만 원까지만"]);
+    const texts = calls.get("owner", "t-1").transcript.map((t) => t.text);
+    expect(systemLines(calls.get("owner", "t-1"))).toEqual(["사용자 안내: 1만 원까지만"]);
     expect(texts.indexOf("사용자 안내: 1만 원까지만")).toBeLessThan(texts.indexOf("확인했습니다"));
   });
 
   it("uses the English prefix for an English task", async () => {
     const { calls, settled, approvalId } = await askApproval(makeTask({ language: "en" }));
 
-    calls.respondToApproval("t-1", approvalId, { approve: true, comment: "up to 10,000 won" });
+    calls.respondToApproval("owner", "t-1", approvalId, { approve: true, comment: "up to 10,000 won" });
     await settled;
 
-    expect(systemLines(calls.get("t-1"))).toEqual(["User guidance: up to 10,000 won"]);
+    expect(systemLines(calls.get("owner", "t-1"))).toEqual(["User guidance: up to 10,000 won"]);
   });
 
   it("writes no guidance line when the approval expires", async () => {
@@ -664,33 +664,33 @@ describe("CallService guidance line (SPEC-APPROVAL-001 AC-006)", () => {
     expect(decision.approved).toBe(false);
     expect(decision.reason).toBe("expired");
     expect(decision.comment).toBeUndefined();
-    const approval = calls.get("t-1").approvals[0]!;
+    const approval = calls.get("owner", "t-1").approvals[0]!;
     expect(approval.status).toBe("expired");
     expect(approval.userComment).toBeUndefined();
-    expect(systemLines(calls.get("t-1"))).toEqual([]);
+    expect(systemLines(calls.get("owner", "t-1"))).toEqual([]);
   });
 
   it("keeps the stored comment and transcript when a closed approval is answered again", async () => {
     const { calls, settled, approvalId } = await askApproval();
-    calls.respondToApproval("t-1", approvalId, { approve: true, comment: "1만 원까지만" });
+    calls.respondToApproval("owner", "t-1", approvalId, { approve: true, comment: "1만 원까지만" });
     await settled;
 
-    expect(thrownBy(() => calls.respondToApproval("t-1", approvalId, { approve: false, comment: "취소" }))).toMatchObject({
+    expect(thrownBy(() => calls.respondToApproval("owner", "t-1", approvalId, { approve: false, comment: "취소" }))).toMatchObject({
       statusCode: 409,
       code: "approval_closed",
     });
-    expect(calls.get("t-1").approvals[0]!.userComment).toBe("1만 원까지만");
-    expect(systemLines(calls.get("t-1"))).toEqual(["사용자 안내: 1만 원까지만"]);
+    expect(calls.get("owner", "t-1").approvals[0]!.userComment).toBe("1만 원까지만");
+    expect(systemLines(calls.get("owner", "t-1"))).toEqual(["사용자 안내: 1만 원까지만"]);
   });
 
   it.each([undefined, "\u0007  "])("writes no guidance line when no comment is left (comment: %j)", async (comment) => {
     const { calls, settled, approvalId } = await askApproval();
 
-    calls.respondToApproval("t-1", approvalId, { approve: true, comment });
+    calls.respondToApproval("owner", "t-1", approvalId, { approve: true, comment });
 
     expect(await settled).toEqual({ approved: true, comment: undefined, reason: "user_approved" });
-    expect(calls.get("t-1").approvals[0]!.userComment).toBeUndefined();
-    expect(systemLines(calls.get("t-1"))).toEqual([]);
+    expect(calls.get("owner", "t-1").approvals[0]!.userComment).toBeUndefined();
+    expect(systemLines(calls.get("owner", "t-1"))).toEqual([]);
   });
 });
 
@@ -766,14 +766,14 @@ describe("CallService auto start (SPEC-INTAKE-001 AC-014)", () => {
   it("starts the call once planning finishes when autoStart is set", async () => {
     const { calls, starts } = intakeSetup();
 
-    const auto = calls.create(INPUT, { autoStart: true });
-    const manual = calls.create({ ...INPUT, goal: "가격 문의" });
+    const auto = calls.create("owner", INPUT, { autoStart: true });
+    const manual = calls.create("owner", { ...INPUT, goal: "가격 문의" });
 
     await vi.waitFor(() => expect(starts).toContain(auto.id));
-    await vi.waitFor(() => expect(calls.get(manual.id).status).toBe("awaiting_approval"));
-    expect(LIVE).toContain(calls.get(auto.id).status);
+    await vi.waitFor(() => expect(calls.get("owner", manual.id).status).toBe("awaiting_approval"));
+    expect(LIVE).toContain(calls.get("owner", auto.id).status);
     expect(starts.filter((id) => id === auto.id)).toHaveLength(1);
-    expect(calls.get(auto.id).startedAt).toBeDefined();
+    expect(calls.get("owner", auto.id).startedAt).toBeDefined();
     expect(starts).not.toContain(manual.id);
   });
 
@@ -782,15 +782,15 @@ describe("CallService auto start (SPEC-INTAKE-001 AC-014)", () => {
     const { calls, starts } = intakeSetup({ brain });
     const input = { ...INPUT, requesterName: "김민수" };
 
-    const auto = calls.create(input, { autoStart: true });
+    const auto = calls.create("owner", input, { autoStart: true });
     await vi.waitFor(() => expect(starts).toContain(auto.id));
-    expect(calls.get(auto.id).plan?.openingLine).toBe(openingLine(testPromptSet(), input));
-    expect(calls.get(auto.id).plan?.openingLine).toContain("AI 비서");
+    expect(calls.get("owner", auto.id).plan?.openingLine).toBe(openingLine(testPromptSet(), input));
+    expect(calls.get("owner", auto.id).plan?.openingLine).toContain("AI 비서");
 
-    const manual = calls.create(input);
-    await vi.waitFor(() => expect(calls.get(manual.id).status).toBe("awaiting_approval"));
-    await calls.approvePlan(manual.id);
-    expect(calls.get(manual.id).plan?.openingLine).toBe("안녕하세요, 김민수입니다.");
+    const manual = calls.create("owner", input);
+    await vi.waitFor(() => expect(calls.get("owner", manual.id).status).toBe("awaiting_approval"));
+    await calls.approvePlan("owner", manual.id);
+    expect(calls.get("owner", manual.id).plan?.openingLine).toBe("안녕하세요, 김민수입니다.");
   });
 });
 
@@ -802,11 +802,11 @@ describe("CallService blocked auto start (SPEC-INTAKE-001 AC-015)", () => {
     });
     const live = await startCall(calls, provider, "t-1");
 
-    const auto = calls.create(INPUT, { autoStart: true });
-    await vi.waitFor(() => expect(calls.get(auto.id).autoStartBlocked).toBeDefined());
+    const auto = calls.create("owner", INPUT, { autoStart: true });
+    await vi.waitFor(() => expect(calls.get("owner", auto.id).autoStartBlocked).toBeDefined());
 
-    expect(calls.get(auto.id).status).toBe("awaiting_approval");
-    expect(calls.get(auto.id).autoStartBlocked).toEqual({
+    expect(calls.get("owner", auto.id).status).toBe("awaiting_approval");
+    expect(calls.get("owner", auto.id).autoStartBlocked).toEqual({
       code: "too_many_active_calls",
       message: "Too many calls are in progress",
     });
@@ -818,10 +818,10 @@ describe("CallService blocked auto start (SPEC-INTAKE-001 AC-015)", () => {
     ).toBe(true);
 
     live.end();
-    await vi.waitFor(() => expect(LIVE).not.toContain(calls.get("t-1").status));
-    await calls.approvePlan(auto.id);
-    expect(calls.get(auto.id).status).toBe("dialing");
-    expect(Object.keys(calls.get(auto.id))).not.toContain("autoStartBlocked");
+    await vi.waitFor(() => expect(LIVE).not.toContain(calls.get("owner", "t-1").status));
+    await calls.approvePlan("owner", auto.id);
+    expect(calls.get("owner", auto.id).status).toBe("dialing");
+    expect(Object.keys(calls.get("owner", auto.id))).not.toContain("autoStartBlocked");
   });
 
   it("records daily_limit when the day's calls are used up", async () => {
@@ -830,9 +830,9 @@ describe("CallService blocked auto start (SPEC-INTAKE-001 AC-015)", () => {
       service: { maxCallsPerDay: 1 },
     });
 
-    const auto = calls.create(INPUT, { autoStart: true });
-    await vi.waitFor(() => expect(calls.get(auto.id).autoStartBlocked?.code).toBe("daily_limit"));
-    expect(calls.get(auto.id).status).toBe("awaiting_approval");
+    const auto = calls.create("owner", INPUT, { autoStart: true });
+    await vi.waitFor(() => expect(calls.get("owner", auto.id).autoStartBlocked?.code).toBe("daily_limit"));
+    expect(calls.get("owner", auto.id).status).toBe("awaiting_approval");
     expect(starts).toEqual([]);
   });
 
@@ -840,12 +840,12 @@ describe("CallService blocked auto start (SPEC-INTAKE-001 AC-015)", () => {
     const { brain, release } = gatedBrain();
     const { calls, starts } = intakeSetup({ brain });
 
-    const auto = calls.create(INPUT, { autoStart: true });
+    const auto = calls.create("owner", INPUT, { autoStart: true });
     calls.beginShutdown();
     release();
 
-    await vi.waitFor(() => expect(calls.get(auto.id).autoStartBlocked?.code).toBe("shutting_down"));
-    expect(calls.get(auto.id).status).toBe("awaiting_approval");
+    await vi.waitFor(() => expect(calls.get("owner", auto.id).autoStartBlocked?.code).toBe("shutting_down"));
+    expect(calls.get("owner", auto.id).status).toBe("awaiting_approval");
     expect(starts).toEqual([]);
   });
 
@@ -861,14 +861,14 @@ describe("CallService blocked auto start (SPEC-INTAKE-001 AC-015)", () => {
     try {
       const { calls, starts, log } = intakeSetup({ brain, store });
 
-      const auto = calls.create(INPUT, { autoStart: true });
-      await vi.waitFor(() => expect(calls.get(auto.id).autoStartBlocked).toBeDefined());
+      const auto = calls.create("owner", INPUT, { autoStart: true });
+      await vi.waitFor(() => expect(calls.get("owner", auto.id).autoStartBlocked).toBeDefined());
 
-      expect(calls.get(auto.id).autoStartBlocked).toEqual({
+      expect(calls.get("owner", auto.id).autoStartBlocked).toEqual({
         code: "auto_start_failed",
         message: "자동으로 통화를 시작하지 못했어요.",
       });
-      expect(calls.get(auto.id).status).toBe("awaiting_approval");
+      expect(calls.get("owner", auto.id).status).toBe("awaiting_approval");
       expect(starts).toEqual([]);
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(rejections).toEqual([]);
@@ -884,11 +884,11 @@ describe("CallService auto start scope (SPEC-INTAKE-001 AC-016)", () => {
     // (1) canceled while planning
     const gated = gatedBrain();
     const slow = intakeSetup({ brain: gated.brain });
-    const canceled = slow.calls.create(INPUT, { autoStart: true });
-    await slow.calls.cancel(canceled.id);
+    const canceled = slow.calls.create("owner", INPUT, { autoStart: true });
+    await slow.calls.cancel("owner", canceled.id);
     gated.release();
     await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(slow.calls.get(canceled.id).status).toBe("canceled");
+    expect(slow.calls.get("owner", canceled.id).status).toBe("canceled");
     expect(slow.starts).toEqual([]);
 
     // (2) the AI plan fails: since SPEC-SRV-001 OD-4 (A) the auto start dials with the rule plan regardless
@@ -897,16 +897,16 @@ describe("CallService auto start scope (SPEC-INTAKE-001 AC-016)", () => {
         throw new Error("plan failed");
       }),
     });
-    const failed = failing.calls.create(INPUT, { autoStart: true });
+    const failed = failing.calls.create("owner", INPUT, { autoStart: true });
     await vi.waitFor(() => expect(failing.starts).toEqual([failed.id]));
-    expect(failing.calls.get(failed.id).status).toBe("dialing");
-    expect(failing.calls.get(failed.id).autoStartBlocked).toBeUndefined();
+    expect(failing.calls.get("owner", failed.id).status).toBe("dialing");
+    expect(failing.calls.get("owner", failed.id).autoStartBlocked).toBeUndefined();
 
     // (3) a stored auto-start task found at startup
     const provider = new FakeCallIdProvider();
     const restarted = intakeSetup({ provider, tasks: [makeTask({ id: "loaded", autoStart: true })] });
     await restarted.calls.recoverInterruptedTasks();
-    expect(restarted.calls.get("loaded").status).toBe("awaiting_approval");
+    expect(restarted.calls.get("owner", "loaded").status).toBe("awaiting_approval");
     expect(restarted.starts).toEqual([]);
     expect(provider.terminated).toEqual([]);
   });
@@ -971,7 +971,7 @@ describe("CallService intake (SPEC-INTAKE-001)", () => {
       logger: log.logger,
     });
 
-    await calls.draftIntake("라 파스타에 전화해서 010-1234-5678 예약 비밀문구-Q", "ko");
+    await calls.draftIntake("owner", "라 파스타에 전화해서 010-1234-5678 예약 비밀문구-Q", "ko");
 
     expect(store.list().map((t) => [t.id, t.version])).toEqual([["kept", 3]]);
     expect(events).toEqual([]);
@@ -986,7 +986,7 @@ describe("CallService intake (SPEC-INTAKE-001)", () => {
   it.each(["라 파스타에 전화해 119로", "119에 전화해 줘"])("never proposes a blocked number, even from history: %s", async (text) => {
     const { calls } = intakeSetup({ brain: new HeuristicBrain(), tasks: [HISTORY_1(), HISTORY_2()] });
 
-    const result = await calls.draftIntake(text, "ko");
+    const result = await calls.draftIntake("owner", text, "ko");
 
     expect(result.draft.phoneNumber).toBeNull();
     expect(result.numberIssue).toBe("blocked");
@@ -1006,7 +1006,7 @@ describe("CallService intake (SPEC-INTAKE-001)", () => {
   ])("finds the number of a counterparty who answered before: $text", async ({ text, ...expected }) => {
     const { calls } = intakeSetup({ brain: new HeuristicBrain(), tasks: [HISTORY_1(), HISTORY_2(), HISTORY_3()] });
 
-    const result = await calls.draftIntake(text, "ko");
+    const result = await calls.draftIntake("owner", text, "ko");
 
     expect({
       targetName: result.draft.targetName,
@@ -1020,7 +1020,7 @@ describe("CallService intake (SPEC-INTAKE-001)", () => {
     const blocked = { ...HISTORY_2(), phoneNumber: "119" };
     const { calls } = intakeSetup({ brain: new HeuristicBrain(), tasks: [HISTORY_1(), blocked] });
 
-    const result = await calls.draftIntake("라 파스타에 전화해서 7시 예약", "ko");
+    const result = await calls.draftIntake("owner", "라 파스타에 전화해서 7시 예약", "ko");
 
     expect(result.draft.phoneNumber).toBeNull();
     expect(result.phoneSource).toBeNull();
@@ -1031,7 +1031,7 @@ describe("CallService intake (SPEC-INTAKE-001)", () => {
     const { brain, bodies } = llmBrain({ targetName: "라 파스타", goal: "010-9999-8888로 예약", conditions: [], context: "번호 02-555-5555" });
     const { calls } = intakeSetup({ brain });
 
-    await calls.draftIntake("라 파스타에 010-1234-5678로 전화해서 예약", "ko");
+    await calls.draftIntake("owner", "라 파스타에 010-1234-5678로 전화해서 예약", "ko");
 
     expect(bodies).toHaveLength(1);
     expect(bodies[0]).not.toContain("010-1234-5678");
@@ -1043,7 +1043,7 @@ describe("CallService intake (SPEC-INTAKE-001)", () => {
   it("uses only numbers from the text or history", async () => {
     const invented = ["010-9999-8888", "01099998888", "+821099998888", "02-555-5555", "+82255555555"];
     const first = llmBrain({ targetName: "라 파스타", goal: "010-9999-8888로 예약", conditions: [], context: "번호 02-555-5555" });
-    const withNumber = await intakeSetup({ brain: first.brain }).calls.draftIntake("라 파스타에 010-1234-5678로 전화해서 예약", "ko");
+    const withNumber = await intakeSetup({ brain: first.brain }).calls.draftIntake("owner", "라 파스타에 010-1234-5678로 전화해서 예약", "ko");
 
     // (b) the number from the text, (c) invented numbers removed and spaces tidied
     expect(withNumber.draft.phoneNumber).toBe("+821012345678");
@@ -1053,7 +1053,7 @@ describe("CallService intake (SPEC-INTAKE-001)", () => {
     expect(withNumber.draft.context).toBe("번호");
 
     // (d) same LLM answer, no number in the text
-    const noNumber = await intakeSetup({ brain: first.brain }).calls.draftIntake("라 파스타에 전화해서 예약", "ko");
+    const noNumber = await intakeSetup({ brain: first.brain }).calls.draftIntake("owner", "라 파스타에 전화해서 예약", "ko");
     expect(noNumber.draft.phoneNumber).toBeNull();
     expect(noNumber.missing).toContain("phoneNumber");
     for (const number of invented) expect(JSON.stringify(noNumber)).not.toContain(number);
@@ -1066,7 +1066,7 @@ describe("CallService intake (SPEC-INTAKE-001)", () => {
       conditions: ["02 777 7777도 가능"],
       context: null,
     });
-    const shapes = await intakeSetup({ brain: second.brain }).calls.draftIntake("고객센터에 전화해서 문의", "ko");
+    const shapes = await intakeSetup({ brain: second.brain }).calls.draftIntake("owner", "고객센터에 전화해서 문의", "ko");
     for (const number of ["1588-9999", "+1 202 555 0199", "02 777 7777"]) expect(JSON.stringify(shapes)).not.toContain(number);
     expect(shapes.draft.targetName).toBe("고객센터");
     expect(shapes.draft.goal).toBe("로 문의");
@@ -1097,7 +1097,7 @@ describe("CallService intake (SPEC-INTAKE-001)", () => {
     const { brain } = llmBrain(content);
     const { calls } = intakeSetup({ brain });
 
-    const result = await calls.draftIntake(text, "ko");
+    const result = await calls.draftIntake("owner", text, "ko");
 
     expect(result.source).toBe("llm");
     expect(result.draft).toMatchObject(expected);
@@ -1109,29 +1109,29 @@ describe("CallService intake (SPEC-INTAKE-001)", () => {
     const tasks = [HISTORY_1(), HISTORY_2(), historyTask("h4", "파스타", "+82311119999", "12"), historyTask("h5", "A", "+82311118888", "13")];
     const { calls } = intakeSetup({ brain: new HeuristicBrain(), tasks });
 
-    expect((await calls.draftIntake("라파스타 금요일 예약", "ko")).draft.targetName).toBe("라파스타");
-    expect((await calls.draftIntake("파스타 집 영업시간", "ko")).draft.targetName).toBe("파스타");
-    expect((await calls.draftIntake("A 매장 예약", "ko")).draft.targetName).toBeNull();
+    expect((await calls.draftIntake("owner", "라파스타 금요일 예약", "ko")).draft.targetName).toBe("라파스타");
+    expect((await calls.draftIntake("owner", "파스타 집 영업시간", "ko")).draft.targetName).toBe("파스타");
+    expect((await calls.draftIntake("owner", "A 매장 예약", "ko")).draft.targetName).toBeNull();
   });
 
   // AC-012 / REQ-012
   it("lists missing fields in a fixed order", async () => {
     const { calls } = intakeSetup({ brain: new HeuristicBrain() });
 
-    const numberOnly = await calls.draftIntake("010-1234-5678", "ko");
+    const numberOnly = await calls.draftIntake("owner", "010-1234-5678", "ko");
     expect(numberOnly.draft.goal).toBe("");
     expect(numberOnly.missing).toEqual(["targetName", "goal"]);
     expect(numberOnly.draft.phoneNumber).toBe("+821012345678");
 
-    const plain = await calls.draftIntake("금요일 7시 예약", "ko");
+    const plain = await calls.draftIntake("owner", "금요일 7시 예약", "ko");
     expect(plain.missing).toEqual(["targetName", "phoneNumber"]);
 
-    const mom = await calls.draftIntake("엄마한테 전화해 줘", "ko");
+    const mom = await calls.draftIntake("owner", "엄마한테 전화해 줘", "ko");
     expect(mom.missing).toEqual(["phoneNumber"]);
 
     for (const result of [numberOnly, plain, mom]) expect(result.draft.language).toBe("ko");
 
-    const english = await calls.draftIntake("금요일 7시 예약", "en");
+    const english = await calls.draftIntake("owner", "금요일 7시 예약", "en");
     expect(english.draft.language).toBe("en");
     expect({ ...english, draft: { ...english.draft, language: "ko" } }).toEqual(plain);
   });
@@ -1158,15 +1158,15 @@ describe("CallService restart recovery keeps schedules (SPEC-SCHED-001 AC-007)",
     });
     await calls.recoverInterruptedTasks();
 
-    expect(calls.get("sched")).toMatchObject({ status: "scheduled", version: 4 });
-    expect(calls.get("live")).toMatchObject({ status: "failed", failureCode: "interrupted" });
-    expect(calls.get("sched-planning").status).toBe("scheduled");
-    expect(calls.get("sched-waiting").status).toBe("scheduled");
-    expect(calls.get("sched-waiting").autoStartBlocked).toBeUndefined();
-    expect(calls.get("sched-waiting").plan).toBeUndefined();
+    expect(calls.get("owner", "sched")).toMatchObject({ status: "scheduled", version: 4 });
+    expect(calls.get("owner", "live")).toMatchObject({ status: "failed", failureCode: "interrupted" });
+    expect(calls.get("owner", "sched-planning").status).toBe("scheduled");
+    expect(calls.get("owner", "sched-waiting").status).toBe("scheduled");
+    expect(calls.get("owner", "sched-waiting").autoStartBlocked).toBeUndefined();
+    expect(calls.get("owner", "sched-waiting").plan).toBeUndefined();
     // awaiting_approval is never touched by recovery, whatever its origin.
-    expect(calls.get("sched-dialed").status).toBe("awaiting_approval");
-    expect(calls.get("plain-planning")).toMatchObject({ status: "failed", failureCode: "interrupted" });
+    expect(calls.get("owner", "sched-dialed").status).toBe("awaiting_approval");
+    expect(calls.get("owner", "plain-planning")).toMatchObject({ status: "failed", failureCode: "interrupted" });
   });
 });
 
@@ -1194,12 +1194,12 @@ describe("CallService next actions log (SPEC-CHAT-003 AC-020)", () => {
   async function finishCall(brain: CallBrain) {
     const { calls, provider, log } = intakeSetup({ brain });
     provider.startImpl = async () => {};
-    const task = calls.create(INPUT);
-    await vi.waitFor(() => expect(calls.get(task.id).status).toBe("awaiting_approval"));
+    const task = calls.create("owner", INPUT);
+    await vi.waitFor(() => expect(calls.get("owner", task.id).status).toBe("awaiting_approval"));
     const session = await startCall(calls, provider, task.id);
     session.appendTranscript("callee", "네, 가능합니다.");
     session.end();
-    await vi.waitFor(() => expect(calls.get(task.id).status).toBe("completed"));
+    await vi.waitFor(() => expect(calls.get("owner", task.id).status).toBe("completed"));
     return { log, id: task.id };
   }
 

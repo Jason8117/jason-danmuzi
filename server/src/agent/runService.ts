@@ -947,6 +947,7 @@ export class RunService {
     controller.signal.addEventListener("abort", onRunAbort, { once: true });
     const call = step.confirm?.call;
     const ctx: ToolContext = {
+      userId: run.userId,
       runId: run.id,
       language: run.language,
       signal: stepAbort.signal,
@@ -1315,10 +1316,10 @@ export class RunService {
     if (!this.calls) return;
     for (const step of run.steps) {
       if (!step.callTaskId) continue;
-      const task = this.calls.get(step.callTaskId);
+      const task = this.calls.get(run.userId, step.callTaskId);
       if (!task || ENDED_CALL.has(task.status) || (!activeToo && ACTIVE_CALL.has(task.status))) continue;
       try {
-        await this.calls.cancel(task.id);
+        await this.calls.cancel(run.userId, task.id);
       } catch {
         this.log.warn({ op: "agent_run", runId: run.id, stepId: step.id, callTaskId: task.id }, "Run could not cancel its call task");
       }

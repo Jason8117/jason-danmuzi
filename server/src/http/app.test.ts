@@ -763,7 +763,7 @@ describe("POST /v1/intake (SPEC-INTAKE-001)", () => {
       if (phoneNumber !== undefined) expect(body.draft.phoneNumber).toBe(phoneNumber);
       expect(body).toMatchObject(top);
     }
-    expect(calls.list()).toEqual([]);
+    expect(calls.list("owner")).toEqual([]);
   });
 
   // AC-002 / REQ-002

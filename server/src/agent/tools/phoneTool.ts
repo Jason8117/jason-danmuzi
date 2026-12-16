@@ -8,13 +8,14 @@ import type { ToolAdapter, ToolContext, ToolOutput } from "./toolAdapter.js";
 
 export type TaskEvent = { type: "task.updated"; task: CallTask } | { type: "task.deleted"; taskId: string };
 
+/** Every method acts for one user (SPEC-AUTH-001 REQ-011): another user's task is missing, its events never arrive. */
 export interface CallStarter {
   /** The existing create path (number rule, masking, plan, auto-start checks), with autoStart. */
-  createTask(input: CallTaskInput): Promise<{ id: string }>;
-  get(id: string): CallTask | undefined;
+  createTask(userId: string, input: CallTaskInput): Promise<{ id: string }>;
+  get(userId: string, id: string): CallTask | undefined;
   /** The existing CallService.cancel: a connected call is hung up at once, without a closing line (N-7). */
-  cancel(id: string): Promise<unknown>;
-  subscribe(listener: (event: TaskEvent) => void): () => void;
+  cancel(userId: string, id: string): Promise<unknown>;
+  subscribe(userId: string, listener: (event: TaskEvent) => void): () => void;
 }
 
 export interface PhoneToolOptions {
@@ -52,7 +53,7 @@ class PhoneTool implements ToolAdapter {
     const conditions = Array.isArray(args.conditions) ? args.conditions.map((c) => maskRecordText(c, 200)) : [];
     let id: string;
     try {
-      ({ id } = await this.calls.createTask({
+      ({ id } = await this.calls.createTask(ctx.userId, {
         targetName: maskRecordText(String(args.target), 80),
         phoneNumber: ctx.phone.number,
         goal: maskRecordText(String(args.goal), 1000),
@@ -90,21 +91,21 @@ class PhoneTool implements ToolAdapter {
         if (task.status === "failed") return finish({ ok: false, text: outcomeText(task, ctx.language), evidence: [], failure: "tool_failed" });
         if (task.status === "canceled") return finish({ ok: false, text: "", evidence: [], failure: "call_canceled" });
       };
-      unsubscribe = this.calls.subscribe((event) => {
+      unsubscribe = this.calls.subscribe(ctx.userId, (event) => {
         if (event.type === "task.deleted" && event.taskId === id) check(undefined);
         else if (event.type === "task.updated" && event.task.id === id) check(event.task);
       });
       timer = setTimeout(() => {
-        const task = this.calls.get(id);
+        const task = this.calls.get(ctx.userId, id);
         if (!task || !NOT_STARTED.has(task.status)) return;
         // Decided before the cancel, whose own task.updated would otherwise read as call_canceled.
         finish({ ok: false, text: "", evidence: [], failure: "call_not_started" });
-        void this.calls.cancel(id).catch(() => {});
+        void this.calls.cancel(ctx.userId, id).catch(() => {});
       }, this.options.callStartTimeoutMs);
       timer.unref?.();
       if (ctx.signal.aborted) return onAbort();
       ctx.signal.addEventListener("abort", onAbort, { once: true });
-      check(this.calls.get(id));
+      check(this.calls.get(ctx.userId, id));
     });
   }
 }

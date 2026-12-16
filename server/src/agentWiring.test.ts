@@ -223,8 +223,8 @@ describe("restart order (AC-001c through the start path)", () => {
     });
     expect(order).toEqual(["calls", "runs"]);
     expect(c.runs!.get("b1111111-1111-4111-8111-111111111111")).toMatchObject({ status: "failed", failureCode: "interrupted" });
-    expect(c.calls.get("run-task").status).toBe("canceled");
-    expect(c.calls.get("other-task").status).toBe("awaiting_approval");
+    expect(c.calls.get("owner", "run-task").status).toBe("canceled");
+    expect(c.calls.get("owner", "other-task").status).toBe("awaiting_approval");
   });
 
   it("recoverAfterRestart without runs (feature off) only recovers calls", async () => {

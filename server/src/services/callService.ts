@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { OWNER_USER_ID } from "../auth/principal.js";
 import { HeuristicBrain } from "../brain/heuristicBrain.js";
 import { bundledPromptSet, type PromptSet } from "../brain/promptFiles.js";
 import { callPromptTag, composeAgentInstructions, openingLine } from "../brain/prompts.js";
@@ -316,12 +315,24 @@ export class CallService {
     }
   }
 
-  list(): CallTask[] {
-    return this.store.listAll();
+  // @MX:NOTE: [AUTO] Every method the HTTP layer or a run may call takes the acting user first and goes through
+  // listByUser or getOwned; methods without a userId are the server's own work on a record (schedules, sessions, plans).
+  // @MX:SPEC: SPEC-AUTH-001 REQ-008
+  list(userId: string): CallTask[] {
+    return this.store.listByUser(userId);
   }
 
-  get(id: string): CallTask {
-    const task = this.store.get(id);
+  /** Another user's task is the same 404 as a missing one. */
+  get(userId: string, id: string): CallTask {
+    return this.found(this.store.getOwned(userId, id));
+  }
+
+  /** By id alone: only after the owner was checked, or for work no user asked for right now. */
+  private getInternal(id: string): CallTask {
+    return this.found(this.store.get(id));
+  }
+
+  private found(task: CallTask | undefined): CallTask {
     if (!task) throw new ServiceError(404, "not_found", "Task not found");
     return task;
   }
@@ -335,8 +346,9 @@ export class CallService {
   // with the same Idempotency-Key both create a task (and both dial).
   // @MX:REASON: SPEC-SRV-001 REQ-004 / AC-004 concurrent-request row; the fingerprint is computed with createHash for the same reason.
   // @MX:SPEC: SPEC-SRV-001
-  /** Creates the task once per Idempotency-Key within 24 hours; a replay returns the same task (REQ-004 (4)(5)). */
+  /** Creates the task once per user and Idempotency-Key within 24 hours; a replay returns the same task (REQ-004 (4)(5)). */
   createOnce(
+    userId: string,
     input: CallTaskInput,
     options: CreateTaskOptions & { idempotency: { key: string; fingerprint: string } },
   ): { task: CallTask; replayed: boolean } {
@@ -344,7 +356,7 @@ export class CallService {
     const { key, fingerprint } = options.idempotency;
     const at = this.clock();
     const earlier = this.store
-      .listAll()
+      .listByUser(userId)
       .find((task) => task.idempotencyKey === key && withinIdempotencyWindow(task.createdAt, at));
     if (earlier) {
       if (earlier.requestFingerprint !== fingerprint) {
@@ -352,10 +364,10 @@ export class CallService {
       }
       return { task: earlier, replayed: true };
     }
-    return { task: this.create(input, options), replayed: false };
+    return { task: this.create(userId, input, options), replayed: false };
   }
 
-  create(input: CallTaskInput, options: CreateTaskOptions = {}): CallTask {
+  create(userId: string, input: CallTaskInput, options: CreateTaskOptions = {}): CallTask {
     this.assertNotShuttingDown();
     // Nothing is stored, published or planned before the number passes the policy (SPEC-POLICY-001 REQ-001..003).
     const conditions = input.conditions ?? [];
@@ -389,7 +401,7 @@ export class CallService {
     const task: CallTask = {
       ...checked,
       id: randomUUID(),
-      userId: OWNER_USER_ID,
+      userId,
       version: 0,
       status: callAt ? "scheduled" : "planning",
       transcript: [],
@@ -410,7 +422,7 @@ export class CallService {
     return task;
   }
 
-  /** SPEC-SCHED-001 REQ-003: scheduled tasks not placed yet. */
+  /** SPEC-SCHED-001 REQ-003: every user's scheduled tasks not placed yet (the server-wide limit, the start log). */
   countScheduled(): number {
     return this.store.listAll().filter((task) => task.status === "scheduled").length;
   }
@@ -425,9 +437,9 @@ export class CallService {
   }
 
   /** SPEC-SCHED-001 REQ-009: one synchronous step from the read to the change. */
-  reschedule(id: string, rawCallAt: string): CallTask {
+  reschedule(userId: string, id: string, rawCallAt: string): CallTask {
     this.assertNotShuttingDown();
-    const task = this.get(id);
+    const task = this.get(userId, id);
     if (task.status !== "scheduled") throw new ServiceError(409, "invalid_state", "The call is no longer scheduled");
     const callAt = validCallAt(rawCallAt, this.clock());
     if (!callAt) throw new ServiceError(400, "invalid_call_at", INVALID_CALL_AT_MESSAGE);
@@ -524,8 +536,9 @@ export class CallService {
   // @MX:ANCHOR: [AUTO] Sole owner of intake post-processing: masking before the brain, invented-number removal and
   // the name-containment check after it. Both brains and the HTTP route rely on this being the only place.
   // @MX:REASON: REQ-007/REQ-008 put masking and post-processing in one service layer; a second copy would drift.
+  // SPEC-AUTH-001 REQ-010: the history is the acting user's calls; nobody sees who another user called.
   // @MX:SPEC: SPEC-INTAKE-001
-  async draftIntake(text: string, language: Language = "ko", intakeContext: IntakeContext = {}): Promise<IntakeResult> {
+  async draftIntake(userId: string, text: string, language: Language = "ko", intakeContext: IntakeContext = {}): Promise<IntakeResult> {
     this.assertNotShuttingDown();
     const fromText = findPhoneNumberInText(text);
     const masked = maskPhoneNumbers(text);
@@ -537,7 +550,7 @@ export class CallService {
     // SPEC-SRV-002 REQ-020: a name may also come from what was read from the user's attachment (never invented).
     const named = intakeContext.attachmentNotes ? `${text}\n${intakeContext.attachmentNotes}` : text;
     const mentioned = cleanName !== "" && normalizeName(named).includes(normalizeName(cleanName));
-    const history = answeredHistory(this.store.listAll());
+    const history = answeredHistory(this.store.listByUser(userId));
     const targetName = mentioned ? cleanName : findKnownName(history, named);
 
     let phoneNumber = fromText.phoneNumber;
@@ -606,11 +619,18 @@ export class CallService {
   }
 
   /** User reviewed the plan (optionally edited it) and wants the call placed now. */
-  async approvePlan(id: string, planOverride?: Partial<CallPlan>): Promise<CallTask> {
+  async approvePlan(userId: string, id: string, planOverride?: Partial<CallPlan>): Promise<CallTask> {
     // Check order is fixed: 503 shutting_down -> 404 -> 409 -> 400 number -> 429
     // (SPEC-LIFECYCLE-001 REQ-001 (d), SPEC-POLICY-001 REQ-007).
     this.assertNotShuttingDown();
-    const task = this.get(id);
+    this.get(userId, id);
+    return this.startCall(id, planOverride);
+  }
+
+  /** Places the call of a task whose owner was checked (approvePlan) or that starts by itself (autoStart). */
+  private async startCall(id: string, planOverride?: Partial<CallPlan>): Promise<CallTask> {
+    this.assertNotShuttingDown();
+    const task = this.getInternal(id);
     if (task.status !== "awaiting_approval" || !task.plan) {
       throw new ServiceError(409, "invalid_state", "The plan is not waiting for approval");
     }
@@ -633,11 +653,11 @@ export class CallService {
     } catch (error) {
       session.end({ error: `전화 연결에 실패했습니다: ${(error as Error).message}`, failureCode: "dial_failed" });
     }
-    return this.get(id);
+    return this.getInternal(id);
   }
 
-  async cancel(id: string): Promise<CallTask> {
-    const task = this.get(id);
+  async cancel(userId: string, id: string): Promise<CallTask> {
+    const task = this.get(userId, id);
     if (isTerminal(task.status) || task.status === "summarizing") return task;
 
     if (isActiveCall(task.status)) {
@@ -649,11 +669,11 @@ export class CallService {
     } else {
       this.finishWithoutCall(task, "canceled");
     }
-    return this.get(id);
+    return this.get(userId, id);
   }
 
-  respondToApproval(taskId: string, approvalId: string, input: ApprovalResponseInput): CallTask {
-    const task = this.get(taskId);
+  respondToApproval(userId: string, taskId: string, approvalId: string, input: ApprovalResponseInput): CallTask {
+    const task = this.get(userId, taskId);
     const approval = task.approvals.find((a) => a.id === approvalId);
     const pending = this.pendingApprovals.get(approvalId);
     if (!approval || !pending || approval.status !== "pending") {
@@ -665,7 +685,7 @@ export class CallService {
       reason: input.approve ? "user_approved" : "user_rejected",
       comment: input.comment === undefined ? undefined : sanitizeApprovalComment(input.comment),
     });
-    return this.get(taskId);
+    return this.get(userId, taskId);
   }
 
   /**
@@ -676,8 +696,8 @@ export class CallService {
   // @MX:ANCHOR: [AUTO] The only path from the user's words to a live call outside the approval tool.
   // @MX:REASON: REQ-003 structure test keeps approvals, task creation and hang-up out of this method.
   // @MX:SPEC: SPEC-SRV-002
-  addGuidance(taskId: string, rawText: string): { task: CallTask; guidance: GuidanceResult } {
-    const task = this.get(taskId);
+  addGuidance(userId: string, taskId: string, rawText: string): { task: CallTask; guidance: GuidanceResult } {
+    const task = this.get(userId, taskId);
     const running = this.sessions.get(taskId);
     if (task.status !== "in_progress" || !running || running.ending) {
       throw new ServiceError(409, "not_in_call", "The call is not in progress");
@@ -700,11 +720,11 @@ export class CallService {
       current.transcript.push({ id: randomUUID(), speaker: "system", text: `${NOTE_PREFIX[current.language]} ${text}`, at });
       this.persist(current);
     }
-    return { task: this.get(taskId), guidance: { id: note.id, text, delivery, at } };
+    return { task: this.get(userId, taskId), guidance: { id: note.id, text, delivery, at } };
   }
 
-  delete(id: string): void {
-    const task = this.get(id);
+  delete(userId: string, id: string): void {
+    const task = this.get(userId, id);
     if (!isTerminal(task.status) && task.status !== "awaiting_approval") {
       throw new ServiceError(409, "invalid_state", "Finish or cancel the call before deleting it");
     }
@@ -809,7 +829,7 @@ export class CallService {
   private async autoStart(task: CallTask): Promise<void> {
     try {
       // The template greeting always discloses the AI; the user never saw the plan body (OD-7, REQ-014).
-      await this.approvePlan(task.id, { openingLine: openingLine(this.prompts, task) });
+      await this.startCall(task.id, { openingLine: openingLine(this.prompts, task) });
     } catch (error) {
       try {
         const current = this.store.get(task.id);
@@ -888,11 +908,11 @@ export class CallService {
     return {
       taskId,
       signal: controller.signal,
-      task: () => this.get(taskId),
+      task: () => this.getInternal(taskId),
       agentInstructions: () => {
         // From here on the call uses these instructions; a later AI plan would only make the record disagree.
         this.refinable.delete(taskId);
-        const task = this.get(taskId);
+        const task = this.getInternal(taskId);
         const built = composeAgentInstructions(this.prompts, task, this.clock());
         // SPEC-PROMPT-001 REQ-005/008: the record keeps which files the call used and whether the opening line was
         // swapped; the stored plan text stays what the user saw. Never the instructions themselves.
@@ -907,7 +927,7 @@ export class CallService {
         }
         return built.text;
       },
-      promptTag: () => callPromptTag(this.prompts, this.get(taskId)),
+      promptTag: () => callPromptTag(this.prompts, this.getInternal(taskId)),
       markRinging: () =>
         updateActive((task) => {
           if (task.status === "dialing") this.transition(task, "ringing");

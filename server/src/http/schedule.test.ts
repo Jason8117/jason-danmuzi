@@ -133,7 +133,7 @@ describe("POST /v1/tasks with callAt (SPEC-SCHED-001 AC-002)", () => {
     expect(res.statusCode).toBe(status);
     if (status === 400) {
       expect(res.json()).toEqual({ error: "invalid_call_at", message: "예약 시각은 지금부터 30일 안에서 골라 주세요" });
-      expect(parts.calls.list()).toHaveLength(0);
+      expect(parts.calls.list("owner")).toHaveLength(0);
       return;
     }
     const task = res.json();
@@ -141,7 +141,7 @@ describe("POST /v1/tasks with callAt (SPEC-SCHED-001 AC-002)", () => {
     expect(task.plan).toBeUndefined();
     await settle();
     expect(parts.provider.starts).toEqual([]);
-    expect(parts.calls.get(task.id).status).toBe("scheduled");
+    expect(parts.calls.get("owner", task.id).status).toBe("scheduled");
     expect((parts.store as CountingStore).flushes).toBe(1);
   });
 
@@ -151,7 +151,7 @@ describe("POST /v1/tasks with callAt (SPEC-SCHED-001 AC-002)", () => {
     const blocked = await post(app, { ...BODY, phoneNumber: "112", callAt: "nonsense" });
     expect(blocked.statusCode).toBe(400);
     expect(blocked.json().error).toBe("blocked_number");
-    expect(parts.calls.list()).toHaveLength(0);
+    expect(parts.calls.list("owner")).toHaveLength(0);
 
     const res = await post(app, { ...BODY, autoStart: false });
     expect(res.json()).toMatchObject({ status: "scheduled", autoStart: true });
@@ -182,16 +182,16 @@ describe("pending schedule limit (SPEC-SCHED-001 AC-003)", () => {
     // Canceled and failed tasks do not count.
     for (let i = 0; i < 5; i++) {
       const extra = (await post(app, BODY)).json();
-      if (i < 3) await parts.calls.cancel(extra.id);
+      if (i < 3) await parts.calls.cancel("owner", extra.id);
       else parts.store.save({ ...parts.store.get(extra.id)!, status: "failed" });
     }
     const ids: string[] = [];
     for (let i = 0; i < 20; i++) ids.push((await post(app, BODY)).json().id);
-    expect(parts.calls.list().filter((t) => t.status === "scheduled")).toHaveLength(20);
+    expect(parts.calls.list("owner").filter((t) => t.status === "scheduled")).toHaveLength(20);
     const over = await post(app, BODY);
     expect(over.statusCode).toBe(429);
     expect(over.json()).toEqual({ error: "too_many_scheduled", message: "예약은 20개까지 할 수 있어요" });
-    expect(parts.calls.list()).toHaveLength(25);
+    expect(parts.calls.list("owner")).toHaveLength(25);
 
     const { callAt: _callAt, ...now } = BODY;
     expect((await post(app, now)).statusCode).toBe(201);
@@ -214,7 +214,7 @@ describe("Idempotency-Key with callAt (SPEC-SCHED-001 AC-004)", () => {
     const other = await post(app, { ...BODY, callAt: "2026-12-03T11:00:00+09:00" }, "k-s1");
     expect(other.statusCode).toBe(422);
     expect(other.json().error).toBe("idempotency_key_reused");
-    expect(parts.calls.list()).toHaveLength(1);
+    expect(parts.calls.list("owner")).toHaveLength(1);
   });
 
   it("3: two concurrent requests make one schedule", async () => {
@@ -222,7 +222,7 @@ describe("Idempotency-Key with callAt (SPEC-SCHED-001 AC-004)", () => {
     const app = await appFor(parts);
     const responses = await Promise.all([post(app, BODY, "k-c"), post(app, BODY, "k-c")]);
     expect(responses.map((r) => r.statusCode).sort()).toEqual([200, 201]);
-    expect(parts.calls.list()).toHaveLength(1);
+    expect(parts.calls.list("owner")).toHaveLength(1);
   });
 
   it("4: a resend after callAt slipped inside one minute still replays", async () => {
@@ -249,7 +249,7 @@ describe("Idempotency-Key with callAt (SPEC-SCHED-001 AC-004)", () => {
     const again = await post(app, BODY, "k-19");
     expect(again.statusCode).toBe(200);
     expect(again.json().id).toBe(last);
-    expect(parts.calls.list()).toHaveLength(20);
+    expect(parts.calls.list("owner")).toHaveLength(20);
   });
 });
 
@@ -288,7 +288,7 @@ describe("cancel and delete a schedule (SPEC-SCHED-001 AC-008)", () => {
     (parts.store as CountingStore).hold = true;
     parts.at("2026-12-03T10:00:00+09:00");
     await parts.runner.tick();
-    expect(parts.calls.get(id).status).toBe("awaiting_approval");
+    expect(parts.calls.get("owner", id).status).toBe("awaiting_approval");
     const cancel = await app.inject({ method: "POST", url: `/v1/tasks/${id}/cancel` });
     expect(cancel.json().status).toBe("canceled");
     await settle();
@@ -319,7 +319,7 @@ describe("POST /v1/tasks/:id/reschedule (SPEC-SCHED-001 AC-009)", () => {
 
     parts.at("2026-12-03T10:00:00+09:00");
     await parts.runner.tick();
-    expect(parts.calls.get(created.id).status).toBe("scheduled");
+    expect(parts.calls.get("owner", created.id).status).toBe("scheduled");
     parts.at("2026-12-03T11:00:00+09:00");
     await parts.runner.tick();
     await until(() => expect(parts.provider.starts).toEqual([created.id]));
@@ -334,7 +334,7 @@ describe("POST /v1/tasks/:id/reschedule (SPEC-SCHED-001 AC-009)", () => {
       const res = await app.inject({ method: "POST", url: `/v1/tasks/${created.id}/reschedule`, payload: { callAt } });
       expect(res.statusCode).toBe(400);
       expect(res.json().error).toBe("invalid_call_at");
-      expect(parts.calls.get(created.id)).toMatchObject({ callAt: BODY.callAt, version: created.version });
+      expect(parts.calls.get("owner", created.id)).toMatchObject({ callAt: BODY.callAt, version: created.version });
     },
   );
 
@@ -344,7 +344,7 @@ describe("POST /v1/tasks/:id/reschedule (SPEC-SCHED-001 AC-009)", () => {
     const created = (await post(app, BODY)).json();
     parts.at("2026-12-03T10:00:00+09:00");
     await parts.runner.tick();
-    expect(parts.calls.get(created.id).status).not.toBe("scheduled");
+    expect(parts.calls.get("owner", created.id).status).not.toBe("scheduled");
     const res = await app.inject({
       method: "POST",
       url: `/v1/tasks/${created.id}/reschedule`,
@@ -352,7 +352,7 @@ describe("POST /v1/tasks/:id/reschedule (SPEC-SCHED-001 AC-009)", () => {
     });
     expect(res.statusCode).toBe(409);
     expect(res.json().error).toBe("invalid_state");
-    expect(parts.calls.get(created.id).callAt).toBe(BODY.callAt);
+    expect(parts.calls.get("owner", created.id).callAt).toBe(BODY.callAt);
 
     const missing = await app.inject({
       method: "POST",

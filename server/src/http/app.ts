@@ -323,9 +323,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     ],
   }));
 
-  app.get("/v1/tasks", async () => ({ tasks: calls.list().map(publicTask) }));
+  app.get("/v1/tasks", async (request) => ({ tasks: calls.list(userOf(request)).map(publicTask) }));
 
-  app.get("/v1/tasks/:id", async (request) => publicTask(calls.get(TaskParams.parse(request.params).id)));
+  app.get("/v1/tasks/:id", async (request) => publicTask(calls.get(userOf(request), TaskParams.parse(request.params).id)));
 
   app.post("/v1/tasks", async (request, reply) => {
     // SPEC-SRV-001 REQ-004 check order: 503 shutting down -> 400 key shape -> 400 body -> same key (200/422) -> 201.
@@ -341,14 +341,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // Number normalization, the emergency-number block and the callAt rules live in CallService
     // (SPEC-POLICY-001 REQ-008, SPEC-SCHED-001 REQ-002).
     if (rawKey === undefined) {
-      const task = calls.create(input, { autoStart, callAt, busyTimes });
+      const task = calls.create(userOf(request), input, { autoStart, callAt, busyTimes });
       // SPEC-SCHED-001 spec §4: a schedule is on disk before the app hears about it.
       if (task.status === "scheduled") await calls.flushStore();
       return reply.status(201).send(publicTask(task));
     }
 
     // No await from here to the creation: the lookup and create share one synchronous step.
-    const { task, replayed } = calls.createOnce(input, {
+    const { task, replayed } = calls.createOnce(userOf(request), input, {
       autoStart,
       callAt,
       busyTimes,
@@ -366,7 +366,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // SPEC-AGENT-001 REQ-021: context.agentRuns := the app's value && this server's agent_runs feature.
     // SPEC-INTG-002 design.md §4.1: mailConnected is dropped (read as absent) when this server has no mail_read.
     const context = withMailConnected(withAgentRuns(parseIntakeContext(request.body), deps.runs !== undefined), deps.mailReader !== undefined);
-    return calls.draftIntake(text, language, context);
+    return calls.draftIntake(userOf(request), text, language, context);
   });
 
   // SPEC-INTENT-001 REQ-012..021: nothing about the query or the answer is stored or logged here.
@@ -493,13 +493,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post("/v1/tasks/:id/approve-plan", async (request) => {
     const { id } = TaskParams.parse(request.params);
     const { plan } = ApprovePlanBody.parse(request.body ?? {});
-    return publicTask(await calls.approvePlan(id, plan));
+    return publicTask(await calls.approvePlan(userOf(request), id, plan));
   });
 
   app.post("/v1/tasks/:id/cancel", async (request) => {
     const { id } = TaskParams.parse(request.params);
-    const wasScheduled = calls.get(id).status === "scheduled";
-    const task = await calls.cancel(id);
+    const wasScheduled = calls.get(userOf(request), id).status === "scheduled";
+    const task = await calls.cancel(userOf(request), id);
     if (wasScheduled) await calls.flushStore();
     return publicTask(task);
   });
@@ -508,7 +508,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post("/v1/tasks/:id/reschedule", async (request) => {
     const { id } = TaskParams.parse(request.params);
     const { callAt } = RescheduleBody.parse(request.body ?? {});
-    const task = calls.reschedule(id, callAt);
+    const task = calls.reschedule(userOf(request), id, callAt);
     await calls.flushStore();
     return publicTask(task);
   });
@@ -517,7 +517,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const { id, approvalId } = ApprovalParams.parse(request.params);
     const { decision, comment } = ApprovalDecisionBody.parse(request.body ?? {});
     return publicTask(
-      calls.respondToApproval(id, approvalId, {
+      calls.respondToApproval(userOf(request), id, approvalId, {
         approve: decision === "approve",
         comment,
       }),
@@ -528,12 +528,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post("/v1/tasks/:id/guidance", async (request) => {
     const { id } = TaskParams.parse(request.params);
     const { text } = GuidanceBody.parse(request.body ?? {});
-    const { task, guidance } = calls.addGuidance(id, text);
+    const { task, guidance } = calls.addGuidance(userOf(request), id, text);
     return { ...publicTask(task), guidance };
   });
 
   app.delete("/v1/tasks/:id", async (request, reply) => {
-    calls.delete(TaskParams.parse(request.params).id);
+    calls.delete(userOf(request), TaskParams.parse(request.params).id);
     return reply.status(204).send();
   });
 
@@ -606,7 +606,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const send = (payload: object) => {
       if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload));
     };
-    send({ type: "snapshot", tasks: calls.list().map(publicTask), ...(runs && { runs: runs.list().map(publicRun) }) });
+    send({ type: "snapshot", tasks: calls.list(userId).map(publicTask), ...(runs && { runs: runs.list().map(publicRun) }) });
     const unsubscribe = bus.subscribe((event) => {
       const payload = publicEvent(event, userId);
       if (payload) send(payload);

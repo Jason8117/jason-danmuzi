@@ -143,7 +143,7 @@ describe("POST /v1/tasks busyTimes table (SPEC-INTG-001 AC-019)", () => {
       const res = await post(app, { ...BODY, ...extra });
       expect(res.statusCode).toBe(400);
       if (code) expect(res.json()).toMatchObject({ error: code, message: "바쁜 시간 형식이 맞지 않아요" });
-      expect(parts.calls.list()).toHaveLength(0);
+      expect(parts.calls.list("owner")).toHaveLength(0);
     });
   }
 
@@ -168,7 +168,7 @@ describe("Idempotency-Key with busyTimes (AC-019 same-key rows)", () => {
     const second = await post(app, payload, "k-1");
     expect(second.statusCode).toBe(200);
     expect(second.json().id).toBe(first.json().id);
-    expect(parts.calls.list()).toHaveLength(1);
+    expect(parts.calls.list("owner")).toHaveLength(1);
   });
 
   it("same key with different busyTimes is 422", async () => {
@@ -210,9 +210,9 @@ describe("clearing busyTimes (AC-019 clearing rows)", () => {
     const parts = make();
     const app = await appFor(parts);
     const { id } = (await post(app, { ...BODY, busyTimes: [at(HOUR)] })).json();
-    await until(() => expect(parts.calls.get(id).status).toBe("awaiting_approval"));
+    await until(() => expect(parts.calls.get("owner", id).status).toBe("awaiting_approval"));
     expect(parts.store.get(id)?.busyTimes).toHaveLength(1);
-    await parts.calls.cancel(id);
+    await parts.calls.cancel("owner", id);
     expect(parts.store.get(id)?.status).toBe("canceled");
     expect(parts.store.get(id)).not.toHaveProperty("busyTimes");
   });
@@ -225,7 +225,7 @@ describe("clearing busyTimes (AC-019 clearing rows)", () => {
     const res = await app.inject({ method: "POST", url: `/v1/tasks/${id}/reschedule`, payload: { callAt: "2026-12-03T11:00:00+09:00" } });
     expect(res.statusCode).toBe(200);
     expect(parts.store.get(id)).not.toHaveProperty("busyTimes");
-    expect(buildAgentInstructions(testPromptSet(), parts.calls.get(id), new Date("2026-12-03T11:00:00+09:00"))).not.toContain("# User is unavailable");
+    expect(buildAgentInstructions(testPromptSet(), parts.calls.get("owner", id), new Date("2026-12-03T11:00:00+09:00"))).not.toContain("# User is unavailable");
   });
 
   it("restart recovery fails an in-progress task and drops its busyTimes", async () => {
@@ -252,12 +252,12 @@ describe("clearing busyTimes (AC-019 clearing rows)", () => {
   it("a task waiting for approval loses ranges as they end on its next save", async () => {
     const parts = make();
     const input = { ...BODY, language: "ko" as const };
-    const one = parts.calls.create(input, { busyTimes: [at(HOUR), at(5 * HOUR)] }).id;
-    const both = parts.calls.create(input, { busyTimes: [at(HOUR), at(3 * HOUR)] }).id;
+    const one = parts.calls.create("owner", input, { busyTimes: [at(HOUR), at(5 * HOUR)] }).id;
+    const both = parts.calls.create("owner", input, { busyTimes: [at(HOUR), at(3 * HOUR)] }).id;
     // Same synchronous step: the plan's awaiting_approval save runs later and sees the moved clock.
     parts.move(4.5 * HOUR);
-    await until(() => expect(parts.calls.get(one).status).toBe("awaiting_approval"));
-    await until(() => expect(parts.calls.get(both).status).toBe("awaiting_approval"));
+    await until(() => expect(parts.calls.get("owner", one).status).toBe("awaiting_approval"));
+    await until(() => expect(parts.calls.get("owner", both).status).toBe("awaiting_approval"));
     expect(parts.store.get(one)?.busyTimes).toEqual([at(5 * HOUR)]);
     expect(parts.store.get(both)).not.toHaveProperty("busyTimes");
   });
