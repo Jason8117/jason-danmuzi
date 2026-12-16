@@ -78,7 +78,7 @@ describe("routine store (SPEC-ROUTINE-001 design.md D2)", () => {
     const calls: string[] = [];
     const store = await JsonFileRoutineStore.open(config.routinesFile, { fs: recordingFs(calls) });
     const service = new RoutineService(store, new EventBus());
-    const created = await service.create(input);
+    const created = await service.create("owner", input);
 
     // Written by the time the call returned: temp file, then rename.
     const onDisk = JSON.parse(await readFile(join(dir, "routines.json"), "utf8")) as Routine[];
@@ -90,14 +90,14 @@ describe("routine store (SPEC-ROUTINE-001 design.md D2)", () => {
     await expect(stat(join(dir, "tasks.json"))).rejects.toMatchObject({ code: "ENOENT" });
 
     const reopened = await JsonFileRoutineStore.open(config.routinesFile);
-    expect(new RoutineService(reopened, new EventBus()).list()).toEqual([created]);
+    expect(new RoutineService(reopened, new EventBus()).list("owner")).toEqual([created]);
 
     // (2) an explicit ROUTINES_FILE, in a folder that does not exist yet
     const other = join(dir, "other", "r.json");
     const explicit = loadConfig({ DATA_FILE: join(dir, "tasks.json"), ROUTINES_FILE: other });
     expect(explicit.routinesFile).toBe(other);
     const otherService = new RoutineService(await JsonFileRoutineStore.open(explicit.routinesFile), new EventBus());
-    const second = await otherService.create(input);
+    const second = await otherService.create("owner", input);
     expect(JSON.parse(await readFile(other, "utf8"))).toEqual([second]);
   });
 

@@ -468,24 +468,24 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // SPEC-ROUTINE-001 design.md D1: validate and delegate; GET, POST and DELETE only (the CORS list and ApiClient).
   const routines = deps.routines;
   if (routines) {
-    app.get("/v1/routines", async () => ({ routines: routines.list().map(publicRoutine) }));
+    app.get("/v1/routines", async (request) => ({ routines: routines.list(userOf(request)).map(publicRoutine) }));
 
     app.post("/v1/routines", async (request, reply) => {
-      const routine = await routines.create(RoutineInputBody.parse(request.body));
+      const routine = await routines.create(userOf(request), RoutineInputBody.parse(request.body));
       return reply.status(201).send(publicRoutine(routine));
     });
 
     app.post("/v1/routines/:id", async (request) => {
       const { id } = RoutineParams.parse(request.params);
-      return publicRoutine(await routines.update(id, RoutinePatchBody.parse(request.body ?? {})));
+      return publicRoutine(await routines.update(userOf(request), id, RoutinePatchBody.parse(request.body ?? {})));
     });
 
-    app.post("/v1/routines/:id/pause", async (request) => publicRoutine(await routines.pause(RoutineParams.parse(request.params).id)));
+    app.post("/v1/routines/:id/pause", async (request) => publicRoutine(await routines.pause(userOf(request), RoutineParams.parse(request.params).id)));
 
-    app.post("/v1/routines/:id/resume", async (request) => publicRoutine(await routines.resume(RoutineParams.parse(request.params).id)));
+    app.post("/v1/routines/:id/resume", async (request) => publicRoutine(await routines.resume(userOf(request), RoutineParams.parse(request.params).id)));
 
     app.delete("/v1/routines/:id", async (request, reply) => {
-      await routines.delete(RoutineParams.parse(request.params).id);
+      await routines.delete(userOf(request), RoutineParams.parse(request.params).id);
       return reply.status(204).send();
     });
   }

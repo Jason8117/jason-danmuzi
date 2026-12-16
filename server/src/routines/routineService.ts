@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { EventBus } from "../events/eventBus.js";
 import type { RoutineStore } from "./routineStore.js";
-import { MAX_ROUTINES, OWNERLESS_ROUTINE_USER_ID, type Routine, RoutineError, type RoutineInput, type RoutinePatch } from "./types.js";
+import { MAX_ROUTINES, type Routine, RoutineError, type RoutineInput, type RoutinePatch } from "./types.js";
 
 export interface RoutineServiceOptions {
   now?: () => Date;
@@ -31,20 +31,25 @@ export class RoutineService {
     this.newId = options.newId ?? randomUUID;
   }
 
-  /** Creation order, oldest first. Reads never wait for the serial section. */
-  list(): Routine[] {
-    return [...this.routines];
+  /** One user's routines in creation order, oldest first. Reads never wait for the serial section. */
+  list(userId: string): Routine[] {
+    return this.routines.filter((r) => r.userId === userId);
   }
 
-  create(input: RoutineInput): Promise<Routine> {
+  /** Every user's routines, for the start log: a count only. */
+  countAll(): number {
+    return this.routines.length;
+  }
+
+  create(userId: string, input: RoutineInput): Promise<Routine> {
     return this.serial(async () => {
-      if (this.routines.length >= MAX_ROUTINES) {
+      if (this.list(userId).length >= MAX_ROUTINES) {
         throw new RoutineError(409, "routine_limit", `At most ${MAX_ROUTINES} routines`);
       }
       const at = this.now().toISOString();
       const routine: Routine = {
         id: this.newId(),
-        userId: OWNERLESS_ROUTINE_USER_ID,
+        userId,
         kind: "reminder",
         title: input.title,
         schedule: input.schedule,
@@ -60,8 +65,8 @@ export class RoutineService {
     });
   }
 
-  update(id: string, patch: RoutinePatch): Promise<Routine> {
-    return this.change(id, (current) => ({
+  update(userId: string, id: string, patch: RoutinePatch): Promise<Routine> {
+    return this.change(userId, id, (current) => ({
       ...current,
       ...(patch.title !== undefined ? { title: patch.title } : {}),
       ...(patch.schedule !== undefined ? { schedule: patch.schedule } : {}),
@@ -69,27 +74,32 @@ export class RoutineService {
     }));
   }
 
-  pause(id: string): Promise<Routine> {
-    return this.change(id, (current) => (current.enabled ? { ...current, enabled: false } : undefined));
+  pause(userId: string, id: string): Promise<Routine> {
+    return this.change(userId, id, (current) => (current.enabled ? { ...current, enabled: false } : undefined));
   }
 
-  resume(id: string): Promise<Routine> {
-    return this.change(id, (current) => (current.enabled ? undefined : { ...current, enabled: true }));
+  resume(userId: string, id: string): Promise<Routine> {
+    return this.change(userId, id, (current) => (current.enabled ? undefined : { ...current, enabled: true }));
   }
 
-  delete(id: string): Promise<void> {
+  delete(userId: string, id: string): Promise<void> {
     return this.serial(async () => {
-      const routine = this.routines.find((r) => r.id === id);
+      const routine = this.owned(userId, id);
       if (!routine) throw notFound();
       await this.commit(this.routines.filter((r) => r.id !== id));
       this.bus.publish({ type: "routine.deleted", userId: routine.userId, routineId: id });
     });
   }
 
+  /** Undefined for another user's routine exactly as for a missing one (SPEC-AUTH-001 REQ-008). */
+  private owned(userId: string, id: string): Routine | undefined {
+    return this.routines.find((r) => r.id === id && r.userId === userId);
+  }
+
   /** `edit` returns the new value, or undefined when nothing changes (no version, no event). */
-  private change(id: string, edit: (current: Routine) => Routine | undefined): Promise<Routine> {
+  private change(userId: string, id: string, edit: (current: Routine) => Routine | undefined): Promise<Routine> {
     return this.serial(async () => {
-      const current = this.routines.find((r) => r.id === id);
+      const current = this.owned(userId, id);
       if (!current) throw notFound();
       const edited = edit(current);
       if (!edited) return current;
