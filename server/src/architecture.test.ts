@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { sep } from "node:path";
+import { posix, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /** Reads a source file relative to src/, so the rules check the code as written. */
@@ -269,15 +269,25 @@ describe("records of one user (SPEC-AUTH-001)", () => {
   });
 
   // design.md §2: who a request acts for never depends on records, services or HTTP.
-  it("auth imports only domain types and node:crypto", () => {
+  it("auth imports only domain types and node:crypto, and auth/identity also jose", () => {
     const files = allFiles().filter((file) => file.startsWith("auth/"));
     expect(files).toContain("auth/staticToken.ts");
+    const allowed = (file: string, specifier: string) =>
+      specifier.startsWith(".")
+        ? /^(?:auth|domain)\//.test(posix.join(posix.dirname(file), specifier))
+        : specifier === "node:crypto" || (specifier === "jose" && file.startsWith("auth/identity/"));
     const bad = files.flatMap((file) =>
       importedModules(source(file))
-        .filter((specifier) => !specifier.startsWith("./") && !specifier.startsWith("../domain/") && specifier !== "node:crypto")
+        .filter((specifier) => !allowed(file, specifier))
         .map((specifier) => `${file}: ${specifier}`),
     );
     expect(bad).toEqual([]);
+  });
+
+  // SPEC-AUTH-001 design.md §10: the token library stays where identity tokens are checked.
+  it("jose is imported in auth/identity only", () => {
+    const users = allFiles().filter((file) => !file.startsWith("auth/identity/") && /["']jose["']/.test(source(file)));
+    expect(users).toEqual([]);
   });
 });
 

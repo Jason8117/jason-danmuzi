@@ -81,12 +81,13 @@ describe("AI_ROUTE_* settings (SPEC-SRV-001 AC-001)", () => {
     expect((init.headers as Record<string, string>)["x-api-key"]).toBe(A_KEY);
   });
 
+  // OD-8 keeps AI provider SDKs out. jose is no such SDK: it checks login tokens (SPEC-AUTH-001 design.md §10).
   it("adds no dependency to package.json (OD-8)", () => {
     const pkg = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8")) as {
       dependencies: Record<string, string>;
       devDependencies: Record<string, string>;
     };
-    expect(Object.keys(pkg.dependencies).sort()).toEqual(["@fastify/cors", "@fastify/formbody", "@fastify/websocket", "fastify", "ws", "zod"]);
+    expect(Object.keys(pkg.dependencies).sort()).toEqual(["@fastify/cors", "@fastify/formbody", "@fastify/websocket", "fastify", "jose", "ws", "zod"]);
     expect(Object.keys(pkg.devDependencies).sort()).toEqual(["@types/node", "@types/ws", "tsx", "typescript", "vitest"]);
   });
 });
