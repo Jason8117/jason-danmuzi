@@ -1,7 +1,7 @@
-import { MemoryDailyUsage } from "../../domain/userQuota.js";
 import http from "node:http";
 import net from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { MemoryDailyUsage } from "../../domain/userQuota.js";
 import { type FakeRoute, FakeFetcher } from "./fakeFetcher.js";
 import { HttpsPageFetcher } from "./fetcher.js";
 import { DailyCounter, HOST_SPACING_MS, PAGE_CACHE_MS, ROBOTS_CACHE_MS, ROBOTS_UNREACHABLE_MS, WebGate, seoulDate } from "./hostGate.js";
