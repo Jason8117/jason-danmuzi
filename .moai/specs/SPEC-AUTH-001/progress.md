@@ -61,9 +61,19 @@
 - 전체 하루 통화 수는 한도 객체가 있어도 지금처럼 저장된 작업의 최근 24시간으로 센다. PR②a에서 사용량 표로 바꾼다.
 - 시작 기록의 실행 개수는 최대 50이 아니라 전체 개수다.
 
+독립 검토(병합해도 됨, Must 0)의 빈틈을 메움. 서버 시험 2,509개 통과, `tsc` 0:
+
+| 항목 | 한 일 | 일부러 바꿨을 때 실패한 시험 |
+|---|---|---|
+| S-1 | 주인이 `owner`가 아닌 실행의 취소와 시작 시간 초과가 그 통화를 취소하는 시험 | `src/services/callOwnership.test.ts`. `runService.ts` 두 곳, `phoneTool.ts` 네 곳의 사용자 ID를 하나씩 `"owner"`로 바꾸면 모두 실패(`phoneTool.ts`의 구독은 `src/http/isolation.test.ts`에서 실패) |
+| S-2 | 실시간 연결 밖의 `?token=`은 401 | `src/http/queryToken.test.ts` |
+| N-1 | `intake`는 종료 확인을 한도보다 먼저(시험이 429로 실패한 뒤 고침) | `src/http/userLimits.test.ts` |
+| N-2 | 다른 사용자의 대기 자리를 세지 않음 | `src/http/userLimits.test.ts` |
+| S-3, N-3 | plan §F·§F.2, acceptance AC-012에 ②a·②b의 끝나는 조건을 적음 | 문서 |
+
 ## §E.3 Run-phase Audit-Ready Signal
 
-- PR①(M1): 구현과 시험을 마침. 독립 검토 전.
+- PR①(M1): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적한 빈틈을 메움.
 - PR②a~④(M2~M7): 시작하지 않음.
 
 ## §E.4 Sync-phase Audit-Ready Signal

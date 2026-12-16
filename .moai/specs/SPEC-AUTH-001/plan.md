@@ -133,8 +133,8 @@ unzip -p app/build/app/outputs/flutter-apk/app-debug.apk assets/flutter_assets/k
 |---|---|---|---|---|---|
 | M0 | 인증 우회 막기 | High | 001 | ⓪ | AC-001 a·b·d·e |
 | M1 | 주인과 분리 | High | 002(포트), 008~012, 014(기존 동작) | ① | 두 사용자 시험 전부, 기존 시험은 AC-014 a의 범위에서만 고쳐 통과 |
-| M2 | 저장소 | High | 012(저장), 013, 014(옮기기) | ②a | 기존 저장소 시험을 두 저장소에 돌려 통과 |
-| M3 | 로그인·토큰 | High | 001(공개 목록), 002~007, 025 | ②b | 가짜 제공자로 로그인·갱신·로그아웃을 연습 서버에서 확인 |
+| M2 | 저장소 | High | 012(저장), 013, 014(옮기기) | ②a | 기존 저장소 시험을 두 저장소에 돌려 통과. `createContainer`로 만든 서버에서 길마다 사용자별 한도가 걸리는 시험(§F.2) 통과 |
+| M3 | 로그인·토큰 | High | 001(공개 목록), 002~007, 025 | ②b | 가짜 제공자로 로그인·갱신·로그아웃을 연습 서버에서 확인. `AUTH_MODE`가 `static`이 아니면 `buildApp`은 인증 객체가 없을 때 시작을 거부함(시험으로 확인) |
 | M4 | 탈퇴·제공자 알림 | High | 004(동의 없는 계정), 007(탈퇴), 011(탈퇴 중), 017, 018 | ②c | 늦은 저장·재시작·늦은 알림·재가입·탈퇴 알리기 시험 |
 | M5 | 앱 토큰과 로그인 상태 | High | 019, 020, 024 | ③ | 갱신·만료·통화 중 시험, Google 분리 시험 |
 | M6 | 앱 화면과 출시 빌드 | High | 021~023 | ③ | 큰 글자·화면 읽기 시험, 기기 기록 보관과 탈퇴 알림 시험, 출시 조건과 결과물 시험 |
@@ -144,11 +144,26 @@ unzip -p app/build/app/outputs/flutter-apk/app-debug.apk assets/flutter_assets/k
 
 - ⓪ `server/src/http/app.ts`, `server/src/http/app.test.ts`.
 - ① `server/src/auth/{principal,authenticator,staticToken}.ts`, `http/app.ts`, `services/{callService,runCallStarter,runEvents,scheduler}.ts`, `agent/{runService,runStore,runView}.ts`, `routines/{routineService,routineStore}.ts`, `store/taskStore.ts`, `events/eventBus.ts`, `domain/types.ts`, `architecture.test.ts`, 새 `http/isolation.test.ts`.
-- ②a `server/src/store/sqlite/*`, `config.ts`, `container.ts`, 옮기기 명령.
+- ②a `server/src/store/sqlite/*`, `config.ts`, `container.ts`, `services/callService.ts`(하루 통화 수), 옮기기 명령.
 - ②b `server/src/auth/session.ts`, `auth/identity/*`, `http/authRoutes.ts`, `http/app.ts`, `config.ts`, `index.ts`, `.env.example`.
 - ②c `server/src/auth/withdrawal.ts`, 제공자 알림 경로, `services/callService.ts`, `agent/{runService,evidenceStore}.ts`, `store/*`(거부), `providers/kat/katProvider.ts`(끊기 실패 돌려주기).
 - ③ `packages/kolbi_core/lib/src/network/{auth_token_provider,api_client,live_channel}.dart`, `app/lib/features/account/**`, `app/lib/shell/{session,app_router,connections}.dart`, `core/config/app_settings.dart`, `core/chat/device_conversation_store.dart`, `features/settings/settings_screen.dart`, `me_screen.dart`, iOS·Android 설정 파일.
 - ④ `server/src/auth/phone/*`, `services/callService.ts`, 앱 번호 확인 화면.
+
+### §F.2 ②a에서 한도를 연결할 자리
+
+PR①은 사용자별 한도를 선택 인자 `quota`(`domain/userQuota.ts`의 `UserQuota`)로만 만들었다. 넣지 않아도 형 검사와 서버 시작이 통과하므로, 한 자리를 빠뜨리면 그 길의 한도만 조용히 없어진다. ②a는 사용량 표를 쓰는 구현을 만들어 `container.ts`에서 아래 다섯 자리에 같은 객체를 넣는다.
+
+| 자리 | 세는 것 |
+|---|---|
+| `CallService`의 `quota` | 통화 하루·동시, 예약 대기, 작업 만들기, `intake` |
+| `RunService`의 `quota` | 실행 만들기, 실행 안의 장소 검색 |
+| `WebReadTool`의 `quota` | 실행 안의 웹 읽기(캐시 포함) |
+| `WebSearchTool`의 `quota` | 실행 안의 웹 검색 |
+| `buildApp`의 `quota` | 조회, 첨부, 메일, 장소 검색 경로 |
+
+- `services/callService.ts`의 `callsInLastDay`(서버 전체 하루 통화)는 저장된 작업에서 세므로 작업을 지우면 줄어든다. 한도 객체가 있을 때는 사용량 표로 센다. `static`은 지금 계산을 유지한다.
+- 끝나는 조건: `createContainer`로 만든 서버에서 표의 길마다 한도를 채우면 걸린다. 다섯 자리 중 하나의 연결을 빼면 시험이 실패한다. ②a에서 `accounts`는 아직 시작을 거부하므로 시험은 한도 객체를 넣어 만든 컨테이너로 한다. `static` 컨테이너에는 한도 객체가 없음도 확인한다.
 
 ## §G Anti-Patterns
 
