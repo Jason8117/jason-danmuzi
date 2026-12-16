@@ -1,5 +1,6 @@
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
+import type { ConsentVersions } from "./auth/accountStore.js";
 import { DEFAULT_USER_LIMITS, type UserLimits } from "./domain/userQuota.js";
 import { DEFAULT_REASONING_EFFORT, REASONING_EFFORTS } from "./brain/models/reasoning.js";
 import { parseRouteValue, resolveRouteSpecs, visionRouteSpecs, withoutGemini } from "./brain/models/routes.js";
@@ -22,6 +23,8 @@ function isSafeKakaoBaseUrl(value: string): boolean {
 }
 
 const userLimit = (value: number) => z.coerce.number().int().positive().default(value);
+
+const consentVersion = optional.pipe(z.string().regex(/^[\w.-]{1,40}$/).default("1"));
 
 const EnvSchema = z.object({
   PORT: z.coerce.number().int().positive().default(8787),
@@ -51,6 +54,9 @@ const EnvSchema = z.object({
   AGENT_IDLE_DAYS: z.coerce.number().int().min(1).max(30).default(7),
   /** SPEC-AUTH-001 REQ-013: the database of accounts mode; without it, kolbi.db beside DATA_FILE. Static mode never opens it. */
   DATABASE_FILE: optional,
+  /** SPEC-AUTH-001 REQ-004: the terms and privacy notice in force; a new value asks every user to agree again. */
+  TERMS_VERSION: consentVersion,
+  PRIVACY_VERSION: consentVersion,
   /** SPEC-AUTH-001 REQ-012, design.md §5: what one user may use in accounts mode (owner decision OD-6). */
   USER_CONCURRENT_CALLS: userLimit(DEFAULT_USER_LIMITS.concurrentCalls),
   USER_PENDING_SCHEDULED: userLimit(DEFAULT_USER_LIMITS.pendingScheduled),
@@ -174,6 +180,8 @@ export type AppConfig = z.infer<typeof EnvSchema> & {
   runEvidenceDir: string;
   /** SPEC-AUTH-001: the accounts database, computed once here. */
   databaseFile: string;
+  /** SPEC-AUTH-001 REQ-004: TERMS_VERSION and PRIVACY_VERSION together. */
+  consentVersions: ConsentVersions;
   /** SPEC-AUTH-001 REQ-012: the USER_* settings together; used in accounts mode only. */
   userLimits: UserLimits;
 };
@@ -264,6 +272,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     runsFile,
     runEvidenceDir: join(dirname(runsFile), "run-evidence"),
     databaseFile,
+    consentVersions: { termsVersion: parsed.TERMS_VERSION, privacyVersion: parsed.PRIVACY_VERSION },
     userLimits: {
       concurrentCalls: parsed.USER_CONCURRENT_CALLS,
       pendingScheduled: parsed.USER_PENDING_SCHEDULED,

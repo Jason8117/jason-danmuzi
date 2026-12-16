@@ -46,6 +46,46 @@ const MIGRATIONS = [
    CREATE INDEX ${table}_by_user ON ${table}(user_id);`,
      )
      .join("\n")}`,
+  // Version 2, logins (design.md §3). Times are milliseconds, last_iat is the provider's clock in seconds. Tokens, nonces
+  // and ID tokens are stored as SHA-256 only; provider_token is encrypted with AUTH_SECRET.
+  `CREATE TABLE identities (
+     provider TEXT NOT NULL,
+     sub TEXT NOT NULL,
+     user_id TEXT NOT NULL UNIQUE REFERENCES accounts(id) ON DELETE CASCADE,
+     last_iat INTEGER NOT NULL DEFAULT 0,
+     last_login_at INTEGER NOT NULL,
+     provider_token TEXT,
+     PRIMARY KEY (provider, sub)
+   ) STRICT;
+   CREATE TABLE sessions (
+     id TEXT PRIMARY KEY,
+     user_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+     created_at INTEGER NOT NULL,
+     last_issued_at INTEGER NOT NULL,
+     revoked_at INTEGER
+   ) STRICT;
+   CREATE INDEX sessions_by_user ON sessions(user_id);
+   CREATE TABLE token_pairs (
+     session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+     seq INTEGER NOT NULL,
+     access_hash TEXT NOT NULL UNIQUE,
+     refresh_hash TEXT NOT NULL UNIQUE,
+     access_expires_at INTEGER NOT NULL,
+     used_at INTEGER,
+     PRIMARY KEY (session_id, seq)
+   ) STRICT;
+   CREATE TABLE challenges (
+     id TEXT PRIMARY KEY,
+     provider TEXT NOT NULL,
+     nonce_hash TEXT NOT NULL,
+     expires_at INTEGER NOT NULL
+   ) STRICT;
+   CREATE INDEX challenges_by_expiry ON challenges(expires_at);
+   CREATE TABLE used_id_tokens (
+     hash TEXT PRIMARY KEY,
+     expires_at INTEGER NOT NULL
+   ) STRICT;
+   CREATE INDEX used_id_tokens_by_expiry ON used_id_tokens(expires_at);`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
