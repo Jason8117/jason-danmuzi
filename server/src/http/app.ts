@@ -1,27 +1,31 @@
 import { Readable } from "node:stream";
-import { timingSafeEqual } from "node:crypto";
 import cors from "@fastify/cors";
 import formbody from "@fastify/formbody";
 import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { ZodError } from "zod";
+import type { Authenticator } from "../auth/authenticator.js";
+import type { Principal } from "../auth/principal.js";
+import { StaticTokenAuthenticator } from "../auth/staticToken.js";
 import type { AppConfig } from "../config.js";
 import { isValidIdempotencyKey, requestFingerprint } from "../domain/idempotency.js";
+import { LIMIT_REACHED } from "../domain/lookup.js";
 import { parseIntakeContext, withAgentRuns, withMailConnected } from "../domain/intent.js";
 import { InvalidTransitionError } from "../domain/stateMachine.js";
 import type { CallTask, PlaceJudgeInput, PlaceRelevance } from "../domain/types.js";
-import type { EventBus } from "../events/eventBus.js";
+import type { UserQuota } from "../domain/userQuota.js";
+import type { EventBus, ServerEvent } from "../events/eventBus.js";
 import type { PlaceSearch } from "../places/placeSearch.js";
 import { PlaceSearchError } from "../places/types.js";
 import type { ProviderRoutes } from "../providers/types.js";
 import type { RoutineService } from "../routines/routineService.js";
-import { RoutineError } from "../routines/types.js";
+import { publicRoutine, RoutineError } from "../routines/types.js";
 import { type CallService, ServiceError } from "../services/callService.js";
 import { LookupFailed, type LookupService } from "../brain/models/lookupService.js";
 import { VisionFailed, type VisionService } from "../brain/models/visionService.js";
-import { ATTACHMENT_LIMITS, checkAttachments } from "../domain/attachments.js";
+import { ATTACHMENT_LIMIT_REACHED, ATTACHMENT_LIMITS, checkAttachments } from "../domain/attachments.js";
 import { MailReadFailed, type MailReadService } from "../brain/models/mailReadService.js";
-import { checkMailRead, MAIL_READ_LIMITS } from "../domain/mailRead.js";
+import { checkMailRead, MAIL_READ_LIMIT_REACHED, MAIL_READ_LIMITS } from "../domain/mailRead.js";
 import { type RunService, RunServiceError } from "../agent/runService.js";
 import { publicRun } from "../agent/runView.js";
 import {
@@ -45,8 +49,17 @@ import {
   TaskParams,
 } from "./schemas.js";
 
+declare module "fastify" {
+  interface FastifyRequest {
+    /** Set by the auth hook on every /v1 route; null elsewhere. Read it through userOf(). */
+    principal: Principal | null;
+  }
+}
+
 export interface AppDeps {
   config: Pick<AppConfig, "API_TOKEN" | "CORS_ORIGINS" | "provider" | "llm">;
+  /** SPEC-AUTH-001 REQ-002: decides who a request acts for; absent means the static API_TOKEN mode. */
+  authenticator?: Authenticator;
   calls: CallService;
   bus: EventBus;
   /** Routes the active provider declares; registered exactly as declared. */
@@ -76,6 +89,11 @@ export interface AppDeps {
    * Absent: no /v1/runs routes (404), no "agent_runs" feature and no "runs" snapshot key, exactly as before.
    */
   runs?: RunService;
+  /**
+   * SPEC-AUTH-001 REQ-012: one user's daily limits for lookups, attachments, mail and place searches (the services
+   * take the same quota for the rest). Absent in the static mode: only the server-wide limits count, as before.
+   */
+  quota?: UserQuota;
   /** `{ stream }` keeps the production log settings and only redirects the output (tests capture it). */
   logger?: boolean | { stream: NodeJS.WritableStream };
 }
@@ -83,10 +101,13 @@ export interface AppDeps {
 type RequestWithRawBody = FastifyRequest & { rawBody?: string };
 
 // @MX:ANCHOR: [AUTO] Every task that leaves the server (eight exits, design.md §2.2) goes through publicTask.
-// @MX:REASON: The Idempotency-Key, request fingerprint and busy ranges are internal (SPEC-SRV-001 REQ-004, SPEC-INTG-001 REQ-019).
-/** The task as clients see it: without the internal idempotency fields, busy ranges and prompt records (SPEC-PROMPT-001). */
-export function publicTask(task: CallTask): CallTask {
+// @MX:REASON: The owner, Idempotency-Key, request fingerprint and busy ranges are internal (SPEC-SRV-001 REQ-004, SPEC-INTG-001 REQ-019).
+export type PublicTask = Omit<CallTask, "userId">;
+
+/** The task as clients see it: without its owner, the internal idempotency fields, busy ranges and prompt records (SPEC-PROMPT-001). */
+export function publicTask(task: CallTask): PublicTask {
   const {
+    userId: _owner,
     idempotencyKey: _key,
     requestFingerprint: _fingerprint,
     busyTimes: _busy,
@@ -97,13 +118,6 @@ export function publicTask(task: CallTask): CallTask {
   return rest;
 }
 
-function tokenMatches(expected: string, provided: string | undefined): boolean {
-  if (!provided) return false;
-  const a = Buffer.from(expected);
-  const b = Buffer.from(provided);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
 // @MX:ANCHOR: [AUTO] Whether a request needs the API token, judged by the route that will run.
 // @MX:REASON: The router decodes the path ("/%761/tasks" runs "/v1/tasks"), so the raw URL alone must never open a route.
 /** An unmatched path has no route; the raw URL still decides there, so unknown /v1/ paths stay 401. */
@@ -111,12 +125,53 @@ function needsToken(request: FastifyRequest): boolean {
   return (request.routeOptions.url ?? "").startsWith("/v1/") || request.url.startsWith("/v1/");
 }
 
-function providedToken(request: FastifyRequest): string | undefined {
-  const header = request.headers.authorization;
-  if (header?.startsWith("Bearer ")) return header.slice(7);
-  // Browsers cannot set headers on WebSocket handshakes, so the stream also accepts ?token=.
-  const query = request.query as Record<string, string | undefined>;
-  return request.routeOptions.url === "/v1/stream" ? query.token : undefined;
+// @MX:ANCHOR: [AUTO] The user a handler acts for: the only way a route gets a userId.
+// @MX:REASON: A route the auth hook did not cover has no principal and must fail, never fall back to some user.
+// @MX:SPEC: SPEC-AUTH-001 REQ-002, REQ-008
+function userOf(request: FastifyRequest): string {
+  if (!request.principal) throw new Error("No principal on an authenticated route");
+  return request.principal.userId;
+}
+
+/**
+ * SPEC-AUTH-001 design.md §5: a reading or lookup under the user's daily limit. Past it the answer is the one the
+ * server-wide limit always gave; a server-wide limit says so in `limitScope` and costs the user nothing.
+ */
+async function withDailyLimit<T extends { limitReached: boolean }>(
+  quota: UserQuota | undefined,
+  userId: string,
+  kind: "lookup" | "attachment" | "mail",
+  limitReached: T,
+  work: () => Promise<T>,
+): Promise<T & { limitScope?: "service" }> {
+  if (!quota) return work();
+  const hold = quota.take(userId, kind);
+  if (!hold) return limitReached;
+  const answer = await work();
+  if (!answer.limitReached) return answer;
+  hold.settle(0);
+  return { ...answer, limitScope: "service" };
+}
+
+// @MX:ANCHOR: [AUTO] Every event that leaves the server: to its owner only, without the owner's id.
+// @MX:REASON: Skipping the comparison would stream one user's calls to everyone who is connected (REQ-009).
+// @MX:SPEC: SPEC-AUTH-001 REQ-009
+export function publicEvent(event: ServerEvent, userId: string): object | undefined {
+  if (event.userId !== userId) return undefined;
+  switch (event.type) {
+    case "task.updated":
+      return { type: event.type, task: publicTask(event.task) };
+    case "task.deleted":
+      return { type: event.type, taskId: event.taskId };
+    case "run.updated":
+      return { type: event.type, run: publicRun(event.run) };
+    case "run.deleted":
+      return { type: event.type, runId: event.runId };
+    case "routine.updated":
+      return { type: event.type, routine: publicRoutine(event.routine) };
+    case "routine.deleted":
+      return { type: event.type, routineId: event.routineId };
+  }
 }
 
 /** Path without the query string, so "/hook?x=1" matches a route declared as "/hook". */
@@ -243,9 +298,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.status(500).send({ error: "internal", message: "Unexpected server error" });
   });
 
+  const authenticator = deps.authenticator ?? new StaticTokenAuthenticator(config.API_TOKEN);
+  app.decorateRequest("principal", null);
   app.addHook("onRequest", async (request, reply) => {
-    if (!needsToken(request) || !config.API_TOKEN) return;
-    if (!tokenMatches(config.API_TOKEN, providedToken(request))) {
+    if (!needsToken(request)) return;
+    // Only the stream may carry its token in the query, judged by the route that will run like needsToken.
+    const url = request.routeOptions.url === "/v1/stream" ? request.url : pathOf(request.url);
+    request.principal = await authenticator.authenticate({ headers: request.headers, url });
+    if (!request.principal) {
       return reply.status(401).send({ error: "unauthorized", message: "Missing or invalid API token" });
     }
   });
@@ -290,9 +350,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     ],
   }));
 
-  app.get("/v1/tasks", async () => ({ tasks: calls.list().map(publicTask) }));
+  app.get("/v1/tasks", async (request) => ({ tasks: calls.list(userOf(request)).map(publicTask) }));
 
-  app.get("/v1/tasks/:id", async (request) => publicTask(calls.get(TaskParams.parse(request.params).id)));
+  app.get("/v1/tasks/:id", async (request) => publicTask(calls.get(userOf(request), TaskParams.parse(request.params).id)));
 
   app.post("/v1/tasks", async (request, reply) => {
     // SPEC-SRV-001 REQ-004 check order: 503 shutting down -> 400 key shape -> 400 body -> same key (200/422) -> 201.
@@ -308,14 +368,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // Number normalization, the emergency-number block and the callAt rules live in CallService
     // (SPEC-POLICY-001 REQ-008, SPEC-SCHED-001 REQ-002).
     if (rawKey === undefined) {
-      const task = calls.create(input, { autoStart, callAt, busyTimes });
+      const task = calls.create(userOf(request), input, { autoStart, callAt, busyTimes });
       // SPEC-SCHED-001 spec §4: a schedule is on disk before the app hears about it.
       if (task.status === "scheduled") await calls.flushStore();
       return reply.status(201).send(publicTask(task));
     }
 
     // No await from here to the creation: the lookup and create share one synchronous step.
-    const { task, replayed } = calls.createOnce(input, {
+    const { task, replayed } = calls.createOnce(userOf(request), input, {
       autoStart,
       callAt,
       busyTimes,
@@ -333,13 +393,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // SPEC-AGENT-001 REQ-021: context.agentRuns := the app's value && this server's agent_runs feature.
     // SPEC-INTG-002 design.md §4.1: mailConnected is dropped (read as absent) when this server has no mail_read.
     const context = withMailConnected(withAgentRuns(parseIntakeContext(request.body), deps.runs !== undefined), deps.mailReader !== undefined);
-    return calls.draftIntake(text, language, context);
+    return calls.draftIntake(userOf(request), text, language, context);
   });
 
   // SPEC-INTENT-001 REQ-012..021: nothing about the query or the answer is stored or logged here.
   app.post("/v1/lookup", async (request, reply) => {
     reply.header("cache-control", "no-store");
-    if (!deps.lookup) {
+    const { lookup } = deps;
+    if (!lookup) {
       return reply.status(503).send({ error: "lookup_unavailable", message: "Lookup is not available" });
     }
     const body = LookupBody.parse(request.body);
@@ -351,7 +412,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     };
     reply.raw.once("close", onClose);
     try {
-      return await deps.lookup.lookup(body, gone.signal);
+      return await withDailyLimit(deps.quota, userOf(request), "lookup", LIMIT_REACHED, () => lookup.lookup(body, gone.signal));
     } catch (error) {
       if (error instanceof LookupFailed) {
         return reply.status(503).send({ error: "lookup_failed", message: "Lookup failed" });
@@ -364,7 +425,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // cached, logged or published, and the provider call stops when the client goes away.
   app.post("/v1/attachments/read", { bodyLimit: ATTACHMENT_LIMITS.bodyBytes }, async (request, reply) => {
     reply.header("cache-control", "no-store");
-    if (!deps.vision) {
+    const { vision } = deps;
+    if (!vision) {
       return reply.status(503).send({ error: "attachment_read_unavailable", message: "Attachment reading is not available" });
     }
     const body = AttachmentReadBody.parse(request.body);
@@ -377,7 +439,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (!reply.raw.writableFinished) gone.abort();
     });
     try {
-      return await deps.vision.read({ text: body.text, items: checked.items }, gone.signal);
+      return await withDailyLimit(deps.quota, userOf(request), "attachment", ATTACHMENT_LIMIT_REACHED, () =>
+        vision.read({ text: body.text, items: checked.items }, gone.signal),
+      );
     } catch (error) {
       if (error instanceof VisionFailed) {
         return reply.status(503).send({ error: "attachment_read_failed", message: "Attachment reading failed" });
@@ -389,7 +453,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // SPEC-INTG-002 REQ-012..014: the mail text is checked, read once and dropped; never stored, cached or logged.
   app.post("/v1/mail/read", { bodyLimit: MAIL_READ_LIMITS.bodyBytes }, async (request, reply) => {
     reply.header("cache-control", "no-store");
-    if (!deps.mailReader) {
+    const { mailReader } = deps;
+    if (!mailReader) {
       return reply.status(503).send({ error: "mail_read_unavailable", message: "Mail reading is not available" });
     }
     const checked = checkMailRead(request.body);
@@ -401,7 +466,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (!reply.raw.writableFinished) gone.abort();
     });
     try {
-      return await deps.mailReader.read(checked.input, gone.signal);
+      return await withDailyLimit(deps.quota, userOf(request), "mail", MAIL_READ_LIMIT_REACHED, () => mailReader.read(checked.input, gone.signal));
     } catch (error) {
       if (error instanceof MailReadFailed) {
         return reply.status(503).send({ error: "mail_read_failed", message: "Mail reading failed" });
@@ -418,6 +483,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       return reply.status(503).send({ error: "place_search_unavailable", message: "Place search is not available" });
     }
     const { judgeFirst, ...search } = PlaceSearchBody.parse(request.body);
+    if (deps.quota && !deps.quota.take(userOf(request), "place_search")) {
+      return reply.status(429).send({ error: "daily_limit", message: "Daily limit reached" });
+    }
     const result = await deps.places.search(search);
     if (!judgeFirst || !deps.placeJudge) return result;
     // SPEC-SRV-001 REQ-013: the first callable place in the provider's order; only its name, category and address go out.
@@ -435,24 +503,24 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // SPEC-ROUTINE-001 design.md D1: validate and delegate; GET, POST and DELETE only (the CORS list and ApiClient).
   const routines = deps.routines;
   if (routines) {
-    app.get("/v1/routines", async () => ({ routines: routines.list() }));
+    app.get("/v1/routines", async (request) => ({ routines: routines.list(userOf(request)).map(publicRoutine) }));
 
     app.post("/v1/routines", async (request, reply) => {
-      const routine = await routines.create(RoutineInputBody.parse(request.body));
-      return reply.status(201).send(routine);
+      const routine = await routines.create(userOf(request), RoutineInputBody.parse(request.body));
+      return reply.status(201).send(publicRoutine(routine));
     });
 
     app.post("/v1/routines/:id", async (request) => {
       const { id } = RoutineParams.parse(request.params);
-      return routines.update(id, RoutinePatchBody.parse(request.body ?? {}));
+      return publicRoutine(await routines.update(userOf(request), id, RoutinePatchBody.parse(request.body ?? {})));
     });
 
-    app.post("/v1/routines/:id/pause", async (request) => routines.pause(RoutineParams.parse(request.params).id));
+    app.post("/v1/routines/:id/pause", async (request) => publicRoutine(await routines.pause(userOf(request), RoutineParams.parse(request.params).id)));
 
-    app.post("/v1/routines/:id/resume", async (request) => routines.resume(RoutineParams.parse(request.params).id));
+    app.post("/v1/routines/:id/resume", async (request) => publicRoutine(await routines.resume(userOf(request), RoutineParams.parse(request.params).id)));
 
     app.delete("/v1/routines/:id", async (request, reply) => {
-      await routines.delete(RoutineParams.parse(request.params).id);
+      await routines.delete(userOf(request), RoutineParams.parse(request.params).id);
       return reply.status(204).send();
     });
   }
@@ -460,13 +528,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post("/v1/tasks/:id/approve-plan", async (request) => {
     const { id } = TaskParams.parse(request.params);
     const { plan } = ApprovePlanBody.parse(request.body ?? {});
-    return publicTask(await calls.approvePlan(id, plan));
+    return publicTask(await calls.approvePlan(userOf(request), id, plan));
   });
 
   app.post("/v1/tasks/:id/cancel", async (request) => {
     const { id } = TaskParams.parse(request.params);
-    const wasScheduled = calls.get(id).status === "scheduled";
-    const task = await calls.cancel(id);
+    const wasScheduled = calls.get(userOf(request), id).status === "scheduled";
+    const task = await calls.cancel(userOf(request), id);
     if (wasScheduled) await calls.flushStore();
     return publicTask(task);
   });
@@ -475,7 +543,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post("/v1/tasks/:id/reschedule", async (request) => {
     const { id } = TaskParams.parse(request.params);
     const { callAt } = RescheduleBody.parse(request.body ?? {});
-    const task = calls.reschedule(id, callAt);
+    const task = calls.reschedule(userOf(request), id, callAt);
     await calls.flushStore();
     return publicTask(task);
   });
@@ -484,7 +552,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const { id, approvalId } = ApprovalParams.parse(request.params);
     const { decision, comment } = ApprovalDecisionBody.parse(request.body ?? {});
     return publicTask(
-      calls.respondToApproval(id, approvalId, {
+      calls.respondToApproval(userOf(request), id, approvalId, {
         approve: decision === "approve",
         comment,
       }),
@@ -495,12 +563,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post("/v1/tasks/:id/guidance", async (request) => {
     const { id } = TaskParams.parse(request.params);
     const { text } = GuidanceBody.parse(request.body ?? {});
-    const { task, guidance } = calls.addGuidance(id, text);
+    const { task, guidance } = calls.addGuidance(userOf(request), id, text);
     return { ...publicTask(task), guidance };
   });
 
   app.delete("/v1/tasks/:id", async (request, reply) => {
-    calls.delete(TaskParams.parse(request.params).id);
+    calls.delete(userOf(request), TaskParams.parse(request.params).id);
     return reply.status(204).send();
   });
 
@@ -517,27 +585,27 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
           .send({ error: "invalid_idempotency_key", message: "Idempotency-Key must be 1-128 visible ASCII characters" });
       }
       const body = CreateRunBody.parse(request.body);
-      if (rawKey === undefined) return reply.status(201).send(publicRun(await runs.create(body)));
-      const { run, replayed } = await runs.createOnce(body, { key: rawKey, fingerprint: requestFingerprint(body) });
+      if (rawKey === undefined) return reply.status(201).send(publicRun(await runs.create(userOf(request), body)));
+      const { run, replayed } = await runs.createOnce(userOf(request), body, { key: rawKey, fingerprint: requestFingerprint(body) });
       if (replayed) return reply.status(200).header("idempotent-replayed", "true").send(publicRun(run));
       return reply.status(201).send(publicRun(run));
     });
 
-    app.get("/v1/runs", async () => ({ runs: runs.list().map(publicRun) }));
+    app.get("/v1/runs", async (request) => ({ runs: runs.list(userOf(request)).map(publicRun) }));
 
-    app.get("/v1/runs/:id", async (request) => publicRun(runs.get(RunParams.parse(request.params).id)));
+    app.get("/v1/runs/:id", async (request) => publicRun(runs.get(userOf(request), RunParams.parse(request.params).id)));
 
     app.post("/v1/runs/:id/approve-plan", async (request) => {
       const { id } = RunParams.parse(request.params);
       const body = (request.body ?? {}) as { version?: unknown };
-      return publicRun(runs.approvePlan(id, body.version));
+      return publicRun(runs.approvePlan(userOf(request), id, body.version));
     });
 
     app.post("/v1/runs/:id/steps/:stepId/confirm", async (request) => {
       const { id, stepId } = RunStepParams.parse(request.params);
       const body = (request.body ?? {}) as Record<string, unknown>;
       return publicRun(
-        runs.confirmStep(id, stepId, {
+        runs.confirmStep(userOf(request), id, stepId, {
           confirmId: body.confirmId,
           decision: body.decision,
           via: body.via,
@@ -548,19 +616,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       );
     });
 
-    app.post("/v1/runs/:id/handoff-done", async (request) => publicRun(runs.handoffDone(RunParams.parse(request.params).id)));
+    app.post("/v1/runs/:id/handoff-done", async (request) => publicRun(runs.handoffDone(userOf(request), RunParams.parse(request.params).id)));
 
-    app.post("/v1/runs/:id/cancel", async (request) => publicRun(await runs.cancel(RunParams.parse(request.params).id)));
+    app.post("/v1/runs/:id/cancel", async (request) => publicRun(await runs.cancel(userOf(request), RunParams.parse(request.params).id)));
 
     app.delete("/v1/runs/:id", async (request, reply) => {
-      await runs.delete(RunParams.parse(request.params).id);
+      await runs.delete(userOf(request), RunParams.parse(request.params).id);
       return reply.status(204).send();
     });
 
     // REQ-013: the bytes as stored, with the recorded type; any id the run does not list is 404.
     app.get("/v1/runs/:id/evidence/:evidenceId", async (request, reply) => {
       const { id, evidenceId } = RunEvidenceParams.parse(request.params);
-      const found = await runs.readEvidence(id, evidenceId);
+      const found = await runs.readEvidence(userOf(request), id, evidenceId);
       if (!found) return reply.status(404).send({ error: "not_found", message: "Evidence not found" });
       // SPEC-WEB-001 REQ-014: text evidence is page text, so no client may sniff it into HTML.
       const type = found.mime === "text/plain" ? "text/plain; charset=utf-8" : found.mime;
@@ -568,20 +636,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     });
   }
 
-  app.get("/v1/stream", { websocket: true }, (socket) => {
+  app.get("/v1/stream", { websocket: true }, (socket, request) => {
+    const userId = userOf(request);
     const send = (payload: object) => {
       if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload));
     };
-    send({ type: "snapshot", tasks: calls.list().map(publicTask), ...(runs && { runs: runs.list().map(publicRun) }) });
-    const unsubscribe = bus.subscribe((event) =>
-      send(
-        event.type === "task.updated"
-          ? { ...event, task: publicTask(event.task) }
-          : event.type === "run.updated"
-            ? { ...event, run: publicRun(event.run) }
-            : event,
-      ),
-    );
+    send({ type: "snapshot", tasks: calls.list(userId).map(publicTask), ...(runs && { runs: runs.list(userId).map(publicRun) }) });
+    const unsubscribe = bus.subscribe((event) => {
+      const payload = publicEvent(event, userId);
+      if (payload) send(payload);
+    });
     const ping = setInterval(() => socket.ping(), 25_000);
     socket.on("close", () => {
       unsubscribe();

@@ -302,6 +302,7 @@ async function gradeIntake(fixture: Fixture, model: MeasuredModel, score: TaskSc
 function taskWithLines(lines: { speaker?: Speaker; text: string }[], extra: Partial<CallTask> = {}): CallTask {
   return {
     id: "eval",
+    userId: "eval",
     version: 1,
     status: "summarizing",
     targetName: "상대",

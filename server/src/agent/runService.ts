@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { IDEMPOTENCY_WINDOW_MS } from "../domain/idempotency.js";
+import type { UserQuota } from "../domain/userQuota.js";
 import type { PlaceSearch } from "../places/placeSearch.js";
 import { logger as defaultLogger, type Logger } from "../logger.js";
 import { type AllowlistEntry, PRACTICE_ALLOWLIST, assertAllowlist } from "./allowlist.js";
@@ -77,7 +78,8 @@ export class RunServiceError extends Error {
   }
 }
 
-export type RunEvent = { type: "run.updated"; run: AgentRun } | { type: "run.deleted"; runId: string };
+/** SPEC-AUTH-001 REQ-009: both name the owner of the run. */
+export type RunEvent = { userId: string } & ({ type: "run.updated"; run: AgentRun } | { type: "run.deleted"; runId: string });
 
 export interface ConfirmInput {
   confirmId?: unknown;
@@ -110,11 +112,14 @@ export interface RunServiceOptions {
   requesterName?: string;
   /** SPEC-WEB-001: practice web setting (WEB_FETCH_FAKE, evals): practice host names are bare domains and URL shapes. */
   practiceWeb?: boolean;
+  /** SPEC-AUTH-001 REQ-012: one user's limits (run creations, place searches of a run); absent in the static mode. */
+  quota?: UserQuota;
   clock?: () => Date;
   logger?: Logger;
 }
 
 const TEXT = {
+  placeLimit: { ko: "오늘 쓸 수 있는 장소 검색 횟수를 모두 썼어요.", en: "Today's place searches are used up." },
   handoff: {
     identity_verification: { ko: "이 단계는 직접 해 주세요(본인 인증·인증서).", en: "Please do this step yourself (identity verification)." },
     found_number: {
@@ -231,6 +236,7 @@ export class RunService {
   private readonly outputs = new Map<string, Map<string, string>>();
   private readonly web = new Map<string, WebState>();
   private readonly practiceWeb: boolean;
+  private readonly quota: UserQuota | undefined;
   private readonly idempotency = new Map<string, { fingerprint: string; at: number; run: Promise<AgentRun> }>();
   private sweepTimer: NodeJS.Timeout | undefined;
   private shuttingDown = false;
@@ -250,6 +256,7 @@ export class RunService {
     this.limits = { recordDays: options.recordDays ?? 30, idleDays: options.idleDays ?? 7 };
     this.requesterName = options.requesterName;
     this.practiceWeb = options.practiceWeb ?? false;
+    this.quota = options.quota;
     this.clock = options.clock ?? (() => new Date());
     this.log = options.logger ?? defaultLogger;
     this.tools = {
@@ -271,12 +278,22 @@ export class RunService {
     return (Object.keys(this.tools) as ToolActionId[]).filter((id) => this.tools[id]?.kind === "real").sort();
   }
 
-  list(): AgentRun[] {
-    return this.store.list().slice(0, 50);
+  // @MX:NOTE: [AUTO] Every method the HTTP layer may call takes the acting user first and goes through listByUser or
+  // getOwned; recover, sweep and the driver work on every user's runs by the record they hold.
+  // @MX:SPEC: SPEC-AUTH-001 REQ-008
+  /** The user's newest 50. */
+  list(userId: string): AgentRun[] {
+    return this.store.listByUser(userId).slice(0, 50);
   }
 
-  get(id: string): AgentRun {
-    const run = this.store.get(id);
+  /** Every user's runs, for the start log: a count only. */
+  countAll(): number {
+    return this.store.listAll().length;
+  }
+
+  /** Another user's run is the same 404 as a missing one. */
+  get(userId: string, id: string): AgentRun {
+    const run = this.store.getOwned(userId, id);
     if (!run) throw new RunServiceError(404, "not_found", "Run not found");
     return run;
   }
@@ -292,11 +309,13 @@ export class RunService {
   }
 
   /** REQ-001, REQ-003: plans the request and returns the run in its first post-planning state. */
-  async create(input: { text: unknown; language?: unknown; requesterName?: unknown }): Promise<AgentRun> {
+  async create(userId: string, input: { text: unknown; language?: unknown; requesterName?: unknown }): Promise<AgentRun> {
     if (this.shuttingDown) throw new RunServiceError(503, "shutting_down", "서버가 종료 중입니다. 잠시 후 다시 시도해 주세요.");
     if (typeof input.text !== "string" || input.text.trim() === "" || [...input.text].length > 500) {
       throw new RunServiceError(400, "invalid_request", "text must be 1-500 characters");
     }
+    // Before anything is stored or planned; createOnce only gets here for a new run, so a replay costs nothing.
+    if (this.quota && !this.quota.take(userId, "run_create")) throw new RunServiceError(429, "daily_limit", "Daily limit reached");
     const language: Lang = input.language === "en" ? "en" : "ko";
     // SPEC-WEB-001 REQ-024: URLs out first (they become [주소n] and sources), then numbers, then masking.
     const provenance = this.newProvenance();
@@ -304,6 +323,7 @@ export class RunService {
     const at = this.now();
     const run: AgentRun = {
       id: randomUUID(),
+      userId,
       version: 0,
       planVersion: 1,
       status: "planning",
@@ -333,20 +353,23 @@ export class RunService {
 
   /**
    * POST /v1/runs with an Idempotency-Key (design.md §4, same 24-hour window as /v1/tasks): the same key and body
-   * gives back the first run (replayed), the same key with another body is 409. A second request that arrives while
+   * gives the same user the first run (replayed), the same key with another body is 409. A second request that arrives while
    * the first is still planning waits for the same run. Keys live in memory only.
    */
   // @MX:DEBT: [AUTO] Idempotency keys for runs are kept in memory, not on the run.
   // @MX:CEILING: A retry after a server restart with the same key plans a second run (nothing runs before approval except R0).
   // @MX:UPGRADE: Store the key on the run (and strip it in publicRun) if apps retry run creation across restarts.
   async createOnce(
+    userId: string,
     input: { text: unknown; language?: unknown },
     idempotency: { key: string; fingerprint: string },
   ): Promise<{ run: AgentRun; replayed: boolean }> {
     this.ensureAcceptingWork();
     const now = this.clock().getTime();
     for (const [key, entry] of this.idempotency) if (now - entry.at > IDEMPOTENCY_WINDOW_MS) this.idempotency.delete(key);
-    const hit = this.idempotency.get(idempotency.key);
+    // SPEC-AUTH-001 REQ-010: keys belong to a user; a header value cannot hold the separator.
+    const ownKey = `${userId}\u0000${idempotency.key}`;
+    const hit = this.idempotency.get(ownKey);
     if (hit) {
       if (hit.fingerprint !== idempotency.fingerprint) {
         throw new RunServiceError(409, "idempotency_key_reused", "This Idempotency-Key was used with a different request");
@@ -354,15 +377,15 @@ export class RunService {
       const first = await hit.run;
       return { run: this.store.get(first.id) ?? first, replayed: true };
     }
-    const created = this.create(input);
-    this.idempotency.set(idempotency.key, { fingerprint: idempotency.fingerprint, at: now, run: created });
-    created.catch(() => this.idempotency.delete(idempotency.key));
+    const created = this.create(userId, input);
+    this.idempotency.set(ownKey, { fingerprint: idempotency.fingerprint, at: now, run: created });
+    created.catch(() => this.idempotency.delete(ownKey));
     return { run: await created, replayed: false };
   }
 
   /** REQ-006: every plan approval carries the planVersion the user saw. */
-  approvePlan(id: string, version: unknown): AgentRun {
-    const run = this.get(id);
+  approvePlan(userId: string, id: string, version: unknown): AgentRun {
+    const run = this.get(userId, id);
     if (typeof version !== "number" || !Number.isInteger(version)) throw new RunServiceError(400, "invalid_request", "version is required");
     if (run.status !== "awaiting_plan_approval") throw new RunServiceError(409, "invalid_state", "The plan is not waiting for approval");
     if (version !== run.planVersion) throw new RunServiceError(409, "plan_changed", "The plan changed", run);
@@ -385,8 +408,8 @@ export class RunService {
   // @MX:ANCHOR: [AUTO] The only way a user decision reaches an R2/R3 step (REQ-006, REQ-018).
   // @MX:REASON: The check order (via, confirmId, open confirmation, ai, button) is what keeps R3 to buttons and stale cards out.
   // @MX:SPEC: SPEC-AGENT-001 REQ-006
-  confirmStep(id: string, stepId: string, input: ConfirmInput): AgentRun {
-    const run = this.get(id);
+  confirmStep(userId: string, id: string, stepId: string, input: ConfirmInput): AgentRun {
+    const run = this.get(userId, id);
     const step = run.steps.find((s) => s.id === stepId);
     if (!step) throw new RunServiceError(404, "not_found", "Step not found");
     if (input.via === undefined || input.via === null) throw new RunServiceError(400, "via_required", "via is required");
@@ -443,8 +466,8 @@ export class RunService {
   }
 
   /** REQ-010: [다 했어요] after a hand-off. */
-  handoffDone(id: string): AgentRun {
-    const run = this.get(id);
+  handoffDone(userId: string, id: string): AgentRun {
+    const run = this.get(userId, id);
     if (run.status !== "waiting_user") throw new RunServiceError(409, "invalid_state", "The run is not waiting for the user");
     this.record(run, "handoff_done", "user", run.language === "ko" ? "직접 했어요." : "Done by the user.");
     this.transition(run, "running");
@@ -454,8 +477,11 @@ export class RunService {
   }
 
   /** REQ-001 (D-C, N-7): ends the run and cancels its unfinished call tasks through the existing CallService.cancel. */
-  async cancel(id: string, reason: CancelReason = "user"): Promise<AgentRun> {
-    const run = this.get(id);
+  async cancel(userId: string, id: string): Promise<AgentRun> {
+    return this.cancelRun(this.get(userId, id), "user");
+  }
+
+  private async cancelRun(run: AgentRun, reason: CancelReason): Promise<AgentRun> {
     if (isTerminalRun(run.status)) return run;
     this.clearConfirmTimer(run.id);
     for (const step of run.steps) {
@@ -478,18 +504,18 @@ export class RunService {
   }
 
   /** REQ-014: DELETE /v1/runs/:id removes the run, its records and its evidence folder. */
-  async delete(id: string): Promise<void> {
-    const run = this.get(id);
-    if (!isTerminalRun(run.status)) await this.cancel(id);
+  async delete(userId: string, id: string): Promise<void> {
+    const run = this.get(userId, id);
+    if (!isTerminalRun(run.status)) await this.cancelRun(run, "user");
     this.store.delete(id);
     await this.evidence.deleteRun(id);
     this.cleanup(id);
     this.outputs.delete(id);
-    this.emit({ type: "run.deleted", runId: id });
+    this.emit({ type: "run.deleted", userId: run.userId, runId: id });
   }
 
-  async readEvidence(id: string, evidenceId: string): Promise<{ mime: string; bytes: Buffer } | undefined> {
-    const run = this.store.get(id);
+  async readEvidence(userId: string, id: string, evidenceId: string): Promise<{ mime: string; bytes: Buffer } | undefined> {
+    const run = this.store.getOwned(userId, id);
     const ref = run?.steps.flatMap((step) => step.evidence).find((e) => e.id === evidenceId);
     if (!run || !ref) return undefined;
     const bytes = await this.evidence.read(id, ref);
@@ -501,7 +527,7 @@ export class RunService {
   // @MX:SPEC: SPEC-AGENT-001 REQ-001
   /** Restart: running / awaiting_confirm (and planning) runs end as failed(interrupted); nothing is re-run. */
   async recover(): Promise<void> {
-    for (const run of this.store.list()) {
+    for (const run of this.store.listAll()) {
       if (run.status === "summarizing") {
         this.complete(run, undefined);
         continue;
@@ -523,16 +549,16 @@ export class RunService {
   /** REQ-014: deletes runs past AGENT_RECORD_DAYS and cancels runs idle past AGENT_IDLE_DAYS. */
   async sweep(): Promise<void> {
     const now = this.clock();
-    for (const run of this.store.list()) {
+    for (const run of this.store.listAll()) {
       const decision = retentionDecision(run, now, this.limits);
       if (decision === "delete") {
         this.store.delete(run.id);
         await this.evidence.deleteRun(run.id);
         this.outputs.delete(run.id);
-        this.emit({ type: "run.deleted", runId: run.id });
+        this.emit({ type: "run.deleted", userId: run.userId, runId: run.id });
         this.log.info({ op: "agent_run", runId: run.id, status: "deleted", reason: "retention" }, "Run deleted");
       } else if (decision === "idle") {
-        await this.cancel(run.id, "idle_timeout");
+        await this.cancelRun(run, "idle_timeout");
       }
     }
   }
@@ -779,6 +805,12 @@ export class RunService {
         });
       case "needs_place": {
         if (!this.places) return this.failStep(run, step, "no_number");
+        // SPEC-AUTH-001 design.md §5: past the user's limit the place counts as not found, and the step says why.
+        if (this.quota && !this.quota.take(run.userId, "place_search")) {
+          step.output = { summary: TEXT.placeLimit[language] };
+          this.record(run, "tool_result", "system", TEXT.placeLimit[language], step);
+          return this.failStep(run, step, "no_number");
+        }
         let found: Awaited<ReturnType<PlaceSearch["search"]>>;
         try {
           found = await this.places.search({ query: decision.placeQuery });
@@ -944,6 +976,7 @@ export class RunService {
     controller.signal.addEventListener("abort", onRunAbort, { once: true });
     const call = step.confirm?.call;
     const ctx: ToolContext = {
+      userId: run.userId,
       runId: run.id,
       language: run.language,
       signal: stepAbort.signal,
@@ -1312,10 +1345,10 @@ export class RunService {
     if (!this.calls) return;
     for (const step of run.steps) {
       if (!step.callTaskId) continue;
-      const task = this.calls.get(step.callTaskId);
+      const task = this.calls.get(run.userId, step.callTaskId);
       if (!task || ENDED_CALL.has(task.status) || (!activeToo && ACTIVE_CALL.has(task.status))) continue;
       try {
-        await this.calls.cancel(task.id);
+        await this.calls.cancel(run.userId, task.id);
       } catch {
         this.log.warn({ op: "agent_run", runId: run.id, stepId: step.id, callTaskId: task.id }, "Run could not cancel its call task");
       }
@@ -1357,7 +1390,7 @@ export class RunService {
     run.version += 1;
     run.updatedAt = this.now();
     this.store.save(run);
-    this.emit({ type: "run.updated", run });
+    this.emit({ type: "run.updated", userId: run.userId, run });
   }
 
   private emit(event: RunEvent): void {

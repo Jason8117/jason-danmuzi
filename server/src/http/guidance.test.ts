@@ -154,7 +154,7 @@ describe("POST /v1/tasks/:id/guidance (SPEC-SRV-002 AC-001)", () => {
       approvalTimeoutMs: 1000,
       maxCallDurationMs: 60_000,
     });
-    expect(() => other.addGuidance(id, "주차 물어봐")).toThrowError(expect.objectContaining({ statusCode: 409, code: "not_in_call" }));
+    expect(() => other.addGuidance("owner", id, "주차 물어봐")).toThrowError(expect.objectContaining({ statusCode: 409, code: "not_in_call" }));
   });
 
   it("b. masks card-like digit runs and resident numbers, keeps phone numbers, rejects what masks to nothing", async () => {

@@ -116,6 +116,7 @@ export function simTask(input: CallSimInput): CallTask {
   const t = input.task;
   return {
     id: "sim",
+    userId: "sim",
     version: 1,
     status: "in_progress",
     targetName: t.targetName,

@@ -75,7 +75,7 @@ describe("AGENT_RUNS_ENABLED ?? !realCalls (AC-020b)", () => {
     // No key, so no agent route: the run ends failed(ai_unavailable); there is no rule planner (REQ-003).
     expect(s.create).toBe(201);
     await c.runs!.settled(s.createBody.id);
-    expect(c.runs!.get(s.createBody.id)).toMatchObject({ status: "failed", failureCode: "ai_unavailable" });
+    expect(c.runs!.get("owner", s.createBody.id)).toMatchObject({ status: "failed", failureCode: "ai_unavailable" });
     expect(s.snapshot).toEqual(["runs", "tasks", "type"]);
   });
 
@@ -112,18 +112,18 @@ describe("AGENT_RUNS_ENABLED ?? !realCalls (AC-020b)", () => {
     const warns = log.lines.filter((l) => l.level === "warn");
     expect(warns).toHaveLength(1);
     expect(warns[0]!.obj).toEqual({ AGENT_RUNS_ENABLED: true, provider: "kat" });
-    const run = await c.runs!.create({ text: "010-2345-6789 에 전화해서 물어봐 줘" });
+    const run = await c.runs!.create("owner", { text: "010-2345-6789 에 전화해서 물어봐 줘" });
     expect(planner.planCalls[0]!.tools.slice().sort()).toEqual(["phone.call", "web.read", "web.search"]);
     // Off real-call servers' practice list: a real-call server starts with the empty server list.
     expect(planner.planCalls[0]!.sites).toEqual([]);
     // calendar.read is a fake tool, which a real-call server cannot plan.
-    expect(c.runs!.get(run.id)).toMatchObject({ status: "failed", failureCode: "plan_invalid" });
+    expect(c.runs!.get("owner", run.id)).toMatchObject({ status: "failed", failureCode: "plan_invalid" });
   });
 
   it("explicit true + simulated is on with the practice sites", async () => {
     const planner = new FakePlanner([{ steps: [plan.calendar()] }]);
     const { c } = container({ CALL_PROVIDER: "simulated", AGENT_RUNS_ENABLED: "true" }, { planner });
-    await c.runs!.create({ text: "일정 봐 줘" });
+    await c.runs!.create("owner", { text: "일정 봐 줘" });
     expect(planner.planCalls[0]!.tools.length).toBeGreaterThan(1);
     expect(planner.planCalls[0]!.sites.map((s) => s.domain)).toContain("shop.example.test");
   });
@@ -140,7 +140,7 @@ describe("run events reach the bus as public runs (AC-020c)", () => {
     const { c } = container({ CALL_PROVIDER: "simulated" }, { planner });
     const events: ServerEvent[] = [];
     c.bus.subscribe((e) => events.push(e));
-    const run = await c.runs!.create({ text: "010-2345-6789 일정 봐 줘" });
+    const run = await c.runs!.create("owner", { text: "010-2345-6789 일정 봐 줘" });
     const updates = events.filter((e) => e.type === "run.updated");
     expect(updates.length).toBeGreaterThan(0);
     for (const e of updates) {
@@ -148,12 +148,12 @@ describe("run events reach the bus as public runs (AC-020c)", () => {
       expect(e.run).not.toHaveProperty("requestNumbers");
       expect(e.run).not.toHaveProperty("approvedFingerprints");
       expect(e.run).not.toHaveProperty("promptTags");
-      expect(e.run).not.toBe(c.runs!.get(run.id));
+      expect(e.run).not.toBe(c.runs!.get("owner", run.id));
     }
     // Statuses as they were when published, not the live object's latest.
     expect(updates.map((e) => (e.type === "run.updated" ? e.run.status : ""))).toEqual(["planning", "awaiting_plan_approval"]);
-    await c.runs!.delete(run.id);
-    expect(events.at(-1)).toEqual({ type: "run.deleted", runId: run.id });
+    await c.runs!.delete("owner", run.id);
+    expect(events.at(-1)).toEqual({ type: "run.deleted", userId: "owner", runId: run.id });
   });
 });
 
@@ -222,9 +222,9 @@ describe("restart order (AC-001c through the start path)", () => {
       runs: { recover: async () => (order.push("runs"), recoverRuns()) },
     });
     expect(order).toEqual(["calls", "runs"]);
-    expect(c.runs!.get("b1111111-1111-4111-8111-111111111111")).toMatchObject({ status: "failed", failureCode: "interrupted" });
-    expect(c.calls.get("run-task").status).toBe("canceled");
-    expect(c.calls.get("other-task").status).toBe("awaiting_approval");
+    expect(c.runs!.get("owner", "b1111111-1111-4111-8111-111111111111")).toMatchObject({ status: "failed", failureCode: "interrupted" });
+    expect(c.calls.get("owner", "run-task").status).toBe("canceled");
+    expect(c.calls.get("owner", "other-task").status).toBe("awaiting_approval");
   });
 
   it("recoverAfterRestart without runs (feature off) only recovers calls", async () => {
@@ -261,13 +261,13 @@ describe("SPEC-WEB-001 web wiring (REQ-017, AC-017b/c/e/f, AC-022e)", () => {
     const planner = new FakePlanner([{ steps: [plan.read("[주소1]")] }, { steps: [plan.read("[주소1]")] }]);
     const { c } = container({ CALL_PROVIDER: "simulated", WEB_FETCH_FAKE: "true" }, { planner }, log.logger as never);
     expect(log.lines.find((l) => (l.obj as { webFetch?: string }).webFetch !== undefined)?.obj).toMatchObject({ webFetch: "fake" });
-    const ok = await c.runs!.create({ text: "https://inject.example.test/ 읽어 줘" });
+    const ok = await c.runs!.create("owner", { text: "https://inject.example.test/ 읽어 줘" });
     await c.runs!.settled(ok.id);
-    expect(c.runs!.get(ok.id).steps[0]).toMatchObject({ tool: "web.read", status: "done", sourceKind: "direct_read" });
+    expect(c.runs!.get("owner", ok.id).steps[0]).toMatchObject({ tool: "web.read", status: "done", sourceKind: "direct_read" });
     expect(planner.resultCalls[0]!.steps[0]!.output).toContain("hidden");
-    const off = await c.runs!.create({ text: "https://other.example.test/ 읽어 줘" });
+    const off = await c.runs!.create("owner", { text: "https://other.example.test/ 읽어 줘" });
     await c.runs!.settled(off.id);
-    expect(c.runs!.get(off.id)).toMatchObject({ status: "failed", failureCode: "url_blocked" });
+    expect(c.runs!.get("owner", off.id)).toMatchObject({ status: "failed", failureCode: "url_blocked" });
   });
 
   it.each([
@@ -276,9 +276,9 @@ describe("SPEC-WEB-001 web wiring (REQ-017, AC-017b/c/e/f, AC-022e)", () => {
   ])("%s: no practice route, so a practice host is url_blocked at the shape step (AC-017f)", async (_name, env) => {
     const planner = new FakePlanner([{ steps: [plan.read("[주소1]")] }]);
     const { c } = container(env as Record<string, string>, { planner });
-    const run = await c.runs!.create({ text: "https://shop.example.test/ 읽어 줘" });
+    const run = await c.runs!.create("owner", { text: "https://shop.example.test/ 읽어 줘" });
     await c.runs!.settled(run.id);
-    expect(c.runs!.get(run.id)).toMatchObject({ status: "failed", failureCode: "url_blocked" });
+    expect(c.runs!.get("owner", run.id)).toMatchObject({ status: "failed", failureCode: "url_blocked" });
   });
 });
 
@@ -289,9 +289,9 @@ describe("practice web search (SPEC-WEB-001 screen check 1, finding 4)", () => {
       { steps: [plan.read("[링크1]")] },
     ]);
     const { c } = container({ CALL_PROVIDER: "simulated", WEB_FETCH_FAKE: "true", LOOKUP_PRACTICE_FAKE: "true" }, { planner });
-    const run = await c.runs!.create({ text: "shop.example.test에서 무선 이어폰 가격 알아봐 줘" });
+    const run = await c.runs!.create("owner", { text: "shop.example.test에서 무선 이어폰 가격 알아봐 줘" });
     await c.runs!.settled(run.id);
-    const done = c.runs!.get(run.id);
+    const done = c.runs!.get("owner", run.id);
     expect(done.steps.map((s) => [s.tool, s.status])).toEqual([
       ["web.search", "done"],
       ["web.read", "done"],

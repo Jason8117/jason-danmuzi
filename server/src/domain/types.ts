@@ -161,6 +161,8 @@ export interface CallTaskInput {
 
 export interface CallTask extends CallTaskInput {
   id: string;
+  /** Internal, SPEC-AUTH-001 REQ-008: the user this task belongs to; never sent to clients or models. */
+  userId: string;
   /** Increments on every change. HTTP responses and stream events can arrive out of order; clients keep the highest. */
   version: number;
   status: TaskStatus;

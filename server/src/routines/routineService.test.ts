@@ -34,7 +34,7 @@ describe("routine service (SPEC-ROUTINE-001 design.md D1, D2)", () => {
   it("routine input is validated and normalized", async () => {
     const service = new RoutineService(new InMemoryRoutineStore(), new EventBus());
     const created = await service.create(
-      RoutineInputBody.parse({ title: "  ○○앱 출석 ", schedule: { freq: "daily", time: "21:00" } }),
+      "owner", RoutineInputBody.parse({ title: "  ○○앱 출석 ", schedule: { freq: "daily", time: "21:00" } }),
     );
     expect(created).toMatchObject({
       title: "○○앱 출석",
@@ -85,15 +85,15 @@ describe("routine service (SPEC-ROUTINE-001 design.md D1, D2)", () => {
   it("version moves only on real changes", async () => {
     const bus = new EventBus();
     const service = new RoutineService(new InMemoryRoutineStore(), bus, { now: steppingClock() });
-    const created = await service.create(daily());
+    const created = await service.create("owner", daily());
     const events = recordEvents(bus);
 
-    const paused = await service.pause(created.id);
-    const pausedAgain = await service.pause(created.id);
-    const resumed = await service.resume(created.id);
-    const resumedAgain = await service.resume(created.id);
+    const paused = await service.pause("owner", created.id);
+    const pausedAgain = await service.pause("owner", created.id);
+    const resumed = await service.resume("owner", created.id);
+    const resumedAgain = await service.resume("owner", created.id);
     const edited = await service.update(
-      created.id,
+      "owner", created.id,
       RoutinePatchBody.parse({ schedule: { freq: "weekly", time: "18:00", weekdays: [5], dayOfMonth: 9 } }),
     );
 
@@ -106,14 +106,14 @@ describe("routine service (SPEC-ROUTINE-001 design.md D1, D2)", () => {
     expect(events.every((e) => e.type === "routine.updated")).toBe(true);
     expect(edited.schedule).toEqual({ freq: "weekly", time: "18:00", weekdays: [5], tz: "Asia/Seoul" });
 
-    await expect(service.pause("11111111-1111-4111-8111-111111111111")).rejects.toMatchObject({
+    await expect(service.pause("owner", "11111111-1111-4111-8111-111111111111")).rejects.toMatchObject({
       statusCode: 404,
       code: "routine_not_found",
     });
-    await service.delete(created.id);
-    expect(events.at(-1)).toEqual({ type: "routine.deleted", routineId: created.id });
-    expect(service.list()).toEqual([]);
-    await expect(service.delete(created.id)).rejects.toBeInstanceOf(RoutineError);
+    await service.delete("owner", created.id);
+    expect(events.at(-1)).toEqual({ type: "routine.deleted", userId: "owner", routineId: created.id });
+    expect(service.list("owner")).toEqual([]);
+    await expect(service.delete("owner", created.id)).rejects.toBeInstanceOf(RoutineError);
   });
 
   // AC-005 (7) / REQ-005
@@ -125,7 +125,7 @@ describe("routine service (SPEC-ROUTINE-001 design.md D1, D2)", () => {
     const bus = new EventBus();
     const store = await JsonFileRoutineStore.open(file, { fs, logger: { info() {}, warn() {}, error() {} } });
     const service = new RoutineService(store, bus, { now: steppingClock() });
-    const created = await service.create(daily());
+    const created = await service.create("owner", daily());
     const events = recordEvents(bus);
 
     // Only the first write fails.
@@ -138,8 +138,8 @@ describe("routine service (SPEC-ROUTINE-001 design.md D1, D2)", () => {
       await nodeFs.writeFile(path, data, encoding);
     };
     const [first, second] = await Promise.allSettled([
-      service.update(created.id, RoutinePatchBody.parse({ title: "첫째-실패" })),
-      service.update(created.id, RoutinePatchBody.parse({ title: "둘째-성공" })),
+      service.update("owner", created.id, RoutinePatchBody.parse({ title: "첫째-실패" })),
+      service.update("owner", created.id, RoutinePatchBody.parse({ title: "둘째-성공" })),
     ]);
     expect(first.status).toBe("rejected");
     expect((first as PromiseRejectedResult).reason).toMatchObject({ statusCode: 500, code: "routine_save_failed" });
@@ -147,7 +147,7 @@ describe("routine service (SPEC-ROUTINE-001 design.md D1, D2)", () => {
     expect((second as PromiseFulfilledResult<Routine>).value).toMatchObject({ title: "둘째-성공", version: 2 });
 
     const onDisk = await readFile(file, "utf8");
-    for (const surface of [JSON.stringify(service.list()), onDisk, JSON.stringify(events)]) {
+    for (const surface of [JSON.stringify(service.list("owner")), onDisk, JSON.stringify(events)]) {
       expect(surface).toContain("둘째-성공");
       expect(surface).not.toContain("첫째-실패");
     }
@@ -158,16 +158,16 @@ describe("routine service (SPEC-ROUTINE-001 design.md D1, D2)", () => {
   it("at most ten routines", async () => {
     const service = new RoutineService(new InMemoryRoutineStore(), new EventBus());
     const ids: string[] = [];
-    for (let i = 0; i < MAX_ROUTINES; i++) ids.push((await service.create(daily(`반복 ${i}`))).id);
-    for (const id of ids.slice(0, 3)) await service.pause(id);
+    for (let i = 0; i < MAX_ROUTINES; i++) ids.push((await service.create("owner", daily(`반복 ${i}`))).id);
+    for (const id of ids.slice(0, 3)) await service.pause("owner", id);
 
-    await expect(service.create(daily("열한째"))).rejects.toMatchObject({ statusCode: 409, code: "routine_limit" });
-    expect(service.list()).toHaveLength(10);
+    await expect(service.create("owner", daily("열한째"))).rejects.toMatchObject({ statusCode: 409, code: "routine_limit" });
+    expect(service.list("owner")).toHaveLength(10);
     // Paused ones count, so resuming never passes the limit.
-    await service.resume(ids[0]!);
-    await service.delete(ids[1]!);
-    expect((await service.create(daily("다시"))).title).toBe("다시");
-    expect(service.list().map((r) => r.title).at(-1)).toBe("다시");
+    await service.resume("owner", ids[0]!);
+    await service.delete("owner", ids[1]!);
+    expect((await service.create("owner", daily("다시"))).title).toBe("다시");
+    expect(service.list("owner").map((r) => r.title).at(-1)).toBe("다시");
   });
 
   // AC-007 (2) / REQ-007
@@ -175,14 +175,14 @@ describe("routine service (SPEC-ROUTINE-001 design.md D1, D2)", () => {
     const bus = new EventBus();
     const store = new InMemoryRoutineStore();
     const service = new RoutineService(store, bus);
-    for (let i = 0; i < MAX_ROUTINES - 1; i++) await service.create(daily(`반복 ${i}`));
+    for (let i = 0; i < MAX_ROUTINES - 1; i++) await service.create("owner", daily(`반복 ${i}`));
     const events = recordEvents(bus);
 
-    const results = await Promise.allSettled([service.create(daily("a")), service.create(daily("b"))]);
+    const results = await Promise.allSettled([service.create("owner", daily("a")), service.create("owner", daily("b"))]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     const rejected = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
     expect(rejected.reason).toMatchObject({ statusCode: 409, code: "routine_limit" });
-    expect(service.list()).toHaveLength(10);
+    expect(service.list("owner")).toHaveLength(10);
     expect(store.initial()).toHaveLength(10);
     expect(events.filter((e) => e.type === "routine.updated")).toHaveLength(1);
   });

@@ -271,11 +271,11 @@ describe("approval decisions via ai (AC-008 f, server part)", () => {
       logger: false,
     });
     apps.push(app);
-    const task = calls.create({ targetName: "OO치과", phoneNumber: "010-1234-5678", goal: "예약", requesterName: "김", language: "ko" });
-    for (let i = 0; i < 100 && calls.get(task.id).status !== "awaiting_approval"; i += 1) await new Promise((r) => setTimeout(r, 5));
-    await calls.approvePlan(task.id);
+    const task = calls.create("owner", { targetName: "OO치과", phoneNumber: "010-1234-5678", goal: "예약", requesterName: "김", language: "ko" });
+    for (let i = 0; i < 100 && calls.get("owner", task.id).status !== "awaiting_approval"; i += 1) await new Promise((r) => setTimeout(r, 5));
+    await calls.approvePlan("owner", task.id);
     void session!.requestApproval("내일 3시로 확정할까요?", { kind: "booking_confirm" });
-    const approval = calls.get(task.id).approvals[0]!;
+    const approval = calls.get("owner", task.id).approvals[0]!;
     return { app, calls, id: task.id, approvalId: approval.id };
   }
 
@@ -288,7 +288,7 @@ describe("approval decisions via ai (AC-008 f, server part)", () => {
     });
     expect(res.statusCode).toBe(400);
     expect(res.json().error).toBe("invalid_request");
-    expect(calls.get(id).approvals[0]!.status).toBe("pending");
+    expect(calls.get("owner", id).approvals[0]!.status).toBe("pending");
   });
 
   it("takes via ai without a comment, and a comment without via as before", async () => {
@@ -299,7 +299,7 @@ describe("approval decisions via ai (AC-008 f, server part)", () => {
       payload: { decision: "approve", via: "ai" },
     });
     expect(ai.statusCode).toBe(200);
-    expect(first.calls.get(first.id).approvals[0]!.status).toBe("approved");
+    expect(first.calls.get("owner", first.id).approvals[0]!.status).toBe("approved");
 
     const second = await pendingApproval();
     const button = await second.app.inject({
@@ -308,7 +308,7 @@ describe("approval decisions via ai (AC-008 f, server part)", () => {
       payload: { decision: "reject", comment: "4시 이후로" },
     });
     expect(button.statusCode).toBe(200);
-    expect(second.calls.get(second.id).approvals[0]!.userComment).toBe("4시 이후로");
+    expect(second.calls.get("owner", second.id).approvals[0]!.userComment).toBe("4시 이후로");
   });
 });
 

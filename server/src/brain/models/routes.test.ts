@@ -71,7 +71,7 @@ describe("AI_ROUTE_* settings (SPEC-SRV-001 AC-001)", () => {
     });
     const { calls } = createContainer(config, new InMemoryTaskStore(), quiet);
 
-    const result = await calls.draftIntake("라 파스타에 예약 전화해 줘", "ko");
+    const result = await calls.draftIntake("owner", "라 파스타에 예약 전화해 줘", "ko");
 
     expect(result.source).toBe("llm");
     expect(fetchMock).toHaveBeenCalledTimes(1);

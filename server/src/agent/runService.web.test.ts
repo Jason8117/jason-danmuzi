@@ -24,9 +24,9 @@ const failure = (code: RunFailureCode): ToolOutput => ({ ok: false, text: "", ev
 
 async function run(text: string, replies: unknown[], tools: Record<string, RecordingTool>): Promise<AgentRun> {
   h = harness({ replies, tools });
-  const created = await h.service.create({ text, language: "ko" });
+  const created = await h.service.create("owner", { text, language: "ko" });
   await h.service.settled(created.id);
-  return h.service.get(created.id);
+  return h.service.get("owner", created.id);
 }
 
 describe("request URLs are the run's sources (REQ-024, AC-008b/c)", () => {
@@ -180,13 +180,13 @@ describe("step time limits (REQ-018, AC-018a)", () => {
     });
     const step = tool === "web.read" ? plan.read("[주소1]") : plan.search("가격");
     h = harness({ replies: [{ steps: [step] }], tools: { [tool]: hang } });
-    const created = await h.service.create({ text: `${URL} 가격 알려줘`, language: "ko" });
+    const created = await h.service.create("owner", { text: `${URL} 가격 알려줘`, language: "ko" });
     await vi.advanceTimersByTimeAsync(limit - 1);
-    expect(h.service.get(created.id).status).toBe("running");
+    expect(h.service.get("owner", created.id).status).toBe("running");
     expect(signal?.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     await h.service.settled(created.id);
-    expect(h.service.get(created.id)).toMatchObject({ status: "failed", failureCode: "tool_timeout" });
+    expect(h.service.get("owner", created.id)).toMatchObject({ status: "failed", failureCode: "tool_timeout" });
     expect(signal?.aborted).toBe(true);
   });
 });
@@ -219,9 +219,9 @@ describe("the result: comparison grounding, sources, disclosure and loginLikely 
       },
       loginLikely: [1, 0, 7],
     };
-    const created = await h.service.create({ text: `${URL} 이랑 다른 곳 텀블러 가격 비교해 줘`, language: "ko" });
+    const created = await h.service.create("owner", { text: `${URL} 이랑 다른 곳 텀블러 가격 비교해 줘`, language: "ko" });
     await h.service.settled(created.id);
-    const done = h.service.get(created.id);
+    const done = h.service.get("owner", created.id);
     const table = done.result!.comparison!;
     expect(table.rows[0]!.cells[0]).toEqual({ text: "18,000원", check: "verified", won: 18000, basis: "search_result" });
     // 21,000 is in no source text: unverified, still marked as a search-result row.
@@ -258,9 +258,9 @@ describe("the result: comparison grounding, sources, disclosure and loginLikely 
       tools: { "web.read": read, "web.search": search },
     });
     h.planner.result = { outcome: "success", summary: "18,000원이에요", claimedActions: ["web.search"], followUps: [] };
-    const created = await h.service.create({ text: `${URL} 가격 알려줘`, language: "ko" });
+    const created = await h.service.create("owner", { text: `${URL} 가격 알려줘`, language: "ko" });
     await h.service.settled(created.id);
-    const done = h.service.get(created.id);
+    const done = h.service.get("owner", created.id);
     expect(done.result!.summary).toBe(`18,000원이에요 ${SEARCH_INSTEAD_NOTE.ko}`);
     expect(done.result!.sourceKinds).toEqual(["search_result"]);
     expect(done.result!.comparison).toBeUndefined();
@@ -270,9 +270,9 @@ describe("the result: comparison grounding, sources, disclosure and loginLikely 
     const many: ToolOutput = { ok: true, text: "[search] x", evidence: [], sources: Array.from({ length: 12 }, (_, i) => ({ where: `s${i}.example.com/` })) };
     const search = new RecordingTool("web.search", () => many);
     h = harness({ replies: [{ steps: [plan.search("가격")] }], tools: { "web.search": search } });
-    const created = await h.service.create({ text: "가격 알려줘", language: "en" });
+    const created = await h.service.create("owner", { text: "가격 알려줘", language: "en" });
     await h.service.settled(created.id);
-    const done = h.service.get(created.id);
+    const done = h.service.get("owner", created.id);
     expect(done.result!.sources).toHaveLength(10);
     expect(done.result!.summary).not.toContain(SEARCH_INSTEAD_NOTE.en);
   });
@@ -299,9 +299,9 @@ describe("placeholders never reach the screen (screen check 1, finding 2; REQ-02
         ],
       },
     };
-    const created = await h.service.create({ text: `${URL} 랑 mall.example.com 에서 이어폰 가격 비교해 줘`, language: "ko" });
+    const created = await h.service.create("owner", { text: `${URL} 랑 mall.example.com 에서 이어폰 가격 비교해 줘`, language: "ko" });
     await h.service.settled(created.id);
-    const internal = h.service.get(created.id);
+    const internal = h.service.get("owner", created.id);
     expect(h.planner.planCalls[0]!.request).toContain("[주소1]");
     const shown = publicRun(internal);
     const text = JSON.stringify(shown);
@@ -330,9 +330,9 @@ describe("the cheapest line names the store (screen check 1, finding 5)", () => 
       followUps: [],
       comparison: { title: "무선 이어폰 A", columns: ["가격"], rows: [{ label: "무선 이어폰 A", cells: ["59,000원"], sourceStep: 0 }, { label: "무선 이어폰 A", cells: ["57,000원"], sourceStep: 1 }] },
     };
-    const created = await h.service.create({ text: "shop.example.com랑 mall.example.com에서 무선 이어폰 가격 비교해 줘", language: "ko" });
+    const created = await h.service.create("owner", { text: "shop.example.com랑 mall.example.com에서 무선 이어폰 가격 비교해 줘", language: "ko" });
     await h.service.settled(created.id);
-    expect(h.service.get(created.id).result!.comparison!.bestLine!.text).toBe("가장 싼 곳은 mall.example.com의 무선 이어폰 A(57,000원)예요");
+    expect(h.service.get("owner", created.id).result!.comparison!.bestLine!.text).toBe("가장 싼 곳은 mall.example.com의 무선 이어폰 A(57,000원)예요");
   });
 });
 
@@ -418,9 +418,9 @@ describe("the cheapest line names the store once when the row label is its addre
       followUps: [],
       comparison: { title: "무선 이어폰 A", columns: ["가격"], rows: [{ label: "[주소1]", cells: ["59,000원"], sourceStep: 0 }, { label: "[주소2]", cells: ["57,000원"], sourceStep: 1 }] },
     };
-    const created = await h.service.create({ text: "https://shop.example.com/ 랑 https://mall.example.com/ 에서 무선 이어폰 A 가격 비교해 줘", language: "ko" });
+    const created = await h.service.create("owner", { text: "https://shop.example.com/ 랑 https://mall.example.com/ 에서 무선 이어폰 A 가격 비교해 줘", language: "ko" });
     await h.service.settled(created.id);
-    const shown = publicRun(h.service.get(created.id));
+    const shown = publicRun(h.service.get("owner", created.id));
     expect(shown.result!.comparison!.rows.map((r) => r.label)).toEqual(["shop.example.com/", "mall.example.com/"]);
     expect(shown.result!.comparison!.bestLine!.text).toBe("가장 싼 곳은 mall.example.com(57,000원)예요");
   });

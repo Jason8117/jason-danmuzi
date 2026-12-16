@@ -28,9 +28,9 @@ async function liveSession() {
     maxCallDurationMs: 600_000,
     logger: { info: () => {}, warn: () => {}, error: () => {} },
   });
-  const task = calls.create({ targetName: "라 파스타", phoneNumber: "02-111-0000", goal: "예약", language: "ko", requesterName: "김민수" });
-  await vi.waitFor(() => expect(calls.get(task.id).status).toBe("awaiting_approval"));
-  await calls.approvePlan(task.id);
+  const task = calls.create("owner", { targetName: "라 파스타", phoneNumber: "02-111-0000", goal: "예약", language: "ko", requesterName: "김민수" });
+  await vi.waitFor(() => expect(calls.get("owner", task.id).status).toBe("awaiting_approval"));
+  await calls.approvePlan("owner", task.id);
   const session = provider.sessions.get(task.id)!;
   session.markRinging();
   session.markConnected();
@@ -52,7 +52,7 @@ describe("approval risk (REQ-019)", () => {
   it.each(ROWS)("%s (kind %s) → %s (AC-019a)", async (_name, kind, risk) => {
     const { calls, id, session } = await liveSession();
     void session.requestApproval("진행할까요?", kind === undefined ? undefined : { kind });
-    expect(calls.get(id).approvals[0]!.risk).toBe(risk);
+    expect(calls.get("owner", id).approvals[0]!.risk).toBe(risk);
   });
 
   it("the pure mapping matches the same table", () => {
@@ -62,9 +62,9 @@ describe("approval risk (REQ-019)", () => {
   it("an R3 approval without a kind is still answered as before; the server does not enforce buttons (AC-019c)", async () => {
     const { calls, id, session } = await liveSession();
     const decision = session.requestApproval("진행할까요?");
-    const approval = calls.get(id).approvals[0]!;
+    const approval = calls.get("owner", id).approvals[0]!;
     expect(approval.risk).toBe("R3");
-    calls.respondToApproval(id, approval.id, { approve: true });
+    calls.respondToApproval("owner", id, approval.id, { approve: true });
     await expect(decision).resolves.toMatchObject({ approved: true, reason: "user_approved" });
   });
 });

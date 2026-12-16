@@ -24,6 +24,8 @@ export interface ResolvedNumber {
 }
 
 export interface ToolContext {
+  /** SPEC-AUTH-001 REQ-011: the run's user; call tasks are made and looked up as theirs. */
+  userId: string;
   runId: string;
   language: "ko" | "en";
   /** Aborted when the run is canceled, deleted or the step times out. */

@@ -42,6 +42,7 @@ function step(args: RunStep["args"]): RunStep {
 function context(provenance = new RunProvenance()) {
   const texts: { content: string; meta: object }[] = [];
   const ctx: ToolContext = {
+    userId: "owner",
     runId: "r1",
     language: "ko",
     signal: new AbortController().signal,

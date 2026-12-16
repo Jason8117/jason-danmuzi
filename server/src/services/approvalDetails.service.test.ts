@@ -32,9 +32,9 @@ function setup(provider: CallProvider = new FakeProvider()) {
 async function liveSession(input: CallTaskInput = INPUT) {
   const provider = new FakeProvider();
   const calls = setup(provider);
-  const task = calls.create(input);
-  await vi.waitFor(() => expect(calls.get(task.id).status).toBe("awaiting_approval"));
-  await calls.approvePlan(task.id);
+  const task = calls.create("owner", input);
+  await vi.waitFor(() => expect(calls.get("owner", task.id).status).toBe("awaiting_approval"));
+  await calls.approvePlan("owner", task.id);
   const session = provider.sessions.get(task.id)!;
   session.markRinging();
   session.markConnected();
@@ -48,7 +48,7 @@ describe("approval details on the service layer (SPEC-SRV-001 AC-015)", () => {
     void session.requestApproval("예약금 1만 원을 결제할까요?", { kind: "payment", amountWon: 20000 });
     void session.requestApproval("예약금 1만 원을 결제할까요?", { kind: "tip", amountWon: 10000 });
     void session.requestApproval("진행해도 될까요?");
-    const [a, b, c, e] = calls.get(id).approvals;
+    const [a, b, c, e] = calls.get("owner", id).approvals;
     expect(a).toMatchObject({ kind: "payment", amountWon: 10000, options: ["1만 원까지만"] });
     expect(b).toMatchObject({ kind: "payment" });
     expect(b).not.toHaveProperty("amountWon");
@@ -65,15 +65,15 @@ describe("approval details on the service layer (SPEC-SRV-001 AC-015)", () => {
     ];
     for (const [goal, details, question] of cases) {
       const calls = setup(new SimulatedCallProvider(1000));
-      const task = calls.create({ ...INPUT, goal });
-      await vi.waitFor(() => expect(calls.get(task.id).status).toBe("awaiting_approval"));
-      await calls.approvePlan(task.id);
-      await vi.waitFor(() => expect(calls.get(task.id).approvals).toHaveLength(1), { timeout: 3000 });
-      const approval = calls.get(task.id).approvals[0]!;
+      const task = calls.create("owner", { ...INPUT, goal });
+      await vi.waitFor(() => expect(calls.get("owner", task.id).status).toBe("awaiting_approval"));
+      await calls.approvePlan("owner", task.id);
+      await vi.waitFor(() => expect(calls.get("owner", task.id).approvals).toHaveLength(1), { timeout: 3000 });
+      const approval = calls.get("owner", task.id).approvals[0]!;
       expect(approval.question, goal).toBe(question);
       expect(approval, goal).toMatchObject(details);
       if (!("amountWon" in details)) expect(approval).not.toHaveProperty("amountWon");
-      await calls.cancel(task.id);
+      await calls.cancel("owner", task.id);
     }
   });
 });

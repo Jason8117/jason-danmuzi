@@ -225,3 +225,58 @@ describe("call guidance stays a note (SPEC-SRV-002 AC-003)", () => {
     expect(linesContaining(handler, forbidden)).toEqual([]);
   });
 });
+
+/** Non-test source files under src/, as paths relative to src/. */
+function allFiles(): string[] {
+  return readdirSync(new URL("./", import.meta.url), { recursive: true, encoding: "utf8" })
+    .map((file) => file.split(sep).join("/"))
+    .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && !file.includes("__fixtures__/"));
+}
+
+/** The class method each call of `needle` sits in, as "file method", without repeats. */
+function methodsCalling(needle: string): string[] {
+  const found = new Set<string>();
+  for (const file of allFiles()) {
+    let method = "(top level)";
+    for (const line of source(file).split("\n")) {
+      method = /^  (?:private |static )?(?:async )?(\w+)\(.*(?:\{|\()$/.exec(line)?.[1] ?? method;
+      if (line.includes(needle)) found.add(`${file} ${method}`);
+    }
+  }
+  return [...found].sort();
+}
+
+describe("records of one user (SPEC-AUTH-001)", () => {
+  // AC-008 e (design.md §4.3): work that no request asked for, and server-wide counts. Nothing here may answer a user
+  // with another user's record; a new caller belongs in the design table first.
+  it("only background work and server-wide counts call listAll()", () => {
+    expect(methodsCalling(".listAll()")).toEqual([
+      "agent/runService.ts countAll",
+      "agent/runService.ts recover",
+      "agent/runService.ts sweep",
+      "services/callService.ts assertWithinLimits",
+      "services/callService.ts callsInLastDay",
+      "services/callService.ts countScheduled",
+      "services/callService.ts fireScheduled",
+      "services/callService.ts recoverInterruptedTasks",
+      "services/callService.ts scheduledIds",
+      "services/callService.ts terminateActiveCalls",
+    ]);
+  });
+
+  it("nothing but the stores uses the unscoped list()", () => {
+    expect(methodsCalling("store.list()")).toEqual([]);
+  });
+
+  // design.md §2: who a request acts for never depends on records, services or HTTP.
+  it("auth imports only domain types and node:crypto", () => {
+    const files = allFiles().filter((file) => file.startsWith("auth/"));
+    expect(files).toContain("auth/staticToken.ts");
+    const bad = files.flatMap((file) =>
+      importedModules(source(file))
+        .filter((specifier) => !specifier.startsWith("./") && !specifier.startsWith("../domain/") && specifier !== "node:crypto")
+        .map((specifier) => `${file}: ${specifier}`),
+    );
+    expect(bad).toEqual([]);
+  });
+});

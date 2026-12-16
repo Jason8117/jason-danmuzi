@@ -99,7 +99,7 @@ describe("POST /v1/tasks Idempotency-Key (SPEC-SRV-001 AC-004)", () => {
     expect(second.statusCode).toBe(200);
     expect(second.headers["idempotent-replayed"]).toBe("true");
     expect(second.json().id).toBe(first.json().id);
-    expect(parts.calls.list()).toHaveLength(1);
+    expect(parts.calls.list("owner")).toHaveLength(1);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(parts.provider.starts).toEqual([first.json().id]);
   });
@@ -112,7 +112,7 @@ describe("POST /v1/tasks Idempotency-Key (SPEC-SRV-001 AC-004)", () => {
 
     expect(responses.map((r) => r.statusCode).sort()).toEqual([200, 201]);
     expect(new Set(responses.map((r) => r.json().id)).size).toBe(1);
-    expect(parts.calls.list()).toHaveLength(1);
+    expect(parts.calls.list("owner")).toHaveLength(1);
   });
 
   it("rejects the same key with a different body (even only the number) with 422", async () => {
@@ -125,7 +125,7 @@ describe("POST /v1/tasks Idempotency-Key (SPEC-SRV-001 AC-004)", () => {
       expect(res.statusCode, JSON.stringify(body)).toBe(422);
       expect(res.json().error).toBe("idempotency_key_reused");
     }
-    expect(parts.calls.list()).toHaveLength(1);
+    expect(parts.calls.list("owner")).toHaveLength(1);
   });
 
   it("computes the fingerprint after zod defaults (language omitted = \"ko\")", async () => {
@@ -148,7 +148,7 @@ describe("POST /v1/tasks Idempotency-Key (SPEC-SRV-001 AC-004)", () => {
     const badBody = await post(app, { ...BODY, goal: "" }, "k-4");
     expect(badBody.statusCode).toBe(400);
     expect(badBody.json().error).toBe("invalid_request");
-    expect(parts.calls.list()).toHaveLength(0);
+    expect(parts.calls.list("owner")).toHaveLength(0);
   });
 
   it("answers 503 while shutting down, whatever the key", async () => {
@@ -195,7 +195,7 @@ describe("POST /v1/tasks Idempotency-Key (SPEC-SRV-001 AC-004)", () => {
       const replay = await post(app2, { ...BODY, autoStart: false }, "k-7");
       expect(replay.statusCode).toBe(200);
       expect(replay.json().id).toBe(created.json().id);
-      expect(two.calls.list()).toHaveLength(1);
+      expect(two.calls.list("owner")).toHaveLength(1);
       await two.store.flush();
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -211,7 +211,7 @@ describe("POST /v1/tasks Idempotency-Key (SPEC-SRV-001 AC-004)", () => {
     await vi.waitFor(() => expect(store.held.length).toBeGreaterThan(0));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(parts.provider.starts).toEqual([]);
-    expect(parts.calls.get(res.json().id).status).toBe("awaiting_approval");
+    expect(parts.calls.get("owner", res.json().id).status).toBe("awaiting_approval");
 
     store.held.forEach((h) => h.resolve());
     await vi.waitFor(() => expect(parts.provider.starts).toEqual([res.json().id]));
@@ -246,8 +246,8 @@ describe("POST /v1/tasks Idempotency-Key (SPEC-SRV-001 AC-004)", () => {
     await vi.waitFor(() => expect(store.held.length).toBeGreaterThan(0));
     store.held.forEach((h) => h.reject(new Error("disk full")));
 
-    await vi.waitFor(() => expect(parts.calls.get(res.json().id).autoStartBlocked?.code).toBe("store_unavailable"));
-    expect(parts.calls.get(res.json().id).status).toBe("awaiting_approval");
+    await vi.waitFor(() => expect(parts.calls.get("owner", res.json().id).autoStartBlocked?.code).toBe("store_unavailable"));
+    expect(parts.calls.get("owner", res.json().id).status).toBe("awaiting_approval");
     expect(parts.provider.starts).toEqual([]);
   });
 
@@ -264,8 +264,8 @@ describe("POST /v1/tasks Idempotency-Key (SPEC-SRV-001 AC-004)", () => {
     const created = await post(app, { ...BODY, autoStart: false }, "k-11");
     const replay = await post(app, { ...BODY, autoStart: false }, "k-11");
     const id = created.json().id as string;
-    await vi.waitFor(() => expect(parts.calls.get(id).status).toBe("awaiting_approval"));
-    expect((parts.calls.get(id) as CallTask & { idempotencyKey?: string }).idempotencyKey).toBe("k-11");
+    await vi.waitFor(() => expect(parts.calls.get("owner", id).status).toBe("awaiting_approval"));
+    expect((parts.calls.get("owner", id) as CallTask & { idempotencyKey?: string }).idempotencyKey).toBe("k-11");
 
     const list = await app.inject({ method: "GET", url: "/v1/tasks" });
     const one = await app.inject({ method: "GET", url: `/v1/tasks/${id}` });
@@ -274,7 +274,7 @@ describe("POST /v1/tasks Idempotency-Key (SPEC-SRV-001 AC-004)", () => {
     session.markRinging();
     session.markConnected();
     const decision = session.requestApproval("진행할까요?");
-    const approvalId = parts.calls.get(id).approvals[0]!.id;
+    const approvalId = parts.calls.get("owner", id).approvals[0]!.id;
     const approval = await app.inject({ method: "POST", url: `/v1/tasks/${id}/approvals/${approvalId}`, payload: { decision: "approve" } });
     await decision;
     const canceled = await app.inject({ method: "POST", url: `/v1/tasks/${id}/cancel` });

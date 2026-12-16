@@ -42,6 +42,7 @@ import {
   isActiveCall,
   isTerminal,
 } from "../domain/types.js";
+import type { UserQuota } from "../domain/userQuota.js";
 import type { EventBus } from "../events/eventBus.js";
 import { logger as defaultLogger, type Logger } from "../logger.js";
 import { GUIDANCE_PER_SESSION } from "../domain/guidance.js";
@@ -75,6 +76,11 @@ export interface CallServiceOptions {
   clock?: () => Date;
   /** SPEC-PROMPT-001: the loaded prompt set for call instructions and rule plans; the repository set when omitted. */
   prompts?: PromptSet;
+  /**
+   * SPEC-AUTH-001 REQ-012: one user's limits, checked before the server-wide ones. With it a server-wide limit answers
+   * service_busy; absent (static mode), the limits and codes are the server-wide ones alone, as before.
+   */
+  quota?: UserQuota;
 }
 
 interface PendingApproval {
@@ -123,10 +129,14 @@ const MISSED_MESSAGE = "정한 시각에 걸지 못했어요";
 const SCHEDULE_BLOCKED_MESSAGES: Record<string, string> = {
   too_many_active_calls: "다른 통화가 이어지고 있어 정한 시각에 걸지 못했어요",
   daily_limit: "오늘 걸 수 있는 통화 수를 넘어 걸지 못했어요",
+  service_busy: "지금 전화가 몰려 정한 시각에 걸지 못했어요",
   invalid_phone: "걸 수 없는 번호라 걸지 못했어요",
   blocked_number: "걸 수 없는 번호라 걸지 못했어요",
 };
 const IDEMPOTENCY_REUSED_MESSAGE = "같은 Idempotency-Key로 다른 요청이 이미 처리되었습니다.";
+const dailyLimit = (message: string) => new ServiceError(429, "daily_limit", message);
+/** SPEC-AUTH-001 design.md §5: the server is full, not the user; only with user limits. */
+const serviceBusy = () => new ServiceError(429, "service_busy", "The service is busy. Try again later.");
 /** Upper bound on how long startup waits for restart-recovery hang-ups. */
 const RECOVERY_DEADLINE_MS = 10_000;
 /** Prefix of the transcript line that records a user's approval comment (SPEC-APPROVAL-001 OD-3). */
@@ -159,8 +169,9 @@ export class CallService {
   /**
    * SPEC-SCHED-001 REQ-005: tasks the runner moved to planning that have not dialed yet. Memory only, so tasks left
    * by an earlier process or stuck in awaiting_approval never hold a seat. Emptied by transition().
+   * Task id to its user, so a seat counts for the user and for the server (SPEC-AUTH-001 design.md §4.3).
    */
-  private readonly starting = new Set<string>();
+  private readonly starting = new Map<string, string>();
   private shuttingDown = false;
 
   constructor(
@@ -186,7 +197,7 @@ export class CallService {
   // @MX:SPEC: SPEC-LIFECYCLE-001
   async recoverInterruptedTasks({ deadlineMs = RECOVERY_DEADLINE_MS }: { deadlineMs?: number } = {}): Promise<void> {
     const toHangUp: CallTask[] = [];
-    for (const task of this.store.list()) {
+    for (const task of this.store.listAll()) {
       // SPEC-SCHED-001 REQ-007: schedules survive a restart; the runner's late window decides them later.
       if (task.status === "scheduled") continue;
       if (task.callAt && !task.startedAt && (task.status === "planning" || task.status === "awaiting_approval")) {
@@ -270,7 +281,7 @@ export class CallService {
   // @MX:REASON: The shutdown budget (SPEC-LIFECYCLE-001 REQ-003) must hold even when the provider never answers.
   // @MX:SPEC: SPEC-LIFECYCLE-001
   async terminateActiveCalls({ deadlineMs }: TerminateActiveCallsOptions): Promise<void> {
-    const tasks = this.store.list().filter((task) => isActiveCall(task.status));
+    const tasks = this.store.listAll().filter((task) => isActiveCall(task.status));
     if (tasks.length === 0) return;
 
     for (const task of tasks) {
@@ -315,12 +326,24 @@ export class CallService {
     }
   }
 
-  list(): CallTask[] {
-    return this.store.list();
+  // @MX:NOTE: [AUTO] Every method the HTTP layer or a run may call takes the acting user first and goes through
+  // listByUser or getOwned; methods without a userId are the server's own work on a record (schedules, sessions, plans).
+  // @MX:SPEC: SPEC-AUTH-001 REQ-008
+  list(userId: string): CallTask[] {
+    return this.store.listByUser(userId);
   }
 
-  get(id: string): CallTask {
-    const task = this.store.get(id);
+  /** Another user's task is the same 404 as a missing one. */
+  get(userId: string, id: string): CallTask {
+    return this.found(this.store.getOwned(userId, id));
+  }
+
+  /** By id alone: only after the owner was checked, or for work no user asked for right now. */
+  private getInternal(id: string): CallTask {
+    return this.found(this.store.get(id));
+  }
+
+  private found(task: CallTask | undefined): CallTask {
     if (!task) throw new ServiceError(404, "not_found", "Task not found");
     return task;
   }
@@ -334,8 +357,9 @@ export class CallService {
   // with the same Idempotency-Key both create a task (and both dial).
   // @MX:REASON: SPEC-SRV-001 REQ-004 / AC-004 concurrent-request row; the fingerprint is computed with createHash for the same reason.
   // @MX:SPEC: SPEC-SRV-001
-  /** Creates the task once per Idempotency-Key within 24 hours; a replay returns the same task (REQ-004 (4)(5)). */
+  /** Creates the task once per user and Idempotency-Key within 24 hours; a replay returns the same task (REQ-004 (4)(5)). */
   createOnce(
+    userId: string,
     input: CallTaskInput,
     options: CreateTaskOptions & { idempotency: { key: string; fingerprint: string } },
   ): { task: CallTask; replayed: boolean } {
@@ -343,7 +367,7 @@ export class CallService {
     const { key, fingerprint } = options.idempotency;
     const at = this.clock();
     const earlier = this.store
-      .list()
+      .listByUser(userId)
       .find((task) => task.idempotencyKey === key && withinIdempotencyWindow(task.createdAt, at));
     if (earlier) {
       if (earlier.requestFingerprint !== fingerprint) {
@@ -351,10 +375,10 @@ export class CallService {
       }
       return { task: earlier, replayed: true };
     }
-    return { task: this.create(input, options), replayed: false };
+    return { task: this.create(userId, input, options), replayed: false };
   }
 
-  create(input: CallTaskInput, options: CreateTaskOptions = {}): CallTask {
+  create(userId: string, input: CallTaskInput, options: CreateTaskOptions = {}): CallTask {
     this.assertNotShuttingDown();
     // Nothing is stored, published or planned before the number passes the policy (SPEC-POLICY-001 REQ-001..003).
     const conditions = input.conditions ?? [];
@@ -376,18 +400,25 @@ export class CallService {
     if (options.callAt !== undefined) {
       callAt = validCallAt(options.callAt, this.clock()) ?? undefined;
       if (!callAt) throw new ServiceError(400, "invalid_call_at", INVALID_CALL_AT_MESSAGE);
-      if (this.countScheduled() >= MAX_PENDING_SCHEDULED) {
+      const { quota } = this.options;
+      if (quota && this.store.listByUser(userId).filter((t) => t.status === "scheduled").length >= quota.pendingScheduled) {
         throw new ServiceError(429, "too_many_scheduled", TOO_MANY_SCHEDULED_MESSAGE);
+      }
+      if (this.countScheduled() >= MAX_PENDING_SCHEDULED) {
+        throw quota ? serviceBusy() : new ServiceError(429, "too_many_scheduled", TOO_MANY_SCHEDULED_MESSAGE);
       }
     }
     // SPEC-INTG-001 REQ-019: ranges that ended before the call time or start 15+ days after it are dropped silently.
     const busyTimes = options.busyTimes
       ? keepBusyTimes(options.busyTimes, callAt ? new Date(callAt) : this.clock())
       : [];
+    // The last check, so a refused request costs nothing; still before the AI plan (SPEC-AUTH-001 REQ-012).
+    this.takeDaily(userId, "task_create");
     const timestamp = this.clock().toISOString();
     const task: CallTask = {
       ...checked,
       id: randomUUID(),
+      userId,
       version: 0,
       status: callAt ? "scheduled" : "planning",
       transcript: [],
@@ -408,9 +439,9 @@ export class CallService {
     return task;
   }
 
-  /** SPEC-SCHED-001 REQ-003: scheduled tasks not placed yet. */
+  /** SPEC-SCHED-001 REQ-003: every user's scheduled tasks not placed yet (the server-wide limit, the start log). */
   countScheduled(): number {
-    return this.store.list().filter((task) => task.status === "scheduled").length;
+    return this.store.listAll().filter((task) => task.status === "scheduled").length;
   }
 
   /** Waits for the data file write; a failure is only logged (the store keeps retrying, spec §4, S-6). */
@@ -423,9 +454,9 @@ export class CallService {
   }
 
   /** SPEC-SCHED-001 REQ-009: one synchronous step from the read to the change. */
-  reschedule(id: string, rawCallAt: string): CallTask {
+  reschedule(userId: string, id: string, rawCallAt: string): CallTask {
     this.assertNotShuttingDown();
-    const task = this.get(id);
+    const task = this.get(userId, id);
     if (task.status !== "scheduled") throw new ServiceError(409, "invalid_state", "The call is no longer scheduled");
     const callAt = validCallAt(rawCallAt, this.clock());
     if (!callAt) throw new ServiceError(400, "invalid_call_at", INVALID_CALL_AT_MESSAGE);
@@ -439,7 +470,7 @@ export class CallService {
   /** SPEC-SCHED-001 REQ-005: ids of scheduled tasks, earliest callAt first. */
   scheduledIds(): string[] {
     return this.store
-      .list()
+      .listAll()
       .filter((task) => task.status === "scheduled")
       .sort((a, b) => Date.parse(a.callAt ?? "") - Date.parse(b.callAt ?? "") || a.createdAt.localeCompare(b.createdAt))
       .map((task) => task.id);
@@ -467,14 +498,24 @@ export class CallService {
       this.finishWithoutCall(task, "failed");
       return { event: "missed", lateMs };
     }
-    const live = this.store.list().filter((t) => isActiveCall(t.status)).length;
+    // SPEC-AUTH-001 design.md §5: the user's limits first; the call itself is counted when it dials (startCall).
+    const { quota } = this.options;
+    if (quota) {
+      if (this.seatsOf(task.userId) >= quota.concurrentCalls) return { event: "deferred_concurrency", lateMs };
+      if (!quota.hasRoom(task.userId, "calls")) {
+        this.failSchedule(task, "daily_limit", false);
+        return { event: "blocked", lateMs, code: "daily_limit" };
+      }
+    }
+    const live = this.store.listAll().filter((t) => isActiveCall(t.status)).length;
     if (live + this.starting.size >= this.options.maxConcurrentCalls) return { event: "deferred_concurrency", lateMs };
     if (this.callsInLastDay() >= this.options.maxCallsPerDay) {
-      this.failSchedule(task, "daily_limit", false);
-      return { event: "blocked", lateMs, code: "daily_limit" };
+      const code = quota ? "service_busy" : "daily_limit";
+      this.failSchedule(task, code, false);
+      return { event: "blocked", lateMs, code };
     }
     task.autoStart = true;
-    this.starting.add(id);
+    this.starting.set(id, task.userId);
     this.transition(task, "planning");
     // Sync audit 1 N5: whatever the plan step does, the seat is freed when it settles; a throw ends the schedule.
     void this.plan(id, this.inputOf(task))
@@ -522,9 +563,11 @@ export class CallService {
   // @MX:ANCHOR: [AUTO] Sole owner of intake post-processing: masking before the brain, invented-number removal and
   // the name-containment check after it. Both brains and the HTTP route rely on this being the only place.
   // @MX:REASON: REQ-007/REQ-008 put masking and post-processing in one service layer; a second copy would drift.
+  // SPEC-AUTH-001 REQ-010: the history is the acting user's calls; nobody sees who another user called.
   // @MX:SPEC: SPEC-INTAKE-001
-  async draftIntake(text: string, language: Language = "ko", intakeContext: IntakeContext = {}): Promise<IntakeResult> {
+  async draftIntake(userId: string, text: string, language: Language = "ko", intakeContext: IntakeContext = {}): Promise<IntakeResult> {
     this.assertNotShuttingDown();
+    this.takeDaily(userId, "intake");
     const fromText = findPhoneNumberInText(text);
     const masked = maskPhoneNumbers(text);
     const content = this.brain.draftIntake
@@ -535,7 +578,7 @@ export class CallService {
     // SPEC-SRV-002 REQ-020: a name may also come from what was read from the user's attachment (never invented).
     const named = intakeContext.attachmentNotes ? `${text}\n${intakeContext.attachmentNotes}` : text;
     const mentioned = cleanName !== "" && normalizeName(named).includes(normalizeName(cleanName));
-    const history = answeredHistory(this.store.list());
+    const history = answeredHistory(this.store.listByUser(userId));
     const targetName = mentioned ? cleanName : findKnownName(history, named);
 
     let phoneNumber = fromText.phoneNumber;
@@ -604,17 +647,24 @@ export class CallService {
   }
 
   /** User reviewed the plan (optionally edited it) and wants the call placed now. */
-  async approvePlan(id: string, planOverride?: Partial<CallPlan>): Promise<CallTask> {
+  async approvePlan(userId: string, id: string, planOverride?: Partial<CallPlan>): Promise<CallTask> {
     // Check order is fixed: 503 shutting_down -> 404 -> 409 -> 400 number -> 429
     // (SPEC-LIFECYCLE-001 REQ-001 (d), SPEC-POLICY-001 REQ-007).
     this.assertNotShuttingDown();
-    const task = this.get(id);
+    this.get(userId, id);
+    return this.startCall(id, planOverride);
+  }
+
+  /** Places the call of a task whose owner was checked (approvePlan) or that starts by itself (autoStart). */
+  private async startCall(id: string, planOverride?: Partial<CallPlan>): Promise<CallTask> {
+    this.assertNotShuttingDown();
+    const task = this.getInternal(id);
     if (task.status !== "awaiting_approval" || !task.plan) {
       throw new ServiceError(409, "invalid_state", "The plan is not waiting for approval");
     }
     // Tasks loaded from the data file never went through create(), so the stored number is re-checked here.
     this.requireDialableNumber(task.phoneNumber);
-    this.assertWithinLimits();
+    this.assertWithinLimits(task);
 
     task.plan = { ...task.plan, ...planOverride };
     // A user-edited plan is never replaced by a late AI plan (design.md §7).
@@ -631,11 +681,11 @@ export class CallService {
     } catch (error) {
       session.end({ error: `전화 연결에 실패했습니다: ${(error as Error).message}`, failureCode: "dial_failed" });
     }
-    return this.get(id);
+    return this.getInternal(id);
   }
 
-  async cancel(id: string): Promise<CallTask> {
-    const task = this.get(id);
+  async cancel(userId: string, id: string): Promise<CallTask> {
+    const task = this.get(userId, id);
     if (isTerminal(task.status) || task.status === "summarizing") return task;
 
     if (isActiveCall(task.status)) {
@@ -647,11 +697,11 @@ export class CallService {
     } else {
       this.finishWithoutCall(task, "canceled");
     }
-    return this.get(id);
+    return this.get(userId, id);
   }
 
-  respondToApproval(taskId: string, approvalId: string, input: ApprovalResponseInput): CallTask {
-    const task = this.get(taskId);
+  respondToApproval(userId: string, taskId: string, approvalId: string, input: ApprovalResponseInput): CallTask {
+    const task = this.get(userId, taskId);
     const approval = task.approvals.find((a) => a.id === approvalId);
     const pending = this.pendingApprovals.get(approvalId);
     if (!approval || !pending || approval.status !== "pending") {
@@ -663,7 +713,7 @@ export class CallService {
       reason: input.approve ? "user_approved" : "user_rejected",
       comment: input.comment === undefined ? undefined : sanitizeApprovalComment(input.comment),
     });
-    return this.get(taskId);
+    return this.get(userId, taskId);
   }
 
   /**
@@ -674,8 +724,8 @@ export class CallService {
   // @MX:ANCHOR: [AUTO] The only path from the user's words to a live call outside the approval tool.
   // @MX:REASON: REQ-003 structure test keeps approvals, task creation and hang-up out of this method.
   // @MX:SPEC: SPEC-SRV-002
-  addGuidance(taskId: string, rawText: string): { task: CallTask; guidance: GuidanceResult } {
-    const task = this.get(taskId);
+  addGuidance(userId: string, taskId: string, rawText: string): { task: CallTask; guidance: GuidanceResult } {
+    const task = this.get(userId, taskId);
     const running = this.sessions.get(taskId);
     if (task.status !== "in_progress" || !running || running.ending) {
       throw new ServiceError(409, "not_in_call", "The call is not in progress");
@@ -698,17 +748,17 @@ export class CallService {
       current.transcript.push({ id: randomUUID(), speaker: "system", text: `${NOTE_PREFIX[current.language]} ${text}`, at });
       this.persist(current);
     }
-    return { task: this.get(taskId), guidance: { id: note.id, text, delivery, at } };
+    return { task: this.get(userId, taskId), guidance: { id: note.id, text, delivery, at } };
   }
 
-  delete(id: string): void {
-    const task = this.get(id);
+  delete(userId: string, id: string): void {
+    const task = this.get(userId, id);
     if (!isTerminal(task.status) && task.status !== "awaiting_approval") {
       throw new ServiceError(409, "invalid_state", "Finish or cancel the call before deleting it");
     }
     this.store.delete(id);
     this.refinable.delete(id);
-    this.bus.publish({ type: "task.deleted", taskId: id });
+    this.bus.publish({ type: "task.deleted", userId: task.userId, taskId: id });
   }
 
   /** SPEC-PROMPT-001 REQ-005: the tag of the prompt file the brain used, kept on the task (internal field). */
@@ -807,7 +857,7 @@ export class CallService {
   private async autoStart(task: CallTask): Promise<void> {
     try {
       // The template greeting always discloses the AI; the user never saw the plan body (OD-7, REQ-014).
-      await this.approvePlan(task.id, { openingLine: openingLine(this.prompts, task) });
+      await this.startCall(task.id, { openingLine: openingLine(this.prompts, task) });
     } catch (error) {
       try {
         const current = this.store.get(task.id);
@@ -854,20 +904,45 @@ export class CallService {
     return check.kind === "ok" ? check.e164 : undefined;
   }
 
-  private assertWithinLimits(): void {
-    const tasks = this.store.list();
+  // @MX:WARN: [AUTO] Checks and counts the user's call in one synchronous step, right before the task turns to dialing.
+  // @MX:REASON: An await in between would let two approvals share the last seat or the last call of the day (AC-012 e).
+  // @MX:SPEC: SPEC-AUTH-001 REQ-012
+  private assertWithinLimits(task: CallTask): void {
+    const { quota } = this.options;
+    if (quota) {
+      if (this.seatsOf(task.userId, task.id) >= quota.concurrentCalls) {
+        throw new ServiceError(429, "too_many_active_calls", "Too many calls are in progress");
+      }
+      if (!quota.hasRoom(task.userId, "calls")) throw dailyLimit("Daily call limit reached");
+    }
+    const tasks = this.store.listAll();
     if (tasks.filter((t) => isActiveCall(t.status)).length >= this.options.maxConcurrentCalls) {
+      if (quota) throw serviceBusy();
       throw new ServiceError(429, "too_many_active_calls", "Too many calls are in progress");
     }
     if (this.callsInLastDay() >= this.options.maxCallsPerDay) {
-      throw new ServiceError(429, "daily_limit", "Daily call limit reached");
+      throw quota ? serviceBusy() : dailyLimit("Daily call limit reached");
     }
+    // Counted only once nothing else can refuse the call.
+    quota?.take(task.userId, "calls");
+  }
+
+  /** The user's live calls and fired schedules that have not dialed yet, without `exceptId` (its own seat). */
+  private seatsOf(userId: string, exceptId?: string): number {
+    const live = this.store.listByUser(userId).filter((t) => isActiveCall(t.status)).length;
+    return live + [...this.starting].filter(([id, owner]) => owner === userId && id !== exceptId).length;
+  }
+
+  /** Counts one unit of the user's day, or 429 daily_limit. Nothing to count without a quota (static mode). */
+  private takeDaily(userId: string, kind: "task_create" | "intake"): void {
+    const { quota } = this.options;
+    if (quota && !quota.take(userId, kind)) throw dailyLimit("Daily limit reached");
   }
 
   /** Calls started in the last 24 hours on the injected clock (SPEC-SCHED-001 REQ-025). */
   private callsInLastDay(): number {
     const since = this.clock().getTime() - 24 * 60 * 60 * 1000;
-    return this.store.list().filter((t) => t.startedAt && Date.parse(t.startedAt) >= since).length;
+    return this.store.listAll().filter((t) => t.startedAt && Date.parse(t.startedAt) >= since).length;
   }
 
   private openSession(taskId: string): CallSession {
@@ -886,11 +961,11 @@ export class CallService {
     return {
       taskId,
       signal: controller.signal,
-      task: () => this.get(taskId),
+      task: () => this.getInternal(taskId),
       agentInstructions: () => {
         // From here on the call uses these instructions; a later AI plan would only make the record disagree.
         this.refinable.delete(taskId);
-        const task = this.get(taskId);
+        const task = this.getInternal(taskId);
         const built = composeAgentInstructions(this.prompts, task, this.clock());
         // SPEC-PROMPT-001 REQ-005/008: the record keeps which files the call used and whether the opening line was
         // swapped; the stored plan text stays what the user saw. Never the instructions themselves.
@@ -905,7 +980,7 @@ export class CallService {
         }
         return built.text;
       },
-      promptTag: () => callPromptTag(this.prompts, this.get(taskId)),
+      promptTag: () => callPromptTag(this.prompts, this.getInternal(taskId)),
       markRinging: () =>
         updateActive((task) => {
           if (task.status === "dialing") this.transition(task, "ringing");
@@ -1116,6 +1191,6 @@ export class CallService {
     task.version += 1;
     task.updatedAt = now();
     this.store.save(task);
-    this.bus.publish({ type: "task.updated", task });
+    this.bus.publish({ type: "task.updated", userId: task.userId, task });
   }
 }

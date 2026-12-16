@@ -84,7 +84,7 @@ async function createRun(ctx: { app: FastifyInstance; runs: RunService }, text =
   expect(res.statusCode).toBe(201);
   const run = res.json<AgentRun>();
   await ctx.runs.settled(run.id);
-  return ctx.runs.get(run.id);
+  return ctx.runs.get("owner", run.id);
 }
 
 async function toConfirm(ctx: { app: FastifyInstance; runs: RunService }, text?: string) {
@@ -93,7 +93,7 @@ async function toConfirm(ctx: { app: FastifyInstance; runs: RunService }, text?:
   const approved = await post(ctx.app, `/v1/runs/${run.id}/approve-plan`, { version: run.planVersion });
   expect(approved.statusCode).toBe(200);
   await ctx.runs.settled(run.id);
-  const waiting = ctx.runs.get(run.id);
+  const waiting = ctx.runs.get("owner", run.id);
   expect(waiting.status).toBe("awaiting_confirm");
   const step = waiting.steps.find((s) => s.status === "awaiting_confirm")!;
   return { run: waiting, step, confirmId: step.confirm!.id };
@@ -109,7 +109,7 @@ describe("POST /v1/runs and reads (AC-020a)", () => {
     expect(run.steps).toHaveLength(2);
     expectPublic(run);
     // The run does keep its request numbers and prompt tag inside the server.
-    expect(ctx.runs.get(run.id).requestNumbers).toHaveLength(1);
+    expect(ctx.runs.get("owner", run.id).requestNumbers).toHaveLength(1);
     expect(res.body).not.toContain("2345-6789");
 
     const list = await ctx.app.inject({ method: "GET", url: "/v1/runs", headers: auth });
@@ -205,7 +205,7 @@ describe("step confirm (AC-006a~d HTTP)", () => {
     expect(wrongId.json().error).toBe("confirm_closed");
     const handoff = await post(ctx.app, url, { confirmId, decision: "handoff", via: "button", reason: "contact_not_found" });
     expect(handoff.statusCode).toBe(400);
-    expect(ctx.runs.get(run.id).steps[1]!.confirm!.status).toBe("pending");
+    expect(ctx.runs.get("owner", run.id).steps[1]!.confirm!.status).toBe("pending");
     expect((await post(ctx.app, `/v1/runs/${run.id}/steps/nope/confirm`, { confirmId, decision: "approve", via: "button" })).statusCode).toBe(404);
 
     const ok = await post(ctx.app, url, { confirmId, decision: "approve", via: "spoken" });
@@ -303,7 +303,7 @@ describe("cancel, delete and evidence (AC-013, AC-014b)", () => {
     expect(res.statusCode).toBe(204);
     expect(existsSync(join(ctx.evidenceDir, run.id))).toBe(false);
     expect((await ctx.app.inject({ method: "GET", url: `/v1/runs/${run.id}`, headers: auth })).statusCode).toBe(404);
-    expect(events).toContainEqual({ type: "run.deleted", runId: run.id });
+    expect(events).toContainEqual({ type: "run.deleted", userId: "owner", runId: run.id });
     expect((await ctx.app.inject({ method: "DELETE", url: `/v1/runs/${run.id}`, headers: auth })).statusCode).toBe(404);
   });
 
@@ -312,7 +312,7 @@ describe("cancel, delete and evidence (AC-013, AC-014b)", () => {
     const run = await createRun(ctx);
     expect(run.status).toBe("awaiting_plan_approval");
     expect((await ctx.app.inject({ method: "DELETE", url: `/v1/runs/${run.id}`, headers: auth })).statusCode).toBe(204);
-    expect(ctx.runs.list()).toHaveLength(0);
+    expect(ctx.runs.list("owner")).toHaveLength(0);
   });
 
   it("every run route needs the token", async () => {

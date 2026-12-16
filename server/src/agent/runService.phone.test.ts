@@ -75,19 +75,19 @@ async function phoneRun(args: object, opts: { provider?: CallProvider; text?: st
     requesterName: "김민수",
     ...opts.extra,
   });
-  let run = await h.service.create({ text: opts.text ?? "02-111-0000 라 파스타에 예약 문의 전화해 줘" });
+  let run = await h.service.create("owner", { text: opts.text ?? "02-111-0000 라 파스타에 예약 문의 전화해 줘" });
   await h.service.settled(run.id);
-  run = h.service.get(run.id);
+  run = h.service.get("owner", run.id);
   if (run.status === "awaiting_plan_approval") {
-    h.service.approvePlan(run.id, run.planVersion);
+    h.service.approvePlan("owner", run.id, run.planVersion);
     // A request-number call is approved by [시작] (owner review 1) and its call task starts at once: wait until the
     // step is running or the run stops for the user, not for the whole call.
     await vi.waitFor(() => {
-      const now = h.service.get(run.id);
+      const now = h.service.get("owner", run.id);
       expect(now.status !== "running" || now.steps[0]!.status === "running").toBe(true);
     });
   }
-  return { ...svc, provider, run: h.service.get(run.id) };
+  return { ...svc, provider, run: h.service.get("owner", run.id) };
 }
 
 const confirmOf = (run: AgentRun) => run.steps[0]!.confirm!;
@@ -95,12 +95,12 @@ const confirmOf = (run: AgentRun) => run.steps[0]!.confirm!;
 async function approveCall(run: AgentRun, extra: object = {}) {
   // Nothing to answer when [시작] already approved the call (a request number shown on the plan card).
   if (confirmOf(run).approvedAtStart) return;
-  h.service.confirmStep(run.id, run.steps[0]!.id, { confirmId: confirmOf(run).id, decision: "approve", via: "button", ...extra });
+  h.service.confirmStep("owner", run.id, run.steps[0]!.id, { confirmId: confirmOf(run).id, decision: "approve", via: "button", ...extra });
 }
 
 async function finished(runId: string): Promise<AgentRun> {
-  await vi.waitFor(() => expect(["completed", "failed", "canceled"]).toContain(h.service.get(runId).status), { timeout: 5000 });
-  return h.service.get(runId);
+  await vi.waitFor(() => expect(["completed", "failed", "canceled"]).toContain(h.service.get("owner", runId).status), { timeout: 5000 });
+  return h.service.get("owner", runId);
 }
 
 describe("number sources (AC-018a)", () => {
@@ -112,7 +112,7 @@ describe("number sources (AC-018a)", () => {
     expect(run.records.some((r) => r.type === "confirm_requested")).toBe(false);
     const done = await finished(run.id);
     expect(done.status).toBe("completed");
-    const [task] = calls.list();
+    const [task] = calls.list("owner");
     expect(task).toMatchObject({ phoneNumber: "+8221110000", targetName: "라 파스타", requesterName: "김민수", status: "completed" });
     expect(done.steps[0]).toMatchObject({ status: "done", callTaskId: task!.id });
     expect(done.steps[0]!.output!.summary.length).toBeGreaterThan(0);
@@ -129,7 +129,7 @@ describe("number sources (AC-018a)", () => {
     expect(call.candidates).toEqual([{ label: "라 파스타 강남점", number: "+8223334444" }]);
     await approveCall(run);
     await finished(run.id);
-    expect(calls.list()[0]!.phoneNumber).toBe("+8223334444");
+    expect(calls.list("owner")[0]!.phoneNumber).toBe("+8223334444");
   });
 
   it("contact: the card has the name to look up and no number; the app's number is checked and stored", async () => {
@@ -139,7 +139,7 @@ describe("number sources (AC-018a)", () => {
     await approveCall(run, { contactNumber: "010-5555-6666" });
     const done = await finished(run.id);
     expect(done.steps[0]!.confirm!.call!.number).toBe("+821055556666");
-    expect(calls.list()[0]!.phoneNumber).toBe("+821055556666");
+    expect(calls.list("owner")[0]!.phoneNumber).toBe("+821055556666");
   });
 });
 
@@ -149,7 +149,7 @@ describe("hand-offs and refusals (AC-018b, AC-018c, AC-018f)", () => {
     expect(run.status).toBe("waiting_user");
     expect(run.steps[0]).toMatchObject({ status: "handoff", handoff: { reason: "found_number" } });
     expect(run.records.find((r) => r.type === "handoff_requested")!.text).toContain("페이지에서 찾은 번호로는 콜비가 걸지 않아요");
-    expect(calls.list()).toHaveLength(0);
+    expect(calls.list("owner")).toHaveLength(0);
   });
 
   it("place with several candidates needs numberChoice; contact approval needs contactNumber (400)", async () => {
@@ -166,7 +166,7 @@ describe("hand-offs and refusals (AC-018b, AC-018c, AC-018f)", () => {
     ({ run } = await phoneRun({ numberSource: "contact", contactQuery: "엄마" }));
     await expect(approveCall(run)).rejects.toMatchObject({ statusCode: 400 });
     await expect(approveCall(run, { contactNumber: "abc" })).rejects.toMatchObject({ statusCode: 400 });
-    expect(h.service.get(run.id).status).toBe("awaiting_confirm");
+    expect(h.service.get("owner", run.id).status).toBe("awaiting_confirm");
   });
 
   it.each([
@@ -176,13 +176,13 @@ describe("hand-offs and refusals (AC-018b, AC-018c, AC-018f)", () => {
   ])("%s → failed step, no call task (AC-018c)", async (_name, args, text, found, code) => {
     const { calls, run } = await phoneRun(args, { text, places: found ? places(found) : places([]) });
     expect(run).toMatchObject({ status: "failed", failureCode: code, steps: [{ status: "failed" }] });
-    expect(calls.list()).toHaveLength(0);
+    expect(calls.list("owner")).toHaveLength(0);
   });
 
   it.each(["contact_not_found", "contact_permission_denied"])("contact hand-off %s is not a rejection (AC-018f)", async (reason) => {
     const { run } = await phoneRun({ numberSource: "contact", contactQuery: "엄마" });
-    h.service.confirmStep(run.id, run.steps[0]!.id, { confirmId: confirmOf(run).id, decision: "handoff", via: "button", reason });
-    const now = h.service.get(run.id);
+    h.service.confirmStep("owner", run.id, run.steps[0]!.id, { confirmId: confirmOf(run).id, decision: "handoff", via: "button", reason });
+    const now = h.service.get("owner", run.id);
     expect(now.status).toBe("waiting_user");
     expect(now.steps[0]).toMatchObject({ status: "handoff", handoff: { reason }, confirm: { status: "handed_off" } });
     expect(now.failureCode).toBeUndefined();
@@ -191,11 +191,11 @@ describe("hand-offs and refusals (AC-018b, AC-018c, AC-018f)", () => {
 
   it("hand-off without a reason, or on a request-source step, is 400", async () => {
     let { run } = await phoneRun({ numberSource: "contact", contactQuery: "엄마" });
-    expect(() => h.service.confirmStep(run.id, run.steps[0]!.id, { confirmId: confirmOf(run).id, decision: "handoff", via: "button" })).toThrow(RunServiceError);
+    expect(() => h.service.confirmStep("owner", run.id, run.steps[0]!.id, { confirmId: confirmOf(run).id, decision: "handoff", via: "button" })).toThrow(RunServiceError);
     h.cleanup();
     ({ run } = await phoneRun({ numberSource: "request", numberRef: "request:1" }));
     expect(() =>
-      h.service.confirmStep(run.id, run.steps[0]!.id, { confirmId: confirmOf(run).id, decision: "handoff", via: "button", reason: "contact_not_found" }),
+      h.service.confirmStep("owner", run.id, run.steps[0]!.id, { confirmId: confirmOf(run).id, decision: "handoff", via: "button", reason: "contact_not_found" }),
     ).toThrow(RunServiceError);
   });
 
@@ -205,15 +205,15 @@ describe("hand-offs and refusals (AC-018b, AC-018c, AC-018f)", () => {
       replies: [{ steps: [plan.phone({ numberSource: "contact", contactQuery: "엄마" }), plan.doc("통화 정리", { dependsOn: [0] }), plan.doc("별도 메모")] }],
       calls: callStarterFor(svc.calls, svc.bus),
     });
-    let run = await h.service.create({ text: "엄마한테 전화하고 정리해 줘" });
+    let run = await h.service.create("owner", { text: "엄마한테 전화하고 정리해 줘" });
     await h.service.settled(run.id);
-    h.service.approvePlan(run.id, 1);
+    h.service.approvePlan("owner", run.id, 1);
     await h.service.settled(run.id);
-    run = h.service.get(run.id);
-    h.service.confirmStep(run.id, run.steps[0]!.id, { confirmId: confirmOf(run).id, decision: "handoff", via: "button", reason: "contact_not_found" });
-    h.service.handoffDone(run.id);
+    run = h.service.get("owner", run.id);
+    h.service.confirmStep("owner", run.id, run.steps[0]!.id, { confirmId: confirmOf(run).id, decision: "handoff", via: "button", reason: "contact_not_found" });
+    h.service.handoffDone("owner", run.id);
     await h.service.settled(run.id);
-    run = h.service.get(run.id);
+    run = h.service.get("owner", run.id);
     expect(run.status).toBe("completed");
     expect(run.failureCode).toBeUndefined();
     expect(run.result!.outcome).toBe("partial");
@@ -226,8 +226,8 @@ describe("call task follow-up (AC-018d)", () => {
     const provider = new HandProvider();
     const { calls, run } = await phoneRun({ numberSource: "request", numberRef: "request:1" }, { provider });
     await approveCall(run);
-    await vi.waitFor(() => expect(calls.list()[0]?.status).toBe("dialing"));
-    await calls.cancel(calls.list()[0]!.id);
+    await vi.waitFor(() => expect(calls.list("owner")[0]?.status).toBe("dialing"));
+    await calls.cancel("owner", calls.list("owner")[0]!.id);
     const done = await finished(run.id);
     expect(done).toMatchObject({ status: "failed", failureCode: "call_canceled", steps: [{ status: "failed" }] });
   });
@@ -238,10 +238,10 @@ describe("call task follow-up (AC-018d)", () => {
       { provider: new HandProvider(), limits: { maxConcurrentCalls: 0 }, extra: { callStartTimeoutMs: 80 } },
     );
     await approveCall(run);
-    await vi.waitFor(() => expect(calls.list()[0]?.autoStartBlocked).toBeDefined());
+    await vi.waitFor(() => expect(calls.list("owner")[0]?.autoStartBlocked).toBeDefined());
     const done = await finished(run.id);
     expect(done).toMatchObject({ status: "failed", failureCode: "call_not_started" });
-    expect(calls.list()[0]!.status).toBe("canceled");
+    expect(calls.list("owner")[0]!.status).toBe("canceled");
   });
 });
 
@@ -255,32 +255,32 @@ describe("cancel and restart with calls (AC-001c, AC-001d)", () => {
     session.markRinging();
     session.markConnected();
     session.appendTranscript("callee", "네 라 파스타입니다");
-    const canceled = await h.service.cancel(run.id);
+    const canceled = await h.service.cancel("owner", run.id);
     expect(canceled.status).toBe("canceled");
-    expect(provider.hangups).toEqual([calls.list()[0]!.id]);
-    await vi.waitFor(() => expect(calls.list()[0]!.status).toBe("completed"));
+    expect(provider.hangups).toEqual([calls.list("owner")[0]!.id]);
+    await vi.waitFor(() => expect(calls.list("owner")[0]!.status).toBe("completed"));
   });
 
   it("idle_timeout cancels the run's call task waiting for approval", async () => {
     let now = Date.parse("2026-12-06T00:00:00.000Z");
     const svc = callService(new HandProvider(), undefined, undefined, { maxConcurrentCalls: 0 });
     const blocked = svc.calls.create(
-      { targetName: "x", phoneNumber: "02-111-0000", goal: "g", language: "ko", requesterName: "r" },
+      "owner", { targetName: "x", phoneNumber: "02-111-0000", goal: "g", language: "ko", requesterName: "r" },
       { autoStart: true },
     );
-    const unrelated = svc.calls.create({ targetName: "y", phoneNumber: "02-111-0001", goal: "g", language: "ko", requesterName: "r" });
-    await vi.waitFor(() => expect(svc.calls.get(blocked.id).status).toBe("awaiting_approval"));
-    await vi.waitFor(() => expect(svc.calls.get(unrelated.id).status).toBe("awaiting_approval"));
+    const unrelated = svc.calls.create("owner", { targetName: "y", phoneNumber: "02-111-0001", goal: "g", language: "ko", requesterName: "r" });
+    await vi.waitFor(() => expect(svc.calls.get("owner", blocked.id).status).toBe("awaiting_approval"));
+    await vi.waitFor(() => expect(svc.calls.get("owner", unrelated.id).status).toBe("awaiting_approval"));
     h = harness({ replies: [{ steps: [plan.calendar()] }], calls: callStarterFor(svc.calls, svc.bus), clock: () => new Date(now) });
-    const run = await h.service.create({ text: "x" });
+    const run = await h.service.create("owner", { text: "x" });
     const stored = h.store.get(run.id)!;
     stored.status = "waiting_user";
     stored.steps[0]!.callTaskId = blocked.id;
     now += 8 * 24 * 3600_000;
     await h.service.sweep();
     expect(h.store.get(run.id)).toMatchObject({ status: "canceled", cancelReason: "idle_timeout" });
-    expect(svc.calls.get(blocked.id).status).toBe("canceled");
-    expect(svc.calls.get(unrelated.id).status).toBe("awaiting_approval");
+    expect(svc.calls.get("owner", blocked.id).status).toBe("canceled");
+    expect(svc.calls.get("owner", unrelated.id).status).toBe("awaiting_approval");
   });
 
   it("restart: after recoverInterruptedTasks, the interrupted run's waiting call task is canceled; unrelated ones stay (AC-001c)", async () => {
@@ -344,8 +344,8 @@ describe("cancel and restart with calls (AC-001c, AC-001d)", () => {
       h = harness({ store: runStore, calls: callStarterFor(svc.calls, svc.bus), logger: log.logger });
       await h.service.recover();
       expect(h.store.get("b1111111-1111-4111-8111-111111111111")).toMatchObject({ status: "failed", failureCode: "interrupted" });
-      expect(svc.calls.get("run-task").status).toBe("canceled");
-      expect(svc.calls.get("other-task").status).toBe("awaiting_approval");
+      expect(svc.calls.get("owner", "run-task").status).toBe("canceled");
+      expect(svc.calls.get("owner", "other-task").status).toBe("awaiting_approval");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -366,11 +366,11 @@ describe("place candidates stay in memory (AC-018g)", () => {
         store: await JsonFileRunStore.open(path, { debounceMs: 1 }),
         logger: log.logger,
       });
-      let run = await h.service.create({ text: "라 파스타 예약 문의" });
+      let run = await h.service.create("owner", { text: "라 파스타 예약 문의" });
       await h.service.settled(run.id);
-      h.service.approvePlan(run.id, 1);
+      h.service.approvePlan("owner", run.id, 1);
       await h.service.settled(run.id);
-      run = h.service.get(run.id);
+      run = h.service.get("owner", run.id);
       expect(publicRun(run).steps[0]!.confirm!.call!.candidates).toHaveLength(3);
       await h.store.flush();
       const pendingFile = readFileSync(path, "utf8");
@@ -385,7 +385,7 @@ describe("place candidates stay in memory (AC-018g)", () => {
       const doneFile = readFileSync(path, "utf8");
       expect(doneFile).toContain("+8223334443");
       expect(doneFile).not.toContain("+8223334441");
-      expect(publicRun(h.service.get(run.id)).steps[0]!.confirm!.call).not.toHaveProperty("candidates");
+      expect(publicRun(h.service.get("owner", run.id)).steps[0]!.confirm!.call).not.toHaveProperty("candidates");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

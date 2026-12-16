@@ -13,22 +13,22 @@ class FakeCalls implements CallStarter {
   private readonly listeners = new Set<(event: TaskEvent) => void>();
   failWith?: Error & { code?: string };
 
-  async createTask(input: CallTaskInput): Promise<{ id: string }> {
+  async createTask(_userId: string, input: CallTaskInput): Promise<{ id: string }> {
     if (this.failWith) throw this.failWith;
     this.created.push(input);
     const id = `t${this.created.length}`;
     this.tasks.set(id, { ...input, id, version: 0, status: "planning", transcript: [], approvals: [], provider: "fake", createdAt: "", updatedAt: "" });
     return { id };
   }
-  get(id: string) {
+  get(_userId: string, id: string) {
     return this.tasks.get(id);
   }
-  async cancel(id: string) {
+  async cancel(_userId: string, id: string) {
     this.canceled.push(id);
     this.set(id, "canceled");
     return this.tasks.get(id);
   }
-  subscribe(listener: (event: TaskEvent) => void) {
+  subscribe(_userId: string, listener: (event: TaskEvent) => void) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
@@ -63,6 +63,7 @@ const step: RunStep = {
 function ctx(extra: Partial<ToolContext> = {}): ToolContext & { tasks: string[] } {
   const tasks: string[] = [];
   return {
+    userId: "owner",
     runId: "r",
     language: "ko",
     signal: new AbortController().signal,

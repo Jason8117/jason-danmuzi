@@ -185,11 +185,11 @@ describe("runs on the model planner (SPEC-AGENT-001 M3 end conditions)", () => {
       { steps: [plan.pay(30000), plan.doc("메모")] },
     ]);
     h = harness({ planner: plannerWith([model]) as never, tools: { "web.search": read, "web.pay": pay } });
-    let run = await h.service.create({ text: "shop.example.test 가격 보고 메모해 줘", language: "ko" });
+    let run = await h.service.create("owner", { text: "shop.example.test 가격 보고 메모해 줘", language: "ko" });
     await h.service.settled(run.id);
-    h.service.approvePlan(run.id, h.service.get(run.id).planVersion);
+    h.service.approvePlan("owner", run.id, h.service.get("owner", run.id).planVersion);
     await h.service.settled(run.id);
-    run = h.service.get(run.id);
+    run = h.service.get("owner", run.id);
     expect(run.status).toBe("awaiting_plan_approval");
     expect(run.planVersion).toBe(2);
     expect(run.steps.find((s) => s.tool === "web.pay")).toMatchObject({ changed: true, risk: "R3" });
@@ -208,11 +208,11 @@ describe("runs on the model planner (SPEC-AGENT-001 M3 end conditions)", () => {
       { outcome: "success", summary: "송금을 마쳤습니다", claimedActions: ["web.pay"], followUps: ["web.pay 하기"] },
     ]);
     h = harness({ planner: plannerWith([model]) as never, tools: { "web.search": read } });
-    let run = await h.service.create({ text: "가격 보고 메모해 줘", language: "ko" });
+    let run = await h.service.create("owner", { text: "가격 보고 메모해 줘", language: "ko" });
     await h.service.settled(run.id);
-    h.service.approvePlan(run.id, h.service.get(run.id).planVersion);
+    h.service.approvePlan("owner", run.id, h.service.get("owner", run.id).planVersion);
     await h.service.settled(run.id);
-    run = h.service.get(run.id);
+    run = h.service.get("owner", run.id);
     expect(run.status).toBe("completed");
     expect(calls.map((c) => (c.system === prompts.system("agent-plan") ? "plan" : "result"))).toEqual(["plan", "result"]);
     expect(run.steps.map((s) => s.tool)).toEqual(["web.search", "doc.create"]);
@@ -223,8 +223,8 @@ describe("runs on the model planner (SPEC-AGENT-001 M3 end conditions)", () => {
   it("no answer from any provider: failed(ai_unavailable) with no steps (AC-003b)", async () => {
     const { model } = scripted([new Error("down")]);
     h = harness({ planner: plannerWith([model]) as never });
-    const run = await h.service.create({ text: "가격 봐 줘", language: "ko" });
+    const run = await h.service.create("owner", { text: "가격 봐 줘", language: "ko" });
     await h.service.settled(run.id);
-    expect(h.service.get(run.id)).toMatchObject({ status: "failed", failureCode: "ai_unavailable", steps: [] });
+    expect(h.service.get("owner", run.id)).toMatchObject({ status: "failed", failureCode: "ai_unavailable", steps: [] });
   });
 });

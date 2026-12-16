@@ -31,19 +31,25 @@ export class RoutineService {
     this.newId = options.newId ?? randomUUID;
   }
 
-  /** Creation order, oldest first. Reads never wait for the serial section. */
-  list(): Routine[] {
-    return [...this.routines];
+  /** One user's routines in creation order, oldest first. Reads never wait for the serial section. */
+  list(userId: string): Routine[] {
+    return this.routines.filter((r) => r.userId === userId);
   }
 
-  create(input: RoutineInput): Promise<Routine> {
+  /** Every user's routines, for the start log: a count only. */
+  countAll(): number {
+    return this.routines.length;
+  }
+
+  create(userId: string, input: RoutineInput): Promise<Routine> {
     return this.serial(async () => {
-      if (this.routines.length >= MAX_ROUTINES) {
+      if (this.list(userId).length >= MAX_ROUTINES) {
         throw new RoutineError(409, "routine_limit", `At most ${MAX_ROUTINES} routines`);
       }
       const at = this.now().toISOString();
       const routine: Routine = {
         id: this.newId(),
+        userId,
         kind: "reminder",
         title: input.title,
         schedule: input.schedule,
@@ -54,13 +60,13 @@ export class RoutineService {
         version: 1,
       };
       await this.commit([...this.routines, routine]);
-      this.bus.publish({ type: "routine.updated", routine });
+      this.bus.publish({ type: "routine.updated", userId: routine.userId, routine });
       return routine;
     });
   }
 
-  update(id: string, patch: RoutinePatch): Promise<Routine> {
-    return this.change(id, (current) => ({
+  update(userId: string, id: string, patch: RoutinePatch): Promise<Routine> {
+    return this.change(userId, id, (current) => ({
       ...current,
       ...(patch.title !== undefined ? { title: patch.title } : {}),
       ...(patch.schedule !== undefined ? { schedule: patch.schedule } : {}),
@@ -68,32 +74,38 @@ export class RoutineService {
     }));
   }
 
-  pause(id: string): Promise<Routine> {
-    return this.change(id, (current) => (current.enabled ? { ...current, enabled: false } : undefined));
+  pause(userId: string, id: string): Promise<Routine> {
+    return this.change(userId, id, (current) => (current.enabled ? { ...current, enabled: false } : undefined));
   }
 
-  resume(id: string): Promise<Routine> {
-    return this.change(id, (current) => (current.enabled ? undefined : { ...current, enabled: true }));
+  resume(userId: string, id: string): Promise<Routine> {
+    return this.change(userId, id, (current) => (current.enabled ? undefined : { ...current, enabled: true }));
   }
 
-  delete(id: string): Promise<void> {
+  delete(userId: string, id: string): Promise<void> {
     return this.serial(async () => {
-      if (!this.routines.some((r) => r.id === id)) throw notFound();
+      const routine = this.owned(userId, id);
+      if (!routine) throw notFound();
       await this.commit(this.routines.filter((r) => r.id !== id));
-      this.bus.publish({ type: "routine.deleted", routineId: id });
+      this.bus.publish({ type: "routine.deleted", userId: routine.userId, routineId: id });
     });
   }
 
+  /** Undefined for another user's routine exactly as for a missing one (SPEC-AUTH-001 REQ-008). */
+  private owned(userId: string, id: string): Routine | undefined {
+    return this.routines.find((r) => r.id === id && r.userId === userId);
+  }
+
   /** `edit` returns the new value, or undefined when nothing changes (no version, no event). */
-  private change(id: string, edit: (current: Routine) => Routine | undefined): Promise<Routine> {
+  private change(userId: string, id: string, edit: (current: Routine) => Routine | undefined): Promise<Routine> {
     return this.serial(async () => {
-      const current = this.routines.find((r) => r.id === id);
+      const current = this.owned(userId, id);
       if (!current) throw notFound();
       const edited = edit(current);
       if (!edited) return current;
       const routine: Routine = { ...edited, version: current.version + 1, updatedAt: this.now().toISOString() };
       await this.commit(this.routines.map((r) => (r.id === id ? routine : r)));
-      this.bus.publish({ type: "routine.updated", routine });
+      this.bus.publish({ type: "routine.updated", userId: routine.userId, routine });
       return routine;
     });
   }

@@ -1,5 +1,6 @@
 import * as nodeFs from "node:fs/promises";
 import { dirname } from "node:path";
+import { OWNER_USER_ID } from "../auth/principal.js";
 import type { CallTask } from "../domain/types.js";
 import { logger as defaultLogger, type Logger } from "../logger.js";
 
@@ -33,7 +34,16 @@ export interface JsonFileTaskStoreOptions {
 }
 
 export interface TaskStore {
-  list(): CallTask[];
+  /**
+   * Every user's records, for background work and server-wide counts only. The files that may call it are fixed in
+   * architecture.test.ts (SPEC-AUTH-001 design.md §4.3); a request uses listByUser or getOwned.
+   */
+  listAll(): CallTask[];
+  /** Newest first. */
+  listByUser(userId: string): CallTask[];
+  /** Undefined for another user's record exactly as for a missing one. */
+  getOwned(userId: string, id: string): CallTask | undefined;
+  /** By id alone: for work the server does on a record whose owner was already checked. */
   get(id: string): CallTask | undefined;
   save(task: CallTask): void;
   delete(id: string): boolean;
@@ -47,11 +57,26 @@ export class InMemoryTaskStore implements TaskStore {
     return [...this.tasks.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
+  listAll(): CallTask[] {
+    return this.list();
+  }
+
+  listByUser(userId: string): CallTask[] {
+    return this.list().filter((task) => task.userId === userId);
+  }
+
+  getOwned(userId: string, id: string): CallTask | undefined {
+    const task = this.tasks.get(id);
+    return task?.userId === userId ? task : undefined;
+  }
+
   get(id: string): CallTask | undefined {
     return this.tasks.get(id);
   }
 
+  /** Static mode only: a record saved without an owner is the static user's, like one read from an old file. */
   save(task: CallTask): void {
+    task.userId ??= OWNER_USER_ID;
     this.tasks.set(task.id, task);
   }
 
@@ -99,7 +124,10 @@ export class JsonFileTaskStore extends InMemoryTaskStore {
     const store = new JsonFileTaskStore(path, options);
     try {
       const raw = await store.fs.readFile(path, "utf8");
-      for (const task of JSON.parse(raw) as CallTask[]) store.tasks.set(task.id, { ...task, version: task.version ?? 0 });
+      for (const task of JSON.parse(raw) as CallTask[]) {
+        // SPEC-AUTH-001 REQ-014: files written before tasks had an owner belong to the static user.
+        store.tasks.set(task.id, { ...task, version: task.version ?? 0, userId: task.userId ?? OWNER_USER_ID });
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }

@@ -11,6 +11,7 @@ const ref: EvidenceRef = { id: "e1", kind: "screenshot", mime: "image/png", byte
 
 function ctx(): ToolContext & { shots: number } {
   const c = {
+    userId: "owner",
     runId: "r",
     language: "ko" as const,
     signal: new AbortController().signal,

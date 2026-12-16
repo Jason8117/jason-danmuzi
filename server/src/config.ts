@@ -24,6 +24,8 @@ const EnvSchema = z.object({
   PORT: z.coerce.number().int().positive().default(8787),
   HOST: z.string().default("127.0.0.1"),
   API_TOKEN: optional,
+  /** SPEC-AUTH-001 REQ-002: how requests are authenticated. "accounts" is refused until the login PR adds it. */
+  AUTH_MODE: optional.pipe(z.enum(["static"]).default("static")),
   /** Comma-separated origins allowed to call the API from a browser (Flutter web). Mobile apps need none. */
   CORS_ORIGINS: optional,
   DATA_FILE: z.string().default("data/tasks.json"),

@@ -103,7 +103,7 @@ function make(options: { store?: TaskStore; tasks?: CallTask[]; service?: Partia
     clock.now = new Date(iso);
   };
   const schedule = (input: Partial<CallTaskInput> = {}, callAt = CALL_AT) =>
-    calls.create({ ...INPUT, ...input }, { callAt });
+    calls.create("owner", { ...INPUT, ...input }, { callAt });
   return { store, provider, calls, runner, log, at, schedule, clock };
 }
 
@@ -142,7 +142,7 @@ describe("ScheduleRunner fires due schedules (SPEC-SCHED-001 AC-005)", () => {
     s.at("2026-12-03T09:59:59+09:00");
     await s.runner.tick();
     await settle();
-    expect(s.calls.get(task.id).status).toBe("scheduled");
+    expect(s.calls.get("owner", task.id).status).toBe("scheduled");
     expect(s.provider.starts).toEqual([]);
   });
 
@@ -156,10 +156,10 @@ describe("ScheduleRunner fires due schedules (SPEC-SCHED-001 AC-005)", () => {
       InMemoryTaskStore.prototype.save.call(this, t);
     });
     await s.runner.tick();
-    expect(s.calls.get(task.id).autoStart).toBe(true);
+    expect(s.calls.get("owner", task.id).autoStart).toBe(true);
     await until(() => expect(s.provider.starts).toEqual([task.id]));
-    expect(s.calls.get(task.id).status).toBe("dialing");
-    expect(s.calls.get(task.id).callAt).toBe(CALL_AT);
+    expect(s.calls.get("owner", task.id).status).toBe("dialing");
+    expect(s.calls.get("owner", task.id).callAt).toBe(CALL_AT);
     expect(seen).toEqual(["planning", "awaiting_approval", "dialing"]);
     statuses.mockRestore();
     await s.runner.tick();
@@ -177,17 +177,17 @@ describe("ScheduleRunner fires due schedules (SPEC-SCHED-001 AC-005)", () => {
     const b = s.schedule();
     s.at("2026-12-03T10:00:00+09:00");
     await s.runner.tick();
-    expect(s.calls.get(a.id).status).not.toBe("scheduled");
-    expect(s.calls.get(b.id).status).toBe("scheduled");
+    expect(s.calls.get("owner", a.id).status).not.toBe("scheduled");
+    expect(s.calls.get("owner", b.id).status).toBe("scheduled");
     expect(s.log.entries.find((e) => e.obj.taskId === b.id)?.obj).toMatchObject({ event: "deferred_concurrency" });
     await until(() => expect(s.provider.starts).toEqual([a.id]));
 
-    await s.calls.cancel(a.id);
+    await s.calls.cancel("owner", a.id);
     s.at("2026-12-03T10:05:00+09:00");
     await s.runner.tick();
     await until(() => expect(s.provider.starts).toEqual([a.id, b.id]));
-    expect(s.calls.get(b.id).status).toBe("dialing");
-    expect(s.calls.get(b.id).autoStartBlocked).toBeUndefined();
+    expect(s.calls.get("owner", b.id).status).toBe("dialing");
+    expect(s.calls.get("owner", b.id).autoStartBlocked).toBeUndefined();
   });
 
   it("(d) both seats busy: deferred, then fires once a seat frees", async () => {
@@ -195,7 +195,7 @@ describe("ScheduleRunner fires due schedules (SPEC-SCHED-001 AC-005)", () => {
     const task = s.schedule();
     s.at("2026-12-03T10:00:00+09:00");
     await s.runner.tick();
-    expect(s.calls.get(task.id).status).toBe("scheduled");
+    expect(s.calls.get("owner", task.id).status).toBe("scheduled");
     s.store.save({ ...s.store.get("live-2")!, status: "completed" });
     s.at("2026-12-03T10:05:00+09:00");
     await s.runner.tick();
@@ -226,12 +226,12 @@ describe("ScheduleRunner fires due schedules (SPEC-SCHED-001 AC-005)", () => {
     const list = s.calls.scheduledIds.bind(s.calls);
     vi.spyOn(s.calls, "scheduledIds").mockImplementation(() => {
       const ids = list();
-      void s.calls.cancel(a.id);
+      void s.calls.cancel("owner", a.id);
       return ids;
     });
     s.at("2026-12-03T10:00:00+09:00");
     await s.runner.tick();
-    expect(s.calls.get(a.id).status).toBe("canceled");
+    expect(s.calls.get("owner", a.id).status).toBe("canceled");
     await until(() => expect(s.provider.starts).toEqual([b.id]));
   });
 
@@ -274,7 +274,7 @@ describe("ScheduleRunner fires due schedules (SPEC-SCHED-001 AC-005)", () => {
     const a = s.schedule();
     s.at("2026-12-03T10:00:00+09:00");
     await s.runner.tick();
-    await until(() => expect(s.calls.get(a.id).status).toBe("dialing"));
+    await until(() => expect(s.calls.get("owner", a.id).status).toBe("dialing"));
     const b = s.schedule({}, "2026-12-03T10:01:00+09:00");
     s.at("2026-12-03T10:01:00+09:00");
     await s.runner.tick();
@@ -297,8 +297,8 @@ describe("late window (SPEC-SCHED-001 AC-006)", () => {
     s.at("2026-12-03T10:10:01+09:00");
     await s.runner.tick();
     await settle();
-    expect(s.calls.get(task.id)).toMatchObject({ status: "failed", failureCode: "missed", error: "정한 시각에 걸지 못했어요" });
-    expect(s.calls.get(task.id).endedAt).toBeDefined();
+    expect(s.calls.get("owner", task.id)).toMatchObject({ status: "failed", failureCode: "missed", error: "정한 시각에 걸지 못했어요" });
+    expect(s.calls.get("owner", task.id).endedAt).toBeDefined();
     expect(s.provider.starts).toEqual([]);
     expect(s.log.events()).toEqual(["missed"]);
   });
@@ -310,11 +310,11 @@ describe("late window (SPEC-SCHED-001 AC-006)", () => {
     for (let t = start; t <= Date.parse("2026-12-03T10:10:00+09:00"); t += 15_000) {
       s.at(new Date(t).toISOString());
       await s.runner.tick();
-      expect(s.calls.get(task.id).status).toBe("scheduled");
+      expect(s.calls.get("owner", task.id).status).toBe("scheduled");
     }
     s.at("2026-12-03T10:10:01+09:00");
     await s.runner.tick();
-    expect(s.calls.get(task.id)).toMatchObject({ status: "failed", failureCode: "missed" });
+    expect(s.calls.get("owner", task.id)).toMatchObject({ status: "failed", failureCode: "missed" });
     expect(s.provider.starts).toEqual([]);
   });
 });
@@ -346,17 +346,17 @@ describe("restart, shutdown and SCHEDULER_ENABLED (SPEC-SCHED-001 AC-007)", () =
     const reopened = await JsonFileTaskStore.open(file, { debounceMs: 0 });
     const s2 = make({ store: reopened });
     await s2.calls.recoverInterruptedTasks();
-    expect(s2.calls.get(task.id)).toMatchObject({ status: "scheduled", version });
-    expect(s2.calls.get("live")).toMatchObject({ status: "failed", failureCode: "interrupted" });
-    expect(s2.calls.get(sp.id).status).toBe("scheduled");
-    expect(s2.calls.get(late.id).status).toBe("scheduled");
-    expect(s2.calls.get("plain")).toMatchObject({ status: "failed", failureCode: "interrupted" });
+    expect(s2.calls.get("owner", task.id)).toMatchObject({ status: "scheduled", version });
+    expect(s2.calls.get("owner", "live")).toMatchObject({ status: "failed", failureCode: "interrupted" });
+    expect(s2.calls.get("owner", sp.id).status).toBe("scheduled");
+    expect(s2.calls.get("owner", late.id).status).toBe("scheduled");
+    expect(s2.calls.get("owner", "plain")).toMatchObject({ status: "failed", failureCode: "interrupted" });
 
     s2.at("2026-12-03T10:00:30+09:00");
     await s2.runner.tick();
     await until(() => expect(s2.provider.starts.sort()).toEqual([task.id, sp.id].sort()));
     // Placed at 09:00, so 10:00:30 is outside its late window.
-    expect(s2.calls.get(late.id)).toMatchObject({ status: "failed", failureCode: "missed" });
+    expect(s2.calls.get("owner", late.id)).toMatchObject({ status: "failed", failureCode: "missed" });
     // Nothing may still be writing into the directory afterEach removes.
     await first.finalFlush();
     await reopened.finalFlush();
@@ -370,7 +370,7 @@ describe("restart, shutdown and SCHEDULER_ENABLED (SPEC-SCHED-001 AC-007)", () =
     s.at("2026-12-03T10:00:00+09:00");
     await s.runner.tick();
     await settle();
-    expect(s.calls.get(task.id).status).toBe("scheduled");
+    expect(s.calls.get("owner", task.id).status).toBe("scheduled");
     expect(s.provider.starts).toEqual([]);
   });
 
@@ -383,8 +383,8 @@ describe("restart, shutdown and SCHEDULER_ENABLED (SPEC-SCHED-001 AC-007)", () =
     await until(() => expect(store.held).toHaveLength(1));
     s.calls.beginShutdown();
     store.held[0]!.resolve();
-    await until(() => expect(s.calls.get(task.id).status).toBe("scheduled"));
-    expect(s.calls.get(task.id).failureCode).toBeUndefined();
+    await until(() => expect(s.calls.get("owner", task.id).status).toBe("scheduled"));
+    expect(s.calls.get("owner", task.id).failureCode).toBeUndefined();
     expect(s.provider.starts).toEqual([]);
   });
 
@@ -424,14 +424,14 @@ describe("start failures at the scheduled time (SPEC-SCHED-001 AC-025)", () => {
     s.at("2026-12-03T10:00:00+09:00");
     await s.runner.tick();
     await until(() => expect(store.held).toHaveLength(1));
-    await s.calls.approvePlan("other");
+    await s.calls.approvePlan("owner", "other");
     store.held[0]!.resolve();
-    await until(() => expect(s.calls.get(task.id).status).toBe("failed"));
-    expect(s.calls.get(task.id)).toMatchObject({
+    await until(() => expect(s.calls.get("owner", task.id).status).toBe("failed"));
+    expect(s.calls.get("owner", task.id)).toMatchObject({
       failureCode: "schedule_blocked",
       error: "다른 통화가 이어지고 있어 정한 시각에 걸지 못했어요",
     });
-    expect(s.calls.get(task.id).autoStartBlocked).toBeUndefined();
+    expect(s.calls.get("owner", task.id).autoStartBlocked).toBeUndefined();
     expect(s.provider.starts).toEqual(["other"]);
     expect(s.log.entries.find((e) => e.obj.event === "blocked")?.obj).toMatchObject({ taskId: task.id, code: "too_many_active_calls" });
   });
@@ -448,7 +448,7 @@ describe("start failures at the scheduled time (SPEC-SCHED-001 AC-025)", () => {
     s.at("2026-12-03T10:00:00+09:00");
     await s.runner.tick();
     await settle();
-    expect(s.calls.get(task.id)).toMatchObject({
+    expect(s.calls.get("owner", task.id)).toMatchObject({
       status: "failed",
       failureCode: "schedule_blocked",
       error: "오늘 걸 수 있는 통화 수를 넘어 걸지 못했어요",
@@ -462,8 +462,8 @@ describe("start failures at the scheduled time (SPEC-SCHED-001 AC-025)", () => {
     s.store.save({ ...s.store.get(task.id)!, phoneNumber: "112" });
     s.at("2026-12-03T10:00:00+09:00");
     await s.runner.tick();
-    await until(() => expect(s.calls.get(task.id).status).toBe("failed"));
-    expect(s.calls.get(task.id)).toMatchObject({ failureCode: "schedule_blocked", error: "걸 수 없는 번호라 걸지 못했어요" });
+    await until(() => expect(s.calls.get("owner", task.id).status).toBe("failed"));
+    expect(s.calls.get("owner", task.id)).toMatchObject({ failureCode: "schedule_blocked", error: "걸 수 없는 번호라 걸지 못했어요" });
     expect(s.provider.starts).toEqual([]);
   });
 
@@ -475,9 +475,9 @@ describe("start failures at the scheduled time (SPEC-SCHED-001 AC-025)", () => {
     await s.runner.tick();
     await until(() => expect(store.held).toHaveLength(1));
     store.held[0]!.reject(new Error("disk full"));
-    await until(() => expect(s.calls.get(task.id).status).toBe("failed"));
-    expect(s.calls.get(task.id)).toMatchObject({ failureCode: "schedule_blocked", error: "정한 시각에 걸지 못했어요" });
-    expect(s.calls.get(task.id).autoStartBlocked).toBeUndefined();
+    await until(() => expect(s.calls.get("owner", task.id).status).toBe("failed"));
+    expect(s.calls.get("owner", task.id)).toMatchObject({ failureCode: "schedule_blocked", error: "정한 시각에 걸지 못했어요" });
+    expect(s.calls.get("owner", task.id).autoStartBlocked).toBeUndefined();
     expect(s.provider.starts).toEqual([]);
   });
 
@@ -495,29 +495,29 @@ describe("start failures at the scheduled time (SPEC-SCHED-001 AC-025)", () => {
     s.at("2020-03-01T10:00:00+09:00");
     await s.runner.tick();
     await settle();
-    expect(s.calls.get(task.id)).toMatchObject({ status: "failed", failureCode: "schedule_blocked" });
+    expect(s.calls.get("owner", task.id)).toMatchObject({ status: "failed", failureCode: "schedule_blocked" });
   });
 
   it("(f) tasks without callAt keep today's blocked auto start (awaiting_approval + autoStartBlocked)", async () => {
     const busy = make({ tasks: [liveTask("live-1", "in_progress"), liveTask("live-2", "in_progress")] });
-    const a = busy.calls.create(INPUT, { autoStart: true });
-    await until(() => expect(busy.calls.get(a.id).autoStartBlocked?.code).toBe("too_many_active_calls"));
-    expect(busy.calls.get(a.id).status).toBe("awaiting_approval");
+    const a = busy.calls.create("owner", INPUT, { autoStart: true });
+    await until(() => expect(busy.calls.get("owner", a.id).autoStartBlocked?.code).toBe("too_many_active_calls"));
+    expect(busy.calls.get("owner", a.id).status).toBe("awaiting_approval");
 
     const blocked = make();
-    const b = blocked.calls.create(INPUT, { autoStart: true });
+    const b = blocked.calls.create("owner", INPUT, { autoStart: true });
     blocked.store.save({ ...blocked.store.get(b.id)!, phoneNumber: "112" });
     // create() already checked the number; a later edit is caught by approvePlan.
-    await until(() => expect(blocked.calls.get(b.id).autoStartBlocked).toBeDefined());
-    expect(blocked.calls.get(b.id).status).toBe("awaiting_approval");
+    await until(() => expect(blocked.calls.get("owner", b.id).autoStartBlocked).toBeDefined());
+    expect(blocked.calls.get("owner", b.id).status).toBe("awaiting_approval");
 
     const store = new HeldFlushStore();
     const flushing = make({ store });
-    const c = flushing.calls.create(INPUT, { autoStart: true });
+    const c = flushing.calls.create("owner", INPUT, { autoStart: true });
     await until(() => expect(store.held).toHaveLength(1));
     store.held[0]!.reject(new Error("disk full"));
-    await until(() => expect(flushing.calls.get(c.id).autoStartBlocked?.code).toBe("store_unavailable"));
-    expect(flushing.calls.get(c.id).status).toBe("awaiting_approval");
+    await until(() => expect(flushing.calls.get("owner", c.id).autoStartBlocked?.code).toBe("store_unavailable"));
+    expect(flushing.calls.get("owner", c.id).status).toBe("awaiting_approval");
   });
 });
 
@@ -528,7 +528,7 @@ describe("sync audit 1 follow-ups", () => {
     s.at("2020-03-01T10:00:00+09:00");
     await s.runner.tick();
     await until(() => expect(s.provider.starts).toEqual([task.id]));
-    expect(s.calls.get(task.id).startedAt).toBe(new Date("2020-03-01T10:00:00+09:00").toISOString());
+    expect(s.calls.get("owner", task.id).startedAt).toBe(new Date("2020-03-01T10:00:00+09:00").toISOString());
   });
 
   it("N5: a rule plan that throws frees the seat and ends the schedule as blocked", async () => {
@@ -538,8 +538,8 @@ describe("sync audit 1 follow-ups", () => {
     const b = s.schedule({}, "2026-12-03T10:01:00+09:00");
     s.at("2026-12-03T10:00:00+09:00");
     await s.runner.tick();
-    await until(() => expect(s.calls.get(a.id).status).toBe("failed"));
-    expect(s.calls.get(a.id).failureCode).toBe("schedule_blocked");
+    await until(() => expect(s.calls.get("owner", a.id).status).toBe("failed"));
+    expect(s.calls.get("owner", a.id).failureCode).toBe("schedule_blocked");
     spy.mockRestore();
     s.at("2026-12-03T10:01:00+09:00");
     await s.runner.tick();

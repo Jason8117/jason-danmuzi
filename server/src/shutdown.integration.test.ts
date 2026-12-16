@@ -44,16 +44,16 @@ describe("shutdown with a hang-up that never answers (real app, real JSON store)
       maxCallDurationMs: 600_000,
       logger: quiet,
     });
-    const task = calls.create({
+    const task = calls.create("owner", {
       targetName: "x",
       phoneNumber: "010-1234-5678",
       goal: "영업시간 문의",
       language: "ko",
       requesterName: "김",
     });
-    while (calls.get(task.id).status === "planning") await new Promise((r) => setTimeout(r, 5));
-    await calls.approvePlan(task.id);
-    expect(calls.get(task.id).status).toBe("ringing");
+    while (calls.get("owner", task.id).status === "planning") await new Promise((r) => setTimeout(r, 5));
+    await calls.approvePlan("owner", task.id);
+    expect(calls.get("owner", task.id).status).toBe("ringing");
 
     const app = await buildApp({
       config: { API_TOKEN: undefined, CORS_ORIGINS: undefined, provider: "simulated", llm: "heuristic" },
@@ -79,7 +79,7 @@ describe("shutdown with a hang-up that never answers (real app, real JSON store)
     });
 
     expect(exitCode).toBe(0);
-    expect(calls.get(task.id).status).toBe("failed");
+    expect(calls.get("owner", task.id).status).toBe("failed");
     const onDisk = JSON.parse(await readFile(file, "utf8")) as CallTask[];
     expect(onDisk.find((t) => t.id === task.id)).toMatchObject({ status: "failed", error: SHUTDOWN_CALL_ERROR });
   }, 15_000);

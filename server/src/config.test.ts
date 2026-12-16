@@ -51,3 +51,20 @@ describe("PROMPTS_DIR (SPEC-PROMPT-001 REQ-003)", () => {
     expect(loadConfig({ PROMPTS_DIR: "   " }).PROMPTS_DIR).toBeUndefined();
   });
 });
+
+describe("AUTH_MODE (SPEC-AUTH-001 AC-002 a, d)", () => {
+  it("is static when unset or blank", () => {
+    for (const env of [{}, { AUTH_MODE: "" }, { AUTH_MODE: "static" }]) expect(loadConfig({ CALL_PROVIDER: "simulated", ...env }).AUTH_MODE).toBe("static");
+  });
+
+  it("accounts stops the start until the login PR; the message names the setting, not the value", () => {
+    let message = "";
+    try {
+      loadConfig({ CALL_PROVIDER: "simulated", AUTH_MODE: "accounts" });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain("AUTH_MODE");
+    expect(message).not.toContain("accounts");
+  });
+});

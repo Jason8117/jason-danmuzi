@@ -70,7 +70,7 @@ async function createRun(ctx: { app: FastifyInstance; runs: RunService }): Promi
   const res = await ctx.app.inject({ method: "POST", url: "/v1/runs", headers: auth, payload: { text: "가격 알아봐 줘" } });
   expect(res.statusCode).toBe(201);
   await ctx.runs.settled(res.json<AgentRun>().id);
-  return ctx.runs.get(res.json<AgentRun>().id);
+  return ctx.runs.get("owner", res.json<AgentRun>().id);
 }
 
 describe("text evidence over HTTP (AC-014b, d)", () => {
@@ -95,7 +95,7 @@ describe("text evidence over HTTP (AC-014b, d)", () => {
     const approved = await ctx.app.inject({ method: "POST", url: `/v1/runs/${waiting.id}/approve-plan`, headers: auth, payload: { version: waiting.planVersion } });
     expect(approved.statusCode).toBe(200);
     await ctx.runs.settled(waiting.id);
-    const other = ctx.runs.get(waiting.id);
+    const other = ctx.runs.get("owner", waiting.id);
     expect((await ctx.app.inject({ method: "GET", url: `/v1/runs/${other.id}/evidence/${ref.id}`, headers: auth })).statusCode).toBe(404);
     const image = other.steps[0]!.evidence[0]!;
     const png = await ctx.app.inject({ method: "GET", url: `/v1/runs/${other.id}/evidence/${image.id}`, headers: auth });

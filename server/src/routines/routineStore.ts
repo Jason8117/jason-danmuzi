@@ -2,7 +2,7 @@ import * as nodeFs from "node:fs/promises";
 import { dirname } from "node:path";
 import { z } from "zod";
 import { logger as defaultLogger, type Logger } from "../logger.js";
-import type { Routine } from "./types.js";
+import { OWNERLESS_ROUTINE_USER_ID, type Routine } from "./types.js";
 
 // SPEC-ROUTINE-001 design.md D2 (OD-4): its own JSON file beside the task file, written through on every change.
 // Deliberately not built on store/taskStore: same atomic write, no debounce, no shutdown flush.
@@ -40,6 +40,7 @@ export class InMemoryRoutineStore implements RoutineStore {
 
 const StoredRoutine = z.object({
   id: z.string().min(1),
+  userId: z.string().min(1).default(OWNERLESS_ROUTINE_USER_ID),
   kind: z.literal("reminder"),
   title: z.string().min(1),
   schedule: z.object({

@@ -97,13 +97,13 @@ const openingOf = (text: string) => /^Opening line: (.*)$/m.exec(text)![1]!;
 describe("opening line gate on every path (SPEC-PROMPT-001 AC-008b)", () => {
   it("path 1: a model plan without the AI is replaced in the call instructions only", async () => {
     const { calls, provider, logs } = setup(new FixedModel({ plan: NO_AI_PLAN }));
-    const task = calls.create(INPUT);
-    await vi.waitFor(() => expect(calls.get(task.id).status).toBe("awaiting_approval"));
-    await calls.approvePlan(task.id);
+    const task = calls.create("owner", INPUT);
+    await vi.waitFor(() => expect(calls.get("owner", task.id).status).toBe("awaiting_approval"));
+    await calls.approvePlan("owner", task.id);
     const text = provider.sessions.get(task.id)!.agentInstructions();
     expect(openingOf(text)).toBe(openingLine(set, INPUT));
-    expect(calls.get(task.id).plan!.openingLine).toBe(NO_AI_PLAN.openingLine);
-    expect(calls.get(task.id).openingLineReplaced).toBe(true);
+    expect(calls.get("owner", task.id).plan!.openingLine).toBe(NO_AI_PLAN.openingLine);
+    expect(calls.get("owner", task.id).openingLineReplaced).toBe(true);
     expect(logs.find((l) => l.msg === "Opening line replaced by the template")?.obj).toEqual({ taskId: task.id, openingLineReplaced: true });
   });
 
@@ -111,10 +111,10 @@ describe("opening line gate on every path (SPEC-PROMPT-001 AC-008b)", () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     const { calls, provider } = setup(new FixedModel({ plan: NO_AI_PLAN }), gate);
-    const task = calls.create(INPUT, { autoStart: true });
+    const task = calls.create("owner", INPUT, { autoStart: true });
     await vi.waitFor(() => expect(provider.sessions.get(task.id)).toBeDefined());
     release();
-    await vi.waitFor(() => expect(calls.get(task.id).plan!.steps).toEqual(NO_AI_PLAN.steps));
+    await vi.waitFor(() => expect(calls.get("owner", task.id).plan!.steps).toEqual(NO_AI_PLAN.steps));
     const text = provider.sessions.get(task.id)!.agentInstructions();
     expect(hasAiDisclosure(openingOf(text))).toBe(true);
     expect(openingOf(text)).toBe(openingLine(set, INPUT));
@@ -123,21 +123,21 @@ describe("opening line gate on every path (SPEC-PROMPT-001 AC-008b)", () => {
   it("path 3: the app's edited opening line at approval is replaced; the stored plan keeps the user's text", async () => {
     const good = { ...NO_AI_PLAN, openingLine: "안녕하세요, 김민수님을 대신한 AI 비서입니다." };
     const { calls, provider } = setup(new FixedModel({ plan: good }));
-    const task = calls.create(INPUT);
-    await vi.waitFor(() => expect(calls.get(task.id).status).toBe("awaiting_approval"));
-    await calls.approvePlan(task.id, { openingLine: "안녕하세요, 예약 문의드려요." });
+    const task = calls.create("owner", INPUT);
+    await vi.waitFor(() => expect(calls.get("owner", task.id).status).toBe("awaiting_approval"));
+    await calls.approvePlan("owner", task.id, { openingLine: "안녕하세요, 예약 문의드려요." });
     const text = provider.sessions.get(task.id)!.agentInstructions();
     expect(openingOf(text)).toBe(openingLine(set, INPUT));
-    expect(calls.get(task.id).plan!.openingLine).toBe("안녕하세요, 예약 문의드려요.");
-    expect(calls.get(task.id).openingLineReplaced).toBe(true);
-    expect(publicTask(calls.get(task.id))).not.toHaveProperty("openingLineReplaced");
+    expect(calls.get("owner", task.id).plan!.openingLine).toBe("안녕하세요, 예약 문의드려요.");
+    expect(calls.get("owner", task.id).openingLineReplaced).toBe(true);
+    expect(publicTask(calls.get("owner", task.id))).not.toHaveProperty("openingLineReplaced");
   });
 
   it("an English edit with 'available' is replaced too", async () => {
     const { calls, provider } = setup(new FixedModel({ plan: { ...NO_AI_PLAN, openingLine: "Hi, AI assistant here." } }));
-    const task = calls.create({ ...INPUT, language: "en", requesterName: "Kim" });
-    await vi.waitFor(() => expect(calls.get(task.id).status).toBe("awaiting_approval"));
-    await calls.approvePlan(task.id, { openingLine: "Hi, is a table available for Friday?" });
+    const task = calls.create("owner", { ...INPUT, language: "en", requesterName: "Kim" });
+    await vi.waitFor(() => expect(calls.get("owner", task.id).status).toBe("awaiting_approval"));
+    await calls.approvePlan("owner", task.id, { openingLine: "Hi, is a table available for Friday?" });
     expect(openingOf(provider.sessions.get(task.id)!.agentInstructions())).toBe(
       "Hi, this is an AI assistant calling on behalf of Kim. Do you have a moment for a quick question?",
     );
@@ -146,11 +146,11 @@ describe("opening line gate on every path (SPEC-PROMPT-001 AC-008b)", () => {
   it("a disclosing plan opening line is used as written, with no replacement flag", async () => {
     const good = { ...NO_AI_PLAN, openingLine: "안녕하세요, 김민수님을 대신한 AI 비서입니다." };
     const { calls, provider } = setup(new FixedModel({ plan: good }));
-    const task = calls.create(INPUT);
-    await vi.waitFor(() => expect(calls.get(task.id).status).toBe("awaiting_approval"));
-    await calls.approvePlan(task.id);
+    const task = calls.create("owner", INPUT);
+    await vi.waitFor(() => expect(calls.get("owner", task.id).status).toBe("awaiting_approval"));
+    await calls.approvePlan("owner", task.id);
     expect(openingOf(provider.sessions.get(task.id)!.agentInstructions())).toBe(good.openingLine);
-    expect(calls.get(task.id).openingLineReplaced).toBeUndefined();
+    expect(calls.get("owner", task.id).openingLineReplaced).toBeUndefined();
   });
 });
 
@@ -160,18 +160,18 @@ describe("prompt tags on the task and in logs (SPEC-PROMPT-001 AC-005b, d, e)", 
     const plan = { ...NO_AI_PLAN, openingLine: "안녕하세요, AI 비서입니다." };
     const model = new FixedModel({ plan, summary });
     const { calls, provider, logs } = setup(model);
-    const task = calls.create({ ...INPUT, targetKind: "person" });
-    await vi.waitFor(() => expect(calls.get(task.id).status).toBe("awaiting_approval"));
-    await calls.approvePlan(task.id);
+    const task = calls.create("owner", { ...INPUT, targetKind: "person" });
+    await vi.waitFor(() => expect(calls.get("owner", task.id).status).toBe("awaiting_approval"));
+    await calls.approvePlan("owner", task.id);
     const session = provider.sessions.get(task.id)!;
     const instructions = session.agentInstructions();
     expect(session.promptTag?.()).toBe(`${set.get("call-agent").tag},${set.get("call-person").tag}`);
     session.markConnected();
     session.appendTranscript("callee", "네, 예약됐습니다.");
     session.end();
-    await vi.waitFor(() => expect(calls.get(task.id).status).toBe("completed"));
+    await vi.waitFor(() => expect(calls.get("owner", task.id).status).toBe("completed"));
 
-    const done = calls.get(task.id);
+    const done = calls.get("owner", task.id);
     expect(done.promptTags).toEqual({
       plan: set.get("plan").tag,
       call: `${set.get("call-agent").tag},${set.get("call-person").tag}`,
@@ -209,10 +209,10 @@ describe("prompt tags on the task and in logs (SPEC-PROMPT-001 AC-005b, d, e)", 
       logger: quiet,
       prompts: set,
     });
-    const task = calls.create(INPUT);
-    await vi.waitFor(() => expect(calls.get(task.id).status).toBe("awaiting_approval"));
-    await calls.approvePlan(task.id);
+    const task = calls.create("owner", INPUT);
+    await vi.waitFor(() => expect(calls.get("owner", task.id).status).toBe("awaiting_approval"));
+    await calls.approvePlan("owner", task.id);
     provider.sessions.get(task.id)!.agentInstructions();
-    expect(calls.get(task.id).promptTags).toEqual({ call: set.get("call-agent").tag });
+    expect(calls.get("owner", task.id).promptTags).toEqual({ call: set.get("call-agent").tag });
   });
 });
