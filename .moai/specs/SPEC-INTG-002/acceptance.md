@@ -1,6 +1,6 @@
 # SPEC-INTG-002 인수 기준
 
-판 0.1.1(2026-12-13, 계획 감사 1차 반영). AC 번호는 REQ 번호와 같다(25↔25). 모든 시험은 가짜 어댑터·가짜 모델·가짜 HTTP로 돈다(에픽 D-6). 서버 끝까지 확인은 따로 띄운 연습 서버로만 한다(plan §A.1, 에픽 D-11). `[①]`은 서버 PR, `[②]`는 앱 PR(②a Gmail·공통, ②b Microsoft)에서 확인한다(plan §A.0).
+판 0.2.1(2026-12-16, spec 판과 맞춤). AC 번호는 REQ 번호와 같다(25↔25). 모든 시험은 가짜 어댑터·가짜 모델·가짜 HTTP로 돈다(에픽 D-6). 서버 끝까지 확인은 따로 띄운 연습 서버로만 한다(plan §A.1, 에픽 D-11). `[①]`은 서버 PR, `[②]`는 앱 PR(②a Gmail·공통, ②b Microsoft)에서 확인한다(plan §A.0).
 
 ## 대표 시험 예
 
@@ -35,11 +35,11 @@
 - **AC-004** (REQ-004) [②]
   - a. **Given** Gmail·Google 캘린더 연결 **When** Gmail [연결 끊기] **Then** 확인 시트에 "Google 캘린더도 함께 끊겨요" 줄이 먼저 보이고, 확인하면 가짜 `GoogleAuth.disconnect`가 1회 불리며, Gmail·Google 캘린더 모두 `notConnected`, Gmail 화면 캐시 0, 끊은 뒤 Google 캘린더 [다시 연결] 안내가 보인다. Google 캘린더 쪽에서 끊어도 같다(Gmail [다시 연결] 안내).
   - b. **Given** Gmail만 연결 **When** [연결 끊기] **Then** `disconnect` 1회, 함께 끊김 줄·다시 연결 안내 없음.
-  - c. **Given** Outlook 메일·캘린더 두 항목 연결 **When** Outlook 메일 [연결 끊기] **Then** 확인 시트에 "Microsoft 계정의 앱 권한 화면에서 Kolbi를 지워야 완전히 끊어져요" 줄, 그 뒤에 "그러면 Outlook 캘린더도 함께 끊겨요" 줄, 그 화면 열기가 있다. 확인하면 `signOut` 0, Outlook 메일만 `notConnected`, 그 항목 화면 캐시 0. Outlook 캘린더 쪽에서 먼저 끊어도 같다("그러면 Outlook 메일도 함께 끊겨요").
+  - c. **Given** Outlook 메일·캘린더 두 항목 연결 **When** Outlook 메일 [연결 끊기] **Then** 확인 시트에 "Microsoft 계정의 앱 권한 화면에서 콜비를 지워야 완전히 끊어져요" 줄, 그 뒤에 "그러면 Outlook 캘린더도 함께 끊겨요" 줄, 그 화면 열기가 있다. 확인하면 `signOut` 0, Outlook 메일만 `notConnected`, 그 항목 화면 캐시 0. Outlook 캘린더 쪽에서 먼저 끊어도 같다("그러면 Outlook 메일도 함께 끊겨요").
   - c2. **Given** Outlook 항목 하나만 연결 **When** [연결 끊기] **Then** 확인 시트에 계정 권한 화면 줄과 그 화면 열기만 있고 "함께 끊겨요" 줄은 없다. 확인하면 `signOut` 1회.
   - d. **Given** 메일 찾기가 401 **Then** 그 항목 `needsReauth`, 카드에 [다시 연결].
 - **AC-005** (REQ-005) [②]
-  - a. Gmail·Outlook 메일 동의 시트에 "찾은 메일 최대 5통", "Kolbi 서버와 AI 제공자", "보관하지 않음", "보내기·지우기·첨부·배경 읽기 안 함" 문구와 끊기 문장(OD-14)이 있다(위젯 시험).
+  - a. Gmail·Outlook 메일 동의 시트에 "찾은 메일 최대 5통", "콜비 서버와 AI 제공자", "보관하지 않음", "보내기·지우기·첨부·배경 읽기 안 함" 문구와 끊기 문장(OD-14)이 있다(위젯 시험).
   - b. Outlook 캘린더 시트는 일정 읽기·넣기와 통화 상대에게 바쁜 시간만 간다는 INTG-001 문구를 쓴다.
   - c. 각 Outlook 시트는 그 항목이 요청하는 권한만 말한다(메일 시트에 "캘린더" 권한 문구 0, 캘린더 시트에 "메일 읽기" 권한 문구 0).
 

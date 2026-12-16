@@ -297,20 +297,25 @@ Nit 4·6·7은 지시대로 바꾸지 않았다.
 
 고치지 않은 점: 동의 시트의 "Kolbi"와 다른 화면의 "콜비" 표기가 섞여 있음(승인된 문구라 둠). 막연한 메일 요청에 [전화로 알아보기]·[검색으로 알아보기] 칩도 나옴.
 
+### 앱 이름 통일과 준비 중 안내(2026-12-16, sync 뒤)
+
+- 소유자 결정 "앱 이름은 콜비로 통일": 홈 화면 이름(iOS `CFBundleDisplayName`, Android `android:label`), 웹 제목·설치 이름·설명, 동의 시트·연결 상세·끊기 문구를 "콜비"로 맞췄다. 사용자에게 안 보이는 값(앱 식별자, `CFBundleName`, `.ics` `PRODID`, `KolbiReader`, 서버 로그)과 영어 답의 "Kolbi"는 그대로다. 동의 문구의 뜻은 같아 동의 판 번호는 올리지 않았다.
+- sync에서 찾은 문제: 출시 빌드에서 Gmail·Outlook을 모두 열지 않으면 대화의 [연결하기]가 연결 버튼 없는 상세 화면으로 갔다. 이제 "메일 연결은 아직 준비 중이에요"만 보이고 버튼이 없다. Outlook만 연 빌드에서는 [연결하기]가 Outlook 상세를 연다. 재현 시험을 먼저 만들어 실패를 확인했다.
+- 검증: 앱 974·kolbi_core 636 통과, `flutter analyze` 기존 info 1건, `flutter build ios --simulator --debug` 통과(만든 앱의 표시 이름 "콜비"). Android 빌드는 돌리지 않았다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 ```yaml
-scope: PR① 서버(M2)만 — 앱(PR②)·kolbi_core 손대지 않음
+scope: PR① 서버 + PR②a 앱 공통·Gmail + PR②b Outlook(화면 확인·앱 이름 반영까지)
 preregistration_commit: 9060c4f
-final_commit: 287354b(코드) + 진행 기록 커밋
-tests: 2403 passed / 119 files
+tests: 서버 2403 / kolbi_core 636 / 앱 974 통과
 typecheck: pass
-prompt_tuning_passes: 1   # 판정 회 = 튜닝 1회 뒤 회 2
+prompt_tuning_passes: 2   # intake 판정 회는 튜닝 1회 뒤, mail_read 판정 회는 튜닝 2회(말투) 뒤
 live_verdict: pass   # mail_read 세 회 모두, intent true·false 두 조건 모두 문턱 이상
 agent_dir_diff_vs_3c8baf0: 0 lines
 server_env_read: no
 dev_server_8787_touched: no
-unverified: 실제 메일 계정(앱 PR②), Anthropic 경로 live, 하루 한도의 서버 재시작 뒤 0으로 돌아감(메모리 카운터), REQ-012 클라이언트 끊김 중단(시험 없음)
+unverified: 실제 메일 계정·실기기, Android 빌드, Anthropic 경로 live, 하루 한도의 서버 재시작 뒤 0으로 돌아감(메모리 카운터), REQ-012 클라이언트 끊김 중단(시험 없음)
 ```
 
 ## §E.4 Sync-phase Audit-Ready Signal
