@@ -1,10 +1,10 @@
 ---
 id: SPEC-AUTH-001
 title: "출시용 계정·인증 (로그인, 사용자별 서버 토큰과 자료 분리, 탈퇴, 개발용 설정 숨기기)"
-version: "0.2.0"
+version: "0.2.1"
 status: in-progress
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-17
 author: jason
 priority: High
 phase: "v0.19.0 target"
@@ -27,6 +27,7 @@ related_specs: [SPEC-INTG-002, SPEC-INTG-001, SPEC-CHAT-004, SPEC-SRV-001, SPEC-
 | 0.1.2 | 2026-12-16 | jason (manager-spec) | 계획 감사 2차(FAIL 0.88) 반영: 탈퇴를 다른 휴대폰에 알림, 갱신 토큰 재사용 검사 순서와 옛 로그인 폐기, 동의 없는 계정 24시간 뒤 삭제, 제공자 알림을 저장한 뒤 응답, `AUTH_SECRET` 시작 검사, Apple 무시 구간 축소, 번호 확인은 서버가 알릴 때만 표시, 출시 빌드의 가짜 로그인 확인, OD-9·10·13 보강 |
 | 0.1.3 | 2026-12-16 | jason (오케스트레이터) | 계획 감사 3차(PASS 0.92)의 지적 7건 반영: 계정별로 나누지 않은 설정의 주인 기록, 동의 재확인, 옮기기 대상 제한, 가짜 로그인 제외 방법, Apple 시각 비교, 옛 토큰 보관 칸, OD-13 문구 |
 | 0.2.0 | 2026-12-16 | jason (오케스트레이터) | 소유자가 OD-1~OD-13을 모두 권장안 (A)로 결정하고 구현 시작을 승인. PR⓪(인증 우회 막기) main 병합(PR #27, `be59d91`) |
+| 0.2.1 | 2026-12-17 | jason (manager-develop) | PR②b 독립 검토 반영: 시작 거부 조건을 `accounts`로 좁혀 적음(REQ-002, AC-002 b), 버려진 갱신 토큰을 design §3.2대로 적음(AC-006 b), 가짜 로그인은 이 컴퓨터에서만(design §11), ②c·③으로 넘기는 일(plan §F.3) |
 
 ## 1. 배경과 목적
 
@@ -114,7 +115,7 @@ related_specs: [SPEC-INTG-002, SPEC-INTG-001, SPEC-CHAT-004, SPEC-SRV-001, SPEC-
 ### 가. 서버 인증
 
 - **REQ-001** [Ubiquitous] 서버는 라우터가 고른 경로를 기준으로 `/v1` 전체에 인증을 적용하고, 주소를 어떤 꼴로 적어 부르든 공개 목록에 없는 경로는 인증 없이 처리하지 않아야 한다(**shall**). 공개 목록은 `/v1/auth/config`, `/v1/auth/challenge`, `/v1/auth/login`, `/v1/auth/refresh` 넷이다. 예외는 지금과 같이 `API_TOKEN`을 비워 둔 `static` 개발 서버뿐이다. 없는 `/v1/…` 주소는 토큰이 없으면 지금처럼 401이다.
-- **REQ-002** [Ubiquitous] 서버는 `Authenticator`가 만든 `Principal`(사용자 ID 포함)로만 요청의 주인을 정해야 하고, 방식은 `AUTH_MODE=static`(기본, 지금의 `API_TOKEN`)과 `AUTH_MODE=accounts` 중 하나여야 한다(**shall**). `accounts`에서 `API_TOKEN`이 함께 있거나, 켠 로그인 제공자의 설정이 빠졌거나, `AUTH_SECRET`이 없거나 32바이트보다 짧거나, 실제 통화 제공자와 가짜 로그인·가짜 문자가 함께 켜지면 시작하지 않아야 한다(**shall**).
+- **REQ-002** [Ubiquitous] 서버는 `Authenticator`가 만든 `Principal`(사용자 ID 포함)로만 요청의 주인을 정해야 하고, 방식은 `AUTH_MODE=static`(기본, 지금의 `API_TOKEN`)과 `AUTH_MODE=accounts` 중 하나여야 한다(**shall**). `accounts`에서 `API_TOKEN`이 함께 있거나, 켠 로그인 제공자의 설정이 빠졌거나, `AUTH_SECRET`이 없거나 32바이트보다 짧거나, 가짜 로그인·가짜 문자가 실제 통화 제공자와 함께 켜졌거나, 가짜 로그인이 이 컴퓨터 밖에서 닿을 수 있는 설정과 함께 켜지면 시작하지 않아야 한다(**shall**). 이 조건은 모두 `accounts`에만 건다. `static`은 로그인 설정을 읽지 않으므로 지금처럼 시작한다.
 - **REQ-003** [Event-driven] 로그인 요청을 받으면(**when**) 서버는 제공자 ID 토큰의 서명(제공자 공개키), `iss`, `aud`(우리 앱 값 목록), `exp`, 발급 뒤 10분 이내인지, `nonce`(지원하는 제공자)를 확인하고, 이미 쓴 토큰이면 서명 글자가 달라도 거부해야 한다(**shall**). 앱이 보낸 사용자 ID나 이메일만으로 로그인시키지 않아야 한다(**shall**).
 - **REQ-004** [Event-driven] 제공자 토큰이 확인되면(**when**) 서버는 (제공자, `sub`)가 같은 계정을 찾고 없으면 새로 만들어야 하며(**shall**), 이메일이나 전화번호가 같다는 이유로 계정을 합치거나 다른 계정이 있다고 알리지 않아야 한다(**shall not**). 만 14세 이상 확인(OD-13)과 지금 판의 약관·개인정보 동의가 판·시각과 함께 기록되기 전에는 계정 경로만 쓸 수 있어야 한다(**shall**). 한 번도 동의하지 않은 계정은 마지막 로그인에서 24시간이 지나면 탈퇴와 같은 길로 지워야 한다(**shall**).
 - **REQ-005** [Ubiquitous] 서버는 무작위 값으로 된 접근 토큰(수명 30분)과 갱신 토큰(90일 쓰지 않으면 만료)을 주고, 저장소에는 해시만 두어야 한다(**shall**).

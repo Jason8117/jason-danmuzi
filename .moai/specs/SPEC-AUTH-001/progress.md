@@ -4,7 +4,7 @@
 
 - plan_status: audit-ready
 - plan_complete_at: 2026-12-16
-- 판: 0.2.0, Tier L, REQ 25, AC 25, 결정 13(모두 (A)), 열린 결정 0
+- 판: 0.2.1, Tier L, REQ 25, AC 25, 결정 13(모두 (A)), 열린 결정 0
 - 감사 1차: FAIL 0.81(기준 0.85). Must 6, Should 13, Nit 7, 분리에서 빠진 길 11을 0.1.1에 반영
 - 감사 2차: FAIL 0.88. Must 1, Should 7(1차에서 남은 S-12 포함), Nit 7, OD-9·10·13 보강을 0.1.2에 반영.
 - 감사 3차: PASS 0.92(`688a490`). 지적 7건(Should 1)을 0.1.3에 반영
@@ -189,7 +189,7 @@ PR②b·②c가 이어서 할 일(끝나는 조건은 plan §F.3):
 설계에 없어 좁게 정한 것:
 
 - 가짜 로그인의 서명 열쇠는 서버가 켜질 때마다 새로 만들고 밖으로 내보내지 않는다. 그래서 앱이 토큰을 만들 수 없고, `POST /v1/auth/challenge`에 `{"provider":"fake","practiceUser":"A"}`를 보내면 응답의 `idToken`으로 서명한 토큰을 준다. 다른 제공자는 `practiceUser`를 400으로 거부한다. 저장소에 개인 열쇠를 두지 않으려는 것이다.
-- 가짜 로그인은 `NODE_ENV=production`이거나 실제 로그인 제공자가 하나라도 있으면 시작을 거부한다.
+- 가짜 로그인은 `NODE_ENV=production`, 실제 로그인 제공자, 루프백이 아닌 `HOST`, `PUBLIC_BASE_URL` 가운데 하나라도 있으면 시작을 거부한다.
 - `aud`가 여러 개인 ID 토큰은 우리 값이 들어 있어도 거부한다. 앞으로의 발급 시각은 60초까지만 받는다.
 - `challenge`는 로그인이 실패해도, 공개키를 못 받아 503이 나도 쓴 것이 된다. 앱은 `challenge`부터 다시 한다.
 - JWKS 요청이 실패하면 10초 동안 다시 부르지 않고 바로 503을 준다. 라이브러리는 성공한 뒤에만 30초를 쉬기 때문이다.
@@ -199,25 +199,35 @@ PR②b·②c가 이어서 할 일(끝나는 조건은 plan §F.3):
 - `next`의 `name`은 늘 들어간다. 서버는 이름을 저장하지 않으므로 이미 이름이 있는 앱은 건너뛴다.
 - 교체로 무효가 된 접근 토큰에는 `token_expired`를 준다. 앱이 만료와 같은 길로 갱신하면 된다.
 - 닫힌 실시간 연결의 코드는 4401이고 이유는 `token_expired` 또는 `session_revoked`다.
-- 버려진 쌍의 갱신 토큰은 design §3.2 표의 마지막 줄을 따른다(뒤의 쌍이 쓰이지 않았으면 다시 줌). AC-006 b의 "버려진 쌍은 거부"는 접근 토큰으로 확인했다.
+- 버려진 쌍의 갱신 토큰은 design §3.2 표의 마지막 줄을 따른다(뒤의 쌍이 쓰이지 않았으면 다시 줌). AC-006 b의 문구를 이에 맞게 고쳤다.
 - `accounts`의 요청 로그에는 주소의 물음표 뒤를 남기지 않고, 없는 주소의 404는 주소를 되풀이하지 않는다.
-- `accounts`의 실행 증거 파일은 `DATABASE_FILE` 옆의 `run-evidence`에 둔다. 두 방식이 같은 폴더를 쓰지 않게 하려는 것이다.
+- `accounts`의 실행 증거 파일은 `DATABASE_FILE` 옆의 `accounts-run-evidence`에 둔다. 처음에는 이름이 `static`과 같은 `run-evidence`여서 기본 경로에서는 두 방식이 같은 폴더를 썼다. 검토에서 지적받아 이름을 나눴다.
 - 옮기기 명령은 지금 판(`TERMS_VERSION`·`PRIVACY_VERSION`)에 둘 다 동의한 계정에만 옮긴다.
 
-PR②c가 이어서 할 일:
-
-- 갱신 표의 첫 줄(`withdrawn_tokens` → 401 `account_withdrawn`)을 `auth/session.ts`의 `refresh` 맨 앞에 넣고, 로그인 응답의 `previousLogin`과 409 `withdrawal_in_progress`를 더한다. 표는 다음 스키마 판으로 만든다.
-- 동의하지 않은 계정의 24시간 청소는 `identities.last_login_at`을 쓴다. Apple 폐기용 토큰은 `identities.provider_token`에 있고, 푸는 열쇠는 `deriveKey(secret, "provider-token")`, 묶는 값은 `providerTokenContext`다. 값이 없거나 안 풀리면 폐기용 토큰이 없는 것이다.
-- 탈퇴가 시작되면 그 사용자의 모든 로그인을 폐기하고 `SessionStreams.endSession`을 로그인마다 부른다.
-- 옮기기 명령은 증거 파일을 옮기지 않는다. `DATABASE_FILE`이 JSON 파일과 다른 폴더에 있으면 옮긴 실행의 증거 그림이 열리지 않는다.
+PR②c와 ③이 이어서 할 일은 plan §F.3에 옮겼다.
 
 확인하지 못한 것: 실제 카카오·Apple·Google 토큰과 공개키 주소(부르지 않음), 실제 토큰의 `aud`(plan §C의 1·2), Apple 코드 교환의 실제 응답, 실제 프록시 뒤의 주소.
+
+독립 검토(병합해도 됨, Must 0)의 지적을 반영함. 두 Node 버전에서 각각 2,775개 통과, 건너뜀 0, `tsc` 0. 시험을 먼저 쓰고 고쳤다:
+
+| 항목 | 한 일 | 일부러 바꿨을 때 실패한 시험 수 |
+|---|---|---|
+| S-1 | AC-006 b의 문구를 design §3.2에 맞추고 P1~P4 시험을 더함. 동작은 그대로 | 버려진 갱신 토큰을 `session_expired`로 1 |
+| S-2 | 넘긴 일을 plan §F.3의 ②c와 ③으로 옮김. `practiceUser`는 design §11에도 | 문서 |
+| S-3 | `.env.example`에 이유를 적고, `PUBLIC_BASE_URL`만 있고 `TRUST_PROXY`가 없으면 시작할 때 경고(설정 이름만) | 경고 빼기 1, 로그에 적지 않기 1 |
+| S-4 | `accounts`의 증거 폴더를 `accounts-run-evidence`로 나눔 | 같은 이름으로 1 |
+| N-1 | 가짜 로그인은 루프백 `HOST`에서만, `PUBLIC_BASE_URL`과 함께면 거부, `NODE_ENV`는 대소문자 무시 | 4, 1, 1. `127.`로 시작하는 이름 허용 1 |
+| N-2 | REQ-002와 AC-002 b를 `accounts`로 좁힘 | 문서 |
+| N-3 | 모양이 틀린 `previousRefreshToken`은 무시. 본문 64KB 제한은 그대로(413) | 1 |
+| N-4 | 제공자 응답을 받은 양으로 세어 1MB에서 끊음 | 제한 빼기 3, `content-length`만 믿기 3 |
+| N-5 | `nbf`는 60초까지 앞선 것을 받고, `exp`는 여유 없이 다시 봄 | 여유 빼기 1, `exp`에도 여유 4 |
+| N-6 | 실제 경로의 `/64`, 열쇠 나누기, 다른 주소로 넘기는 응답, 200이 아닌 응답, 닫힌 연결, `sub` 255자 | 1, 1, 1, 2, 1(목록에서 빼지 않기 2), 1(254자 1) |
 
 ## §E.3 Run-phase Audit-Ready Signal
 
 - PR①(M1): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적한 빈틈을 메움.
 - PR②a(M2): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적을 반영함.
-- PR②b(M3): 구현과 시험을 마침. 독립 검토 전.
+- PR②b(M3): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적을 반영함.
 - PR②c~④(M4~M7): 시작하지 않음.
 
 ## §E.4 Sync-phase Audit-Ready Signal
