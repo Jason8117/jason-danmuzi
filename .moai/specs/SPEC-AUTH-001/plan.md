@@ -1,6 +1,6 @@
 # SPEC-AUTH-001 실행 계획
 
-판 0.1.0(2026-12-16). 우선순위와 순서만 적고 시간은 예측하지 않는다.
+판 0.1.1(2026-12-16). 우선순위와 순서만 적고 시간은 예측하지 않는다.
 
 ## §A Context
 
@@ -8,13 +8,15 @@
 
 | PR | 내용 | 이것만 병합됐을 때 |
 |---|---|---|
-| ⓪ 인증 우회 막기 | `app.ts`의 판단 기준을 라우터가 고른 경로로. 실패하는 시험 먼저 | 지금과 같고 우회만 막힘. 다른 PR과 상관없이 바로 병합할 수 있음 |
-| ① 사용자별 분리(서버) | `Principal`, 주인 칸, 서비스의 `userId` 인자, 이벤트, 멱등 키, 지난 기록 찾기, 사용자별 한도 틀, 두 사용자 시험 | 방식은 `static` 하나. 사용자가 `owner`뿐이라 응답이 같음 |
-| ② 계정(서버) | SQLite, 제공자 검증, 토큰, 계정 경로, 탈퇴, 제공자 알림, 옮기기 명령 | 기본이 `static`이라 지금과 같음. `accounts`는 연습 서버에서만 시험 |
+| ⓪ 인증 우회 막기 | `app.ts`의 판단 기준을 라우터가 고른 경로로. `fix/auth-route-check`(`124b8e1`)에 로컬 커밋됨. push와 병합은 소유자 승인 대기 | 지금과 같고 우회만 막힘. 다른 PR과 상관없이 바로 병합할 수 있음 |
+| ① 사용자별 분리(서버) | `Principal`, 주인 칸, 서비스의 `userId` 인자, 이벤트, 멱등 키, 지난 기록 찾기, `publicRoutine`, 사용자별 한도 틀, 두 사용자 시험 | 방식은 `static` 하나. 사용자가 `owner`뿐이라 응답이 같음 |
+| ②a 저장소 | SQLite 저장소, 하루 사용량 저장, 한 서버만 쓰는 잠금, 옮기기 명령 | 켜는 설정이 없어 쓰이지 않음. 시험으로만 돎. `accounts`는 여전히 시작 거부 |
+| ②b 로그인·토큰 | 제공자 검증, 토큰, 공개 경로, 계정 조회·동의, 로그아웃, 가짜 로그인 | 기본이 `static`이라 지금과 같음. `accounts`는 **연습 통화에서만** 켜짐. 탈퇴가 아직 없어 실제 사용자를 받지 않음 |
+| ②c 탈퇴·제공자 알림 | 탈퇴 단계, 저장 계층의 거부, 폐기와 재시도, Apple·카카오 알림, 끊기 실패 처리 | `accounts` 연습 서버에 탈퇴가 더해짐. `static`은 그대로 |
 | ③ 앱 | `AuthTokenProvider`, 보안 저장소, 소개·로그인·계정 화면, 기기 자료 정리, 출시 빌드 숨기기, 문구 | 개발 빌드는 `static` 서버에 지금처럼 붙음. 출시 빌드는 `accounts` 서버가 있어야 함 |
 | ④ 휴대폰 번호 | 문자 포트·업체 어댑터, 번호 확인 화면, 실제 전화 막기 | `accounts`에서 번호 확인이 필요해짐. `static`은 그대로 |
 
-⓪ → ① → ② → ③ → ④로 병합한다. ②·③만 병합된 상태에서는 실제 통화 제공자와 `accounts`를 함께 켜면 시작을 거부한다(번호 확인이 없기 때문). ④가 이 거부를 걷어 낸다.
+⓪ → ① → ②a → ②b → ②c → ③ → ④로 병합한다. 앞에서부터 어디까지 병합해도 깨지지 않는다(design §12). ④ 전에는 실제 통화 제공자와 `accounts`를 함께 켜면 시작을 거부한다(번호 확인이 없기 때문). ④가 이 거부를 걷어 내고, `config.ts`의 "`kat`이면 `API_TOKEN` 필수"를 `static`에만 남긴다. 두 조건이 함께 남으면 `accounts` + `kat`은 켤 수 없다.
 
 ③이 커서 검토가 어려우면 ③a(토큰·화면)와 ③b(출시 빌드·문구)로 나눈다.
 
@@ -30,7 +32,7 @@ spec §5의 권장값으로 썼다. 소유자가 다른 값을 고르면 "바뀌
 
 ### §A.3 새 설정 이름(값은 저장소에 넣지 않음)
 
-- 서버: `AUTH_MODE`, `DATABASE_FILE`, `AUTH_SECRET`(HMAC·Apple 갱신 토큰 암호화), `KAKAO_NATIVE_APP_KEY`, `KAKAO_ADMIN_KEY`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_CLIENT_ID`, `GOOGLE_CLIENT_IDS`, 문자 업체 키, `TRUST_PROXY`, `FAKE_LOGIN`, design §5의 `USER_*`.
+- 서버: `AUTH_MODE`, `DATABASE_FILE`, `AUTH_SECRET`(HMAC·Apple 갱신 토큰 암호화), `KAKAO_NATIVE_APP_KEY`, `KAKAO_REST_API_KEY`(알림의 `aud` 확인), `KAKAO_ADMIN_KEY`, `KAKAO_APP_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_CLIENT_ID`, `GOOGLE_CLIENT_IDS`, 문자 업체 키, `TRUST_PROXY`, `FAKE_LOGIN`, `TERMS_VERSION`·`PRIVACY_VERSION`(동의 판), design §5의 `USER_*`(`USER_TASK_CREATE_PER_DAY`, `USER_RUN_CREATE_PER_DAY` 포함).
 - 앱 빌드 값: `CALLMATE_SERVER_URL`(있음), `KOLBI_KAKAO_NATIVE_APP_KEY`, `KOLBI_GOOGLE_*`(있음), `KOLBI_FAKE_LOGIN`, `KOLBI_DEV_SETTINGS`.
 
 ### §A.4 소유자가 할 외부 등록
@@ -40,20 +42,23 @@ spec §5의 권장값으로 썼다. 소유자가 다른 값을 고르면 "바뀌
 | 순서 | 어디 | 할 일 | 막는 것 |
 |---|---|---|---|
 | 1 | Apple Developer | App ID `com.callmate.callmate`에 Sign in with Apple 켜기, 키(.p8) 만들기, 서버 알림 주소 넣기 | iPhone 로그인, 탈퇴 때 폐기 |
-| 2 | 카카오 디벨로퍼스 | 앱 만들기, iOS 번들 ID·Android 패키지와 키 해시, 카카오 로그인·OpenID Connect 켜기, 연결 해제 웹훅 주소 | 카카오 로그인 |
+| 2 | 카카오 디벨로퍼스 | 앱 만들기, iOS 번들 ID·Android 패키지와 키 해시, 카카오 로그인·OpenID Connect 켜기, **계정 상태 변경 웹훅** 주소 넣기(연결 해제 웹훅은 비워 둠). 보낸 알림이 계속 실패하면 카카오가 웹훅을 끌 수 있어 상태를 가끔 확인 | 카카오 로그인 |
 | 3 | Google Cloud(INTG-001 프로젝트) | 로그인은 기본 범위(`openid`)만. 동의 화면 이름 "콜비"·로고·도메인, 게시 상태 "프로덕션", 출시 서명의 SHA-1 등록 | Google 로그인 |
 | 4 | 문자 업체 | 계약, 발신번호 등록, API 키 | PR④의 실제 문자 |
-| 5 | 출시 서버 | Node 24.15 이상, HTTPS 주소 | `accounts` 운영(REL-001과 함께) |
+| 5 | 출시 서버 | Node 24.15 이상, HTTPS 주소, 사라지지 않는 디스크와 백업, 옛 서버를 끈 뒤 새 서버를 켜는 배포 | `accounts` 운영(REL-001과 함께) |
 | 6 | Google Play Console | 탈퇴 안내 웹 주소와 데이터 보안 양식의 삭제 항목 | Android 출시(REL-001) |
 | 7 | Google 앱 검증, Microsoft 게시자 확인 | INTG-002 OD-4에서 넘어온 신청. 메일·캘린더 연결을 켤 때 필요. 로그인과는 별개 | 메일·캘린더 공개 |
-| 8 | 법률 검토 | 탈퇴 뒤 남겨야 하는 기록, 동의 문구, 통화 상대 정보 | 출시(REL-001) |
+| 8 | 법률 검토 | 탈퇴 뒤 남겨야 하는 기록, 동의 문구, 통화 상대 정보. **만 14세 이상을 직접 확인만으로 받아도 되는지(OD-13)**, 거짓으로 확인한 것을 알게 됐을 때 할 일, 탈퇴 뒤 하루 남기는 익명 값(design §7)의 성격 | 출시(REL-001) |
 
 6의 웹 페이지에 적을 것: 앱 이름 콜비, 앱 안의 탈퇴 길(나 → 계정 → 탈퇴하기), 앱을 지운 사람이 요청하는 방법, 지우는 자료와 남는 자료(design §7).
 
 ## §B Known Issues
 
-- 인증 우회가 지금 `main`에 있다(research §2). 실제 전화가 켜진 서버에서도 토큰 없이 취소·삭제·조회가 된다.
+- 인증 우회가 지금 `main`에 있다(research §2). 고친 것은 PR⓪에 있고 아직 병합되지 않았다. 실제 전화가 켜진 서버에서도 토큰 없이 취소·삭제·조회가 된다.
 - `createOnce`·`fireScheduled`·`create`는 중간에 기다리면 안 된다(@MX:WARN). 한도 검사와 번호 확인 검사를 동기로 한다.
+- `summarize`는 AI를 기다린 뒤 처음에 잡은 작업을 다시 확인하지 않고 저장한다. `evidence.addText`는 지운 폴더를 다시 만든다. 탈퇴가 되돌려지는 길이므로 저장 계층에서 막는다(design §7.1).
+- 서버 시험 파일은 `tsconfig.json`의 형 검사에서 빠져 있다. 시험에서 빠뜨린 `userId`는 실행해야 드러난다.
+- 기기 대화 기록의 `clear()`와 `purgeOtherProfiles()`는 다른 프로필까지 지운다. 계정별 보관과 맞지 않아 고친다(design §9.4).
 - 저장소는 살아 있는 객체를 돌려준다. 사본을 돌려주게 바꾸면 통화 중 갱신이 사라진다.
 - `routineStore`의 zod 모양은 모르는 칸을 버린다. 주인 칸을 모양에 먼저 더한다.
 - 반복 알림·실행·작업의 저장 모양에 칸을 더해도 예전 서버가 읽을 수 있어야 한다(되돌리기).
@@ -73,7 +78,7 @@ npm --prefix server test && npm --prefix server run typecheck
 
 실행 전에 문서로 다시 확인할 것:
 
-1. `request.routeOptions.url`이 `onRequest`와 WebSocket 경로에서 값을 주는가(PR⓪의 시험이 답함).
+1. 실제 카카오 ID 토큰의 `aud`가 네이티브 앱 키인지 REST API 키인지(소유자 등록 뒤 실제 토큰으로).
 2. iOS에서 Google ID 토큰의 `aud`가 서버 클라이언트 ID인지 iOS 클라이언트 ID인지.
 3. 카카오 iOS·Android 설정(주소 스킴, 키 해시)과 MSAL·Google 주소 스킴의 충돌 여부.
 4. `flutter_secure_storage`의 iOS Keychain 설정과 MSAL Keychain 묶음(`Runner.entitlements`)이 함께 되는가.
@@ -89,11 +94,12 @@ npm --prefix server test && npm --prefix server run typecheck
 
 ```bash
 # PR①: static 응답 회귀
-npm --prefix server test                                        # HTTP 시험 무변경, 서비스 직접 호출 시험은 userId 인자만
+npm --prefix server test                                        # 서비스 직접 호출 시험은 userId 인자만. 기대값 예외는 AC-014 a의 넷
+git diff <base> -- server/src/agentWiring.test.ts server/src/agent/runService.test.ts server/src/routines/routineService.test.ts server/src/http/runs.test.ts
 git diff --stat <base> -- server/prompts server/eval            # 0줄
 # 전체 조회를 부르는 곳
 grep -rn "listAll()" server/src --include='*.ts' | grep -v test # architecture.test.ts 허용 목록과 같음
-# PR②: 제공자 접근 토큰을 다루지 않음
+# PR②b: 제공자 접근 토큰을 다루지 않음
 grep -rn "kakaoAccessToken\|googleAccessToken" server/src       # 0줄
 # PR③: 토큰을 평문 저장소에 쓰지 않음
 grep -rn "setString" app/lib | grep -i "token"                  # 기존 app_settings.dart(개발 설정) 1줄만
@@ -105,7 +111,9 @@ grep -rn "서버 주소\|API 토큰" app/lib packages/*/lib            # 개발 
 - PR마다 AC별 명령과 출력을 progress §E.2에 적는다.
 - PR⓪은 고치기 전 실패 출력을 먼저 남긴다.
 - PR①은 거르기를 하나씩 일부러 빼고 시험이 실패하는지 세 곳 이상에서 확인한다(목록, 이벤트, 멱등 키).
-- PR②·④는 로그를 파일로 받아 정해 둔 값으로 찾는다(AC-025 a).
+- PR②a~②c는 각각 앞 PR만 병합된 상태에서 `static` 시험 전체와 시작 거부 시험(AC-002)을 돌린다.
+- PR②c는 저장소의 거부를 일부러 빼고 AC-017 f가 실패하는지 확인한다.
+- PR②b·④는 로그를 파일로 받아 정해 둔 값으로 찾는다(AC-025 a).
 - PR③은 로그인·계정·탈퇴 화면을 글자 1배·2배로 찍어 progress에 남긴다.
 
 ## §F Milestones
@@ -114,19 +122,22 @@ grep -rn "서버 주소\|API 토큰" app/lib packages/*/lib            # 개발 
 
 | M | 이름 | 우선순위 | REQ | PR | 끝나는 조건 |
 |---|---|---|---|---|---|
-| M0 | 인증 우회 막기 | High | 001 | ⓪ | AC-001 a·b·d |
-| M1 | 주인과 분리 | High | 002(포트), 008~012, 014(기존 동작) | ① | 두 사용자 시험 전부, 기존 시험 무변경 통과 |
-| M2 | 저장소 | High | 012(저장), 013, 014(옮기기) | ② | 기존 저장소 시험을 두 저장소에 돌려 통과 |
-| M3 | 로그인·토큰·탈퇴 | High | 002~007, 017, 018, 025 | ② | 가짜 제공자로 로그인부터 탈퇴까지 연습 서버에서 확인 |
-| M4 | 앱 토큰과 로그인 상태 | High | 019, 020, 024 | ③ | 갱신·만료·통화 중 시험, Google 분리 시험 |
-| M5 | 앱 화면과 출시 빌드 | High | 021~023 | ③ | 큰 글자·화면 읽기 시험, 출시 조건 시험 |
-| M6 | 휴대폰 번호 | Medium | 015, 016, 025 | ④ | 가짜 문자로 전체 흐름. 실제 문자는 소유자 확인 |
+| M0 | 인증 우회 막기 | High | 001 | ⓪ | AC-001 a·b·d·e |
+| M1 | 주인과 분리 | High | 002(포트), 008~012, 014(기존 동작) | ① | 두 사용자 시험 전부, 기존 시험은 AC-014 a의 범위에서만 고쳐 통과 |
+| M2 | 저장소 | High | 012(저장), 013, 014(옮기기) | ②a | 기존 저장소 시험을 두 저장소에 돌려 통과 |
+| M3 | 로그인·토큰 | High | 001(공개 목록), 002~007, 025 | ②b | 가짜 제공자로 로그인·갱신·로그아웃을 연습 서버에서 확인 |
+| M4 | 탈퇴·제공자 알림 | High | 007(탈퇴), 011(탈퇴 중), 017, 018 | ②c | 늦은 저장·재시작·늦은 알림·재가입 시험 |
+| M5 | 앱 토큰과 로그인 상태 | High | 019, 020, 024 | ③ | 갱신·만료·통화 중 시험, Google 분리 시험 |
+| M6 | 앱 화면과 출시 빌드 | High | 021~023 | ③ | 큰 글자·화면 읽기 시험, 기기 기록 보관 시험, 출시 조건 시험 |
+| M7 | 휴대폰 번호 | Medium | 012(번호), 015, 016, 025 | ④ | 가짜 문자로 전체 흐름. 실제 문자는 소유자 확인 |
 
 ### §F.1 주요 파일(예상)
 
 - ⓪ `server/src/http/app.ts`, `server/src/http/app.test.ts`.
 - ① `server/src/auth/{principal,authenticator,staticToken}.ts`, `http/app.ts`, `services/{callService,runCallStarter,runEvents,scheduler}.ts`, `agent/{runService,runStore,runView}.ts`, `routines/{routineService,routineStore}.ts`, `store/taskStore.ts`, `events/eventBus.ts`, `domain/types.ts`, `architecture.test.ts`, 새 `http/isolation.test.ts`.
-- ② `server/src/auth/{session,withdrawal}.ts`, `auth/identity/*`, `store/sqlite/*`, `config.ts`, `container.ts`, `index.ts`, `http/authRoutes.ts`, 옮기기 명령, `.env.example`.
+- ②a `server/src/store/sqlite/*`, `config.ts`, `container.ts`, 옮기기 명령.
+- ②b `server/src/auth/session.ts`, `auth/identity/*`, `http/authRoutes.ts`, `http/app.ts`, `config.ts`, `index.ts`, `.env.example`.
+- ②c `server/src/auth/withdrawal.ts`, 제공자 알림 경로, `services/callService.ts`, `agent/{runService,evidenceStore}.ts`, `store/*`(거부), `providers/kat/katProvider.ts`(끊기 실패 돌려주기).
 - ③ `packages/kolbi_core/lib/src/network/{auth_token_provider,api_client,live_channel}.dart`, `app/lib/features/account/**`, `app/lib/shell/{session,app_router,connections}.dart`, `core/config/app_settings.dart`, `core/chat/device_conversation_store.dart`, `features/settings/settings_screen.dart`, `me_screen.dart`, iOS·Android 설정 파일.
 - ④ `server/src/auth/phone/*`, `services/callService.ts`, 앱 번호 확인 화면.
 
@@ -135,6 +146,11 @@ grep -rn "서버 주소\|API 토큰" app/lib packages/*/lib            # 개발 
 - 서비스 한 곳에서 `userId`를 선택 인자로 두기. 빠뜨린 곳이 조용히 전체를 보여 준다.
 - 남의 기록에 403 주기. 기록이 있다는 사실을 알려 준다.
 - 이메일이 같다고 계정 합치기.
+- 쓴 ID 토큰을 전체 글자의 해시로 기억하기. 서명의 끝 글자만 바꾸면 빠져나간다.
+- 갱신 토큰의 도난을 지난 시간으로 판정하기. 응답을 잃은 사람이 로그아웃된다.
+- 탈퇴에서 계정을 먼저 잠그고 통화를 나중에 확인하기. 거절했는데 계정이 잠긴다.
+- 사건 시각 없이 제공자 알림을 믿고 지우기. 다시 가입한 계정이 지워진다.
+- 다른 계정으로 로그인했다고 앞 계정의 기기 기록을 지우기. 되살릴 수 없다.
 - 갱신 실패를 모두 로그아웃으로 다루기. 지하철에서 로그인이 풀린다.
 - 출시 서버에 "비상용" 공용 토큰 남기기.
 - 탈퇴를 "비활성화"로 처리하기.
