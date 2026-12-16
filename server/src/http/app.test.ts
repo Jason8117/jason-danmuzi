@@ -69,7 +69,7 @@ describe("CallMate API", () => {
       { method: "DELETE", path: `/v1/tasks/${id}` },
     ];
     for (const { method, path } of requests) {
-      for (const url of [path, path.replace("/v1/", "/%761/"), path.replace("/v1/", "/v%31/"), path.replace("/v1/", "/%76%31/")]) {
+      for (const url of [path, path.replace("/v1/", "/%761/"), path.replace("/v1/", "/v%31/"), path.replace("/v1/", "/%76%31/"), `http://x${path}`]) {
         const res = await app.inject({ method, url, ...(method === "POST" && { payload: {} }) });
         expect(res.statusCode, `${method} ${url}`).toBe(401);
       }
