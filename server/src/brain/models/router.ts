@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { timeoutSignal } from "./timeoutSignal.js";
 import type { FailureReason, ModelLogger, ModelTask, ProviderName, TaskRoute } from "./types.js";
 
 export type RouteResult<T> =
@@ -37,7 +38,7 @@ export class ModelRouter {
     if (!route || steps.length === 0) return { ok: false, reason: "empty_content" };
 
     const started = this.clock();
-    const budget = AbortSignal.timeout(route.budgetMs);
+    const budget = timeoutSignal(route.budgetMs);
     const taskId = ctx.taskId !== undefined ? { taskId: ctx.taskId } : {};
     // SPEC-PROMPT-001 REQ-005: which prompt file version this call sent; the tag only, never the text.
     const tag = prompt.promptTag !== undefined ? { prompt: prompt.promptTag } : {};
@@ -52,7 +53,7 @@ export class ModelRouter {
         break;
       }
       const attemptMs = i === 0 ? step.attemptTimeoutMs : Math.min(step.attemptTimeoutMs, remaining);
-      const signal = AbortSignal.any([AbortSignal.timeout(attemptMs), budget]);
+      const signal = AbortSignal.any([timeoutSignal(attemptMs), budget]);
       const answer = await step.model.completeJson({ system: prompt.system, user: prompt.user, signal, maxTokens: prompt.maxTokens });
 
       if (answer.ok) {

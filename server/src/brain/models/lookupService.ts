@@ -1,5 +1,6 @@
 import { bundledPromptSet, type PromptSet } from "../promptFiles.js";
 import type { SearchFailure, SearchModel } from "./search.js";
+import { timeoutSignal } from "./timeoutSignal.js";
 import type { FailureReason, ModelLogger, TextModel } from "./types.js";
 import { maskPhoneNumbers } from "../../domain/intake.js";
 import { maskPersonNames } from "../../domain/intent.js";
@@ -118,7 +119,7 @@ export class LookupService {
     const begin = Date.now();
     // SPEC-PROMPT-001 REQ-005: the two prompt files a lookup sends, as tags only.
     const prompt = `${this.prompts.get("lookup-search").tag},${this.prompts.get("lookup-organize").tag}`;
-    const budget = AbortSignal.timeout(this.budgetMs);
+    const budget = timeoutSignal(this.budgetMs);
     const outer = signal ? AbortSignal.any([budget, signal]) : budget;
     let searches = 0;
     let searchesUnknown = 0;
@@ -128,7 +129,7 @@ export class LookupService {
       const step = this.steps[i]!;
       const remaining = this.budgetMs - (Date.now() - begin);
       if (remaining <= 0 || outer.aborted) break;
-      const attempt = AbortSignal.any([AbortSignal.timeout(Math.min(this.searchAttemptMs, remaining)), outer]);
+      const attempt = AbortSignal.any([timeoutSignal(Math.min(this.searchAttemptMs, remaining)), outer]);
       const found = await step.search.search({ system: this.prompts.system("lookup-search"), query, maxSearches: MAX_SEARCHES, location: LOOKUP_LOCATION, signal: attempt });
       if (!found.ok) {
         lastReason = found.reason;
@@ -159,7 +160,7 @@ export class LookupService {
         const answer = await model.completeJson({
           system: this.prompts.system("lookup-organize"),
           user: JSON.stringify({ query, kind: input.kind, text: foundText, sources }),
-          signal: AbortSignal.any([AbortSignal.timeout(left), outer]),
+          signal: AbortSignal.any([timeoutSignal(left), outer]),
         });
         if (answer.ok) organized = answer.value;
         else {
