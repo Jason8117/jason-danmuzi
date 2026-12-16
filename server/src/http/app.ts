@@ -550,27 +550,27 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
           .send({ error: "invalid_idempotency_key", message: "Idempotency-Key must be 1-128 visible ASCII characters" });
       }
       const body = CreateRunBody.parse(request.body);
-      if (rawKey === undefined) return reply.status(201).send(publicRun(await runs.create(body)));
-      const { run, replayed } = await runs.createOnce(body, { key: rawKey, fingerprint: requestFingerprint(body) });
+      if (rawKey === undefined) return reply.status(201).send(publicRun(await runs.create(userOf(request), body)));
+      const { run, replayed } = await runs.createOnce(userOf(request), body, { key: rawKey, fingerprint: requestFingerprint(body) });
       if (replayed) return reply.status(200).header("idempotent-replayed", "true").send(publicRun(run));
       return reply.status(201).send(publicRun(run));
     });
 
-    app.get("/v1/runs", async () => ({ runs: runs.list().map(publicRun) }));
+    app.get("/v1/runs", async (request) => ({ runs: runs.list(userOf(request)).map(publicRun) }));
 
-    app.get("/v1/runs/:id", async (request) => publicRun(runs.get(RunParams.parse(request.params).id)));
+    app.get("/v1/runs/:id", async (request) => publicRun(runs.get(userOf(request), RunParams.parse(request.params).id)));
 
     app.post("/v1/runs/:id/approve-plan", async (request) => {
       const { id } = RunParams.parse(request.params);
       const body = (request.body ?? {}) as { version?: unknown };
-      return publicRun(runs.approvePlan(id, body.version));
+      return publicRun(runs.approvePlan(userOf(request), id, body.version));
     });
 
     app.post("/v1/runs/:id/steps/:stepId/confirm", async (request) => {
       const { id, stepId } = RunStepParams.parse(request.params);
       const body = (request.body ?? {}) as Record<string, unknown>;
       return publicRun(
-        runs.confirmStep(id, stepId, {
+        runs.confirmStep(userOf(request), id, stepId, {
           confirmId: body.confirmId,
           decision: body.decision,
           via: body.via,
@@ -581,19 +581,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       );
     });
 
-    app.post("/v1/runs/:id/handoff-done", async (request) => publicRun(runs.handoffDone(RunParams.parse(request.params).id)));
+    app.post("/v1/runs/:id/handoff-done", async (request) => publicRun(runs.handoffDone(userOf(request), RunParams.parse(request.params).id)));
 
-    app.post("/v1/runs/:id/cancel", async (request) => publicRun(await runs.cancel(RunParams.parse(request.params).id)));
+    app.post("/v1/runs/:id/cancel", async (request) => publicRun(await runs.cancel(userOf(request), RunParams.parse(request.params).id)));
 
     app.delete("/v1/runs/:id", async (request, reply) => {
-      await runs.delete(RunParams.parse(request.params).id);
+      await runs.delete(userOf(request), RunParams.parse(request.params).id);
       return reply.status(204).send();
     });
 
     // REQ-013: the bytes as stored, with the recorded type; any id the run does not list is 404.
     app.get("/v1/runs/:id/evidence/:evidenceId", async (request, reply) => {
       const { id, evidenceId } = RunEvidenceParams.parse(request.params);
-      const found = await runs.readEvidence(id, evidenceId);
+      const found = await runs.readEvidence(userOf(request), id, evidenceId);
       if (!found) return reply.status(404).send({ error: "not_found", message: "Evidence not found" });
       // SPEC-WEB-001 REQ-014: text evidence is page text, so no client may sniff it into HTML.
       const type = found.mime === "text/plain" ? "text/plain; charset=utf-8" : found.mime;
@@ -606,7 +606,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const send = (payload: object) => {
       if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload));
     };
-    send({ type: "snapshot", tasks: calls.list(userId).map(publicTask), ...(runs && { runs: runs.list().map(publicRun) }) });
+    send({ type: "snapshot", tasks: calls.list(userId).map(publicTask), ...(runs && { runs: runs.list(userId).map(publicRun) }) });
     const unsubscribe = bus.subscribe((event) => {
       const payload = publicEvent(event, userId);
       if (payload) send(payload);

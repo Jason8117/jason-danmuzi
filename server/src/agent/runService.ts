@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { OWNER_USER_ID } from "../auth/principal.js";
 import { IDEMPOTENCY_WINDOW_MS } from "../domain/idempotency.js";
 import type { PlaceSearch } from "../places/placeSearch.js";
 import { logger as defaultLogger, type Logger } from "../logger.js";
@@ -273,12 +272,22 @@ export class RunService {
     return (Object.keys(this.tools) as ToolActionId[]).filter((id) => this.tools[id]?.kind === "real").sort();
   }
 
-  list(): AgentRun[] {
-    return this.store.listAll().slice(0, 50);
+  // @MX:NOTE: [AUTO] Every method the HTTP layer may call takes the acting user first and goes through listByUser or
+  // getOwned; recover, sweep and the driver work on every user's runs by the record they hold.
+  // @MX:SPEC: SPEC-AUTH-001 REQ-008
+  /** The user's newest 50. */
+  list(userId: string): AgentRun[] {
+    return this.store.listByUser(userId).slice(0, 50);
   }
 
-  get(id: string): AgentRun {
-    const run = this.store.get(id);
+  /** Every user's runs, for the start log: a count only. */
+  countAll(): number {
+    return this.store.listAll().length;
+  }
+
+  /** Another user's run is the same 404 as a missing one. */
+  get(userId: string, id: string): AgentRun {
+    const run = this.store.getOwned(userId, id);
     if (!run) throw new RunServiceError(404, "not_found", "Run not found");
     return run;
   }
@@ -294,7 +303,7 @@ export class RunService {
   }
 
   /** REQ-001, REQ-003: plans the request and returns the run in its first post-planning state. */
-  async create(input: { text: unknown; language?: unknown; requesterName?: unknown }): Promise<AgentRun> {
+  async create(userId: string, input: { text: unknown; language?: unknown; requesterName?: unknown }): Promise<AgentRun> {
     if (this.shuttingDown) throw new RunServiceError(503, "shutting_down", "서버가 종료 중입니다. 잠시 후 다시 시도해 주세요.");
     if (typeof input.text !== "string" || input.text.trim() === "" || [...input.text].length > 500) {
       throw new RunServiceError(400, "invalid_request", "text must be 1-500 characters");
@@ -306,7 +315,7 @@ export class RunService {
     const at = this.now();
     const run: AgentRun = {
       id: randomUUID(),
-      userId: OWNER_USER_ID,
+      userId,
       version: 0,
       planVersion: 1,
       status: "planning",
@@ -336,20 +345,23 @@ export class RunService {
 
   /**
    * POST /v1/runs with an Idempotency-Key (design.md §4, same 24-hour window as /v1/tasks): the same key and body
-   * gives back the first run (replayed), the same key with another body is 409. A second request that arrives while
+   * gives the same user the first run (replayed), the same key with another body is 409. A second request that arrives while
    * the first is still planning waits for the same run. Keys live in memory only.
    */
   // @MX:DEBT: [AUTO] Idempotency keys for runs are kept in memory, not on the run.
   // @MX:CEILING: A retry after a server restart with the same key plans a second run (nothing runs before approval except R0).
   // @MX:UPGRADE: Store the key on the run (and strip it in publicRun) if apps retry run creation across restarts.
   async createOnce(
+    userId: string,
     input: { text: unknown; language?: unknown },
     idempotency: { key: string; fingerprint: string },
   ): Promise<{ run: AgentRun; replayed: boolean }> {
     this.ensureAcceptingWork();
     const now = this.clock().getTime();
     for (const [key, entry] of this.idempotency) if (now - entry.at > IDEMPOTENCY_WINDOW_MS) this.idempotency.delete(key);
-    const hit = this.idempotency.get(idempotency.key);
+    // SPEC-AUTH-001 REQ-010: keys belong to a user; a header value cannot hold the separator.
+    const ownKey = `${userId}\u0000${idempotency.key}`;
+    const hit = this.idempotency.get(ownKey);
     if (hit) {
       if (hit.fingerprint !== idempotency.fingerprint) {
         throw new RunServiceError(409, "idempotency_key_reused", "This Idempotency-Key was used with a different request");
@@ -357,15 +369,15 @@ export class RunService {
       const first = await hit.run;
       return { run: this.store.get(first.id) ?? first, replayed: true };
     }
-    const created = this.create(input);
-    this.idempotency.set(idempotency.key, { fingerprint: idempotency.fingerprint, at: now, run: created });
-    created.catch(() => this.idempotency.delete(idempotency.key));
+    const created = this.create(userId, input);
+    this.idempotency.set(ownKey, { fingerprint: idempotency.fingerprint, at: now, run: created });
+    created.catch(() => this.idempotency.delete(ownKey));
     return { run: await created, replayed: false };
   }
 
   /** REQ-006: every plan approval carries the planVersion the user saw. */
-  approvePlan(id: string, version: unknown): AgentRun {
-    const run = this.get(id);
+  approvePlan(userId: string, id: string, version: unknown): AgentRun {
+    const run = this.get(userId, id);
     if (typeof version !== "number" || !Number.isInteger(version)) throw new RunServiceError(400, "invalid_request", "version is required");
     if (run.status !== "awaiting_plan_approval") throw new RunServiceError(409, "invalid_state", "The plan is not waiting for approval");
     if (version !== run.planVersion) throw new RunServiceError(409, "plan_changed", "The plan changed", run);
@@ -388,8 +400,8 @@ export class RunService {
   // @MX:ANCHOR: [AUTO] The only way a user decision reaches an R2/R3 step (REQ-006, REQ-018).
   // @MX:REASON: The check order (via, confirmId, open confirmation, ai, button) is what keeps R3 to buttons and stale cards out.
   // @MX:SPEC: SPEC-AGENT-001 REQ-006
-  confirmStep(id: string, stepId: string, input: ConfirmInput): AgentRun {
-    const run = this.get(id);
+  confirmStep(userId: string, id: string, stepId: string, input: ConfirmInput): AgentRun {
+    const run = this.get(userId, id);
     const step = run.steps.find((s) => s.id === stepId);
     if (!step) throw new RunServiceError(404, "not_found", "Step not found");
     if (input.via === undefined || input.via === null) throw new RunServiceError(400, "via_required", "via is required");
@@ -446,8 +458,8 @@ export class RunService {
   }
 
   /** REQ-010: [다 했어요] after a hand-off. */
-  handoffDone(id: string): AgentRun {
-    const run = this.get(id);
+  handoffDone(userId: string, id: string): AgentRun {
+    const run = this.get(userId, id);
     if (run.status !== "waiting_user") throw new RunServiceError(409, "invalid_state", "The run is not waiting for the user");
     this.record(run, "handoff_done", "user", run.language === "ko" ? "직접 했어요." : "Done by the user.");
     this.transition(run, "running");
@@ -457,8 +469,11 @@ export class RunService {
   }
 
   /** REQ-001 (D-C, N-7): ends the run and cancels its unfinished call tasks through the existing CallService.cancel. */
-  async cancel(id: string, reason: CancelReason = "user"): Promise<AgentRun> {
-    const run = this.get(id);
+  async cancel(userId: string, id: string): Promise<AgentRun> {
+    return this.cancelRun(this.get(userId, id), "user");
+  }
+
+  private async cancelRun(run: AgentRun, reason: CancelReason): Promise<AgentRun> {
     if (isTerminalRun(run.status)) return run;
     this.clearConfirmTimer(run.id);
     for (const step of run.steps) {
@@ -481,9 +496,9 @@ export class RunService {
   }
 
   /** REQ-014: DELETE /v1/runs/:id removes the run, its records and its evidence folder. */
-  async delete(id: string): Promise<void> {
-    const run = this.get(id);
-    if (!isTerminalRun(run.status)) await this.cancel(id);
+  async delete(userId: string, id: string): Promise<void> {
+    const run = this.get(userId, id);
+    if (!isTerminalRun(run.status)) await this.cancelRun(run, "user");
     this.store.delete(id);
     await this.evidence.deleteRun(id);
     this.cleanup(id);
@@ -491,8 +506,8 @@ export class RunService {
     this.emit({ type: "run.deleted", userId: run.userId, runId: id });
   }
 
-  async readEvidence(id: string, evidenceId: string): Promise<{ mime: string; bytes: Buffer } | undefined> {
-    const run = this.store.get(id);
+  async readEvidence(userId: string, id: string, evidenceId: string): Promise<{ mime: string; bytes: Buffer } | undefined> {
+    const run = this.store.getOwned(userId, id);
     const ref = run?.steps.flatMap((step) => step.evidence).find((e) => e.id === evidenceId);
     if (!run || !ref) return undefined;
     const bytes = await this.evidence.read(id, ref);
@@ -535,7 +550,7 @@ export class RunService {
         this.emit({ type: "run.deleted", userId: run.userId, runId: run.id });
         this.log.info({ op: "agent_run", runId: run.id, status: "deleted", reason: "retention" }, "Run deleted");
       } else if (decision === "idle") {
-        await this.cancel(run.id, "idle_timeout");
+        await this.cancelRun(run, "idle_timeout");
       }
     }
   }

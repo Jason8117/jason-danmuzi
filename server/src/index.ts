@@ -85,7 +85,7 @@ logger.info(
     // The count only, never titles or urls (SPEC-ROUTINE-001 REQ-008).
     routines: routines.countAll(),
     // SPEC-AGENT-001: on/off and the count only, never requests.
-    agentRuns: agentRunsEnabled ? (runs?.list().length ?? 0) : "off",
+    agentRuns: agentRunsEnabled ? (runs?.countAll() ?? 0) : "off",
     // On/off and the count only, never names or times (SPEC-SCHED-001 REQ-007).
     ...schedulerStartInfo(config.SCHEDULER_ENABLED, calls),
     // Host only — so we can catch stale tunnel URLs without logging secrets.
