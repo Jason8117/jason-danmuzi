@@ -1,3 +1,4 @@
+import type { UserQuota } from "../../domain/userQuota.js";
 import { logger as defaultLogger, type Logger } from "../../logger.js";
 import { maskRecordText } from "../mask.js";
 import type { RunFailureCode, RunStep } from "../types.js";
@@ -35,6 +36,8 @@ export interface WebReadToolOptions {
   reader: PageReader;
   /** Only with WEB_FETCH_FAKE: practice hosts go to the fake fetcher ahead of the address gate (design.md §3.0). */
   practice?: PracticeRoute;
+  /** SPEC-AUTH-001 REQ-012: the run's user's daily web count; absent in the static mode. */
+  quota?: UserQuota;
   log?: Logger;
   now?: () => number;
 }
@@ -44,12 +47,14 @@ export class WebReadTool implements ToolAdapter {
   readonly kind = "real" as const;
   private readonly reader: PageReader;
   private readonly practice: PracticeRoute | undefined;
+  private readonly quota: UserQuota | undefined;
   private readonly log: Logger;
   private readonly now: () => number;
 
   constructor(options: WebReadToolOptions) {
     this.reader = options.reader;
     this.practice = options.practice;
+    this.quota = options.quota;
     this.log = options.log ?? defaultLogger;
     this.now = options.now ?? Date.now;
   }
@@ -65,11 +70,18 @@ export class WebReadTool implements ToolAdapter {
       target = resolved.url;
       ctx.provenance.noteRead(resolved);
     }
+    // A page from the shared cache counts too (design.md §4.3), so the count is taken before the reader is asked.
+    const hold = this.quota?.take(ctx.userId, "web");
+    if (this.quota && !hold) return this.failed(step, ctx, "web_daily_limit", undefined, 0, target);
     const started = this.now();
     const practiceUrl = this.practice?.match(target);
     const result = practiceUrl !== undefined ? await this.readPractice(practiceUrl, ctx.signal) : await this.reader.read(target, ctx.signal);
     const ms = this.now() - started;
-    if (!result.ok) return this.failed(step, ctx, result.code, result, ms, target);
+    if (!result.ok) {
+      // The server's own limit stopped it: nothing was read, so the user pays nothing.
+      if (result.code === "web_daily_limit") hold?.settle(0);
+      return this.failed(step, ctx, result.code, result, ms, target);
+    }
 
     const where = hostAndPath(result.finalUrl);
     const finalKey = sourceKey(result.finalUrl);

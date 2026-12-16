@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { IDEMPOTENCY_WINDOW_MS } from "../domain/idempotency.js";
+import type { UserQuota } from "../domain/userQuota.js";
 import type { PlaceSearch } from "../places/placeSearch.js";
 import { logger as defaultLogger, type Logger } from "../logger.js";
 import { type AllowlistEntry, PRACTICE_ALLOWLIST, assertAllowlist } from "./allowlist.js";
@@ -111,11 +112,14 @@ export interface RunServiceOptions {
   requesterName?: string;
   /** SPEC-WEB-001: practice web setting (WEB_FETCH_FAKE, evals): practice host names are bare domains and URL shapes. */
   practiceWeb?: boolean;
+  /** SPEC-AUTH-001 REQ-012: one user's limits (run creations, place searches of a run); absent in the static mode. */
+  quota?: UserQuota;
   clock?: () => Date;
   logger?: Logger;
 }
 
 const TEXT = {
+  placeLimit: { ko: "오늘 쓸 수 있는 장소 검색 횟수를 모두 썼어요.", en: "Today's place searches are used up." },
   handoff: {
     identity_verification: { ko: "이 단계는 직접 해 주세요(본인 인증·인증서).", en: "Please do this step yourself (identity verification)." },
     found_number: {
@@ -232,6 +236,7 @@ export class RunService {
   private readonly outputs = new Map<string, Map<string, string>>();
   private readonly web = new Map<string, WebState>();
   private readonly practiceWeb: boolean;
+  private readonly quota: UserQuota | undefined;
   private readonly idempotency = new Map<string, { fingerprint: string; at: number; run: Promise<AgentRun> }>();
   private sweepTimer: NodeJS.Timeout | undefined;
   private shuttingDown = false;
@@ -251,6 +256,7 @@ export class RunService {
     this.limits = { recordDays: options.recordDays ?? 30, idleDays: options.idleDays ?? 7 };
     this.requesterName = options.requesterName;
     this.practiceWeb = options.practiceWeb ?? false;
+    this.quota = options.quota;
     this.clock = options.clock ?? (() => new Date());
     this.log = options.logger ?? defaultLogger;
     this.tools = {
@@ -308,6 +314,8 @@ export class RunService {
     if (typeof input.text !== "string" || input.text.trim() === "" || [...input.text].length > 500) {
       throw new RunServiceError(400, "invalid_request", "text must be 1-500 characters");
     }
+    // Before anything is stored or planned; createOnce only gets here for a new run, so a replay costs nothing.
+    if (this.quota && !this.quota.take(userId, "run_create")) throw new RunServiceError(429, "daily_limit", "Daily limit reached");
     const language: Lang = input.language === "en" ? "en" : "ko";
     // SPEC-WEB-001 REQ-024: URLs out first (they become [주소n] and sources), then numbers, then masking.
     const provenance = this.newProvenance();
@@ -797,6 +805,12 @@ export class RunService {
         });
       case "needs_place": {
         if (!this.places) return this.failStep(run, step, "no_number");
+        // SPEC-AUTH-001 design.md §5: past the user's limit the place counts as not found, and the step says why.
+        if (this.quota && !this.quota.take(run.userId, "place_search")) {
+          step.output = { summary: TEXT.placeLimit[language] };
+          this.record(run, "tool_result", "system", TEXT.placeLimit[language], step);
+          return this.failStep(run, step, "no_number");
+        }
         let found: Awaited<ReturnType<PlaceSearch["search"]>>;
         try {
           found = await this.places.search({ query: decision.placeQuery });

@@ -9,9 +9,11 @@ import type { Principal } from "../auth/principal.js";
 import { StaticTokenAuthenticator } from "../auth/staticToken.js";
 import type { AppConfig } from "../config.js";
 import { isValidIdempotencyKey, requestFingerprint } from "../domain/idempotency.js";
+import { LIMIT_REACHED } from "../domain/lookup.js";
 import { parseIntakeContext, withAgentRuns, withMailConnected } from "../domain/intent.js";
 import { InvalidTransitionError } from "../domain/stateMachine.js";
 import type { CallTask, PlaceJudgeInput, PlaceRelevance } from "../domain/types.js";
+import type { UserQuota } from "../domain/userQuota.js";
 import type { EventBus, ServerEvent } from "../events/eventBus.js";
 import type { PlaceSearch } from "../places/placeSearch.js";
 import { PlaceSearchError } from "../places/types.js";
@@ -21,9 +23,9 @@ import { publicRoutine, RoutineError } from "../routines/types.js";
 import { type CallService, ServiceError } from "../services/callService.js";
 import { LookupFailed, type LookupService } from "../brain/models/lookupService.js";
 import { VisionFailed, type VisionService } from "../brain/models/visionService.js";
-import { ATTACHMENT_LIMITS, checkAttachments } from "../domain/attachments.js";
+import { ATTACHMENT_LIMIT_REACHED, ATTACHMENT_LIMITS, checkAttachments } from "../domain/attachments.js";
 import { MailReadFailed, type MailReadService } from "../brain/models/mailReadService.js";
-import { checkMailRead, MAIL_READ_LIMITS } from "../domain/mailRead.js";
+import { checkMailRead, MAIL_READ_LIMIT_REACHED, MAIL_READ_LIMITS } from "../domain/mailRead.js";
 import { type RunService, RunServiceError } from "../agent/runService.js";
 import { publicRun } from "../agent/runView.js";
 import {
@@ -87,6 +89,11 @@ export interface AppDeps {
    * Absent: no /v1/runs routes (404), no "agent_runs" feature and no "runs" snapshot key, exactly as before.
    */
   runs?: RunService;
+  /**
+   * SPEC-AUTH-001 REQ-012: one user's daily limits for lookups, attachments, mail and place searches (the services
+   * take the same quota for the rest). Absent in the static mode: only the server-wide limits count, as before.
+   */
+  quota?: UserQuota;
   /** `{ stream }` keeps the production log settings and only redirects the output (tests capture it). */
   logger?: boolean | { stream: NodeJS.WritableStream };
 }
@@ -124,6 +131,26 @@ function needsToken(request: FastifyRequest): boolean {
 function userOf(request: FastifyRequest): string {
   if (!request.principal) throw new Error("No principal on an authenticated route");
   return request.principal.userId;
+}
+
+/**
+ * SPEC-AUTH-001 design.md §5: a reading or lookup under the user's daily limit. Past it the answer is the one the
+ * server-wide limit always gave; a server-wide limit says so in `limitScope` and costs the user nothing.
+ */
+async function withDailyLimit<T extends { limitReached: boolean }>(
+  quota: UserQuota | undefined,
+  userId: string,
+  kind: "lookup" | "attachment" | "mail",
+  limitReached: T,
+  work: () => Promise<T>,
+): Promise<T & { limitScope?: "service" }> {
+  if (!quota) return work();
+  const hold = quota.take(userId, kind);
+  if (!hold) return limitReached;
+  const answer = await work();
+  if (!answer.limitReached) return answer;
+  hold.settle(0);
+  return { ...answer, limitScope: "service" };
 }
 
 // @MX:ANCHOR: [AUTO] Every event that leaves the server: to its owner only, without the owner's id.
@@ -372,7 +399,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // SPEC-INTENT-001 REQ-012..021: nothing about the query or the answer is stored or logged here.
   app.post("/v1/lookup", async (request, reply) => {
     reply.header("cache-control", "no-store");
-    if (!deps.lookup) {
+    const { lookup } = deps;
+    if (!lookup) {
       return reply.status(503).send({ error: "lookup_unavailable", message: "Lookup is not available" });
     }
     const body = LookupBody.parse(request.body);
@@ -384,7 +412,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     };
     reply.raw.once("close", onClose);
     try {
-      return await deps.lookup.lookup(body, gone.signal);
+      return await withDailyLimit(deps.quota, userOf(request), "lookup", LIMIT_REACHED, () => lookup.lookup(body, gone.signal));
     } catch (error) {
       if (error instanceof LookupFailed) {
         return reply.status(503).send({ error: "lookup_failed", message: "Lookup failed" });
@@ -397,7 +425,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // cached, logged or published, and the provider call stops when the client goes away.
   app.post("/v1/attachments/read", { bodyLimit: ATTACHMENT_LIMITS.bodyBytes }, async (request, reply) => {
     reply.header("cache-control", "no-store");
-    if (!deps.vision) {
+    const { vision } = deps;
+    if (!vision) {
       return reply.status(503).send({ error: "attachment_read_unavailable", message: "Attachment reading is not available" });
     }
     const body = AttachmentReadBody.parse(request.body);
@@ -410,7 +439,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (!reply.raw.writableFinished) gone.abort();
     });
     try {
-      return await deps.vision.read({ text: body.text, items: checked.items }, gone.signal);
+      return await withDailyLimit(deps.quota, userOf(request), "attachment", ATTACHMENT_LIMIT_REACHED, () =>
+        vision.read({ text: body.text, items: checked.items }, gone.signal),
+      );
     } catch (error) {
       if (error instanceof VisionFailed) {
         return reply.status(503).send({ error: "attachment_read_failed", message: "Attachment reading failed" });
@@ -422,7 +453,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // SPEC-INTG-002 REQ-012..014: the mail text is checked, read once and dropped; never stored, cached or logged.
   app.post("/v1/mail/read", { bodyLimit: MAIL_READ_LIMITS.bodyBytes }, async (request, reply) => {
     reply.header("cache-control", "no-store");
-    if (!deps.mailReader) {
+    const { mailReader } = deps;
+    if (!mailReader) {
       return reply.status(503).send({ error: "mail_read_unavailable", message: "Mail reading is not available" });
     }
     const checked = checkMailRead(request.body);
@@ -434,7 +466,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (!reply.raw.writableFinished) gone.abort();
     });
     try {
-      return await deps.mailReader.read(checked.input, gone.signal);
+      return await withDailyLimit(deps.quota, userOf(request), "mail", MAIL_READ_LIMIT_REACHED, () => mailReader.read(checked.input, gone.signal));
     } catch (error) {
       if (error instanceof MailReadFailed) {
         return reply.status(503).send({ error: "mail_read_failed", message: "Mail reading failed" });
@@ -451,6 +483,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       return reply.status(503).send({ error: "place_search_unavailable", message: "Place search is not available" });
     }
     const { judgeFirst, ...search } = PlaceSearchBody.parse(request.body);
+    if (deps.quota && !deps.quota.take(userOf(request), "place_search")) {
+      return reply.status(429).send({ error: "daily_limit", message: "Daily limit reached" });
+    }
     const result = await deps.places.search(search);
     if (!judgeFirst || !deps.placeJudge) return result;
     // SPEC-SRV-001 REQ-013: the first callable place in the provider's order; only its name, category and address go out.

@@ -2,6 +2,7 @@ import type { NonSearchAction, SearchModel, SearchResult } from "../../brain/mod
 import { LOOKUP_LOCATION } from "../../brain/models/lookupService.js";
 import { maskSensitiveDigits } from "../../domain/approvalComment.js";
 import { maskPhoneNumbers } from "../../domain/intake.js";
+import type { UserQuota } from "../../domain/userQuota.js";
 import { logger as defaultLogger, type Logger } from "../../logger.js";
 import { normalizeSite } from "../allowlist.js";
 import type { RunFailureCode, RunStep } from "../types.js";
@@ -32,6 +33,8 @@ export interface WebSearchToolOptions {
   models: readonly SearchModel[];
   /** The server-wide daily web budget shared with page reads (REQ-004). */
   counter?: DailyCounter;
+  /** SPEC-AUTH-001 REQ-012: the run's user's daily web count, checked first; absent in the static mode. */
+  quota?: UserQuota;
   /** Practice setting (WEB_FETCH_FAKE): practice host names count as URL shapes in the query gate. */
   practice?: boolean;
   log?: Logger;
@@ -59,6 +62,7 @@ export class WebSearchTool implements ToolAdapter {
   readonly kind = "real" as const;
   private readonly models: readonly SearchModel[];
   private readonly counter: DailyCounter | undefined;
+  private readonly quota: UserQuota | undefined;
   private readonly practice: boolean;
   private readonly log: Logger;
   private readonly now: () => number;
@@ -66,6 +70,7 @@ export class WebSearchTool implements ToolAdapter {
   constructor(options: WebSearchToolOptions) {
     this.models = options.models;
     this.counter = options.counter;
+    this.quota = options.quota;
     this.practice = options.practice ?? false;
     this.log = options.log ?? defaultLogger;
     this.now = options.now ?? Date.now;
@@ -83,7 +88,13 @@ export class WebSearchTool implements ToolAdapter {
       host = checked.host;
     }
     if (this.models.length === 0) return this.failed(step, ctx, "search_unavailable", 0, 0);
-    if (this.counter !== undefined && !this.counter.hasRoom(MAX_STEP_SEARCHES)) return this.failed(step, ctx, "web_daily_limit", 0, 0);
+    // Reserved whole before the call (two steps cannot share the last room), then set to the searches really made.
+    const hold = this.quota?.take(ctx.userId, "web", MAX_STEP_SEARCHES);
+    if (this.quota && !hold) return this.failed(step, ctx, "web_daily_limit", 0, 0);
+    if (this.counter !== undefined && !this.counter.hasRoom(MAX_STEP_SEARCHES)) {
+      hold?.settle(0);
+      return this.failed(step, ctx, "web_daily_limit", 0, 0);
+    }
 
     const masked = maskQuery(query);
     const sent = host === undefined ? masked : `${masked} site:${host}`;
@@ -100,10 +111,14 @@ export class WebSearchTool implements ToolAdapter {
       if (ctx.signal.aborted) break;
     }
     const ms = this.now() - started;
-    if (found === undefined) return this.failed(step, ctx, "search_unavailable", ms, 0);
+    if (found === undefined) {
+      hold?.settle(0);
+      return this.failed(step, ctx, "search_unavailable", ms, 0);
+    }
 
     const searches = Math.max(1, found.searchCount);
     this.counter?.add(searches);
+    hold?.settle(searches);
     const nonSearch = found.nonSearch ?? [];
     const citationUrls = found.citations.map((citation) => citation.url);
     const unsafe = unsafeActions(nonSearch, citationUrls, ctx.provenance);

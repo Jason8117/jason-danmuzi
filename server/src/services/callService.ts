@@ -42,6 +42,7 @@ import {
   isActiveCall,
   isTerminal,
 } from "../domain/types.js";
+import type { UserQuota } from "../domain/userQuota.js";
 import type { EventBus } from "../events/eventBus.js";
 import { logger as defaultLogger, type Logger } from "../logger.js";
 import { GUIDANCE_PER_SESSION } from "../domain/guidance.js";
@@ -75,6 +76,11 @@ export interface CallServiceOptions {
   clock?: () => Date;
   /** SPEC-PROMPT-001: the loaded prompt set for call instructions and rule plans; the repository set when omitted. */
   prompts?: PromptSet;
+  /**
+   * SPEC-AUTH-001 REQ-012: one user's limits, checked before the server-wide ones. With it a server-wide limit answers
+   * service_busy; absent (static mode), the limits and codes are the server-wide ones alone, as before.
+   */
+  quota?: UserQuota;
 }
 
 interface PendingApproval {
@@ -123,10 +129,14 @@ const MISSED_MESSAGE = "정한 시각에 걸지 못했어요";
 const SCHEDULE_BLOCKED_MESSAGES: Record<string, string> = {
   too_many_active_calls: "다른 통화가 이어지고 있어 정한 시각에 걸지 못했어요",
   daily_limit: "오늘 걸 수 있는 통화 수를 넘어 걸지 못했어요",
+  service_busy: "지금 전화가 몰려 정한 시각에 걸지 못했어요",
   invalid_phone: "걸 수 없는 번호라 걸지 못했어요",
   blocked_number: "걸 수 없는 번호라 걸지 못했어요",
 };
 const IDEMPOTENCY_REUSED_MESSAGE = "같은 Idempotency-Key로 다른 요청이 이미 처리되었습니다.";
+const dailyLimit = (message: string) => new ServiceError(429, "daily_limit", message);
+/** SPEC-AUTH-001 design.md §5: the server is full, not the user; only with user limits. */
+const serviceBusy = () => new ServiceError(429, "service_busy", "The service is busy. Try again later.");
 /** Upper bound on how long startup waits for restart-recovery hang-ups. */
 const RECOVERY_DEADLINE_MS = 10_000;
 /** Prefix of the transcript line that records a user's approval comment (SPEC-APPROVAL-001 OD-3). */
@@ -159,8 +169,9 @@ export class CallService {
   /**
    * SPEC-SCHED-001 REQ-005: tasks the runner moved to planning that have not dialed yet. Memory only, so tasks left
    * by an earlier process or stuck in awaiting_approval never hold a seat. Emptied by transition().
+   * Task id to its user, so a seat counts for the user and for the server (SPEC-AUTH-001 design.md §4.3).
    */
-  private readonly starting = new Set<string>();
+  private readonly starting = new Map<string, string>();
   private shuttingDown = false;
 
   constructor(
@@ -389,14 +400,20 @@ export class CallService {
     if (options.callAt !== undefined) {
       callAt = validCallAt(options.callAt, this.clock()) ?? undefined;
       if (!callAt) throw new ServiceError(400, "invalid_call_at", INVALID_CALL_AT_MESSAGE);
-      if (this.countScheduled() >= MAX_PENDING_SCHEDULED) {
+      const { quota } = this.options;
+      if (quota && this.store.listByUser(userId).filter((t) => t.status === "scheduled").length >= quota.pendingScheduled) {
         throw new ServiceError(429, "too_many_scheduled", TOO_MANY_SCHEDULED_MESSAGE);
+      }
+      if (this.countScheduled() >= MAX_PENDING_SCHEDULED) {
+        throw quota ? serviceBusy() : new ServiceError(429, "too_many_scheduled", TOO_MANY_SCHEDULED_MESSAGE);
       }
     }
     // SPEC-INTG-001 REQ-019: ranges that ended before the call time or start 15+ days after it are dropped silently.
     const busyTimes = options.busyTimes
       ? keepBusyTimes(options.busyTimes, callAt ? new Date(callAt) : this.clock())
       : [];
+    // The last check, so a refused request costs nothing; still before the AI plan (SPEC-AUTH-001 REQ-012).
+    this.takeDaily(userId, "task_create");
     const timestamp = this.clock().toISOString();
     const task: CallTask = {
       ...checked,
@@ -481,14 +498,24 @@ export class CallService {
       this.finishWithoutCall(task, "failed");
       return { event: "missed", lateMs };
     }
+    // SPEC-AUTH-001 design.md §5: the user's limits first; the call itself is counted when it dials (startCall).
+    const { quota } = this.options;
+    if (quota) {
+      if (this.seatsOf(task.userId) >= quota.concurrentCalls) return { event: "deferred_concurrency", lateMs };
+      if (!quota.hasRoom(task.userId, "calls")) {
+        this.failSchedule(task, "daily_limit", false);
+        return { event: "blocked", lateMs, code: "daily_limit" };
+      }
+    }
     const live = this.store.listAll().filter((t) => isActiveCall(t.status)).length;
     if (live + this.starting.size >= this.options.maxConcurrentCalls) return { event: "deferred_concurrency", lateMs };
     if (this.callsInLastDay() >= this.options.maxCallsPerDay) {
-      this.failSchedule(task, "daily_limit", false);
-      return { event: "blocked", lateMs, code: "daily_limit" };
+      const code = quota ? "service_busy" : "daily_limit";
+      this.failSchedule(task, code, false);
+      return { event: "blocked", lateMs, code };
     }
     task.autoStart = true;
-    this.starting.add(id);
+    this.starting.set(id, task.userId);
     this.transition(task, "planning");
     // Sync audit 1 N5: whatever the plan step does, the seat is freed when it settles; a throw ends the schedule.
     void this.plan(id, this.inputOf(task))
@@ -539,6 +566,7 @@ export class CallService {
   // SPEC-AUTH-001 REQ-010: the history is the acting user's calls; nobody sees who another user called.
   // @MX:SPEC: SPEC-INTAKE-001
   async draftIntake(userId: string, text: string, language: Language = "ko", intakeContext: IntakeContext = {}): Promise<IntakeResult> {
+    this.takeDaily(userId, "intake");
     this.assertNotShuttingDown();
     const fromText = findPhoneNumberInText(text);
     const masked = maskPhoneNumbers(text);
@@ -636,7 +664,7 @@ export class CallService {
     }
     // Tasks loaded from the data file never went through create(), so the stored number is re-checked here.
     this.requireDialableNumber(task.phoneNumber);
-    this.assertWithinLimits();
+    this.assertWithinLimits(task);
 
     task.plan = { ...task.plan, ...planOverride };
     // A user-edited plan is never replaced by a late AI plan (design.md §7).
@@ -876,14 +904,39 @@ export class CallService {
     return check.kind === "ok" ? check.e164 : undefined;
   }
 
-  private assertWithinLimits(): void {
+  // @MX:WARN: [AUTO] Checks and counts the user's call in one synchronous step, right before the task turns to dialing.
+  // @MX:REASON: An await in between would let two approvals share the last seat or the last call of the day (AC-012 e).
+  // @MX:SPEC: SPEC-AUTH-001 REQ-012
+  private assertWithinLimits(task: CallTask): void {
+    const { quota } = this.options;
+    if (quota) {
+      if (this.seatsOf(task.userId, task.id) >= quota.concurrentCalls) {
+        throw new ServiceError(429, "too_many_active_calls", "Too many calls are in progress");
+      }
+      if (!quota.hasRoom(task.userId, "calls")) throw dailyLimit("Daily call limit reached");
+    }
     const tasks = this.store.listAll();
     if (tasks.filter((t) => isActiveCall(t.status)).length >= this.options.maxConcurrentCalls) {
+      if (quota) throw serviceBusy();
       throw new ServiceError(429, "too_many_active_calls", "Too many calls are in progress");
     }
     if (this.callsInLastDay() >= this.options.maxCallsPerDay) {
-      throw new ServiceError(429, "daily_limit", "Daily call limit reached");
+      throw quota ? serviceBusy() : dailyLimit("Daily call limit reached");
     }
+    // Counted only once nothing else can refuse the call.
+    quota?.take(task.userId, "calls");
+  }
+
+  /** The user's live calls and fired schedules that have not dialed yet, without `exceptId` (its own seat). */
+  private seatsOf(userId: string, exceptId?: string): number {
+    const live = this.store.listByUser(userId).filter((t) => isActiveCall(t.status)).length;
+    return live + [...this.starting].filter(([id, owner]) => owner === userId && id !== exceptId).length;
+  }
+
+  /** Counts one unit of the user's day, or 429 daily_limit. Nothing to count without a quota (static mode). */
+  private takeDaily(userId: string, kind: "task_create" | "intake"): void {
+    const { quota } = this.options;
+    if (quota && !quota.take(userId, kind)) throw dailyLimit("Daily limit reached");
   }
 
   /** Calls started in the last 24 hours on the injected clock (SPEC-SCHED-001 REQ-025). */
