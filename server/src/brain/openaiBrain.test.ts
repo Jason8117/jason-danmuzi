@@ -378,12 +378,14 @@ describe("OpenAiBrain intake (SPEC-INTAKE-001)", () => {
     // Without injection the intake call uses 15 s and planning keeps 30 s.
     vi.unstubAllGlobals();
     stubFetch(async () => completion(JSON.stringify({ targetName: null, goal: "예약", conditions: [], context: null })));
-    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    const limits = () => new Set(timers.mock.calls.map(([, ms]) => ms).filter((ms) => ms === 15_000 || ms === 30_000));
     const plain = setup().brain;
     await plain.draftIntake(INTAKE_TEXT, "ko");
-    expect(timeout).toHaveBeenLastCalledWith(15_000);
+    expect(limits()).toEqual(new Set([15_000]));
+    timers.mockClear();
     await plain.createPlan(input);
-    expect(timeout).toHaveBeenLastCalledWith(30_000);
+    expect(limits()).toEqual(new Set([30_000]));
   });
 });
 
