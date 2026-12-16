@@ -141,10 +141,14 @@ async function withDailyLimit<T extends { limitReached: boolean }>(
   quota: UserQuota | undefined,
   userId: string,
   kind: "lookup" | "attachment" | "mail",
+  serverLimit: number,
   limitReached: T,
   work: () => Promise<T>,
 ): Promise<T & { limitScope?: "service" }> {
   if (!quota) return work();
+  if (!quota.hasRoom(userId, kind)) return limitReached;
+  // The service counts the day in memory only; the stored count also holds what was used before a restart.
+  if (quota.usedByServer(kind) >= serverLimit) return { ...limitReached, limitScope: "service" };
   const hold = quota.take(userId, kind);
   if (!hold) return limitReached;
   const answer = await work();
@@ -412,7 +416,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     };
     reply.raw.once("close", onClose);
     try {
-      return await withDailyLimit(deps.quota, userOf(request), "lookup", LIMIT_REACHED, () => lookup.lookup(body, gone.signal));
+      return await withDailyLimit(deps.quota, userOf(request), "lookup", lookup.dailyLimit, LIMIT_REACHED, () => lookup.lookup(body, gone.signal));
     } catch (error) {
       if (error instanceof LookupFailed) {
         return reply.status(503).send({ error: "lookup_failed", message: "Lookup failed" });
@@ -439,7 +443,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (!reply.raw.writableFinished) gone.abort();
     });
     try {
-      return await withDailyLimit(deps.quota, userOf(request), "attachment", ATTACHMENT_LIMIT_REACHED, () =>
+      return await withDailyLimit(deps.quota, userOf(request), "attachment", vision.dailyLimit, ATTACHMENT_LIMIT_REACHED, () =>
         vision.read({ text: body.text, items: checked.items }, gone.signal),
       );
     } catch (error) {
@@ -466,7 +470,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (!reply.raw.writableFinished) gone.abort();
     });
     try {
-      return await withDailyLimit(deps.quota, userOf(request), "mail", MAIL_READ_LIMIT_REACHED, () => mailReader.read(checked.input, gone.signal));
+      return await withDailyLimit(deps.quota, userOf(request), "mail", mailReader.dailyLimit, MAIL_READ_LIMIT_REACHED, () => mailReader.read(checked.input, gone.signal));
     } catch (error) {
       if (error instanceof MailReadFailed) {
         return reply.status(503).send({ error: "mail_read_failed", message: "Mail reading failed" });

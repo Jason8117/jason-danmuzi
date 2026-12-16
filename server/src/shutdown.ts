@@ -1,5 +1,6 @@
 import type { Logger } from "./logger.js";
 import type { TerminateActiveCallsOptions } from "./services/callService.js";
+import { errorCodes } from "./store/writeQueue.js";
 import { FINAL_STORE_FLUSH_FAILED, type FinalFlushResult } from "./store/taskStore.js";
 
 /**
@@ -134,8 +135,7 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => v
     await withinBudget(() => runsFlushed, Math.max(0, budgets.finalFlushMs - (Date.now() - flushStartedAt)));
     if (exited) return;
     if (!result.ok) {
-      const code = (result.error as NodeJS.ErrnoException | undefined)?.code;
-      logger.error({ path: deps.dataFile, reason: result.reason, code }, FINAL_STORE_FLUSH_FAILED);
+      logger.error({ path: deps.dataFile, reason: result.reason, ...errorCodes(result.error) }, FINAL_STORE_FLUSH_FAILED);
     }
     exit(result.ok ? 0 : 1);
   };

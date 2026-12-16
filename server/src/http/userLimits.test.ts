@@ -267,6 +267,14 @@ describe("the server-wide limits (b)", () => {
     expect(s.calls.get("A", a.id).error).toBe("지금 전화가 몰려 정한 시각에 걸지 못했어요");
   });
 
+  it("the server's daily calls are counted as they start, so deleting them frees nothing (plan §F.2)", async () => {
+    const s = await setup({ limits: {}, total: { calls: 1 } });
+    const b = await s.start("B");
+    await s.hangUp("B", b.id);
+    s.calls.delete("B", b.id);
+    expect(await s.start("A")).toMatchObject(limited("service_busy"));
+  });
+
   it("the server's pending schedules answer service_busy", async () => {
     const s = await setup({ limits: { pendingScheduled: 50 } });
     const body = { ...CALL, callAt: "2026-12-02T14:00:00+09:00" };

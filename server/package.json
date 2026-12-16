@@ -14,7 +14,8 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "eval": "tsx src/brain/models/evalCli.ts"
+    "eval": "tsx src/brain/models/evalCli.ts",
+    "move-records": "tsx --env-file-if-exists=.env src/store/sqlite/moveRecordsCli.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",

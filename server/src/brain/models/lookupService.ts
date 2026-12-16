@@ -78,6 +78,11 @@ export class LookupService {
     this.prompts = options.prompts ?? bundledPromptSet();
   }
 
+  /** The server-wide daily limit, for a caller that also keeps the day's count in storage (SPEC-AUTH-001 REQ-012). */
+  get dailyLimit(): number {
+    return this.options.dailyLimit;
+  }
+
   /** `provider:model` per step, names only. */
   describe(): string[] {
     return this.steps.map((step) => `${step.search.provider}:${step.search.model}`);
