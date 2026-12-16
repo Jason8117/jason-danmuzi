@@ -455,6 +455,30 @@ void main() {
       expect(draft.note, '메일: Hotel · 예약 확인');
       expect(draft.end.difference(draft.start), const Duration(hours: 44));
     });
+
+    // Sync audit S-3: a date-only end is the last day, included.
+    for (final (end, days, label) in [
+      (null, 1, '12월 26일 (토) 종일'),
+      ('2026-12-26', 1, '12월 26일 (토) 종일'),
+      ('2026-12-27', 2, '12월 26일 (토) ~ 12월 27일 (일) 종일'),
+      ('2026-12-26T00:00:00+09:00', 1, '12월 26일 (토) 종일'),
+    ]) {
+      test('all-day item with end $end lasts $days day(s)', () {
+        final draft = mailEventDraftFor(
+          MailItem(
+            kind: 'booking',
+            title: '별빛캠핑장',
+            start: '2026-12-26',
+            end: end,
+            allDay: true,
+            sourceIndex: 0,
+          ),
+          null,
+        );
+        expect(draft.end.difference(draft.start), Duration(days: days));
+        expect(calendarDraftTimeLabel(draft), label);
+      });
+    }
   });
 
   group('htmlToText (REQ-006, AC-006 b)', () {

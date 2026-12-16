@@ -281,6 +281,7 @@ class MailItem {
 
   DateTime get startAt => _timeOf(start)!;
   DateTime? get endAt => _timeOf(end);
+  bool get endIsDateOnly => end != null && _dateOnly.hasMatch(end!);
 
   /// `예약`, `일정`, `마감` or `기타`.
   String get kindLabel => switch (kind) {
