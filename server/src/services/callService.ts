@@ -566,8 +566,8 @@ export class CallService {
   // SPEC-AUTH-001 REQ-010: the history is the acting user's calls; nobody sees who another user called.
   // @MX:SPEC: SPEC-INTAKE-001
   async draftIntake(userId: string, text: string, language: Language = "ko", intakeContext: IntakeContext = {}): Promise<IntakeResult> {
-    this.takeDaily(userId, "intake");
     this.assertNotShuttingDown();
+    this.takeDaily(userId, "intake");
     const fromText = findPhoneNumberInText(text);
     const masked = maskPhoneNumbers(text);
     const content = this.brain.draftIntake

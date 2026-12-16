@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { type Harness, harness, plan } from "../agent/__fixtures__/harness.js";
 import type { TaskEvent } from "../agent/tools/phoneTool.js";
 import type { CallBrain } from "../brain/types.js";
 import type { CallPlan, CallTask, CallTaskInput } from "../domain/types.js";
@@ -26,7 +27,7 @@ class HeldProvider implements CallProvider {
   async hangup(): Promise<void> {}
 }
 
-function setup(options: { store?: TaskStore; at?: string } = {}) {
+function setup(options: { store?: TaskStore; at?: string; maxConcurrentCalls?: number } = {}) {
   const clock = { now: new Date(options.at ?? "2026-12-02T03:00:00.000Z") };
   const store = options.store ?? new InMemoryTaskStore();
   const bus = new EventBus();
@@ -42,7 +43,7 @@ function setup(options: { store?: TaskStore; at?: string } = {}) {
     },
   };
   const calls = new CallService(store, bus, brain, provider, {
-    maxConcurrentCalls: 5,
+    maxConcurrentCalls: options.maxConcurrentCalls ?? 5,
     maxCallsPerDay: 30,
     approvalTimeoutMs: 60_000,
     maxCallDurationMs: 600_000,
@@ -178,5 +179,40 @@ describe("the call starter acts for the run's user (AC-008 f, AC-011 b)", () => 
     await starter.cancel("A", id);
     expect(heard.length).toBeGreaterThan(0);
     stop();
+  });
+});
+
+describe("a run ends its own user's call (REQ-011)", () => {
+  let h: Harness | undefined;
+  afterEach(() => h?.cleanup());
+
+  /** A's run up to its call task; A is not the static owner, so a hard-coded "owner" anywhere on the way shows. */
+  async function runWithCall(s: ReturnType<typeof setup>, callStartTimeoutMs?: number) {
+    h = harness({
+      replies: [{ steps: [plan.phone({ numberSource: "request", numberRef: "request:1" })] }],
+      calls: callStarterFor(s.calls, s.bus),
+      requesterName: "김민수",
+      callStartTimeoutMs,
+    });
+    const run = await h.service.create("A", { text: "02-111-0000 라 파스타에 문의해 줘" });
+    h.service.approvePlan("A", run.id, run.planVersion);
+    await vi.waitFor(() => expect(s.calls.list("A")).toHaveLength(1));
+    return { service: h.service, runId: run.id, taskId: s.calls.list("A")[0]!.id };
+  }
+
+  it("canceling the run cancels the call", async () => {
+    const s = setup();
+    const { service, runId, taskId } = await runWithCall(s);
+    await vi.waitFor(() => expect(s.calls.get("A", taskId).status).toBe("dialing"));
+    await service.cancel("A", runId);
+    expect(s.calls.get("A", taskId).status).toBe("canceled");
+  });
+
+  it("a call that does not start in time is canceled", async () => {
+    const s = setup({ maxConcurrentCalls: 0 });
+    const { service, runId, taskId } = await runWithCall(s, 80);
+    await service.settled(runId);
+    expect(service.get("A", runId)).toMatchObject({ status: "failed", failureCode: "call_not_started" });
+    await vi.waitFor(() => expect(s.calls.get("A", taskId).status).toBe("canceled"));
   });
 });

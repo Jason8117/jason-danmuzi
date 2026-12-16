@@ -233,8 +233,10 @@ describe("calls of one user", () => {
     const a = s.calls.create("A", { ...CALL, language: "ko" }, { callAt: "2026-12-02T13:00:00+09:00" });
     s.clock.now = new Date("2026-12-02T04:00:01.000Z");
     expect(s.calls.fireScheduled(a.id)).toMatchObject({ event: "fire" });
-    await expect(s.calls.approvePlan("A", waiting)).rejects.toMatchObject({ statusCode: 429, code: "too_many_active_calls" });
-    await s.calls.approvePlan("B", other);
+    // Both in the same tick as the fire: after any await A's schedule has dialed and no longer holds a waiting seat.
+    const [mine, theirs] = await Promise.allSettled([s.calls.approvePlan("A", waiting), s.calls.approvePlan("B", other)]);
+    expect(mine).toMatchObject({ status: "rejected", reason: { statusCode: 429, code: "too_many_active_calls" } });
+    expect(theirs).toMatchObject({ status: "fulfilled", value: { status: "dialing" } });
     await vi.waitFor(() => expect(s.calls.get("A", a.id).status).toBe("dialing"));
   });
 });
@@ -334,6 +336,14 @@ describe("each daily limit of one user stops the work before any model or search
     expect(answers[1]!.body).not.toHaveProperty("limitScope");
     expect(s.used[work]).toBe(1);
     expect((await s.post("B", url, body)).body.limitReached).toBe(false);
+  });
+
+  it("a server that is shutting down says so before it counts or limits an intake", async () => {
+    const s = await setup({ limits: { perDay: { intake: 1 } } });
+    const body = { text: "라 파스타에 전화해 줘" };
+    expect((await s.post("A", "/v1/intake", body)).status).toBe(200);
+    s.calls.beginShutdown();
+    expect(await s.post("A", "/v1/intake", body)).toMatchObject({ status: 503, error: "shutting_down" });
   });
 
   it("a replay and a refused request cost nothing", async () => {
