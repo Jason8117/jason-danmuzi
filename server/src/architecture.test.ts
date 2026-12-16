@@ -322,6 +322,7 @@ describe("accounts storage stays out of the static server (SPEC-AUTH-001 plan §
       expect(index.replace(/\s+/g, " ")).toMatch(new RegExp(`accounts\\?\\.${field} \\?\\? \\(?await ${opener}\\.open`));
     }
     expect(index).toContain("store: accounts ?? store,");
+    expect(index).toContain("for (const warning of startWarnings(config)) logger.warn({}, warning);");
   });
 
   it("index.ts gives buildApp everything the container wired, the quota included", () => {

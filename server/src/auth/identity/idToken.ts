@@ -5,7 +5,7 @@ import type { IdentityProvider, VerifiedIdentity } from "./identityProvider.js";
 
 /** A login must follow the provider's answer within ten minutes (REQ-003). */
 const MAX_AGE_SEC = 600;
-/** How far the provider's clock may be ahead of ours. */
+/** How far the provider's clock may be ahead of ours: for `iat` and `nbf`, never for `exp`. */
 const AHEAD_SEC = 60;
 
 export interface IdTokenRules {
@@ -36,11 +36,14 @@ export class IdTokenProvider implements IdentityProvider {
         audience: [...audiences],
         requiredClaims: ["sub", "iat", "exp"],
         currentDate: new Date(nowMs),
+        // The library applies it to nbf and exp alike; exp is checked again below without it.
+        clockTolerance: AHEAD_SEC,
       });
       const { sub, iat, exp, aud } = payload;
       const nowSec = nowMs / 1000;
       if (typeof sub !== "string" || sub === "" || sub.length > 255) throw invalidLogin();
       if (typeof iat !== "number" || typeof exp !== "number" || !Number.isFinite(iat) || !Number.isFinite(exp)) throw invalidLogin();
+      if (exp <= nowSec) throw invalidLogin();
       // A token for several apps was not made for this one alone.
       if (typeof aud !== "string") throw invalidLogin();
       if (nowSec - iat > MAX_AGE_SEC || iat - nowSec > AHEAD_SEC) throw invalidLogin();

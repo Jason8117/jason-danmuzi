@@ -1,4 +1,4 @@
-import { createAccountsAuth } from "./accountsAuth.js";
+import { createAccountsAuth, startWarnings } from "./accountsAuth.js";
 import { loadConfig } from "./config.js";
 import { agentRunsEnabledFor, appDeps, createContainer } from "./container.js";
 import { startPromptSet } from "./brain/promptFiles.js";
@@ -39,9 +39,7 @@ if (config.AUTH_MODE === "static" && !config.API_TOKEN) {
   logger.warn({}, "API_TOKEN is not set: the API is open to anyone who can reach it. Use only on a trusted network.");
 }
 
-if (config.accounts?.providers.fake) {
-  logger.warn({}, "FAKE_LOGIN is on: anyone who can reach this server can log in. Practice only.");
-}
+for (const warning of startWarnings(config)) logger.warn({}, warning);
 
 await app.listen({ port: config.PORT, host: config.HOST });
 // SPEC-SCHED-001 REQ-007: after recovery and listen(); SCHEDULER_ENABLED=false leaves schedules in place, unplaced.

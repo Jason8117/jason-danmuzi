@@ -115,6 +115,18 @@ describe("refresh (AC-006)", () => {
     expect(s.logs).toEqual([{ data: { count: 1 }, message: "New tokens were given for a replaced refresh token" }]);
   });
 
+  it("a discarded refresh token also gets another pair while no later one was used, and then the first one ends the login (b)", async () => {
+    const p1 = await s.login();
+    const p2 = await s.sessions.refresh(p1.refreshToken);
+    await s.sessions.refresh(p1.refreshToken); // p3, never used; p2 is discarded
+    await refused(s.use(p2.accessToken), TOKEN_EXPIRED);
+    const p4 = await s.sessions.refresh(p2.refreshToken);
+    expect(await s.use(p4.accessToken)).not.toBeNull();
+    await refused(s.sessions.refresh(p1.refreshToken), REVOKED);
+    await refused(s.use(p4.accessToken), REVOKED);
+    await refused(s.sessions.refresh(p4.refreshToken), REVOKED);
+  });
+
   it.each([
     ["a request or a connection with the new access token", (pair: { accessToken: string }) => s.use(pair.accessToken)],
     ["a refresh with the new refresh token", (pair: { refreshToken: string }) => s.sessions.refresh(pair.refreshToken)],
@@ -291,5 +303,6 @@ describe("live connections (AC-007 a, AC-009 d)", () => {
     await s.sessions.end((await s.use(accessToken))!.session!.id);
     vi.advanceTimersByTime(DAY);
     expect(end).not.toHaveBeenCalled();
+    expect(s.streams.size).toBe(0);
   });
 });

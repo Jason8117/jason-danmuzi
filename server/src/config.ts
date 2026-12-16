@@ -197,6 +197,11 @@ export interface AccountsConfig {
 
 const listOf = (value: string | undefined): string[] => (value ?? "").split(",").map((item) => item.trim()).filter(Boolean);
 
+function isLoopback(host: string): boolean {
+  const name = host.trim().toLowerCase();
+  return name === "localhost" || name === "::1" || (isIP(name) === 4 && name.startsWith("127."));
+}
+
 /** An address or a network. Never "true" or a number of hops: then any client could name its own address. */
 function isProxyAddress(value: string): boolean {
   const [address = "", bits, ...rest] = value.split("/");
@@ -219,8 +224,13 @@ function complete<K extends string>(env: Partial<Record<K, string | undefined>>,
 // @MX:SPEC: SPEC-AUTH-001 REQ-002
 function accountsConfig(env: Env, realCalls: boolean): AccountsConfig | undefined {
   if (env.AUTH_MODE !== "accounts") return undefined;
-  if (env.FAKE_LOGIN && (realCalls || env.NODE_ENV === "production")) {
-    throw new Error("FAKE_LOGIN is only allowed with simulated calls and outside production");
+  if (env.FAKE_LOGIN) {
+    if (realCalls || env.NODE_ENV?.toLowerCase() === "production") {
+      throw new Error("FAKE_LOGIN is only allowed with simulated calls and outside production");
+    }
+    // Anyone who reaches the server can log in, so only this machine may reach it.
+    if (!isLoopback(env.HOST)) throw new Error("FAKE_LOGIN is only allowed when HOST is a loopback address such as localhost");
+    if (env.PUBLIC_BASE_URL) throw new Error("FAKE_LOGIN is not allowed together with PUBLIC_BASE_URL");
   }
   // Until PR④ confirms phone numbers and PR②c lets users withdraw.
   if (realCalls) throw new Error("AUTH_MODE: user logins cannot be used with real phone calls yet");
@@ -375,8 +385,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     visionGeminiDropped: vision.geminiDropped,
     routinesFile,
     runsFile,
-    // accounts: beside its database, so the two modes never share a folder.
-    runEvidenceDir: join(dirname(accounts ? databaseFile : runsFile), "run-evidence"),
+    // accounts: beside its database and under another name, because DATABASE_FILE is beside DATA_FILE by default and a
+    // run deleted in one mode must not take the other mode's files.
+    runEvidenceDir: accounts ? join(dirname(databaseFile), "accounts-run-evidence") : join(dirname(runsFile), "run-evidence"),
     databaseFile,
     ...(accounts && { accounts }),
     consentVersions: { termsVersion: parsed.TERMS_VERSION, privacyVersion: parsed.PRIVACY_VERSION },

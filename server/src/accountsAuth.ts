@@ -26,6 +26,18 @@ export interface AccountsAuthOptions {
   clock?: () => number;
 }
 
+/** What the operator should know at the start of an accounts server. Names settings, never values. */
+export function startWarnings(config: Pick<AppConfig, "accounts" | "PUBLIC_BASE_URL">): string[] {
+  if (!config.accounts) return [];
+  return [
+    ...(config.accounts.providers.fake ? ["FAKE_LOGIN is on: anyone who can reach this server can log in. Practice only."] : []),
+    // Behind a proxy or tunnel every request comes from its address, so one client could use up everyone's attempts.
+    ...(config.PUBLIC_BASE_URL && !config.accounts.trustProxy
+      ? ["PUBLIC_BASE_URL is set without TRUST_PROXY: if a proxy or tunnel is in front, all users share one attempt limit and one client can keep everyone from logging in or refreshing."]
+      : []),
+  ];
+}
+
 /** SPEC-AUTH-001 design.md §3: the login service of AUTH_MODE=accounts. `fetch` and `clock` are for tests. */
 export async function createAccountsAuth(
   config: Pick<AppConfig, "accounts" | "consentVersions">,

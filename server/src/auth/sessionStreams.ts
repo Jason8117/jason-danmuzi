@@ -16,6 +16,11 @@ export class SessionStreams {
 
   constructor(private readonly clock: () => number) {}
 
+  /** Connections open now. */
+  get size(): number {
+    return [...this.open.values()].reduce((sum, streams) => sum + streams.size, 0);
+  }
+
   /** Calls `end` at most once; returns what to call when the connection closed on its own. */
   attach(session: StreamSession, end: (reason: StreamEnd) => void): () => void {
     const left = session.accessExpiresAt - this.clock();

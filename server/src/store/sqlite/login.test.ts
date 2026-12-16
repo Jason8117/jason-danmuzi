@@ -83,6 +83,20 @@ it("ten minutes is the limit of the age, not eleven", async () => {
   await expect(s.login({ claims: { iat: seconds() - 601 } })).rejects.toMatchObject(INVALID);
 });
 
+it("a token may start to be valid up to a minute from now, and that minute does not lengthen its life", async () => {
+  expect((await s.login({ claims: { nbf: seconds() + 60 } })).accessToken).toBeTruthy();
+  await expect(s.login({ claims: { nbf: seconds() + 61 } })).rejects.toMatchObject(INVALID);
+  await expect(s.login({ claims: { nbf: "soon" as never } })).rejects.toMatchObject(INVALID);
+  for (const late of [0, 1, 59, 60]) await expect(s.login({ claims: { exp: seconds() - late } }), String(late)).rejects.toMatchObject(INVALID);
+  expect((await s.login({ claims: { exp: seconds() + 1 } })).accessToken).toBeTruthy();
+});
+
+it("a subject may have 255 letters, not more", async () => {
+  expect((await s.login({ sub: "s".repeat(255) })).accessToken).toBeTruthy();
+  await expect(s.login({ sub: "s".repeat(256) })).rejects.toMatchObject(INVALID);
+  expect(s.count("accounts")).toBe(1);
+});
+
 describe("nonce and challenge (AC-003 b, c)", () => {
   it.each(["kakao", "apple"] as const)("%s needs the nonce of this challenge", async (provider) => {
     for (const options of [{ nonce: "another" }, { claims: { nonce: undefined } }, { claims: { nonce: 5 } }]) {
@@ -151,6 +165,9 @@ describe("provider keys (AC-003 e)", () => {
     ["an error answer", () => new Response("busy", { status: 503 })],
     ["something that is no key set", () => Response.json({ hello: "world" })],
     ["no JSON", () => new Response("<html>")],
+    ["good keys with an error status", () => Response.json({ keys: [publicJwk] }, { status: 500 })],
+    ["good keys with a status other than 200", () => Response.json({ keys: [publicJwk] }, { status: 203 })],
+    ["an answer that is too large", () => Response.json({ keys: [publicJwk], padding: "x".repeat(1024 * 1024) })],
   ])("%s means 503 and no login", async (_name, keys) => {
     s.net.keys = keys;
     await expect(s.login()).rejects.toMatchObject(UNAVAILABLE);

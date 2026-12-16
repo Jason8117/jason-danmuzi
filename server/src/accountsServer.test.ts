@@ -3,13 +3,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { quietLog } from "./agent/__fixtures__/harness.js";
-import { createAccountsAuth } from "./accountsAuth.js";
+import { createAccountsAuth, startWarnings } from "./accountsAuth.js";
+import { providerTokenContext } from "./auth/accounts.js";
+import { deriveKey, unseal } from "./auth/secrets.js";
 import { loadConfig } from "./config.js";
 import { appDeps, createContainer } from "./container.js";
 import { buildApp } from "./http/app.js";
 import type { Logger } from "./logger.js";
 import { InMemoryTaskStore } from "./store/taskStore.js";
-import { Clock, DAY, idToken, pretendFetch, type TokenOptions } from "./store/sqlite/__fixtures__/accountsHarness.js";
+import { Clock, DAY, idToken, pretendFetch, SETTINGS, type TokenOptions } from "./store/sqlite/__fixtures__/accountsHarness.js";
+import { openDatabase } from "./store/sqlite/database.js";
 import { openAccountsStorage } from "./store/sqlite/storage.js";
 
 // SPEC-AUTH-001 M3 through HTTP: the server as index.ts wires it for AUTH_MODE=accounts, with pretend login providers
@@ -104,7 +107,7 @@ async function serve(env: Record<string, string> = {}, { log = quietLog, stream 
     return tokens;
   };
   const refresh = (refreshToken: string, more = {}) => post("/v1/auth/refresh", { refreshToken }, more);
-  return { app, container, storage, net, call, post, tryLogin, login, enter, refresh, close };
+  return { app, auth, container, storage, net, call, post, tryLogin, login, enter, refresh, close };
 }
 
 describe("which routes are open (AC-001 c, AC-002)", () => {
@@ -193,6 +196,33 @@ describe("login and account", () => {
     const b = await s.login({ sub: "b", extra: { sub: "a", userId: a.account.id, email: "a@example.com" } });
     expect(b.account.id).not.toBe(a.account.id);
     expect((await s.tryLogin({ key: undefined, nonce: "wrong", extra: { userId: a.account.id, sub: "a" } })).status).toBe(401);
+  });
+
+  it("an old refresh token of the wrong shape is ignored, like an unknown one; a body that is too large is not read", async () => {
+    const s = await serve();
+    for (const previousRefreshToken of ["", "x".repeat(201), 5, null, ["x"], { a: 1 }]) {
+      expect((await s.tryLogin({ extra: { previousRefreshToken } })).status, JSON.stringify(previousRefreshToken)).toBe(200);
+    }
+    const old = await s.login();
+    expect((await s.tryLogin({ extra: { previousRefreshToken: old.refreshToken } })).status).toBe(200);
+    expect((await s.refresh(old.refreshToken)).body.error).toBe("session_revoked");
+    expect((await s.tryLogin({ extra: { previousRefreshToken: "x".repeat(70_000) } })).status).toBe(413);
+  });
+
+  it("Apple's token is encrypted with a key made from AUTH_SECRET for this use, not with AUTH_SECRET itself", async () => {
+    const { teamId, keyId, privateKey, clientId } = SETTINGS.apple;
+    const s = await serve({ APPLE_TEAM_ID: teamId, APPLE_KEY_ID: keyId, APPLE_PRIVATE_KEY: privateKey.replace(/\n/g, "\\n"), APPLE_CLIENT_ID: clientId });
+    const answer = { refresh_token: "apple-refresh", id_token: await idToken(clock, { provider: "apple" }) };
+    s.net.token = () => Response.json(answer);
+    await s.login({ provider: "apple", extra: { authorizationCode: "code" } });
+    await s.close();
+    const db = await openDatabase(join(dir, "kolbi.db"), { logger: quietLog });
+    const sealed = String(db.prepare("SELECT provider_token FROM identities").get()!.provider_token);
+    db.close();
+    const secret = Buffer.from(ENV.AUTH_SECRET, "base64");
+    const context = providerTokenContext("apple", "person-1");
+    expect(unseal(deriveKey(secret, "provider-token"), sealed, context)).toBe("apple-refresh");
+    expect(unseal(secret, sealed, context)).toBeUndefined();
   });
 
   it("every failed login gets the same answer (AC-025 c); a bad shape is 400 and an unreachable provider 503", async () => {
@@ -312,6 +342,23 @@ describe("attempt limits (AC-025 b)", () => {
     expect((await s.post("/v1/auth/challenge", { provider: "kakao" })).status).toBe(200);
   });
 
+  it("addresses of one IPv6 /64 share the limit", async () => {
+    const s = await serve({ AUTH_IP_PER_MINUTE: "2" });
+    const ask = async (ip: string) => (await s.post("/v1/auth/challenge", { provider: "kakao" }, { ip })).status;
+    expect([await ask("2001:db8:1:2::1"), await ask("2001:db8:1:2:a:b:c:d"), await ask("2001:db8:1:2::3"), await ask("2001:db8:1:3::1")]).toEqual([200, 200, 429, 200]);
+  });
+
+  it("without TRUST_PROXY a public server warns at the start, naming settings only", () => {
+    const warnings = (env: Record<string, string>) => startWarnings(loadConfig({ ...ENV, ...env }));
+    const PUBLIC_BASE_URL = "https://host-71c2.example";
+    expect(warnings({})).toEqual([]);
+    expect(warnings({ PUBLIC_BASE_URL })).toEqual([expect.stringMatching(/^PUBLIC_BASE_URL is set without TRUST_PROXY/)]);
+    expect(warnings({ PUBLIC_BASE_URL }).join()).not.toContain("71c2");
+    expect(warnings({ PUBLIC_BASE_URL, TRUST_PROXY: "127.0.0.1" })).toEqual([]);
+    expect(startWarnings(loadConfig({ CALL_PROVIDER: "simulated", PUBLIC_BASE_URL }))).toEqual([]);
+    expect(startWarnings(loadConfig({ CALL_PROVIDER: "simulated", AUTH_MODE: "accounts", AUTH_SECRET: ENV.AUTH_SECRET, FAKE_LOGIN: "true" }))).toEqual([expect.stringMatching(/^FAKE_LOGIN is on/)]);
+  });
+
   it("the forwarded address counts only when a named proxy sent it", async () => {
     const from = (forwarded: string, ip: string) => ({ ip, headers: { "x-forwarded-for": forwarded } });
     const ask = async (s: Awaited<ReturnType<typeof serve>>, more: object) => (await s.post("/v1/auth/challenge", { provider: "kakao" }, more)).status;
@@ -388,6 +435,17 @@ describe("live connections (AC-007 a, AC-009 d)", () => {
     expect(mine.messages).toHaveLength(count);
     expect(other.closed()).toBeUndefined();
     other.socket.terminate();
+  });
+
+  it("one the phone closed is forgotten", async () => {
+    const s = await serve();
+    const { accessToken } = await s.enter("a");
+    const [one, two] = [await connect(s, accessToken), await connect(s, accessToken)];
+    expect(s.auth.streams.size).toBe(2);
+    one.socket.terminate();
+    await vi.waitFor(() => expect(s.auth.streams.size).toBe(1));
+    two.socket.terminate();
+    await vi.waitFor(() => expect(s.auth.streams.size).toBe(0));
   });
 
   it("a connection is a use of its pair (AC-006 c)", async () => {

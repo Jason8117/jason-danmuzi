@@ -20,7 +20,8 @@ const LoginBody = z.object({
   challengeId: Token,
   idToken: z.string().min(1).max(16_000),
   authorizationCode: z.string().min(1).max(2_000).optional(),
-  previousRefreshToken: Token.optional(),
+  // Only tidies up the old login of this phone, so a broken value must not stop the new one (design.md §3.1).
+  previousRefreshToken: Token.optional().catch(undefined),
 });
 const RefreshBody = z.object({ refreshToken: Token });
 const Version = z.string().min(1).max(40);

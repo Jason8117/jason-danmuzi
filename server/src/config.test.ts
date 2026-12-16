@@ -98,6 +98,12 @@ describe("AUTH_MODE=accounts refuses to start (SPEC-AUTH-001 REQ-002, AC-002 b, 
     ["real calls", { ...KAT, FAKE_LOGIN: "false", ...KAKAO }, "AUTH_MODE"],
     ["real calls with the practice login", KAT, "FAKE_LOGIN"],
     ["the practice login in production", { NODE_ENV: "production" }, "FAKE_LOGIN"],
+    ["the practice login in production, written otherwise", { NODE_ENV: " Production " }, "FAKE_LOGIN"],
+    ["the practice login on every address", { HOST: "0.0.0.0" }, "HOST"],
+    ["the practice login on every IPv6 address", { HOST: "::" }, "HOST"],
+    ["the practice login on a home network", { HOST: "192.168.0.10" }, "HOST"],
+    ["the practice login on a name that only looks local", { HOST: "127.0.0.1.71c2.example" }, "HOST"],
+    ["the practice login behind a public address", { PUBLIC_BASE_URL: "https://71c2.example" }, "PUBLIC_BASE_URL"],
     ["the practice login beside a real one", KAKAO, "FAKE_LOGIN"],
   ])("with %s", (_name, env, setting) => {
     const message = refusal(env);
@@ -132,8 +138,14 @@ describe("AUTH_MODE=accounts refuses to start (SPEC-AUTH-001 REQ-002, AC-002 b, 
     expect(trustProxy).toEqual(["10.0.0.1", "10.1.0.0/16"]);
   });
 
-  it("keeps evidence files beside its database, away from the static server's", () => {
-    expect(accounts({ DATABASE_FILE: "/srv/kolbi/kolbi.db" }).runEvidenceDir).toBe("/srv/kolbi/run-evidence");
+  it("the practice login starts on loopback addresses; a real provider on any", () => {
+    for (const HOST of ["127.0.0.1", "127.0.0.2", "::1", "localhost"]) expect(accounts({ HOST }).accounts!.providers).toEqual({ fake: true });
+    expect(accounts({ FAKE_LOGIN: "", ...KAKAO, HOST: "0.0.0.0", PUBLIC_BASE_URL: "https://example.test" }).accounts).toBeDefined();
+  });
+
+  it("keeps evidence files beside its database, in another folder than the static server's even with the default paths", () => {
+    expect(accounts({ DATABASE_FILE: "/srv/kolbi/kolbi.db" }).runEvidenceDir).toBe("/srv/kolbi/accounts-run-evidence");
+    expect(accounts().runEvidenceDir).toBe("data/accounts-run-evidence");
     expect(loadConfig({ CALL_PROVIDER: "simulated", DATABASE_FILE: "/srv/kolbi/kolbi.db" }).runEvidenceDir).toBe("data/run-evidence");
   });
 });
