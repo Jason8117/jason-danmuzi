@@ -129,11 +129,11 @@ const TEXT = {
 type Lang = "ko" | "en";
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 
-/** The amount line of a money confirmation: the user never confirms a payment or order without seeing what is known. */
-function amountLine(amount: unknown, ko: boolean): string {
-  if (typeof amount !== "number") return ko ? "금액: 아직 확인하지 못했어요" : "Amount: not known yet";
-  const won = amount.toLocaleString("en-US");
-  return ko ? `금액: ${won}원` : `Amount: ${won} won`;
+/** What is ordered or paid for; a missing amount is said out loud. A known one is the app's own line (`amountWon`). */
+function moneyPreview(args: RunStep["args"], ko: boolean): string {
+  const item = str(args.item);
+  if (typeof args.amountWon === "number") return item;
+  return `${item}\n${ko ? "금액: 아직 확인하지 못했어요" : "Amount: not known yet"}`;
 }
 
 function confirmTexts(step: RunStep, language: Lang): { question: string; preview: string } {
@@ -150,9 +150,9 @@ function confirmTexts(step: RunStep, language: Lang): { question: string; previe
     case "web.submit":
       return { question: ko ? `${str(a.site)}에 '${str(a.form)}' 양식을 낼까요?` : `Submit '${str(a.form)}' on ${str(a.site)}?`, preview: str(a.content) };
     case "web.commit":
-      return { question: ko ? `${str(a.site)}에서 '${str(a.item)}'을 확정할까요?` : `Confirm '${str(a.item)}' on ${str(a.site)}?`, preview: `${str(a.item)}\n${amountLine(a.amountWon, ko)}` };
+      return { question: ko ? `${str(a.site)}에서 '${str(a.item)}'을 확정할까요?` : `Confirm '${str(a.item)}' on ${str(a.site)}?`, preview: moneyPreview(a, ko) };
     case "web.pay":
-      return { question: ko ? `${str(a.site)}에서 '${str(a.item)}'을 결제할까요?` : `Pay for '${str(a.item)}' on ${str(a.site)}?`, preview: `${str(a.item)}\n${amountLine(a.amountWon, ko)}` };
+      return { question: ko ? `${str(a.site)}에서 '${str(a.item)}'을 결제할까요?` : `Pay for '${str(a.item)}' on ${str(a.site)}?`, preview: moneyPreview(a, ko) };
     default:
       return { question: ko ? `'${step.purpose}' 단계를 진행할까요?` : `Go ahead with '${step.purpose}'?`, preview: step.purpose };
   }

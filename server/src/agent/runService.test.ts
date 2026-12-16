@@ -608,9 +608,9 @@ describe("cancel, delete, retention, restart, shutdown (REQ-001, REQ-014)", () =
     expect(h.store.get(fresh.id)).toMatchObject({ status: "canceled", cancelReason: "idle_timeout" });
   });
 
-  it("a money confirmation names the amount, or says it is not known yet (WEB-001 follow-up)", async () => {
+  it("a money confirmation without a known amount says so (WEB-001 follow-up)", async () => {
     const known = await approve(await started([plan.pay()]));
-    expect(pendingStep(known).confirm).toMatchObject({ preview: "공연표\n금액: 30,000원", amountWon: 30000 });
+    expect(pendingStep(known).confirm).toMatchObject({ preview: "공연표", amountWon: 30000 });
     const words = plan.pay(0, { args: { site: "shop.example.test", item: "공연표", amountWon: "읽은 가격" } });
     const unknown = await approve(await started([words]));
     expect(pendingStep(unknown).confirm).toMatchObject({ risk: "R3", preview: "공연표\n금액: 아직 확인하지 못했어요" });
