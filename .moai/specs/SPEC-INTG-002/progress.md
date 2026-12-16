@@ -317,7 +317,7 @@ unverified: 실제 메일 계정(앱 PR②), Anthropic 경로 live, 하루 한�
 
 ```yaml
 sync_complete_at: 2026-12-16
-sync_commit_sha: pending-backfill   # sync 커밋은 자기 SHA를 적을 수 없음. 뒤 커밋에서 채움
+sync_commit_sha: 733782b   # 문서 sync 커밋. 이 줄은 바로 뒤 커밋에서 채움
 sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터가 정함
 sync_audit: pending
 spec_version: "0.2.0"
