@@ -325,7 +325,7 @@ sync_complete_at: 2026-12-16
 sync_commit_sha: 733782b   # 문서 sync 커밋. 이 줄은 바로 뒤 커밋에서 채움
 sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터가 정함
 sync_audit: pending
-spec_version: "0.2.0"
+spec_version: "0.2.1"
 run_start_sha: 3c8baf0
 run_commit_sha: f8b5894   # 이 sync 커밋 직전 HEAD
 branches:   # 쌓인 순서
@@ -344,7 +344,7 @@ changed_files: "git diff --name-status 3c8baf0 f8b5894(.moai·docs 제외) -> 10
 new_dependency: "앱 msal_auth 3.5.3(iOS 최소판 15 → 16). 서버 없음"
 frontmatter_status_transitions:
   spec.md: "in-progress -> implemented, updated 2026-12-16"   # plan·acceptance·design·progress에는 머리말이 없음
-spec_body_changes: none
+spec_body_changes: "sync 뒤 0.2.1: 화면 문구의 앱 이름(Kolbi → 콜비)"
 changelog_entry_position: not-applicable   # 저장소에 CHANGELOG.md 없음. 사용자에게 보이는 변화는 README 「연결 앱과 캘린더」
 mx_scan: skipped   # 문서만 바꾼 sync
 changed_docs:

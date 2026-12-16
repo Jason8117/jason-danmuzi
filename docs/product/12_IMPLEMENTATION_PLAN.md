@@ -274,7 +274,8 @@ ROUTINE-001은 PLACE-001과 서로 기대지 않는다. 다만 두 SPEC이 홈·
   2. Microsoft Entra 앱 등록: 지원 계정은 모든 조직 디렉터리와 개인 Microsoft 계정, 위임 권한 `Mail.Read`·`Calendars.ReadWrite`·`offline_access`·`User.Read`, 리디렉션은 iOS `msauth.com.callmate.callmate://auth`와 Android `msauth://<패키지>/<서명 해시>`.
   3. 빌드 값: `KOLBI_MS_CLIENT_ID`, 출시 빌드에서 켤 때 `KOLBI_GMAIL_ENABLED=true`·`KOLBI_OUTLOOK_ENABLED=true`. Android는 `KOLBI_MS_ANDROID_REDIRECT_URI`와 Gradle 속성 `-PKOLBI_MS_SIGNATURE_HASH`도 필요하다.
   4. 실기기 확인: Gmail·Outlook(개인·회사 계정) 로그인과 동의 화면, 실제 검색 결과, 끊기와 다시 연결, Outlook 일정이 서울 시각으로 들어가는지, 키체인 공유 서명 빌드, 출시 빌드의 "준비 중".
-  5. Google 앱 검증(제한 범위 보안 평가 포함)과 Microsoft 게시자 확인은 AUTH-001·출시 계획 때 신청한다(OD-4).
+  5. 이름 맞추기: Entra 앱 등록 이름과 Google 동의 화면의 앱 이름을 "콜비"로 적음(끊기 안내가 계정 화면에서 "콜비"를 찾으라고 함).
+  6. Google 앱 검증(제한 범위 보안 평가 포함)과 Microsoft 게시자 확인은 AUTH-001·출시 계획 때 신청한다(OD-4).
 
 #### 2.13 SPEC-CHAT-003 대화 중심 비서 3단계(결과·후속·첫 화면)
 
