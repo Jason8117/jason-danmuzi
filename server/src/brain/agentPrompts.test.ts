@@ -23,9 +23,9 @@ const AGENT_RULES = [
 ];
 
 describe("agent prompt files (SPEC-AGENT-001 AC-016a)", () => {
-  it("16 files load: the 14 PROMPT-001 files plus agent-plan (version 9) and agent-result (version 4), SPEC-WEB-001 screen check 2", () => {
-    expect(PROMPT_IDS).toHaveLength(16);
-    expect(PROMPT_IDS.slice(-2)).toEqual(["agent-plan", "agent-result"]);
+  it("17 files load: the 14 PROMPT-001 files plus agent-plan (version 9) and agent-result (version 4), SPEC-WEB-001 screen check 2, and SPEC-INTG-002 mail-read", () => {
+    expect(PROMPT_IDS).toHaveLength(17);
+    expect(PROMPT_IDS.slice(-3)).toEqual(["agent-plan", "agent-result", "mail-read"]);
     expect(set.get("agent-plan").version).toBe(9);
     expect(set.get("agent-result").version).toBe(4);
     for (const id of ["agent-plan", "agent-result"] as const) {

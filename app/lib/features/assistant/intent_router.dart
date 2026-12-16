@@ -143,6 +143,19 @@ final class RunRoute extends IntentRoute {
   const RunRoute();
 }
 
+/// SPEC-INTG-002 REQ-017: the one mail card; the shell searches the linked mailboxes.
+final class MailLookupRoute extends IntentRoute {
+  const MailLookupRoute(this.query);
+  final MailQuery? query;
+}
+
+/// SPEC-INTG-002 REQ-011: the server's fixed line that no mailbox is linked; the app adds [연결하기] (or the web
+/// line). No mail card and no `/v1/mail/read`.
+final class MailNotConnectedRoute extends IntentRoute {
+  const MailNotConnectedRoute(this.reply);
+  final String? reply;
+}
+
 /// REQ-008.
 final class ChitchatRoute extends IntentRoute {
   const ChitchatRoute(this.reply);
@@ -222,7 +235,10 @@ IntentRoute routeFor(
           );
   }
   final ask = _ask(r.clarify, lookupEnabled: lookupEnabled);
+  // SPEC-INTG-002 REQ-011: the server only sends these when the app said whether mail is linked.
+  if (r.mailNotConnected) return MailNotConnectedRoute(r.reply);
   return switch (r.intent) {
+    ChatIntent.mailLookup => MailLookupRoute(r.mailQuery),
     ChatIntent.call when r.intentConfidence >= callThreshold => CallRoute(
       allowAuto: true,
       candidateIndex: r.candidateIndex,

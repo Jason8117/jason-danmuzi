@@ -16,6 +16,7 @@ class FakeConnectionsBanner extends ConsumerWidget {
     if (!ref.watch(fakeConnectionsEnabledProvider)) return child;
     final scheme = Theme.of(context).colorScheme;
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Material(
           key: const Key('fake-connections-banner'),

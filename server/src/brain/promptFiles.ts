@@ -8,6 +8,8 @@ import {
   CALL_SAFETY,
   CONTRACTS,
   CONTRACTS_WITH_AGENT_RUNS,
+  intakeContract,
+  intakeSafety,
   SAFETY,
   fixedText,
   forbiddenPatterns,
@@ -35,6 +37,7 @@ export const PROMPT_IDS = [
   "vision",
   "agent-plan",
   "agent-result",
+  "mail-read",
 ] as const;
 export type PromptId = (typeof PROMPT_IDS)[number];
 
@@ -56,14 +59,16 @@ export const PROMPT_MANIFEST: Record<PromptId, { required: readonly string[]; op
   vision: { required: [], optional: [] },
   "agent-plan": { required: [], optional: [] },
   "agent-result": { required: [], optional: [] },
+  "mail-read": { required: [], optional: [] },
 };
 
 /**
  * SPEC-AGENT-001 M6 live 1 diagnosis: request flags a file may test with a `[flag]` line … `[/flag]` line. The lines in
  * between reach the model only when the request has the flag, so without it the prompt is what it was before the flag.
  */
-export const PROMPT_FLAGS: Partial<Record<PromptId, readonly PromptFlag[]>> = { intake: ["agentRuns"] };
-export type PromptFlag = "agentRuns";
+export const PROMPT_FLAGS: Partial<Record<PromptId, readonly PromptFlag[]>> = { intake: ["agentRuns", "mail"] };
+/** SPEC-INTG-002 REQ-011: "mail" — the request carries mailConnected (true or false). */
+export type PromptFlag = "agentRuns" | "mail";
 export type PromptFlags = Partial<Record<PromptFlag, boolean>>;
 
 const FLAG_LINE = /^\[(\/?)([A-Za-z]\w*)\]$/;
@@ -308,13 +313,17 @@ export function loadPromptSet(options: LoadOptions = {}): PromptSet {
     get: (id) => files.get(id)!,
     tags: () => ({ ...tags }),
     system: (id, flags = {}) => {
-      const agentRuns = flags.agentRuns === true && (PROMPT_FLAGS[id] ?? []).includes("agentRuns");
-      const key = agentRuns ? `${id}+agentRuns` : id;
+      const known = PROMPT_FLAGS[id] ?? [];
+      const agentRuns = flags.agentRuns === true && known.includes("agentRuns");
+      const mail = flags.mail === true && known.includes("mail");
+      // SPEC-INTG-002 design.md §4.1: one cache entry per flag combination (intake, +agentRuns, +mail, +agentRuns+mail).
+      const key = [id, ...(agentRuns ? ["agentRuns"] : []), ...(mail ? ["mail"] : [])].join("+");
       let text = systems.get(key);
       if (text === undefined) {
-        const body = renderBody(files.get(id)!.body, { agentRuns });
-        const contract = (agentRuns && CONTRACTS_WITH_AGENT_RUNS[id]) || CONTRACTS[id];
-        text = [fill({ body }, {}), contract, SAFETY[id]].join("\n\n");
+        const body = renderBody(files.get(id)!.body, { agentRuns, mail });
+        const contract = id === "intake" ? intakeContract({ agentRuns, mail }) : (agentRuns && CONTRACTS_WITH_AGENT_RUNS[id]) || CONTRACTS[id];
+        const safety = id === "intake" ? intakeSafety({ mail }) : SAFETY[id];
+        text = [fill({ body }, {}), contract, safety].join("\n\n");
         systems.set(key, text);
       }
       return text;

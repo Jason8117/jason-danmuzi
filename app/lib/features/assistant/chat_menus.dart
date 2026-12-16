@@ -217,6 +217,11 @@ Future<void> showChatConnectionsSheet(BuildContext context) =>
       useRootNavigator: true,
       context: context,
       isScrollControlled: true,
+      // SPEC-INTG-002: with the Microsoft group the list can outgrow the screen; the sheet stops short of the top
+      // so the scrim above it still closes it.
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+      ),
       builder: (context) => SafeArea(
         child: SingleChildScrollView(
           child: Column(

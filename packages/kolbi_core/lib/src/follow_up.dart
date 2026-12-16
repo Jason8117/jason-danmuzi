@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:intl/intl.dart';
 
 import 'chat/chat_retention.dart' show maskCardNumbersForDisplay;
+import 'connections/calendar_draft.dart' show CalendarEventDraft;
 import 'format/formatters.dart' show formatPhone;
 import 'models/call_models.dart';
 import 'models/intake_models.dart' show TargetKind;
@@ -114,6 +115,29 @@ String buildCalendarDraft(CallTask task, {required DateTime now}) {
     'DTEND:${_utcStamp(ends)}',
     'SUMMARY:${_escapeText(title)}',
     'DESCRIPTION:${_escapeText('${outcome.summary}\n\n$_draftNote')}',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ];
+  return lines.map((line) => '${_fold(line)}\r\n').join();
+}
+
+/// SPEC-INTG-002 REQ-018: the `.ics` file for any draft (a mail item has no task). The note is the draft's own.
+String buildDraftIcs(CalendarEventDraft draft, {required DateTime now}) {
+  final uid =
+      '${_utcStamp(draft.start)}-${draft.title.hashCode.toUnsigned(32)}';
+  final lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//CallMate//Follow-up//KO',
+    'METHOD:PUBLISH',
+    'BEGIN:VEVENT',
+    'UID:${draft.taskId ?? uid}-appointment@callmate.local',
+    'DTSTAMP:${_utcStamp(now)}',
+    'DTSTART:${_utcStamp(draft.start)}',
+    'DTEND:${_utcStamp(draft.end)}',
+    'SUMMARY:${_escapeText(draft.title)}',
+    if (draft.place case final place?) 'LOCATION:${_escapeText(place)}',
+    'DESCRIPTION:${_escapeText(draft.note)}',
     'END:VEVENT',
     'END:VCALENDAR',
   ];

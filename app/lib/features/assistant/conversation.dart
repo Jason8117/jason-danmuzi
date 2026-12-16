@@ -296,6 +296,12 @@ class ConversationController extends Notifier<ConversationState> {
     _emit();
   }
 
+  /// SPEC-INTG-002 REQ-020: the masked mail result (answer, items, source lines), stored; never a body.
+  void mailRead(MailReading reading) {
+    _add(MailLookupResult(id: _newId(), createdAt: _now, reading: reading));
+    _emit();
+  }
+
   /// A new request closes the waiting card (OD-4): the countdown stops, nothing is created.
   void moveOn() {
     if (state.pending == null || state.sending) return;

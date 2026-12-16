@@ -7,7 +7,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { ZodError } from "zod";
 import type { AppConfig } from "../config.js";
 import { isValidIdempotencyKey, requestFingerprint } from "../domain/idempotency.js";
-import { parseIntakeContext, withAgentRuns } from "../domain/intent.js";
+import { parseIntakeContext, withAgentRuns, withMailConnected } from "../domain/intent.js";
 import { InvalidTransitionError } from "../domain/stateMachine.js";
 import type { CallTask, PlaceJudgeInput, PlaceRelevance } from "../domain/types.js";
 import type { EventBus } from "../events/eventBus.js";
@@ -20,6 +20,8 @@ import { type CallService, ServiceError } from "../services/callService.js";
 import { LookupFailed, type LookupService } from "../brain/models/lookupService.js";
 import { VisionFailed, type VisionService } from "../brain/models/visionService.js";
 import { ATTACHMENT_LIMITS, checkAttachments } from "../domain/attachments.js";
+import { MailReadFailed, type MailReadService } from "../brain/models/mailReadService.js";
+import { checkMailRead, MAIL_READ_LIMITS } from "../domain/mailRead.js";
 import { type RunService, RunServiceError } from "../agent/runService.js";
 import { publicRun } from "../agent/runView.js";
 import {
@@ -67,6 +69,8 @@ export interface AppDeps {
   lookup?: LookupService;
   /** SPEC-SRV-002: the attachment reader; absent means no "attachment_read" and the route answers 503. */
   vision?: VisionService;
+  /** SPEC-INTG-002 REQ-015: the mail reader; absent means no "mail_read", the route answers 503 and intake has no mail_lookup. */
+  mailReader?: MailReadService;
   /**
    * SPEC-AGENT-001 REQ-020: agent runs, wired by container.ts only when AGENT_RUNS_ENABLED (default !realCalls) is on.
    * Absent: no /v1/runs routes (404), no "agent_runs" feature and no "runs" snapshot key, exactly as before.
@@ -221,6 +225,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (status === 413 && pathOf(request.url) === "/v1/attachments/read") {
       return reply.status(413).send({ error: "attachment_too_large", message: "The attachments are too large" });
     }
+    // SPEC-INTG-002 REQ-012: the mail route's own 96 KB limit.
+    if (status === 413 && pathOf(request.url) === "/v1/mail/read") {
+      return reply.status(413).send({ error: "mail_read_too_large", message: "The mail is too large" });
+    }
     if (status && status < 500) {
       return reply.status(status).send({ error: "bad_request", message: (error as Error).message });
     }
@@ -264,6 +272,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       ...(deps.lookup ? ["lookup"] : []),
       // SPEC-SRV-002 REQ-023: only with a vision route or the practice fake.
       ...(deps.vision ? ["attachment_read"] : []),
+      // SPEC-INTG-002 REQ-015: POST /v1/mail/read and /v1/intake's mailConnected / mail_lookup.
+      ...(deps.mailReader ? ["mail_read"] : []),
       ...(deps.placeJudge ? ["place_relevance"] : []),
       ...(deps.schedulerEnabled ? ["scheduled_calls"] : []),
       // SPEC-AGENT-001 REQ-020: /v1/runs, run.* events and the snapshot's runs key.
@@ -314,7 +324,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const { text, language } = IntakeBody.parse(request.body);
     // SPEC-INTENT-001 REQ-001: optional context; a field with the wrong shape is left out, never a 400.
     // SPEC-AGENT-001 REQ-021: context.agentRuns := the app's value && this server's agent_runs feature.
-    return calls.draftIntake(text, language, withAgentRuns(parseIntakeContext(request.body), deps.runs !== undefined));
+    // SPEC-INTG-002 design.md §4.1: mailConnected is dropped (read as absent) when this server has no mail_read.
+    const context = withMailConnected(withAgentRuns(parseIntakeContext(request.body), deps.runs !== undefined), deps.mailReader !== undefined);
+    return calls.draftIntake(text, language, context);
   });
 
   // SPEC-INTENT-001 REQ-012..021: nothing about the query or the answer is stored or logged here.
@@ -362,6 +374,30 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     } catch (error) {
       if (error instanceof VisionFailed) {
         return reply.status(503).send({ error: "attachment_read_failed", message: "Attachment reading failed" });
+      }
+      throw error;
+    }
+  });
+
+  // SPEC-INTG-002 REQ-012..014: the mail text is checked, read once and dropped; never stored, cached or logged.
+  app.post("/v1/mail/read", { bodyLimit: MAIL_READ_LIMITS.bodyBytes }, async (request, reply) => {
+    reply.header("cache-control", "no-store");
+    if (!deps.mailReader) {
+      return reply.status(503).send({ error: "mail_read_unavailable", message: "Mail reading is not available" });
+    }
+    const checked = checkMailRead(request.body);
+    if (!checked.ok) {
+      return reply.status(checked.status).send({ error: checked.error, message: "The mail cannot be read" });
+    }
+    const gone = new AbortController();
+    reply.raw.once("close", () => {
+      if (!reply.raw.writableFinished) gone.abort();
+    });
+    try {
+      return await deps.mailReader.read(checked.input, gone.signal);
+    } catch (error) {
+      if (error instanceof MailReadFailed) {
+        return reply.status(503).send({ error: "mail_read_failed", message: "Mail reading failed" });
       }
       throw error;
     }

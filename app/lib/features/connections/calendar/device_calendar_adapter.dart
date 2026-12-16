@@ -99,6 +99,7 @@ class DeviceCalendarAdapter implements DeviceCalendarPort {
       startDate: draft.start.toLocal(),
       endDate: draft.end.toLocal(),
       description: draft.note,
+      location: draft.place,
     ),
   );
 

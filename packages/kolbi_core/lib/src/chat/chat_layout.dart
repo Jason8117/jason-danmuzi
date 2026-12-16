@@ -72,6 +72,8 @@ ChatSide _sideOf(StoredChatEntry entry) => switch (entry) {
   AttachmentReading() => ChatSide.left,
   // SPEC-AGENT-001 REQ-022: the run card is an assistant card.
   ChatRun() => ChatSide.left,
+  // SPEC-INTG-002 REQ-020: the mail result card is an assistant card.
+  MailLookupResult() => ChatSide.left,
 };
 
 /// Bubbles group; task cards, routine cards, answer blocks and centre summaries never do.
@@ -81,6 +83,7 @@ bool _isBubble(StoredChatEntry entry) =>
     entry is! LookupAnswer &&
     entry is! AttachmentReading &&
     entry is! ChatRun &&
+    entry is! MailLookupResult &&
     _sideOf(entry) != ChatSide.center;
 
 const _groupGap = Duration(seconds: 60);

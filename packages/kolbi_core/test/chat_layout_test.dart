@@ -49,6 +49,8 @@ List<String> shape(List<ChatThreadItem> items) => [
           AttachmentReading() => 'reading',
           // SPEC-AGENT-001: the stored run line (sealed class grew).
           ChatRun() => 'run',
+          // SPEC-INTG-002: the stored mail result card (sealed class grew).
+          MailLookupResult() => 'mail',
         }}:${group.name}${showTime ? '+time' : ''}',
     },
 ];

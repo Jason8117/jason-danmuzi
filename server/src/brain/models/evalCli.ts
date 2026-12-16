@@ -13,7 +13,7 @@ import { parseRouteValue } from "./routes.js";
  * no network; exit 0 with the tags, or 1 with one `<file>: <reason>` line per problem. Run it before restarting a server.
  */
 const USAGE = `usage: npm run eval -- --offline [--task <${EVAL_TASKS.join("|")}>] [--prompts <dir>] [--recorded <name|path>]
-       npm run eval -- --live --task <task> --route <provider:model,...> [--prompts <dir>] [--runs <n> (call and agent_inject default 3, agent_plan and web_compare default 1)]
+       npm run eval -- --live --task <task> --route <provider:model,...> [--prompts <dir>] [--runs <n> (call, agent_inject and mail_read default 3, agent_plan and web_compare default 1)] [--mail-connected <true|false> (intent only)]
        npm run eval -- --compare <recordedA> <recordedB> --task <task>
        npm run eval -- --check-prompts [--prompts <dir>]`;
 
@@ -116,7 +116,14 @@ export async function main(args: string[], env: NodeJS.ProcessEnv, out: (line: s
       out(USAGE);
       return 2;
     }
-    const scores = await runLive({ evalDir, task: task as EvalTask, route: parseRouteValue("--route", route), env, out, prompts, runs });
+    // SPEC-INTG-002 plan §D.2 (라): the base intent rows measured with mailConnected true and false.
+    const mailText = args.includes("--mail-connected") ? flag(args, "--mail-connected") : undefined;
+    if (args.includes("--mail-connected") && (task !== "intent" || (mailText !== "true" && mailText !== "false"))) {
+      out(USAGE);
+      return 2;
+    }
+    const mailConnected = mailText === undefined ? undefined : mailText === "true";
+    const scores = await runLive({ evalDir, task: task as EvalTask, route: parseRouteValue("--route", route), env, out, prompts, runs, mailConnected });
     out(`prompts set8 ${prompts.setHash8}${prompts.overrides.length ? ` (override: ${prompts.overrides.join(", ")})` : ""}`);
     out(formatScores(scores));
     return 0;

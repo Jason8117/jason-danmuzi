@@ -491,6 +491,11 @@ void main() {
     expect(importing(sources, 'package:google_sign_in'), {
       'lib/features/connections/calendar/google_calendar_adapter.dart',
     });
+    // SPEC-INTG-002 OD-5: msal_auth sits in the one Microsoft sign-in file.
+    expect(importing(sources, 'package:msal_auth'), {
+      'lib/features/connections/microsoft_auth.dart',
+    });
+    expect(importing(dartFiles('test'), 'package:msal_auth'), isEmpty);
     expect(
       importing(dartFiles('test'), 'package:device_calendar_plus'),
       isEmpty,
@@ -503,6 +508,8 @@ void main() {
     };
     expect(containing(dartFiles('lib'), 'accessToken'), {
       'lib/features/connections/calendar/google_calendar_adapter.dart',
+      // SPEC-INTG-002 REQ-003: the one line that hands the Microsoft token to a Graph adapter.
+      'lib/features/connections/microsoft_auth.dart',
     });
     expect(containing(sources, 'KOLBI_FAKE_CONNECTIONS'), {
       'lib/shell/connections.dart',

@@ -1,0 +1,22 @@
+{
+  "authorities": [
+    {
+      "type": "AAD",
+      "authority_url": "https://login.microsoftonline.com/common",
+      "audience": {
+        "type": "AzureADandPersonalMicrosoftAccount"
+      },
+      "default": true
+    }
+  ],
+  "authorization_user_agent": "DEFAULT",
+  "broker_redirect_uri_registered": false,
+  "multiple_clouds_supported": false,
+  "account_mode": "SINGLE",
+  "shared_device_mode_supported": false,
+  "logging": {
+    "pii_enabled": false,
+    "log_level": "WARNING",
+    "logcat_enabled": false
+  }
+}

@@ -33,6 +33,7 @@ dependencies:
   timezone: 0.11.2
   url_launcher: 6.3.3
   web_socket_channel: ^3.0.3
+  msal_auth: 3.5.3
 
 dev_dependencies:
   flutter_test:
@@ -41,3 +42,7 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # SPEC-INTG-002 OD-5: the Android MSAL configuration (no client id or redirect in it; those come from
+  # --dart-define at run time).
+  assets:
+    - assets/msal_config.json

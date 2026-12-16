@@ -97,8 +97,9 @@ abstract interface class GoogleAuth {
   /// False on the web and in a build without the client ids (the row then reads "unsupported").
   bool get configured;
 
-  /// The interactive sign-in; throws when the user cancels or it fails.
-  Future<void> authenticate();
+  /// The interactive sign-in; throws when the user cancels or it fails. [scopeHint] is the one scope the
+  /// connection being made asks for (SPEC-INTG-002 REQ-002: Gmail never asks for the calendar, and back).
+  Future<void> authenticate({List<String> scopeHint = const []});
 
   /// Asks the user for [scopes]; false when they refuse.
   Future<bool> authorize(List<String> scopes);
