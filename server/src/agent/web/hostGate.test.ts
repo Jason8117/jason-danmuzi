@@ -1,3 +1,4 @@
+import { MemoryDailyUsage } from "../../domain/userQuota.js";
 import http from "node:http";
 import net from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -327,5 +328,18 @@ describe("real fetcher through the gate on loopback (AC-005c)", () => {
     const k = realGate([[{ address: "10.1.2.3", family: 4 }]]);
     expect(await k.gate.read("https://shop.example.com/item/1", new AbortController().signal)).toMatchObject({ ok: false, code: "url_blocked" });
     expect(k.connected).toEqual([]);
+  });
+});
+
+describe("the server's web count kept in the usage store (SPEC-AUTH-001 REQ-012)", () => {
+  it("a counter made after a restart goes on from the stored count, with the same rules", () => {
+    const usage = new MemoryDailyUsage(() => new Date("2026-12-02T03:00:00.000Z"));
+    const before = new DailyCounter(5, Date.now, usage);
+    expect(before.take(3)).toBe(true);
+    const after = new DailyCounter(5, Date.now, usage);
+    expect(after.hasRoom(2)).toBe(true);
+    expect(after.take(3)).toBe(false);
+    after.add(4);
+    expect(before.hasRoom()).toBe(false);
   });
 });

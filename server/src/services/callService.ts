@@ -939,8 +939,13 @@ export class CallService {
     if (quota && !quota.take(userId, kind)) throw dailyLimit("Daily limit reached");
   }
 
-  /** Calls started in the last 24 hours on the injected clock (SPEC-SCHED-001 REQ-025). */
+  /**
+   * The server-wide count behind maxCallsPerDay. With user limits it is today's started calls from the usage counts
+   * (SPEC-AUTH-001 plan §F.2), which deleting a task does not lower; otherwise calls started in the last 24 hours on
+   * the injected clock (SPEC-SCHED-001 REQ-025).
+   */
   private callsInLastDay(): number {
+    if (this.options.quota) return this.options.quota.usedByServer("calls");
     const since = this.clock().getTime() - 24 * 60 * 60 * 1000;
     return this.store.listAll().filter((t) => t.startedAt && Date.parse(t.startedAt) >= since).length;
   }

@@ -1,3 +1,4 @@
+import { type DailyUsage, SERVER_SUBJECT } from "../../domain/userQuota.js";
 import { type ExtractedPage, decodeBody, extractPage } from "./extract.js";
 import type { ResolvedAddress } from "./ipRanges.js";
 import { type FetchOptions, PAGE_MAX_BYTES, PAGE_TIMEOUT_MS, PAGE_TYPES, type FetchResponse, type PageFetcher } from "./fetcher.js";
@@ -81,7 +82,18 @@ export class DailyCounter {
   constructor(
     private readonly limit: number,
     private readonly now: () => number = Date.now,
+    /** SPEC-AUTH-001 REQ-012 (accounts mode): the stored counts, which a restart keeps; they follow their own clock. */
+    private readonly usage?: DailyUsage,
   ) {}
+
+  private get spent(): number {
+    return this.usage ? this.usage.today().used(SERVER_SUBJECT, "web") : this.used;
+  }
+
+  private spend(count: number): void {
+    if (this.usage) this.usage.today().add(SERVER_SUBJECT, "web", count);
+    else this.used += count;
+  }
 
   private roll(): void {
     const today = seoulDate(this.now());
@@ -94,21 +106,21 @@ export class DailyCounter {
   /** True when `count` more units (default 1) fit today. */
   hasRoom(count = 1): boolean {
     this.roll();
-    return this.used + count <= this.limit;
+    return this.spent + count <= this.limit;
   }
 
   /** Takes `count` units; false (and nothing taken) when that would pass the limit. */
   take(count = 1): boolean {
     this.roll();
-    if (this.used + count > this.limit) return false;
-    this.used += count;
+    if (this.spent + count > this.limit) return false;
+    this.spend(count);
     return true;
   }
 
   /** Records units already spent (a search that already ran), even past the limit. */
   add(count: number): void {
     this.roll();
-    this.used += count;
+    this.spend(count);
   }
 }
 

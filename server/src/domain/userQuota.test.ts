@@ -54,3 +54,21 @@ describe("MemoryUserQuota", () => {
     expect(quota.hasRoom("A", "web", 2)).toBe(false);
   });
 });
+
+describe("server-wide counts of the same day (REQ-012)", () => {
+  it("adds up the users' calls, lookups, attachments and mail, also through settle", () => {
+    const { quota, clock } = setup();
+    quota.take("A", "calls");
+    quota.take("B", "calls");
+    quota.take("B", "lookup")!.settle(0);
+    expect(quota.usedByServer("calls")).toBe(2);
+    expect(quota.usedByServer("lookup")).toBe(0);
+    clock.now = new Date("2026-12-02T15:00:00.000Z");
+    expect(quota.usedByServer("calls")).toBe(0);
+  });
+
+  it("a user cannot be mistaken for the server", () => {
+    const { quota } = setup();
+    expect(() => quota.take("server", "calls")).toThrow();
+  });
+});
