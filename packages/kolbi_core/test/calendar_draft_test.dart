@@ -89,4 +89,20 @@ void main() {
     )!;
     expect(calendarDraftTimeLabel(draft), '12월 5일 (토) 오후 2:00 ~ 오후 3:00');
   });
+
+  test(
+    'time label names the end date when the event ends on another Seoul day',
+    () {
+      final stay = CalendarEventDraft(
+        title: '제주 바다호텔 숙박',
+        start: DateTime.parse('2026-12-20T15:00:00+09:00'),
+        end: DateTime.parse('2026-12-22T11:00:00+09:00'),
+        note: '',
+      );
+      expect(
+        calendarDraftTimeLabel(stay),
+        '12월 20일 (일) 오후 3:00 ~ 12월 22일 (화) 오전 11:00',
+      );
+    },
+  );
 }

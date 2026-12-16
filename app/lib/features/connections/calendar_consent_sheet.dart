@@ -51,6 +51,9 @@ class _ConsentSheet extends StatelessWidget {
         ],
       ),
     );
+    final small = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
     return SafeArea(
       child: SingleChildScrollView(
         child: Padding(
@@ -69,14 +72,15 @@ class _ConsentSheet extends StatelessWidget {
               for (final line in extra)
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpace.xs),
-                  child: Text(line, style: theme.textTheme.bodyMedium),
+                  child: Text(
+                    line,
+                    // Like the mail sheet: the permission reads as body text, the notes after it small.
+                    style: line == extra.first
+                        ? theme.textTheme.bodyMedium
+                        : small,
+                  ),
                 ),
-              Text(
-                '통화할 때 바쁜 시간 알려 주기는 연결 화면에서 끌 수 있어요',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
+              Text('통화할 때 바쁜 시간 알려 주기는 연결 화면에서 끌 수 있어요', style: small),
               const SizedBox(height: AppSpace.lg),
               FilledButton(
                 key: const Key('calendar-consent-allow'),

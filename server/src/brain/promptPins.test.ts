@@ -37,7 +37,7 @@ const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
   // SPEC-WEB-001 screen check 2 (finding C): version 4 writes the Korean summary and follow-ups in 해요체 (was 3#da350553).
   "agent-result": "4#aa687b40",
   // SPEC-INTG-002 REQ-016; live tuning 1: version 2 gives no item for a payment demand and works out no unwritten time (was 1#a2228f34).
-  "mail-read": "2#8cbacd20",
+  "mail-read": "3#3a03d0e1",
 };
 // SPEC-AGENT-001 (G-7): the agent-plan / agent-result contracts and safety blocks joined the fixed text (was 21bcc0cc).
 // SPEC-AGENT-001 live 1 diagnosis: the agent-plan contract no longer allows an empty first plan (was d43d9743).

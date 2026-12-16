@@ -68,9 +68,14 @@ CalendarEventDraft? calendarEventDraftFor(CallTask task) {
   );
 }
 
-/// "12월 5일 (토) 오후 2:00 ~ 오후 3:00" in Seoul time (REQ-016).
+/// "12월 5일 (토) 오후 2:00 ~ 오후 3:00" in Seoul time (REQ-016). An event that ends on another day names that day
+/// too: "12월 20일 (일) 오후 3:00 ~ 12월 22일 (화) 오전 11:00".
 String calendarDraftTimeLabel(CalendarEventDraft draft) {
   final s = draft.start.toUtc().add(seoulOffset);
   final e = draft.end.toUtc().add(seoulOffset);
-  return '${s.month}월 ${s.day}일 (${koreanWeekdayNames[s.weekday - 1]}) ${clockLabel(s.hour, s.minute)} ~ ${clockLabel(e.hour, e.minute)}';
+  String day(DateTime d) =>
+      '${d.month}월 ${d.day}일 (${koreanWeekdayNames[d.weekday - 1]})';
+  final sameDay = s.year == e.year && s.month == e.month && s.day == e.day;
+  final end = clockLabel(e.hour, e.minute);
+  return '${day(s)} ${clockLabel(s.hour, s.minute)} ~ ${sameDay ? end : '${day(e)} $end'}';
 }

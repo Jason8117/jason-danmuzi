@@ -24,6 +24,11 @@ void main() {
       ],
     );
     expect(find.text(banner), findsOneWidget);
+    // The band fills the screen width, not just its text.
+    expect(
+      tester.getSize(find.byKey(const Key('fake-connections-banner'))).width,
+      tester.view.physicalSize.width / tester.view.devicePixelRatio,
+    );
     await tapAndSettle(tester, find.byKey(tabTasks));
     expect(find.text(banner), findsOneWidget);
     await tapAndSettle(tester, find.byKey(tabMe));

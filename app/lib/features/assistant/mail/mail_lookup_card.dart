@@ -241,7 +241,8 @@ class MailLookupCard extends StatelessWidget {
     final small = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final count = mailReadCountLabel(reading);
+    // A word joiner keeps "2통" on one line.
+    final count = mailReadCountLabel(reading).replaceAll('통', '\u2060통');
     return AppCard(
       child: Column(
         key: const Key('mail-lookup-result'),

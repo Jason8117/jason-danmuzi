@@ -45,14 +45,14 @@ List<MailMessage> fakeOutlookMessages(DateTime now) {
       'concert',
       '티켓예매 <ticket@concert.example>',
       '[예매 완료] 연말 콘서트',
-      '예매가 완료되었습니다. 공연 일시: 12월 26일(금) 19:30, 장소: 올림픽홀. 좌석 R석 2매.',
+      '예매가 완료되었습니다. 공연 일시: 12월 26일(토) 19:30, 장소: 올림픽홀. 좌석 R석 2매.',
     ),
     m(
       20,
       'meeting',
       '김팀장 <lead@work.example>',
       '주간 회의 시간 변경',
-      '이번 주 회의를 12월 17일(수) 오후 3시로 옮깁니다. 장소는 7층 회의실입니다.',
+      '이번 주 회의를 12월 17일(목) 오후 3시로 옮깁니다. 장소는 7층 회의실입니다.',
     ),
     m(
       40,
@@ -85,7 +85,7 @@ List<MailMessage> fakeMailMessages(MailAccountKind kind, DateTime now) {
       'hotel',
       '제주 바다호텔 <booking@hotel.example>',
       '[예약 확인] 12월 20일 체크인',
-      '고객님의 예약이 확정되었습니다.\n체크인: 12월 20일(토) 15:00\n체크아웃: 12월 22일(월) 11:00\n'
+      '고객님의 예약이 확정되었습니다.\n체크인: 12월 20일(일) 15:00\n체크아웃: 12월 22일(화) 11:00\n'
           '객실: 오션뷰 더블 1실\n결제 금액: 320,000원\n문의: 064-123-4567',
     ),
     m(
@@ -93,7 +93,7 @@ List<MailMessage> fakeMailMessages(MailAccountKind kind, DateTime now) {
       'restaurant',
       '한식당 소반 <noreply@soban.example>',
       '예약 시간이 변경되었습니다',
-      '12월 18일(목) 저녁 예약이 19:00에서 19:30으로 변경되었습니다. 인원 4명.',
+      '12월 18일(금) 저녁 예약이 19:00에서 19:30으로 변경되었습니다. 인원 4명.',
     ),
     m(
       30,
