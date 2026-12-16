@@ -80,7 +80,10 @@ Future<ChatApp> start(
   Map<String, Object?>? json,
   Object? error,
   MailPort? mail,
+  MailPort? outlook,
   MapPlatform platform = MapPlatform.android,
+  bool gmailEnabled = true,
+  bool outlookEnabled = true,
   ScriptedCalendar? device,
   ServerInfo server = mailServer,
   Completer<void>? hold,
@@ -96,9 +99,16 @@ Future<ChatApp> start(
       withContacts: false,
     ),
     connectionPlatformProvider.overrideWithValue(platform),
+    gmailEnabledProvider.overrideWithValue(gmailEnabled),
+    outlookEnabledProvider.overrideWithValue(outlookEnabled),
     gmailMailPortProvider.overrideWithValue(
       mail ?? FakeMailPort(now: shellNow),
     ),
+    // SPEC-INTG-002 PR②b: a configured Microsoft sign-in with the given Outlook mailbox.
+    if (outlook != null) ...[
+      microsoftAuthProvider.overrideWithValue(ScriptedMicrosoftAuth()),
+      outlookMailPortProvider.overrideWithValue(outlook),
+    ],
   ],
   setup: (repo) {
     repo.serverInfoValue = server;
@@ -123,6 +133,7 @@ int sideEffects(ChatApp app) => app.calls.callLog
 
 void main() {
   setUpAll(() => initializeDateFormatting('ko'));
+  outlookMailTests();
 
   testWidgets(
     'AC-017: one card; the newest ≤5 go out; items with source and [캘린더에 추가]; nothing else acts',
@@ -214,6 +225,44 @@ void main() {
     expect(find.byKey(const Key('mail-lookup-connect')), findsNothing);
   });
 
+  // OD-4: a release build without the KOLBI_*_ENABLED values offers no mailbox.
+  for (final fromServer in [true, false]) {
+    testWidgets(
+      'OD-4 no mailbox offered (server says so: $fromServer): the preparing line, no [연결하기]',
+      (tester) async {
+        final app = await start(
+          tester,
+          prefs: named,
+          notConnected: fromServer,
+          gmailEnabled: false,
+          outlook: EmptyMail(),
+          outlookEnabled: false,
+        );
+        await sendText(tester, '제주 호텔 예약 언제였지?');
+        expect(line(tester), '메일 연결은 아직 준비 중이에요');
+        expect(
+          find.descendant(of: card, matching: find.byType(OutlinedButton)),
+          findsNothing,
+        );
+        expect(app.calls.mailReadCalls, isEmpty);
+      },
+    );
+  }
+
+  testWidgets('OD-4 only Outlook offered: [연결하기] opens the Outlook detail', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      prefs: named,
+      gmailEnabled: false,
+      outlook: EmptyMail(),
+    );
+    await sendText(tester, '제주 호텔 예약 언제였지?');
+    await tapAndSettle(tester, find.byKey(const Key('mail-lookup-connect')));
+    expect(find.text('Outlook 메일'), findsWidgets);
+  });
+
   testWidgets('AC-019 needs reauth: [다시 연결]; nothing searched', (tester) async {
     final mail = EmptyMail();
     final app = await start(
@@ -270,6 +319,55 @@ void main() {
     expect(card, findsNothing);
   });
 
+  testWidgets(
+    'S-1: a 1,000-character sentence reaches /v1/mail/read as at most 500 characters',
+    (tester) async {
+      final app = await start(tester);
+      final long = '제주 호텔 예약 언제였지? ${'아주 긴 설명 ' * 200}'.substring(0, 1000);
+      expect(long.length, 1000);
+      await sendText(tester, long);
+      expect(app.calls.mailReadCalls, hasLength(1));
+      final sent = app.calls.mailReadCalls.single.request;
+      expect(sent.runes.length, lessThanOrEqualTo(500));
+      expect(long, startsWith(sent));
+      expect(result, findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'S-1: a 400 bad_request offers no [다시 시도]; the mail is not sent again',
+    (tester) async {
+      final app = await start(
+        tester,
+        error: const ApiException('bad_request', 'x', statusCode: 400),
+      );
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      expect(card, findsOneWidget);
+      expect(find.byKey(const Key('mail-lookup-retry')), findsNothing);
+      expect(find.byKey(const Key('mail-lookup-rephrase')), findsOneWidget);
+      expect(line(tester), mailRejectedLine);
+      await settle(tester);
+      expect(app.calls.mailReadCalls, hasLength(1));
+      expect(chatOf(tester).entries.whereType<MailLookupResult>(), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'Nit 8: the screen going away while the mailbox is searched uses no WidgetRef and sends nothing',
+    (tester) async {
+      final gate = Completer<void>();
+      final app = await start(tester, mail: HeldMail(gate));
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      expect(card, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      gate.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
+      expect(app.calls.mailReadCalls, isEmpty);
+    },
+  );
+
   testWidgets('AC-020b limit: the line, no button, nothing stored', (
     tester,
   ) async {
@@ -316,6 +414,7 @@ void main() {
           home: Scaffold(
             body: MailLookupCard(
               onAddToCalendar: (_) {},
+              onReconnect: (_) {},
               reading: MailReading.fromServer(
                 readJson,
                 [
@@ -421,4 +520,250 @@ class RefusingMail implements MailPort {
   @override
   Future<List<MailMessage>> search(MailQuery query) async =>
       throw const MailFailure(MailFailureKind.permission);
+}
+
+/// A mailbox of [kind] that fails with [failure] on every search.
+class FailingMail implements MailPort {
+  FailingMail(this.kind, this.failure);
+  @override
+  final MailAccountKind kind;
+  final MailFailureKind failure;
+  @override
+  Future<List<MailMessage>> search(MailQuery query) async =>
+      throw MailFailure(failure);
+}
+
+/// An empty mailbox of [kind].
+class EmptyBox implements MailPort {
+  EmptyBox(this.kind);
+  @override
+  final MailAccountKind kind;
+  @override
+  Future<List<MailMessage>> search(MailQuery query) async => const [];
+}
+
+/// A mailbox whose search waits for [gate] (the screen can go away meanwhile).
+class HeldMail implements MailPort {
+  HeldMail(this.gate);
+  final Completer<void> gate;
+  @override
+  MailAccountKind get kind => MailAccountKind.gmail;
+  @override
+  Future<List<MailMessage>> search(MailQuery query) async {
+    await gate.future;
+    return OneMail(MailAccountKind.gmail).search(query);
+  }
+}
+
+/// One message from [kind], received [hoursAgo] before the shell's now.
+class OneMail implements MailPort {
+  OneMail(this.kind, {this.hoursAgo = 2});
+  @override
+  final MailAccountKind kind;
+  final int hoursAgo;
+  int searches = 0;
+  @override
+  Future<List<MailMessage>> search(MailQuery query) async {
+    searches++;
+    return [
+      MailMessage(
+        account: kind,
+        id: '${kind.name}-1',
+        from: '${kind.label} 보낸이 <a@${kind.name}.example>',
+        subject: '제주 호텔 예약 확인 (${kind.label})',
+        received: shellNow.subtract(Duration(hours: hoursAgo)),
+        body: '체크인 12월 20일 오후 3시',
+      ),
+    ];
+  }
+}
+
+// SPEC-INTG-002 PR②b: Gmail and Outlook mail together (AC-017 b, AC-019 d, AC-023 b).
+void outlookMailTests() {
+  const both = <String, Object>{
+    ...linked,
+    'connections.outlookMail.linked': true,
+    'connections.outlookMail.lastCheck': 'ok',
+  };
+
+  testWidgets(
+    'AC-017 b: both mailboxes are searched together; one batch, both sources, both marked used',
+    (tester) async {
+      final gmail = OneMail(MailAccountKind.gmail);
+      final outlook = OneMail(MailAccountKind.outlook, hoursAgo: 1);
+      final app = await start(
+        tester,
+        prefs: both,
+        mail: gmail,
+        outlook: outlook,
+      );
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      expect(app.calls.intakeContexts.last['mailConnected'], isTrue);
+      expect(gmail.searches, 1);
+      expect(outlook.searches, 1);
+      final sent = app.calls.mailReadCalls.single;
+      expect(sent.messages.map((m) => m.account).toSet(), {
+        MailAccountKind.gmail,
+        MailAccountKind.outlook,
+      });
+      expect(result, findsOneWidget);
+      expect(
+        find.byKey(const Key('mail-lookup-reconnect-Gmail')),
+        findsNothing,
+      );
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('connections.gmail.lastUsedAt'), isNotNull);
+      expect(prefs.getString('connections.outlookMail.lastUsedAt'), isNotNull);
+    },
+  );
+
+  testWidgets(
+    'AC-019 d: Gmail 401 and Outlook found → the result, plus "Gmail 다시 연결이 필요해요"',
+    (tester) async {
+      final outlook = OneMail(MailAccountKind.outlook);
+      final app = await start(
+        tester,
+        prefs: both,
+        mail: RefusingMail(),
+        outlook: outlook,
+      );
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      final sent = app.calls.mailReadCalls.single;
+      expect(sent.messages.map((m) => m.account).toSet(), {
+        MailAccountKind.outlook,
+      });
+      expect(result, findsOneWidget);
+      expect(card, findsNothing);
+      expect(
+        find.byKey(const Key('mail-lookup-reconnect-Gmail')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('mail-lookup-reconnect-Outlook')),
+        findsNothing,
+      );
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('connections.gmail.lastUsedAt'), isNull);
+      expect(prefs.getString('connections.outlookMail.lastUsedAt'), isNotNull);
+    },
+  );
+
+  testWidgets(
+    'S-2 a: Gmail 401 and Outlook 0 messages → "없어요" plus "Gmail 다시 연결이 필요해요" and its [다시 연결]',
+    (tester) async {
+      final app = await start(
+        tester,
+        prefs: both,
+        mail: RefusingMail(),
+        outlook: EmptyBox(MailAccountKind.outlook),
+      );
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      expect(app.calls.mailReadCalls, isEmpty);
+      expect(card, findsOneWidget);
+      expect(line(tester), mailEmptyLine);
+      expect(find.byKey(const Key('mail-lookup-rephrase')), findsOneWidget);
+      expect(find.text('Gmail 다시 연결이 필요해요'), findsOneWidget);
+      final button = find.byKey(
+        const Key('mail-lookup-reconnect-button-Gmail'),
+      );
+      expect(button, findsOneWidget);
+      expect(
+        find.byKey(const Key('mail-lookup-reconnect-Outlook')),
+        findsNothing,
+      );
+      await tapAndSettle(tester, button);
+      expect(find.byKey(const Key('connection-detail')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'S-2 b: Gmail 5xx and Outlook found → the result plus "Gmail에서는 찾지 못했어요"',
+    (tester) async {
+      final app = await start(
+        tester,
+        prefs: both,
+        mail: FailingMail(MailAccountKind.gmail, MailFailureKind.server),
+        outlook: OneMail(MailAccountKind.outlook),
+      );
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      final sent = app.calls.mailReadCalls.single;
+      expect(sent.messages.map((m) => m.account).toSet(), {
+        MailAccountKind.outlook,
+      });
+      expect(result, findsOneWidget);
+      expect(find.text('Gmail에서는 찾지 못했어요'), findsOneWidget);
+      expect(
+        find.byKey(const Key('mail-lookup-reconnect-Gmail')),
+        findsNothing,
+      );
+      final stored = chatOf(tester).entries.whereType<MailLookupResult>();
+      expect(stored.single.reading.missed, ['Gmail']);
+    },
+  );
+
+  testWidgets(
+    'S-2 c: Gmail offline and Outlook 0 messages → "없어요" plus "Gmail에서는 찾지 못했어요"',
+    (tester) async {
+      await start(
+        tester,
+        prefs: both,
+        mail: FailingMail(MailAccountKind.gmail, MailFailureKind.network),
+        outlook: EmptyBox(MailAccountKind.outlook),
+      );
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      expect(line(tester), mailEmptyLine);
+      expect(find.text('Gmail에서는 찾지 못했어요'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'S-2 d: the stored result\'s reconnect line carries its own [다시 연결]',
+    (tester) async {
+      await start(
+        tester,
+        prefs: both,
+        mail: RefusingMail(),
+        outlook: OneMail(MailAccountKind.outlook),
+      );
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      expect(result, findsOneWidget);
+      final button = find.byKey(
+        const Key('mail-lookup-reconnect-button-Gmail'),
+      );
+      expect(button, findsOneWidget);
+      await tapAndSettle(tester, button);
+      expect(find.byKey(const Key('connection-detail')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'AC-023 b: Outlook mail alone needing a new sign-in → [다시 연결] opens the Outlook mail detail',
+    (tester) async {
+      final outlook = OneMail(MailAccountKind.outlook);
+      final app = await start(
+        tester,
+        prefs: {
+          ...named,
+          'connections.outlookMail.linked': true,
+          'connections.outlookMail.lastCheck': 'failed',
+        },
+        outlook: outlook,
+      );
+      await sendText(tester, '제주 호텔 예약 언제였지?');
+      expect(app.calls.intakeContexts.last['mailConnected'], isTrue);
+      expect(outlook.searches, 0);
+      expect(app.calls.mailReadCalls, isEmpty);
+      await tapAndSettle(
+        tester,
+        find.byKey(const Key('mail-lookup-reconnect')),
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('connection-detail')),
+          matching: find.text('Outlook 메일'),
+        ),
+        findsWidgets,
+      );
+    },
+  );
 }

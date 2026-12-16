@@ -83,6 +83,31 @@ MailQuery clampMailQuery(MailQuery raw) => MailQuery(
 String gmailQ(MailQuery q) =>
     [...q.keywords, 'newer_than:${q.sinceDays}d'].join(' ');
 
+/// The words of a clamped query for Graph: quotes, colons and backslashes become spaces, so a word can never turn
+/// into a KQL property clause (`subject:`) or end the OData string early.
+List<String> _graphWords(MailQuery q) => [
+  for (final k in q.keywords)
+    ...k
+        .replaceAll(RegExp(r'["\\:]'), ' ')
+        .split(_space)
+        .where((w) => w.isNotEmpty && w != 'OR' && w != 'AND' && w != 'NOT'),
+];
+
+/// The Graph `$search` value for messages: `"제주 AND 호텔 AND 예약"` (SPEC-INTG-002 design.md §2.2, plan §F-4).
+/// Microsoft does not document whether one quoted multi-word value is matched as a phrase on messages, so each
+/// word stands alone and `AND` (upper case, outside any inner quotes) joins them — the same "every word" meaning as
+/// the Gmail `q`. The received-date limit is applied on the device afterwards.
+String graphSearch(MailQuery q) => '"${_graphWords(q).join(' AND ')}"';
+
+/// The device-side filter for the Graph fallback (`$filter` by date when `$search` is refused, AC-007 b): every
+/// query word appears in the subject or the body, ignoring case.
+bool mailMatchesQuery(MailMessage message, MailQuery q) {
+  final words = _graphWords(q);
+  if (words.isEmpty) return false;
+  final text = '${message.subject}\n${message.body}'.toLowerCase();
+  return words.every((w) => text.contains(w.toLowerCase()));
+}
+
 /// One message found on the device; only the batch goes to the server, nothing of it is stored.
 @immutable
 class MailMessage {
@@ -127,6 +152,14 @@ class MailMessage {
     received: received,
   );
 }
+
+/// `/v1/mail/read` takes at most this many code points of `request` (server `MAIL_READ_LIMITS.requestChars`).
+const mailRequestChars = 500;
+
+/// Review 1 S-1: the chat box allows 1,000 characters, the mail route 500; the sentence is cut before it goes
+/// out, so a long request never meets a 400 that [다시 시도] would only repeat.
+String clampMailRequest(String request) =>
+    truncateToCodePoints(request.trim(), mailRequestChars);
 
 const mailBatchSize = 5;
 const mailBodyChars = 4000;
@@ -248,6 +281,7 @@ class MailItem {
 
   DateTime get startAt => _timeOf(start)!;
   DateTime? get endAt => _timeOf(end);
+  bool get endIsDateOnly => end != null && _dateOnly.hasMatch(end!);
 
   /// `예약`, `일정`, `마감` or `기타`.
   String get kindLabel => switch (kind) {
@@ -308,9 +342,11 @@ class MailReading {
     this.notice,
     this.limitReached = false,
     List<String> reconnect = const [],
+    List<String> missed = const [],
   }) : items = List.unmodifiable(items),
        sources = List.unmodifiable(sources),
-       reconnect = List.unmodifiable(reconnect);
+       reconnect = List.unmodifiable(reconnect),
+       missed = List.unmodifiable(missed);
 
   final String answer;
 
@@ -325,11 +361,15 @@ class MailReading {
   /// REQ-019: the accounts that failed with a permission error while another succeeded (`Gmail`).
   final List<String> reconnect;
 
+  /// REQ-019: the accounts that could not be searched for another reason (network, 5xx) while another succeeded.
+  final List<String> missed;
+
   /// Reads the server answer; [sources] are the messages this app sent (the server never echoes them).
   static MailReading fromServer(
     Map<String, Object?> json,
     List<MailSource> sources, {
     List<String> reconnect = const [],
+    List<String> missed = const [],
   }) {
     if (json['limitReached'] == true) {
       return MailReading(answer: '', limitReached: true);
@@ -345,6 +385,7 @@ class MailReading {
       sources: sources,
       notice: MailItem._optional(json['notice']),
       reconnect: reconnect,
+      missed: missed,
     );
   }
 
@@ -354,6 +395,7 @@ class MailReading {
     'sources': [for (final s in sources) s.toJson()],
     'notice': notice,
     if (reconnect.isNotEmpty) 'reconnect': reconnect,
+    if (missed.isNotEmpty) 'missed': missed,
   };
 
   /// The stored form; null when a field is broken (the whole entry is then dropped, CHAT-004 rule).
@@ -372,6 +414,7 @@ class MailReading {
     ];
     if (items.any((i) => i == null)) return null;
     final reconnect = json['reconnect'];
+    final missed = json['missed'];
     return MailReading(
       answer: answer,
       items: items.cast(),
@@ -380,6 +423,7 @@ class MailReading {
       reconnect: reconnect is List
           ? reconnect.whereType<String>().toList()
           : const [],
+      missed: missed is List ? missed.whereType<String>().toList() : const [],
     );
   }
 
@@ -410,6 +454,7 @@ class MailReading {
     notice: notice == null ? null : clean(notice!),
     limitReached: limitReached,
     reconnect: reconnect,
+    missed: missed,
   );
 }
 

@@ -342,6 +342,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     });
   }
 
+  MailCardStage _mailNotConnectedStage() => switch (mailConnectOffer(ref)) {
+    MailConnectOffer.connect => MailCardStage.notConnected,
+    MailConnectOffer.web => MailCardStage.web,
+    MailConnectOffer.preparing => MailCardStage.preparing,
+  };
+
   void _showMailCard(MailCardState card) => setState(() {
     _intentSlot = null;
     _mailCard = card;
@@ -358,6 +364,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       ref,
       request,
       query,
+      mounted: () => mounted,
       onFound: (count) {
         if (mounted && identical(_mailRun, run)) {
           _showMailCard(MailCardState(MailCardStage.reading, count: count));
@@ -374,19 +381,25 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         setState(() => _mailCard = null);
         _chat.mailRead(reading);
       case MailLookupNotConnected():
+        _showMailCard(MailCardState(_mailNotConnectedStage()));
+      case MailLookupNeedsReauth(:final accounts):
+        _showMailCard(
+          MailCardState(MailCardStage.needsReauth, accounts: accounts),
+        );
+      case MailLookupEmpty(:final reconnect, :final missed):
         _showMailCard(
           MailCardState(
-            mailConnectable(ref)
-                ? MailCardStage.notConnected
-                : MailCardStage.web,
+            MailCardStage.empty,
+            reconnect: reconnect,
+            missed: missed,
           ),
         );
-      case MailLookupNeedsReauth():
-        _showMailCard(const MailCardState(MailCardStage.needsReauth));
-      case MailLookupEmpty():
-        _showMailCard(const MailCardState(MailCardStage.empty));
-      case MailLookupFailed():
-        _showMailCard(const MailCardState(MailCardStage.failed));
+      case MailLookupFailed(:final reconnect):
+        _showMailCard(
+          MailCardState(MailCardStage.failed, reconnect: reconnect),
+        );
+      case MailLookupRejected():
+        _showMailCard(const MailCardState(MailCardStage.rejected));
     }
   }
 
@@ -394,7 +407,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     final ask = _mailAsk;
     switch (action) {
       case MailCardAction.connect || MailCardAction.reconnect:
-        await openMailConnection(context);
+        await openMailConnection(context, ref);
       case MailCardAction.rephrase:
         _dropIntentSlot();
         if (ask != null) _restoreInput(ask.request);
@@ -1397,14 +1410,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       case MailLookupRoute(:final query):
         await _mailLookup(text, query);
       case MailNotConnectedRoute(:final reply):
-        _showMailCard(
-          MailCardState(
-            mailConnectable(ref)
-                ? MailCardStage.notConnected
-                : MailCardStage.web,
-            text: reply,
-          ),
-        );
+        _showMailCard(MailCardState(_mailNotConnectedStage(), text: reply));
       case ReminderRoute(:final draft):
         _openRoutineForm(
           ChatRoutineFormRequest(
@@ -2562,7 +2568,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         onCancel: _dropRoutineForm,
       );
     } else if (_mailCard case final mail?) {
-      card = MailLookupStatusCard(state: mail, onAction: _onMailAction);
+      card = MailLookupStatusCard(
+        state: mail,
+        onAction: _onMailAction,
+        onReconnect: (account) =>
+            openMailConnection(context, ref, account: account),
+      );
     } else if (_intentSlot case final slot?) {
       card = ChatIntentLine(
         key: const Key('chat-intent-slot'),
@@ -2658,6 +2669,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         reading: entry.reading,
         onAddToCalendar: (item) =>
             openMailItemCalendar(context, ref, entry.reading, item),
+        onReconnect: (account) =>
+            openMailConnection(context, ref, account: account),
       ),
       taskStatus: (context, entry) =>
           registry.taskStatus?.call(context, entry, _taskActions(queue)) ??

@@ -172,6 +172,7 @@ class FakeCallsRepository extends CallsRepository {
     List<MailMessage> messages, {
     DateTime? now,
     List<String> reconnect = const [],
+    List<String> missed = const [],
   }) async {
     callLog.add('readMail');
     mailReadCalls.add((request: request, messages: messages));
@@ -181,6 +182,7 @@ class FakeCallsRepository extends CallsRepository {
       mailReadJson ?? const {'answer': '', 'items': <Object>[]},
       [for (final m in messages) m.source],
       reconnect: reconnect,
+      missed: missed,
     );
   }
 

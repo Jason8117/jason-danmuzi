@@ -29,6 +29,10 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // SPEC-INTG-002 OD-5: the MSAL redirect is msauth://<applicationId>/<signature hash>. The hash belongs to
+        // the owner's signing key; pass it with -PKOLBI_MS_SIGNATURE_HASH=<base64 hash> (never committed).
+        manifestPlaceholders["msalSignatureHash"] =
+            (project.findProperty("KOLBI_MS_SIGNATURE_HASH") as String?) ?: "SIGNATURE_HASH_PLACEHOLDER"
     }
 
     buildTypes {

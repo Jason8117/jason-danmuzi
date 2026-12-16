@@ -2,6 +2,7 @@
 // to memory only), AC-025 (the time comes from outcome.appointment, not the summary).
 import 'package:callmate/features/connections/calendar/calendar_port.dart';
 import 'package:callmate/features/connections/calendar/fake_calendar.dart';
+import 'package:callmate/features/connections/calendar/outlook_calendar_adapter.dart';
 import 'package:callmate/shell/connections.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -66,6 +67,55 @@ Future<SharedPreferences> openTask(
 
 void main() {
   setUpAll(() => initializeDateFormatting('ko'));
+
+  // SPEC-INTG-002 AC-010 c / AC-010 a: the Outlook default calendar is a target; an event in both the device and
+  // Outlook calendars shows one overlap line.
+  testWidgets(
+    'AC-010 c: "Outlook 기본 캘린더" is offered and [추가] writes there only',
+    (tester) async {
+      final t = finished();
+      final device = ScriptedCalendar(
+        status: PermissionView.granted,
+        items: [ev(13, 30, 14, 30, '팀 회의')],
+      );
+      final outlook = ScriptedCalendar(
+        items: [ev(13, 30, 14, 30, '팀 회의')],
+        calendarList: const [outlookDefaultCalendar],
+      );
+      await pumpShell(
+        tester,
+        tasks: [t],
+        prefs: {
+          'requesterName': '김민수',
+          'trustNoticeAcknowledged': true,
+          'connections.deviceCalendar.enabled': true,
+          'connections.outlookCalendar.linked': true,
+          'connections.outlookCalendar.lastCheck': 'ok',
+        },
+        overrides: [
+          ...connectionFakes(device: device),
+          microsoftAuthProvider.overrideWithValue(ScriptedMicrosoftAuth()),
+          outlookCalendarPortProvider.overrideWithValue(outlook),
+        ],
+      );
+      await pushLocation(tester, '/calls/${t.id}');
+      await tapAndSettle(tester, addButton);
+      final target = find.byKey(
+        const Key('calendar-add-target-outlook:default'),
+      );
+      expect(target, findsOneWidget);
+      expect(
+        find.descendant(of: target, matching: find.text('Outlook 기본 캘린더')),
+        findsOneWidget,
+      );
+      expect(find.text("그 시간에 '팀 회의' 일정이 있어요"), findsOneWidget);
+      await tapAndSettle(tester, target);
+      await tapAndSettle(tester, add);
+      expect(outlook.inserted, hasLength(1));
+      expect(outlook.inserted.single.calendarId, 'default');
+      expect(device.inserted, isEmpty);
+    },
+  );
 
   testWidgets(
     'AC-016/025: preview first, add only on [추가], the time from the appointment',

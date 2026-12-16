@@ -1142,9 +1142,10 @@ void main() {
         await tester.tap(find.byKey(const Key('chat-attach-connections')));
         await settle(tester);
         // The sheet scrolls; on the root navigator it may open with the row below the fold (SPEC-CHAT-003 (g)).
-        await tester.ensureVisible(find.byKey(const Key('connections-soon')));
-        await settle(tester);
-        await tester.tap(find.byKey(const Key('connections-soon')));
+        // SPEC-INTG-002: no soon fold is left; the last row (Outlook calendar) is scrolled to instead.
+        await tester.ensureVisible(
+          find.byKey(const Key('connection-outlookCalendar')),
+        );
         await settle(tester);
         expect(tester.takeException(), isNull);
         await guidelines(tester, 'connections $size');

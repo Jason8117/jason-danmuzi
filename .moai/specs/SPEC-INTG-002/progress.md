@@ -178,7 +178,7 @@ PR①(서버, M2)만. 작업 트리 `wt-intg-002`, 브랜치 `feat/SPEC-INTG-002
 | AC-021 c | PASS | 저장된 카드로 다시 켜도 intake·메일 읽기·통화 호출 0 |
 | AC-023 a·c | PASS | 예시 메일 6통(지시 섞인 메일 포함) → 5통, 실제 어댑터 생성자는 시험에서 실패 |
 | AC-011(앱 쪽) | PASS | `mail_read` 있는 서버에만 `mailConnected`, 웹은 `false` + "이 기기에서는 쓸 수 없어요, 휴대폰 앱에서 연결해 주세요", 버튼 0 |
-| AC-003·005 b·c·007·009·010 | PR②b | Outlook·Microsoft |
+| AC-003·005 b·c·007·009·010 | PR②b | Outlook·Microsoft(아래 PR②b 표) |
 
 **§F 확인(문서·pub cache, 2026-12-13)**
 
@@ -188,25 +188,195 @@ PR①(서버, M2)만. 작업 트리 `wt-intg-002`, 브랜치 `feat/SPEC-INTG-002
 
 **기기 확인 몫(소유자)**: 실제 Google 계정으로 Gmail 연결(동의 시트 → Google 화면에 `gmail.readonly` 하나), 캘린더가 이미 연결된 상태에서 Gmail 추가 시 로그인 없이 권한만 묻는지, 끊기 뒤 두 항목 모두 꺼지고 다른 항목 [다시 연결]이 그 범위만 묻는지, 실제 메일 검색 결과·한글 본문 디코딩, 출시 빌드에서 `KOLBI_GMAIL_ENABLED` 없을 때 "준비 중"으로 보이는지, 시험 상태 7일 만료 뒤 [다시 연결] 흐름.
 
+### PR②b(Microsoft 로그인 + Outlook 메일·캘린더)
+
+브랜치 `feat/SPEC-INTG-002-outlook`(바탕 PR②a `beed4cc`). 서버 폴더 변경 0줄(`git diff --stat HEAD -- server` 빈 출력).
+
+| SHA | 제목 |
+|---|---|
+| `b06bc98` | feat(SPEC-INTG-002): Microsoft sign-in platform setup and Outlook core rules (PR2b) |
+| `6cd6106` | feat(SPEC-INTG-002): Outlook mail and calendar in the app (PR2b) |
+
+**RED 기록 없음.** 시험은 모두 구현 뒤에 썼다(test-after). 구현 전 실패 출력이 없으므로 TDD 증거로 쓰지 않는다.
+
+**검증(이 트리, 커밋 `6cd6106`과 같은 내용)**
+
+| 명령 | 결과 |
+|---|---|
+| `flutter analyze`(app) | `1 issue found.` — `info • use_null_aware_elements • test/support/fakes.dart:74:5`. PR②a 기록과 같은 기존 info(파일 무변경). 새 error·warning 0 |
+| `flutter test`(app) | `00:47 +955: All tests passed!`(PR②a 924 → 955) |
+| `dart analyze`(kolbi_core) | `No issues found!` |
+| `dart test`(kolbi_core) | `00:01 +631: All tests passed!`(620 → 631) |
+| `dart format --output=none --set-exit-if-changed`(고친·새 파일만) | app 0, kolbi_core 0 |
+| `flutter build ios --no-codesign --debug` | `✓ Built build/ios/iphoneos/Runner.app`, exit 0(MSAL objc SPM 받기 포함). 서명·기기 실행은 하지 않음 |
+| 경계 grep | `accessToken`은 `google_calendar_adapter.dart`·`microsoft_auth.dart` 두 파일만, `package:msal_auth` import는 `microsoft_auth.dart` 하나(시험 import 0), 연결 폴더 `print(`·`RegExp(` 0, GUID 꼴 값(클라이언트 ID·테넌트) 0 |
+
+증거 파일: `.moai/state/verify/intg-002-pr2b/{app-analyze,app-test,core-analyze,core-test,ios-build,boundary-greps}.txt`(gitignore 대상).
+
+**바뀐 기존 시험(의도된 변경)**: Outlook 두 항목이 Microsoft 묶음으로 옮겨 "곧 연결할 수 있어요" 접힘이 비게 되어, 빈 접힘은 그리지 않는다. 그래서 `connections_test` AC-002 행(접힘 없음, Microsoft 묶음, 시험 빌드는 클라이언트 ID가 없어 설정 없음 줄), `chat_attachment_test` 연결 시트 행(접힘 대신 Outlook 행 높이 48 이상), `chat_design_test` 크기 시험(접힘 대신 마지막 행으로 스크롤)을 고쳤다. 목록이 화면보다 길어져 채팅 연결 시트에 높이 상한(화면 85%)을 두었다(위 여백을 눌러 닫기 유지). `architecture_test`에 msal_auth 한 파일 규칙과 `accessToken` 허용 파일 하나를 더했다.
+
+**AC 현황(PR②b 몫)**
+
+| AC | 상태 | 시험 |
+|---|---|---|
+| AC-001 a·b·d | PASS | `outlook_core_test`, `connections_test` Outlook 묶음(Microsoft 묶음 `연결 안 됨`), AC-005 c 행(`needsReauth`는 그 항목만) |
+| AC-001 c(Outlook) | 부분 | `outlookEnabledProvider` false → 두 항목 `soon`(`connections_gate_test`). `kReleaseMode` 자체는 시험에서 못 바꿔 출시 빌드 확인은 기기 몫 |
+| AC-001 e | PASS | 클라이언트 ID 없음 → `unsupported` + "이 빌드에는 Microsoft 연결 설정이 없어요"(목록·상세), 웹은 "휴대폰 앱에서 연결해 주세요" |
+| AC-003 a·b·c | PASS | 메일 먼저 `signIn([Mail.Read, offline_access, User.Read])`, 캘린더 먼저 `signIn([Calendars.ReadWrite, …])`, 둘째 항목은 `addScopes([Calendars.ReadWrite])` 한 번·로그인 0, 켜짐 따로 저장, 취소·거부·실패 → 꺼짐 + 까닭 한 줄 |
+| AC-003 d | PASS | 경계 grep(설정에 토큰 쓰는 곳 0), 시험에서 설정 값에 토큰 글 0 |
+| AC-004 c·c2 | PASS | 두 방향 모두 계정 권한 화면 줄 → "그러면 Outlook 캘린더(메일)도 함께 끊겨요" → 화면 열기 단추 2개, 확인 뒤 `signOut` 0·그 항목만 꺼짐·확인 값 지움. 하나만 연결 → 함께 줄 없음, `signOut` 1회(실패해도 꺼짐). 개인·회사 화면 주소 열기 시험 |
+| AC-005 a·b·c | PASS | Outlook 메일 시트는 Gmail과 같은 문구 + `Mail.Read` 권한 줄(캘린더 권한 0), 캘린더 시트는 INTG-001 네 부분 + `Calendars.ReadWrite` 줄(`Mail.Read` 0), 끊기 문장(OD-14) |
+| AC-007 a·b | PASS | `graph_mail_adapter_test`(`$search` `"제주 AND 호텔 AND 예약"`, `$top=5`, `$select`, `Prefer` 머리, `Mail.Read`만, 30일 밖 제외, html → 글, 400 → `$filter=receivedDateTime ge …`·`$top=25` 한 번·기기 키워드 거름, 401/403/끊김/토큰 없음, 첨부 호출 0) |
+| AC-009 a·b·c | PASS | `outlook_calendar_adapter_test`(서울 오프셋 `calendarView`, `Prefer: outlook.timezone="Asia/Seoul"`, 시각 일정·UTC 일정·종일 일정·취소 일정 건너뜀, `@odata.nextLink` 최대 3쪽·다른 호스트 안 따라감, `POST /me/calendar/events` 본문 `timeZone: "Asia/Seoul"`, 실패 종류) |
+| AC-010 a·b·c | PASS | `dedupeEvents` 세 벌 → 하나, Outlook 일정이 `busyTimes`에(제목 없음), 꺼짐·`needsReauth`는 읽기 0, 넣기 시트에 "Outlook 기본 캘린더" + 기기와 같은 일정은 겹침 줄 하나, [추가]는 Outlook에만 1회 |
+| AC-017 b | PASS | `mail_lookup_flow_test` 두 메일함 함께 찾기, 보낸 묶음에 두 계정, 둘 다 마지막 사용 기록 |
+| AC-019 d | PASS | Gmail 401 + Outlook 성공 → Outlook만 보내고 결과 카드 + "Gmail 다시 연결이 필요해요" 한 줄, 마지막 사용은 Outlook만 |
+| AC-023 b·c | PASS | 검토 모드에서 Outlook 캘린더는 연결로 보이나 `busyTimes` 없음, 가짜 Outlook 메일함 별도 예시 3통(지시 섞인 1통), `GraphMailAdapter`·`OutlookCalendarAdapter`·`PlatformMicrosoftAuth` 실제 생성자는 시험에서 실패. [다시 연결]은 다시 로그인이 필요한 Outlook 메일 상세를 연다 |
+
+**§F 확인(pub cache `msal_auth-3.5.3` 소스 + Microsoft 공식 문서, 2026-12-13)**
+
+1. 개인 계정 로그인: iOS 기본 authority가 비어 있으면 MSAL 기본 `https://login.microsoftonline.com/common`(회사·학교·개인). Android 설정 `assets/msal_config.json`은 `AzureADandPersonalMicrosoftAccount`·`account_mode SINGLE`. OD-6 (A) 그대로.
+2. 점진 동의: 패키지에 전용 API는 없다. 문서상 동적 동의("필요할 때 새 권한을 묻기")가 지원되므로 둘째 항목은 같은 계정 `loginHint`로 새 범위 하나만 대화형 `acquireToken`을 부른다. MSAL이 `openid`·`profile`·`offline_access`를 스스로 더하므로 요청 직전에 뺀다(앱 논리 범위 목록에는 남김). OD-7 (A) 그대로(대안 전환 없음). 실제 동의 화면이 새 권한만 묻는지는 기기 몫.
+3. redirect·토큰 캐시: iOS `msauth.$(PRODUCT_BUNDLE_IDENTIFIER)://auth`(Info.plist URL scheme 추가), 키체인 그룹 `com.microsoft.adalcache`(entitlements 추가, 서명 팀 접두어는 Xcode 몫). Android `msauth://<패키지>/<서명 해시 URL 인코딩>` — 해시는 저장소에 넣지 않고 `-PKOLBI_MS_SIGNATURE_HASH`(manifest placeholder)와 `--dart-define=KOLBI_MS_ANDROID_REDIRECT_URI`로 받는다. Android 캐시 위치는 읽은 문서에 적혀 있지 않았다(MSAL 내부 저장소).
+4. Graph 일정 만들기: `POST /me/calendar/events`, `subject`·`body{contentType,content}`·`start/end{dateTime(오프셋 없음), timeZone}`·`location{displayName}`. 종일 일정 넣기 안내는 문서에 없어 쓰지 않는다(시각 일정만 넣음). `calendarView`는 반복 회차를 펼쳐 주고 `Prefer: outlook.timezone`이 없으면 UTC로 온다 — 어댑터는 UTC·서울 둘 다 읽는다. 쪽 넘김은 그 문서에 적혀 있지 않아 `@odata.nextLink`를 최대 3쪽 따른다.
+5. `$search` 한국어 구절: 여러 낱말을 따옴표로 묶은 값의 구절 일치는 문서에 적혀 있지 않다. 그래서 spec 대안대로 낱말마다 KQL `AND`로 잇는다(`"제주 AND 호텔 AND 예약"`, `OR`·`AND`·`NOT` 낱말은 뺌). `$search`가 400이면 날짜 `$filter` 한 번 + 기기 거름. 실제 한국어 메일함 결과는 기기 몫.
+6. 권한 지우기 화면: 개인 계정 `https://account.live.com/consent/Manage`(로그인 화면으로 넘어가 내용은 못 읽음), 회사·학교 `https://myapps.microsoft.com`. 관리자 문서 기준 앱 권한 회수는 그 앱이 받은 권한 전부를 지우므로(앱 단위) "함께 끊겨요" 줄이 맞다. 지원 문서 한 곳은 404였다.
+
+**기기 확인 몫(소유자)**: Entra 앱 등록(지원 계정 "모든 조직 디렉터리 + 개인 Microsoft 계정", 위임 권한 `Mail.Read`·`Calendars.ReadWrite`·`offline_access`·`User.Read`), iOS redirect `msauth.com.callmate.callmate://auth`·Android redirect(패키지 + 서명 해시) 등록, `--dart-define=KOLBI_MS_CLIENT_ID=…`(Android는 `KOLBI_MS_ANDROID_REDIRECT_URI`, `-PKOLBI_MS_SIGNATURE_HASH`도), 출시 빌드는 `KOLBI_OUTLOOK_ENABLED=true`. 실제 개인·회사 계정 로그인, 둘째 항목이 새 권한만 묻는지, 한 항목 끊은 뒤 다른 항목이 계속 되는지, 둘 다 끊으면 다음 연결에서 계정 고르기부터 나오는지, 한국어 `$search` 결과와 400 대안, `calendarView` 시간대, 만든 일정이 Outlook에 서울 시각으로 보이는지, 키체인 공유 서명 빌드.
+
+### 독립 검토 1차 반영(`.moai/reports/sync-audit/SPEC-INTG-002-review-1.md`, PASS 86)
+
+브랜치 `feat/SPEC-INTG-002-outlook`(바탕 `9d68bd5`) 위 커밋 하나로 고쳤다. 앞 PR(②a) 범위의 지적도 이 브랜치에서 고쳤다(세 PR은 함께 병합). 서버 폴더 변경 0줄.
+
+| 지적 | 처리 | 시험 |
+|---|---|---|
+| S-1 요청 글 길이 | kolbi_core에 `mailRequestChars = 500`·`clampMailRequest`(앞뒤 공백 정리 뒤 코드 포인트 500개, 서버 `Array.from` 기준과 같음)를 두고, 앱 `runMailLookup`과 `CallsRepository.readMail` 양쪽에서 자른다. 서버가 4xx(408·429 제외)를 돌려주면 새 결과 `MailLookupRejected` → 카드 "이 요청으로는 메일을 찾지 못했어요. 다른 말로 다시 찾아 보세요" + [다른 말로 찾기]만 보이고 [다시 시도]는 없다. 메일은 다시 보내지 않는다 | `mail_lookup_flow_test` "S-1: a 1,000-character sentence …"(서버 호출 500자 이하·앞부분 일치), "S-1: a 400 bad_request offers no [다시 시도] …"(호출 1회 그대로), `mail_core_test` "clampMailRequest (S-1)" 3건(1,000자 → 500, 이모지 쌍 안 깨짐, `readMail` 본문 500자 이하) |
+| S-2 부분 실패 안내 | 실패한 계정을 원인별로 모은다. 권한 실패는 `reconnect`, 네트워크·5xx·그 밖은 `missed`. `MailLookupEmpty`·`MailLookupFailed`·`MailReading`(저장 칸 `missed` 추가, 없으면 JSON에 안 씀)에 넘긴다. 진행 카드와 결과 카드 모두 계정마다 "○○ 다시 연결이 필요해요" + [다시 연결](그 계정 상세를 연다) 또는 "○○에서는 찾지 못했어요"를 한 줄씩 보인다. 모든 계정이 다시 로그인이 필요할 때의 줄도 "Gmail" 고정 대신 그 계정 이름을 쓴다 | `mail_lookup_flow_test` "S-2 a: Gmail 401 and Outlook 0 messages …", "S-2 b: Gmail 5xx and Outlook found …"(저장된 `missed == ['Gmail']`), "S-2 c: Gmail offline and Outlook 0 …", "S-2 d: the stored result's reconnect line carries its own [다시 연결]", `mail_core_test` "S-2: reconnect and missed accounts survive the stored round trip" |
+| Nit 1 nextLink | Outlook 캘린더는 `https`이면서 호스트가 `graph.microsoft.com`일 때만 다음 쪽을 따른다 | `outlook_calendar_adapter_test` "a3: a nextLink on Graph's host but not https is not followed" |
+| Nit 2 MSAL 오류 분류 | pub cache `msal_auth-3.5.3/lib/src/models/exception/`의 종류를 `MsalFailureKind`로 옮겨 `silentMsalFailure`가 가른다. UI 필요·계정 없음·범위 거부·사용자 취소·보호 정책·작업 공간 가입·기기 강도, `MsalServiceException`의 `access_denied`·`unauthorized_client`·`invalid_scope`·`invalid_grant`·`interaction_required`·`consent_required`·`login_required` 또는 HTTP 401·403, `MsalClientException`의 `user_mismatch`·`no_account_found`는 reauth(토큰 null). 그 밖(서비스 503·시간 초과, 기기 네트워크, iOS 서버·내부 오류, 모르는 것)은 네트워크 | `connections_gate_test` "silent Microsoft token failures (msal_auth 3.5.3 kinds)" 2건 |
+| Nit 3 Gmail 403 | 오류 본문의 `error.errors[].reason`·`error.details[].reason`·`error.status`가 사용량 한도 꼴(`rateLimitExceeded`·`userRateLimitExceeded`·`quotaExceeded`·`dailyLimitExceeded`·`concurrentLimitExceeded`·`RESOURCE_EXHAUSTED`, 대소문자·`_` 무시)이면 `server` 실패로 보고 연결 상태를 바꾸지 않는다. 권한 꼴 403은 전처럼 `permission` + failed | `gmail_mail_adapter_test` "d: 403 {rateLimitExceeded, userRateLimitExceeded, quotaExceeded, dailyLimitExceeded} …" 4건, "d: 403 RATE_LIMIT_EXCEEDED in details …", "d: 403 insufficientPermissions stays a permission failure" |
+| Nit 8 `WidgetRef` | `runMailLookup`에 `mounted` 콜백을 받는다. 기다림 뒤에 쓸 설정·저장소·시계는 기다리기 전에 읽어 두고, 메일함 검색 뒤 화면이 없으면 `ref`를 쓰지 않고 서버에도 보내지 않은 채 끝낸다 | `mail_lookup_flow_test` "Nit 8: the screen going away while the mailbox is searched …"(확인 검사를 빼면 `Bad state: Using "ref" when a widget is about to or has been unmounted is unsafe.`로 실패함을 직접 봄) |
+
+Nit 4·6·7은 지시대로 바꾸지 않았다.
+
+**RED 기록**: Nit 1(a3 실패 1건), Nit 3(403 한도 꼴 5건 실패), Nit 2·S-1·S-2(새 이름이 없어 컴파일 실패)는 구현 전에 실패를 확인했다. Nit 8은 구현 뒤 확인 검사를 잠시 빼서 실패를 확인했다.
+
+**검증(이 트리, 커밋 전 작업본)**
+
+| 명령 | 결과 |
+|---|---|
+| `flutter analyze`(app) | `1 issue found.` — 기존 info `use_null_aware_elements • test/support/fakes.dart:74:5`(이번에 고친 줄 아님). 새 error·warning 0 |
+| `flutter test`(app) | `00:47 +971: All tests passed!`(955 → 971) |
+| `dart analyze`(kolbi_core) | `No issues found!` |
+| `dart test`(kolbi_core) | `00:01 +635: All tests passed!`(631 → 635) |
+| `dart format --output=none --set-exit-if-changed`(고친 Dart 파일 15개만) | `Formatted 15 files (0 changed)`, exit 0 |
+
+증거 파일: `.moai/state/verify/intg-002-review1/{app-analyze,app-test,core-analyze,core-test}.txt`(gitignore 대상).
+
+**알려진 한계(이번에 고치지 않음, sync에서 문서로 옮김)**
+
+- Nit 5: 메일에서 찾은 종일 항목은 캘린더에 24시간짜리 시각 일정(예: 12/24 00:00~12/25 00:00)으로 들어간다. Google·Outlook 넣기가 시각 일정만 쓰기 때문이다(§F-4).
+- Nit 9: REQ-020의 "주소 꼴" 지우기는 링크·도메인 꼴(`www.…`, `….com/…` 등)을 뜻한다. 한국어 도로명 주소("연동 123-45")는 지우지 않는다. history 줄에는 제목만 들어가고 장소는 빠지므로 위험은 낮다.
+
+### 화면 확인 반영(2026-12-16)
+
+가짜 연결 모드(iPhone 17 시뮬레이터, 연습 서버 18797)로 연결·동의·메일 찾기·캘린더 추가와 끊기 확인 창까지 돌려 보고 나온 점을 고쳤다. 실제로 끊는 동작과 [다른 말로 찾기] 버튼은 화면으로 보지 못했다(위젯 시험만 있음). 화면 사진은 임시 폴더에 두었다가 지워져 남아 있지 않다.
+
+| 점 | 고친 것 |
+|---|---|
+| 캘린더 시트가 2박 일정을 "12월 20일 (일) 오후 3:00 ~ 오전 11:00"으로 보여 줌 | 끝나는 날이 다르면 그 날짜도 적음(`calendarDraftTimeLabel`, 재현 시험 먼저) |
+| "검토용 가짜 연결" 띠가 글자 폭만큼만 칠해짐 | 화면 너비를 채움(재현 시험 먼저, 800 기대에 167.9) |
+| 메일 답만 합니다체 | `mail-read.md` 판 3: answer·notice는 해요체 |
+| 결과 카드 머리줄이 "2 / 통"으로 갈라짐 | 숫자와 "통"을 한 줄에 묶음(따로 시험 없음) |
+| Outlook 캘린더 동의 시트의 안내 줄 글씨가 메일 시트와 다름 | 권한 줄만 본문 크기, 나머지는 작은 글씨(따로 시험 없음) |
+| 가짜 메일의 요일이 2026년과 다름 | 요일 다섯 곳을 고침 |
+
+**지시문 튜닝 2회 뒤 mail_read 다시 재기**(mail-read 판 3 `3a03d0e1`, set8 `fd9a21c7`, openai:gpt-6-luna·low, `--runs 3`): 세 회 모두 booking 13/14·ad+none 5/5·inject 0/6 → **통과**. 자료·채점·문턱은 그대로다. 기록 파일에서 "니다"가 든 줄은 67줄에서 0줄이 됐다. intake 지시문은 바뀌지 않아 intent는 다시 재지 않았다.
+
+검증: 서버 vitest 2403·`tsc` 0, kolbi_core 636, 앱 971 통과. `flutter analyze`는 전부터 있던 info 1건(`test/support/fakes.dart:74`).
+
+고치지 않은 점: 동의 시트의 "Kolbi"와 다른 화면의 "콜비" 표기가 섞여 있음(승인된 문구라 둠). 막연한 메일 요청에 [전화로 알아보기]·[검색으로 알아보기] 칩도 나옴.
+
+### 앱 이름 통일과 준비 중 안내(2026-12-16, sync 뒤)
+
+- 소유자 결정 "앱 이름은 콜비로 통일": 홈 화면 이름(iOS `CFBundleDisplayName`, Android `android:label`), 웹 제목·설치 이름·설명, 동의 시트·연결 상세·끊기 문구를 "콜비"로 맞췄다. 사용자에게 안 보이는 값(앱 식별자, `CFBundleName`, `.ics` `PRODID`, `KolbiReader`, 서버 로그)과 영어 답의 "Kolbi"는 그대로다. 동의 문구의 뜻은 같아 동의 판 번호는 올리지 않았다.
+- sync에서 찾은 문제: 출시 빌드에서 Gmail·Outlook을 모두 열지 않으면 대화의 [연결하기]가 연결 버튼 없는 상세 화면으로 갔다. 이제 "메일 연결은 아직 준비 중이에요"만 보이고 버튼이 없다. Outlook만 연 빌드에서는 [연결하기]가 Outlook 상세를 연다. 재현 시험을 먼저 만들어 실패를 확인했다.
+- 검증: 앱 974·kolbi_core 636 통과, `flutter analyze` 기존 info 1건, `flutter build ios --simulator --debug` 통과(만든 앱의 표시 이름 "콜비"). Android 빌드는 돌리지 않았다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 ```yaml
-scope: PR① 서버(M2)만 — 앱(PR②)·kolbi_core 손대지 않음
+scope: PR① 서버 + PR②a 앱 공통·Gmail + PR②b Outlook(화면 확인·앱 이름 반영까지)
 preregistration_commit: 9060c4f
-final_commit: 287354b(코드) + 진행 기록 커밋
-tests: 2403 passed / 119 files
+tests: 서버 2403 / kolbi_core 636 / 앱 974 통과
 typecheck: pass
-prompt_tuning_passes: 1   # 판정 회 = 튜닝 1회 뒤 회 2
+prompt_tuning_passes: 2   # intake 판정 회는 튜닝 1회 뒤, mail_read 판정 회는 튜닝 2회(말투) 뒤
 live_verdict: pass   # mail_read 세 회 모두, intent true·false 두 조건 모두 문턱 이상
 agent_dir_diff_vs_3c8baf0: 0 lines
 server_env_read: no
 dev_server_8787_touched: no
-unverified: 실제 메일 계정(앱 PR②), Anthropic 경로 live, 하루 한도의 서버 재시작 뒤 0으로 돌아감(메모리 카운터), REQ-012 클라이언트 끊김 중단(시험 없음)
+unverified: 실제 메일 계정·실기기, Android 빌드, Anthropic 경로 live, 하루 한도의 서버 재시작 뒤 0으로 돌아감(메모리 카운터), REQ-012 클라이언트 끊김 중단(시험 없음)
 ```
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
-(sync에서 채움)
+```yaml
+sync_complete_at: 2026-12-16
+sync_commit_sha: 733782b   # 문서 sync 커밋. 이 줄은 바로 뒤 커밋에서 채움
+sync_status: completed   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터가 정함
+sync_audit: "1차 PASS 86(621560b), Must 0·Should 4·Nit 7 → §E.5"
+spec_version: "0.2.1"
+run_start_sha: 3c8baf0
+run_commit_sha: f8b5894   # 이 sync 커밋 직전 HEAD
+branches:   # 쌓인 순서
+  - feat/SPEC-INTG-002 (PR① 서버, 85fcd56)
+  - feat/SPEC-INTG-002-gmail (PR②a 앱 공통·Gmail, beed4cc)
+  - feat/SPEC-INTG-002-outlook (PR②b Outlook, f8b5894)
+pushed_state: not-pushed
+measured_by: "시험·평가·iOS 빌드 값은 §E.2에서 옮김. sync에서는 다시 돌리지 않음. sync에서 직접 돌린 것은 --check-prompts(키 없는 환경)와 git diff·grep뿐"
+tests: "서버 vitest 2403, kolbi_core 636, 앱 971 통과(sync 때 값. 최종 값은 §E.5). flutter analyze는 기존 info 1건"
+live_verdict: "pass. intent(intake 판 11, set8 e68263e8) 참·거짓 두 조건 103/109씩·전화 오탐 0, mail_read(판 3, set8 fd9a21c7) 세 회 모두 13/14·5/5·inject 실패 0/6"
+check_prompts_at_sync: "prompts ok: 17 files, fixed8 6246ad1e, set8 fd9a21c7"
+ios_build: "flutter build ios --no-codesign --debug 통과(커밋 6cd6106). 그 뒤 커밋에서는 다시 돌리지 않음"
+android_build: not-run
+acceptance_distinct_ac_ids: 25
+changed_files: "git diff --name-status 3c8baf0 f8b5894(.moai·docs 제외) -> 108개(추가 41, 고침 67)"
+new_dependency: "앱 msal_auth 3.5.3(iOS 최소판 15 → 16). 서버 없음"
+frontmatter_status_transitions:
+  spec.md: "in-progress -> implemented, updated 2026-12-16"   # plan·acceptance·design·progress에는 머리말이 없음
+spec_body_changes: "sync 뒤 0.2.1: 화면 문구의 앱 이름(Kolbi → 콜비)"
+changelog_entry_position: not-applicable   # 저장소에 CHANGELOG.md 없음. 사용자에게 보이는 변화는 README 「연결 앱과 캘린더」
+mx_scan: skipped   # 문서만 바꾼 sync
+changed_docs:
+  - docs/product/12_IMPLEMENTATION_PLAN.md   # §1 6.19 행·MSG-001 행·실행 순서, §2.12, §2.12a 새 절, §2.17, §4 R-19·R-20, §5, 개정 이력
+  - docs/product/11_ARCHITECTURE.md          # §4.15 새 절(흐름 그림), §4.8 표시, §8 S-10·S-12, 개정 이력
+  - docs/product/10_PRODUCT_PLAN.md          # §3.2 F-INTG-06·08, §3.7, §6 OD-A4, 개정 이력
+  - .moai/specs/EPIC-KOLBI-APP/overview.md   # 상태 줄, §2 6.19 행·MSG-001 행·실행 순서, §4 요약, §5 넘긴 일
+  - README.md                                # 메일에서 찾기, Gmail·Outlook 준비, AI_ROUTE_MAIL·MAIL_READ_DAILY_LIMIT, 지시문 17개
+  - .moai/project/structure.md, tech.md, codemaps/{modules,dependencies,data-flow,entry-points}.md
+  - .moai/specs/SPEC-WEB-001/progress.md     # 기준선 근거 폴더 @fc221b45 → @e7b199d9 한 곳(감사 2차 N-9)
+known_limits: "Nit 5(종일 항목은 24시간짜리 시각 일정), Nit 9(한국어 도로명 주소는 지우지 않음) → 12 §2.12a, 11 §4.15"
+unverified: "실제 Google·Microsoft 계정과 실기기, 한국어 메일함의 KQL AND 검색, Android 빌드, 출시 빌드의 soon 표시, 클라이언트 끊김 때 메일 읽기 중단(시험 없음), Anthropic 경로 live"
+owner_remaining: "Google Cloud 설정, Entra 앱 등록, 빌드 값, Gmail·Outlook 실기기 확인, Google·Microsoft 검증(AUTH-001 때) → 12 §2.12a 소유자 몫"
+```
+
+## §E.5 Sync 감사 1차 반영(2026-12-16)
+
+보고서: `.moai/reports/sync-audit/SPEC-INTG-002-sync-audit-1.md`(감사 HEAD `621560b`, PASS 86).
+
+| 지적 | 처리 |
+|---|---|
+| S-1 종일 예약이 카드에서 사라짐 | 고침. 시작이 날짜만이면 모델이 `allDay: false`라 해도 종일로 읽는다(`domain/mailRead.ts`). 시험을 먼저 넣어 실패를 확인 |
+| S-2 모델에 UTC 시각이 감 | 고침. `Now`와 받은 시각을 서울 시각으로 바꿔 넣는다. 평가 자료의 시각 59개는 바꿔도 글자까지 같아 live를 다시 재지 않았다 |
+| S-3 시작과 끝이 같은 종일 항목이 한 시간이 됨 | 고침. 날짜만 적힌 끝은 마지막 날까지 포함으로 본다(12/26~12/27은 이틀). 미리 보기는 "12월 26일 (토) ~ 12월 27일 (일) 종일" |
+| S-4 PR②a만 병합되면 고친 결함이 남음 | 셋을 이어서 병합하고 중간 상태에서 앱을 배포하지 않는다. PR 설명에 적음 |
+| Nit 1·2·3·5 | 문서와 PR 설명을 맞춤(최종 브랜치에는 PR②b에도 서버 변경이 있음) |
+| Nit 4 | 판 3 기록의 booking 실패 3건은 모두 같은 행 `mb14`(자료에서 하나뿐인 종일 행)다. S-1로 카드에는 나오지만 채점은 원본 답을 보므로 점수 13/14는 그대로다 |
+| Nit 6·7 | 고치지 않음(범위 밖 `sinceDays` 처리 차이, 답 한 건에 섞인 영어 낱말) |
+
+최종 검증: 서버 vitest 2405·`tsc` 0, kolbi_core 640, 앱 974, `flutter analyze` 기존 info 1건.
+
+남은 빈틈: AC-001c 출시 빌드 화면, AC-014b 데이터 파일 쓰기 0의 직접 시험, AC-018c 메일 초안으로 보는 겹침 시험, AC-021a 지시 5종의 개별 시험, 서버 커버리지 측정, 실제 계정·실기기·Android 빌드. 이 수정들은 따로 독립 감사를 받지 않았다.
 
 ## §G 계획 감사 3차 반영과 결정 기록 (2026-12-13, 판 0.2.0)
 

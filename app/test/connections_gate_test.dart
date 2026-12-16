@@ -4,12 +4,16 @@ import 'package:callmate/core/clock.dart';
 import 'package:callmate/core/config/app_settings.dart';
 import 'package:callmate/features/assistant/contacts/contacts_port.dart';
 import 'package:callmate/features/connections/calendar/calendar_port.dart';
+import 'package:callmate/features/connections/calendar/outlook_calendar_adapter.dart';
+import 'package:callmate/features/connections/mail/graph_mail_adapter.dart';
+import 'package:callmate/features/connections/microsoft_auth.dart';
 import 'package:callmate/features/places/location/location_reader.dart';
 import 'package:callmate/shell/connections.dart';
 import 'package:callmate/shell/place_search.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -530,5 +534,248 @@ void main() {
     expect(values, isNot(contains('팀 회의')));
     expect(values, isNot(contains('Bearer')));
     expect(values, isNot(contains('@')));
+  });
+
+  // SPEC-INTG-002 AC-001 e, AC-010 a/b, OD-4: the Outlook rows and the Outlook default calendar in the shell.
+  // Nit 2: a silent Microsoft token failure is "reconnect" when only an interactive sign-in can fix it; only the
+  // ones that pass by themselves read as "not reached".
+  group('silent Microsoft token failures (msal_auth 3.5.3 kinds)', () {
+    test('interaction or a missing permission → reauth', () {
+      for (final kind in [
+        MsalFailureKind.uiRequired,
+        MsalFailureKind.noCurrentAccount,
+        MsalFailureKind.declinedScope,
+        MsalFailureKind.userCancel,
+        MsalFailureKind.protectionPolicyRequired,
+        MsalFailureKind.workplaceJoinRequired,
+        MsalFailureKind.insufficientDeviceStrength,
+      ]) {
+        expect(
+          silentMsalFailure(kind),
+          MicrosoftSilentFailure.reauth,
+          reason: kind.name,
+        );
+      }
+      for (final code in [
+        'access_denied',
+        'unauthorized_client',
+        'invalid_scope',
+        'invalid_grant',
+        'interaction_required',
+        'consent_required',
+      ]) {
+        expect(
+          silentMsalFailure(
+            MsalFailureKind.service,
+            errorCode: code,
+            httpStatus: 400,
+          ),
+          MicrosoftSilentFailure.reauth,
+          reason: code,
+        );
+      }
+      expect(
+        silentMsalFailure(
+          MsalFailureKind.service,
+          errorCode: 'unknown_error',
+          httpStatus: 401,
+        ),
+        MicrosoftSilentFailure.reauth,
+      );
+      expect(
+        silentMsalFailure(MsalFailureKind.client, errorCode: 'user_mismatch'),
+        MicrosoftSilentFailure.reauth,
+      );
+    });
+
+    test('the service or the network not answering → network', () {
+      for (final (code, status) in [
+        ('service_not_available', 503),
+        ('request_timeout', 0),
+        ('unknown_error', 500),
+      ]) {
+        expect(
+          silentMsalFailure(
+            MsalFailureKind.service,
+            errorCode: code,
+            httpStatus: status,
+          ),
+          MicrosoftSilentFailure.network,
+          reason: code,
+        );
+      }
+      for (final code in ['device_network_not_available', 'io_error']) {
+        expect(
+          silentMsalFailure(MsalFailureKind.client, errorCode: code),
+          MicrosoftSilentFailure.network,
+          reason: code,
+        );
+      }
+      for (final kind in [
+        MsalFailureKind.server,
+        MsalFailureKind.internal,
+        MsalFailureKind.other,
+      ]) {
+        expect(
+          silentMsalFailure(kind),
+          MicrosoftSilentFailure.network,
+          reason: kind.name,
+        );
+      }
+    });
+  });
+
+  group('Outlook (SPEC-INTG-002)', () {
+    const outlookOn = <String, Object>{
+      'connections.outlookCalendar.linked': true,
+      'connections.outlookCalendar.lastCheck': 'ok',
+    };
+
+    Future<Map<ConnectionId, ConnectionRow>> rows(Harness h) async => {
+      for (final row in await h.container.read(connectionsProvider.future))
+        row.id: row,
+    };
+
+    test('AC-001 e: no Microsoft client id → unsupported with the setup line; the web says phone only', () async {
+      final h = await harness(prefs: outlookOn);
+      final r = await rows(h);
+      for (final id in [
+        ConnectionId.outlookMail,
+        ConnectionId.outlookCalendar,
+      ]) {
+        expect(r[id]!.status, ConnectionStatus.unsupported);
+        expect(r[id]!.line, noMicrosoftSetupLine);
+      }
+      final web = await harness(
+        platform: MapPlatform.web,
+        overrides: [
+          microsoftAuthProvider.overrideWithValue(ScriptedMicrosoftAuth()),
+        ],
+      );
+      expect(
+        (await rows(web))[ConnectionId.outlookMail]!.line,
+        '휴대폰 앱에서 연결해 주세요',
+      );
+      // Unsupported: the calendar never joins the busy ranges, even when linked.
+      expect(
+        await h.container.read(connectedCalendarsProvider.future),
+        isEmpty,
+      );
+    });
+
+    test('OD-4: a release build without KOLBI_OUTLOOK_ENABLED reads Outlook as soon', () async {
+      final h = await harness(
+        overrides: [
+          microsoftAuthProvider.overrideWithValue(ScriptedMicrosoftAuth()),
+          outlookEnabledProvider.overrideWithValue(false),
+        ],
+      );
+      final r = await rows(h);
+      expect(r[ConnectionId.outlookMail]!.status, ConnectionStatus.soon);
+      expect(r[ConnectionId.outlookCalendar]!.status, ConnectionStatus.soon);
+    });
+
+    test('AC-010 b: the Outlook default calendar feeds busy ranges (start/end only) next to the device', () async {
+      final outlook = ScriptedCalendar(items: [ev(3, 13, 14, 'Outlook 회의')]);
+      final h = await harness(
+        prefs: {'connections.deviceCalendar.enabled': true, ...outlookOn},
+        events: [ev(5, 14, 15)],
+        overrides: [
+          microsoftAuthProvider.overrideWithValue(ScriptedMicrosoftAuth()),
+          outlookCalendarPortProvider.overrideWithValue(outlook),
+        ],
+      );
+      final calendars = await h.container.read(
+        connectedCalendarsProvider.future,
+      );
+      expect(calendars.map((c) => c.source), ['device', 'outlook']);
+      final ranges = await h.busy(business);
+      expect(ranges, [
+        TimeRange(
+          start: seoulToUtc(2026, 12, 3, 13, 0),
+          end: seoulToUtc(2026, 12, 3, 14, 0),
+        ),
+        TimeRange(
+          start: seoulToUtc(2026, 12, 5, 14, 0),
+          end: seoulToUtc(2026, 12, 5, 15, 0),
+        ),
+      ]);
+      expect(
+        business.withBusyTimes(ranges).toJson().toString(),
+        isNot(contains('Outlook 회의')),
+      );
+      expect(outlook.reads, 1);
+    });
+
+    test('AC-010 b: an Outlook calendar that is off or needs a new sign-in is never read', () async {
+      final outlook = ScriptedCalendar(items: [ev(3, 13, 14)]);
+      for (final prefs in [
+        <String, Object>{'connections.outlookCalendar.linked': false},
+        {
+          'connections.outlookCalendar.linked': true,
+          'connections.outlookCalendar.lastCheck': 'failed',
+        },
+      ]) {
+        final h = await harness(
+          prefs: prefs,
+          overrides: [
+            microsoftAuthProvider.overrideWithValue(ScriptedMicrosoftAuth()),
+            outlookCalendarPortProvider.overrideWithValue(outlook),
+          ],
+        );
+        expect(await h.busy(business), isNull);
+      }
+      expect(outlook.reads, 0);
+    });
+
+    test('AC-010 a: the same event in three calendars is shown once', () {
+      final same = ev(4, 10, 11, '치과');
+      expect(dedupeEvents([same, same, same, ev(4, 12, 13)]), hasLength(2));
+    });
+
+    test('review mode: the Outlook items use the sample mailbox and the in-memory calendar', () async {
+      final h = await harness(fake: true, prefs: outlookOn);
+      expect(
+        (await rows(h))[ConnectionId.outlookCalendar]!.status,
+        ConnectionStatus.connected,
+      );
+      expect(
+        h.container.read(outlookMailPortProvider).kind,
+        MailAccountKind.outlook,
+      );
+      expect(await h.busy(business), isNull);
+    });
+
+    test('AC-023 c: the real Graph adapters refuse to run in tests', () {
+      expect(
+        () => GraphMailAdapter(
+          auth: ScriptedMicrosoftAuth(),
+          client: http.Client(),
+          onCheck: (_) {},
+        ),
+        throwsA(anything),
+      );
+      expect(
+        () => OutlookCalendarAdapter(
+          auth: ScriptedMicrosoftAuth(),
+          client: http.Client(),
+          onCheck: (_) {},
+        ),
+        throwsA(anything),
+      );
+      expect(PlatformMicrosoftAuth.new, throwsA(anything));
+    });
+
+    test('Outlook records hold no token', () async {
+      final h = await harness(prefs: outlookOn);
+      await h.records.setMicrosoftCheck(
+        ConnectionId.outlookMail,
+        GoogleCheck.failed,
+      );
+      for (final key in h.prefs.getKeys()) {
+        expect('${h.prefs.get(key)}', isNot(contains('token')), reason: key);
+      }
+      expect(h.prefs.getString('connections.outlookMail.lastCheck'), 'failed');
+    });
   });
 }

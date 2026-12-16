@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:test/test.dart';
 
@@ -244,6 +246,44 @@ void main() {
     });
   });
 
+  // Review 1 S-1: the server takes at most 500 code points of `request`; the chat box allows 1,000.
+  group('clampMailRequest (S-1)', () {
+    test('a 1,000-character sentence goes out as 500 code points', () {
+      final long = '가' * 1000;
+      final cut = clampMailRequest(long);
+      expect(cut.runes.length, mailRequestChars);
+      expect(mailRequestChars, 500);
+    });
+
+    test('a short sentence is kept as is; a pair is never split', () {
+      expect(clampMailRequest('제주 호텔 예약 언제였지?'), '제주 호텔 예약 언제였지?');
+      final emoji = '😀' * 600;
+      final cut = clampMailRequest(emoji);
+      expect(cut.runes.length, 500);
+      expect(cut.runes.every((r) => r == 0x1F600), isTrue);
+    });
+
+    test('readMail sends at most 500 code points to /v1/mail/read', () async {
+      final requests = <http.Request>[];
+      final repo = CallsRepository(
+        ApiClient(
+          baseUrl: 'http://server.test',
+          token: '',
+          client: MockClient((request) async {
+            requests.add(request);
+            return http.Response.bytes(
+              utf8.encode(jsonEncode({'answer': '', 'items': <Object>[]})),
+              200,
+            );
+          }),
+        ),
+      );
+      await repo.readMail('나' * 1000, [_m('a', DateTime.utc(2026, 12, 10))]);
+      final body = jsonDecode(requests.single.body) as Map<String, dynamic>;
+      expect((body['request'] as String).runes.length, lessThanOrEqualTo(500));
+    });
+  });
+
   group('MailReading', () {
     final sources = [
       MailSource(
@@ -253,6 +293,28 @@ void main() {
         received: DateTime.utc(2026, 12, 1),
       ),
     ];
+
+    test(
+      'S-2: reconnect and missed accounts survive the stored round trip',
+      () {
+        final r = MailReading.fromServer(
+          {'answer': '하나', 'items': <Object>[]},
+          sources,
+          reconnect: const ['Gmail'],
+          missed: const ['Outlook'],
+        );
+        final back = MailReading.fromJson(
+          jsonDecode(jsonEncode(r.toJson())) as Map<String, Object?>,
+        )!;
+        expect(back.reconnect, ['Gmail']);
+        expect(back.missed, ['Outlook']);
+        expect(back.mapTexts((t) => t).missed, ['Outlook']);
+        expect(
+          MailReading.fromServer({'answer': ''}, sources).toJson(),
+          isNot(contains('missed')),
+        );
+      },
+    );
 
     test('limitReached answer', () {
       final r = MailReading.fromServer({'limitReached': true}, sources);
@@ -393,6 +455,30 @@ void main() {
       expect(draft.note, '메일: Hotel · 예약 확인');
       expect(draft.end.difference(draft.start), const Duration(hours: 44));
     });
+
+    // Sync audit S-3: a date-only end is the last day, included.
+    for (final (end, days, label) in [
+      (null, 1, '12월 26일 (토) 종일'),
+      ('2026-12-26', 1, '12월 26일 (토) 종일'),
+      ('2026-12-27', 2, '12월 26일 (토) ~ 12월 27일 (일) 종일'),
+      ('2026-12-26T00:00:00+09:00', 1, '12월 26일 (토) 종일'),
+    ]) {
+      test('all-day item with end $end lasts $days day(s)', () {
+        final draft = mailEventDraftFor(
+          MailItem(
+            kind: 'booking',
+            title: '별빛캠핑장',
+            start: '2026-12-26',
+            end: end,
+            allDay: true,
+            sourceIndex: 0,
+          ),
+          null,
+        );
+        expect(draft.end.difference(draft.start), Duration(days: days));
+        expect(calendarDraftTimeLabel(draft), label);
+      });
+    }
   });
 
   group('htmlToText (REQ-006, AC-006 b)', () {

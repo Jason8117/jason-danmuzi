@@ -1,11 +1,11 @@
 {
-    "name": "CallMate",
-    "short_name": "CallMate",
+    "name": "콜비",
+    "short_name": "콜비",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#1F8A70",
     "theme_color": "#1F8A70",
-    "description": "CallMate - AI가 대신 전화해 주는 개인 비서",
+    "description": "콜비 - AI가 대신 전화해 주는 개인 비서",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

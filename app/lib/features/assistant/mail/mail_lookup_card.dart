@@ -8,30 +8,57 @@ import 'package:material_ui/material_ui.dart';
 
 const mailNotConnectedLine = '메일이 아직 연결되지 않았어요. 연결하면 받은 메일에서 찾아 드릴게요.';
 const mailWebLine = '이 기기에서는 쓸 수 없어요, 휴대폰 앱에서 연결해 주세요';
+const mailPreparingLine = '메일 연결은 아직 준비 중이에요';
 const mailEmptyLine = '찾은 메일이 없어요. 다른 말로 다시 찾아 보세요';
 const mailFailedLine = '메일을 읽지 못했어요. 잠시 뒤 다시 시도해 주세요';
 const mailLimitLine = '오늘 메일 찾기 횟수를 다 썼어요. 내일 다시 해 주세요.';
+const mailRejectedLine = '이 요청으로는 메일을 찾지 못했어요. 다른 말로 다시 찾아 보세요';
+
+/// REQ-019: the line for a linked account that needs a new sign-in, and for one that could not be searched.
+String mailReconnectLine(String account) => '$account 다시 연결이 필요해요';
+String mailMissedLine(String account) => '$account에서는 찾지 못했어요';
 
 /// What the slot card shows.
 enum MailCardStage {
   reading,
   notConnected,
   web,
+
+  /// This build offers no mailbox yet (OD-4).
+  preparing,
   needsReauth,
   empty,
   failed,
+
+  /// The server refused the request itself (a 4xx); no [다시 시도] (review 1 S-1).
+  rejected,
   limit,
 }
 
-/// The one button a stage offers (REQ-019); none for reading, web and limit.
+/// The one button a stage offers (REQ-019); none for reading, web, preparing and limit.
 enum MailCardAction { connect, reconnect, rephrase, retry }
 
 /// The screen-memory card (REQ-024 of INTENT-001: never stored).
 @immutable
 class MailCardState {
-  const MailCardState(this.stage, {this.count, this.text});
+  const MailCardState(
+    this.stage, {
+    this.count,
+    this.text,
+    this.accounts = const ['Gmail'],
+    this.reconnect = const [],
+    this.missed = const [],
+  });
 
   final MailCardStage stage;
+
+  /// The accounts a [MailCardStage.needsReauth] card names.
+  final List<String> accounts;
+
+  /// REQ-019: under the stage line, the accounts that need a new sign-in (each with [다시 연결]) and the ones
+  /// that could not be searched.
+  final List<String> reconnect;
+  final List<String> missed;
 
   /// How many messages are being read (null while searching).
   final int? count;
@@ -44,16 +71,18 @@ class MailCardState {
       count == null ? '메일을 찾는 중이에요' : '메일 $count통 읽는 중이에요',
     MailCardStage.notConnected => text ?? mailNotConnectedLine,
     MailCardStage.web => '${text ?? mailNotConnectedLine}\n$mailWebLine',
-    MailCardStage.needsReauth => 'Gmail을 다시 연결해 주세요',
+    MailCardStage.preparing => mailPreparingLine,
+    MailCardStage.needsReauth => '${accounts.join('·')}을 다시 연결해 주세요',
     MailCardStage.empty => mailEmptyLine,
     MailCardStage.failed => mailFailedLine,
+    MailCardStage.rejected => mailRejectedLine,
     MailCardStage.limit => mailLimitLine,
   };
 
   MailCardAction? get action => switch (stage) {
     MailCardStage.notConnected => MailCardAction.connect,
     MailCardStage.needsReauth => MailCardAction.reconnect,
-    MailCardStage.empty => MailCardAction.rephrase,
+    MailCardStage.empty || MailCardStage.rejected => MailCardAction.rephrase,
     MailCardStage.failed => MailCardAction.retry,
     _ => null,
   };
@@ -78,15 +107,57 @@ Widget _header(BuildContext context, String text) => Row(
   ],
 );
 
+/// REQ-019: one line per account that could not be searched; a sign-in problem carries its own [다시 연결].
+List<Widget> _accountLines(
+  BuildContext context, {
+  required List<String> reconnect,
+  required List<String> missed,
+  required void Function(String account) onReconnect,
+}) {
+  final theme = Theme.of(context);
+  final small = theme.textTheme.bodySmall?.copyWith(
+    color: theme.colorScheme.onSurfaceVariant,
+  );
+  return [
+    for (final account in reconnect)
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              mailReconnectLine(account),
+              key: Key('mail-lookup-reconnect-$account'),
+              style: small,
+            ),
+          ),
+          TextButton(
+            key: Key('mail-lookup-reconnect-button-$account'),
+            onPressed: () => onReconnect(account),
+            child: const Text('다시 연결'),
+          ),
+        ],
+      ),
+    for (final account in missed)
+      Text(
+        mailMissedLine(account),
+        key: Key('mail-lookup-missed-$account'),
+        style: small,
+      ),
+  ];
+}
+
 class MailLookupStatusCard extends StatelessWidget {
   const MailLookupStatusCard({
     super.key,
     required this.state,
     required this.onAction,
+    required this.onReconnect,
   });
 
   final MailCardState state;
   final void Function(MailCardAction action) onAction;
+
+  /// [다시 연결] on one account's line.
+  final void Function(String account) onReconnect;
 
   @override
   Widget build(BuildContext context) {
@@ -118,6 +189,12 @@ class MailLookupStatusCard extends StatelessWidget {
               ],
             ),
           ),
+          ..._accountLines(
+            context,
+            reconnect: state.reconnect,
+            missed: state.missed,
+            onReconnect: onReconnect,
+          ),
           if (action != null)
             Padding(
               padding: const EdgeInsets.only(top: AppSpace.xs),
@@ -148,16 +225,20 @@ String _sourceLine(MailSource s) {
 }
 
 /// The stored result: header, one line per item with its source and [캘린더에 추가], the answer, the notice and
-/// the reconnect line. Only [캘린더에 추가] acts, and only by opening the add sheet (R1).
+/// the account lines. Only [캘린더에 추가] and [다시 연결] act: one opens the add sheet (R1), the other the connection.
 class MailLookupCard extends StatelessWidget {
   const MailLookupCard({
     super.key,
     required this.reading,
     required this.onAddToCalendar,
+    required this.onReconnect,
   });
 
   final MailReading reading;
   final void Function(MailItem item) onAddToCalendar;
+
+  /// [다시 연결] on one account's line (opens that connection; never searches again by itself).
+  final void Function(String account) onReconnect;
 
   @override
   Widget build(BuildContext context) {
@@ -165,7 +246,8 @@ class MailLookupCard extends StatelessWidget {
     final small = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final count = mailReadCountLabel(reading);
+    // A word joiner keeps "2통" on one line.
+    final count = mailReadCountLabel(reading).replaceAll('통', '\u2060통');
     return AppCard(
       child: Column(
         key: const Key('mail-lookup-result'),
@@ -210,12 +292,12 @@ class MailLookupCard extends StatelessWidget {
             Text('답: ${reading.answer}', key: const Key('mail-lookup-answer')),
           ],
           if (reading.notice case final notice?) Text(notice, style: small),
-          for (final account in reading.reconnect)
-            Text(
-              '$account 다시 연결이 필요해요',
-              key: Key('mail-lookup-reconnect-$account'),
-              style: small,
-            ),
+          ..._accountLines(
+            context,
+            reconnect: reading.reconnect,
+            missed: reading.missed,
+            onReconnect: onReconnect,
+          ),
         ],
       ),
     );

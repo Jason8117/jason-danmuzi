@@ -74,13 +74,13 @@ void main() {
       }
     });
 
-    test('Outlook stays soon until PR②b (SPEC-INTG-002), device mail is always info only', () {
+    test('Outlook is a real Microsoft item (SPEC-INTG-002 AC-001 b), device mail is always info only', () {
       for (final id in [
         ConnectionId.outlookMail,
         ConnectionId.outlookCalendar,
       ]) {
-        expect(connectionInfoOf(id).fixedState, ConnectionStatus.soon);
-        expect(connectionInfoOf(id).group, ConnectionGroup.soon);
+        expect(connectionInfoOf(id).fixedState, isNull);
+        expect(connectionInfoOf(id).group, ConnectionGroup.microsoft);
       }
       expect(
         connectionInfoOf(ConnectionId.deviceMail).fixedState,

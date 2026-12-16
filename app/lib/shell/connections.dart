@@ -18,10 +18,13 @@ import '../features/connections/calendar/calendar_port.dart';
 import '../features/connections/calendar/device_calendar_adapter.dart';
 import '../features/connections/calendar/fake_calendar.dart';
 import '../features/connections/calendar/google_calendar_adapter.dart';
+import '../features/connections/calendar/outlook_calendar_adapter.dart';
 import '../features/connections/mail/fake_mail.dart';
 import '../features/connections/mail/gmail_mail_adapter.dart';
+import '../features/connections/mail/graph_mail_adapter.dart';
 import '../features/connections/mail/mail_port.dart';
 import '../features/connections/mail_consent_sheet.dart';
+import '../features/connections/microsoft_auth.dart';
 import '../features/places/location/location_reader.dart';
 import '../features/places/location_consent_sheet.dart';
 import 'place_search.dart' show locationReaderProvider;
@@ -67,6 +70,10 @@ const googleLinkedKey = '${_prefix}google.linked';
 const googleLastCheckKey = '${_prefix}google.lastCheck';
 const gmailLinkedKey = '${_prefix}gmail.linked';
 const gmailLastCheckKey = '${_prefix}gmail.lastCheck';
+const outlookMailLinkedKey = '${_prefix}outlookMail.linked';
+const outlookMailLastCheckKey = '${_prefix}outlookMail.lastCheck';
+const outlookCalendarLinkedKey = '${_prefix}outlookCalendar.linked';
+const outlookCalendarLastCheckKey = '${_prefix}outlookCalendar.lastCheck';
 
 /// Sync audit 1 M1 (REQ-009): the device calendars that are read ("쓸 캘린더"); unset until first connected.
 const readCalendarIdsKey = '${_prefix}deviceCalendar.readIds';
@@ -178,7 +185,31 @@ class ConnectionPrefs {
         ? _prefs.remove(gmailLastCheckKey)
         : _prefs.setString(gmailLastCheckKey, check.name),
   );
+
+  /// SPEC-INTG-002 REQ-003: each Outlook item is switched on and checked on its own (one Microsoft sign-in).
+  bool microsoftLinked(ConnectionId id) =>
+      _prefs.getBool(_microsoftLinkedKey(id)) ?? false;
+
+  GoogleCheck microsoftLastCheck(ConnectionId id) =>
+      GoogleCheck.parse(_prefs.getString(_microsoftCheckKey(id)));
+
+  Future<void> setMicrosoftLinked(ConnectionId id, bool linked) =>
+      _done(_prefs.setBool(_microsoftLinkedKey(id), linked));
+
+  Future<void> setMicrosoftCheck(ConnectionId id, GoogleCheck check) => _done(
+    check == GoogleCheck.none
+        ? _prefs.remove(_microsoftCheckKey(id))
+        : _prefs.setString(_microsoftCheckKey(id), check.name),
+  );
 }
+
+String _microsoftLinkedKey(ConnectionId id) => id == ConnectionId.outlookMail
+    ? outlookMailLinkedKey
+    : outlookCalendarLinkedKey;
+
+String _microsoftCheckKey(ConnectionId id) => id == ConnectionId.outlookMail
+    ? outlookMailLastCheckKey
+    : outlookCalendarLastCheckKey;
 
 class _PrefsRevision extends Notifier<int> {
   @override
@@ -252,12 +283,66 @@ final gmailMailPortProvider = Provider<MailPort>((ref) {
   );
 });
 
+/// SPEC-INTG-002 OD-5 (A): the Microsoft sign-in. A build without `KOLBI_MS_CLIENT_ID` (and every test) gets the
+/// unconfigured one, so no real adapter is ever created there.
+final microsoftAuthProvider = Provider<MicrosoftAuth>((ref) {
+  if (ref.watch(fakeConnectionsEnabledProvider)) return FakeMicrosoftAuth();
+  final configured = microsoftConfiguredFor(defaultTargetPlatform, web: kIsWeb);
+  return configured
+      ? PlatformMicrosoftAuth()
+      : const UnconfiguredMicrosoftAuth();
+});
+
+/// SPEC-INTG-002 OD-4: a release build shows Outlook only with `--dart-define=KOLBI_OUTLOOK_ENABLED=true` (the
+/// Microsoft publisher verification); other builds always do.
+final outlookEnabledProvider = Provider<bool>(
+  (ref) => !kReleaseMode || const bool.fromEnvironment('KOLBI_OUTLOOK_ENABLED'),
+);
+
+/// SPEC-INTG-002 REQ-007: the Outlook mailbox — the sample mailbox in review mode.
+final outlookMailPortProvider = Provider<MailPort>((ref) {
+  if (ref.watch(fakeConnectionsEnabledProvider)) {
+    return FakeMailPort(
+      kind: MailAccountKind.outlook,
+      now: ref.read(clockProvider)(),
+    );
+  }
+  return GraphMailAdapter(
+    auth: ref.watch(microsoftAuthProvider),
+    client: ref.watch(googleHttpClientProvider),
+    onCheck: (check) => unawaited(
+      ref
+          .read(connectionPrefsProvider)
+          .setMicrosoftCheck(ConnectionId.outlookMail, check),
+    ),
+  );
+});
+
+/// SPEC-INTG-002 REQ-009 (OD-8 (A)): the Outlook default calendar — an in-memory one in review mode.
+final outlookCalendarPortProvider = Provider<CalendarPort>((ref) {
+  if (ref.watch(fakeConnectionsEnabledProvider)) {
+    return FakeOutlookCalendar(now: ref.read(clockProvider)());
+  }
+  return OutlookCalendarAdapter(
+    auth: ref.watch(microsoftAuthProvider),
+    client: ref.watch(googleHttpClientProvider),
+    onCheck: (check) => unawaited(
+      ref
+          .read(connectionPrefsProvider)
+          .setMicrosoftCheck(ConnectionId.outlookCalendar, check),
+    ),
+  );
+});
+
 // ---------------------------------------------------------------------------------------------------------------
 // States (REQ-001, REQ-002, REQ-022)
 
 const webDeviceLine = '휴대폰 앱에서만 쓸 수 있어요';
 const webGoogleLine = '휴대폰 앱에서 연결해 주세요';
 const noGoogleSetupLine = '이 빌드에는 Google 연결 설정이 없어요';
+
+/// SPEC-INTG-002 AC-001 e: a build without `KOLBI_MS_CLIENT_ID`.
+const noMicrosoftSetupLine = '이 빌드에는 Microsoft 연결 설정이 없어요';
 
 /// One row of the connections list.
 class ConnectionRow {
@@ -352,9 +437,14 @@ Future<ConnectionStatus> connectionStatusOf(Ref ref, ConnectionId id) async {
         linked: prefs.gmailLinked,
         lastCheck: prefs.gmailLastCheck,
       );
-    case ConnectionId.deviceMail ||
-        ConnectionId.outlookMail ||
-        ConnectionId.outlookCalendar:
+    case ConnectionId.outlookMail || ConnectionId.outlookCalendar:
+      return mailStateFor(
+        supported: fake || (!web && ref.read(microsoftAuthProvider).configured),
+        enabled: fake || ref.read(outlookEnabledProvider),
+        linked: prefs.microsoftLinked(id),
+        lastCheck: prefs.microsoftLastCheck(id),
+      );
+    case ConnectionId.deviceMail:
       return ConnectionStatus.soon;
   }
 }
@@ -365,6 +455,9 @@ String _lineFor(Ref ref, ConnectionId id, ConnectionStatus status) {
   if (status == ConnectionStatus.unsupported) {
     if (id == ConnectionId.googleCalendar || id == ConnectionId.gmail) {
       return web ? webGoogleLine : noGoogleSetupLine;
+    }
+    if (microsoftItems.contains(id)) {
+      return web ? webGoogleLine : noMicrosoftSetupLine;
     }
     if (web) return webDeviceLine;
   }
@@ -423,8 +516,12 @@ class ConnectedCalendar {
   Future<List<CalendarEventView>> read(DateTime from, DateTime to) async =>
       readsNothing ? const [] : port.events(from, to, calendarIds: readIds);
 
-  /// `device` or `google`, the prefix of `connections.calendar.target`.
-  String get source => id == ConnectionId.googleCalendar ? 'google' : 'device';
+  /// `device`, `google` or `outlook`, the prefix of `connections.calendar.target`.
+  String get source => switch (id) {
+    ConnectionId.googleCalendar => 'google',
+    ConnectionId.outlookCalendar => 'outlook',
+    _ => 'device',
+  };
 }
 
 // @MX:ANCHOR: [AUTO] REQ-005 gate for the calendars: the add button, the overlap lines and the busy ranges read it.
@@ -451,6 +548,14 @@ Future<List<ConnectedCalendar>> connectedCalendars(Ref ref) async {
       ConnectedCalendar(
         ConnectionId.googleCalendar,
         ref.read(googleCalendarPortProvider),
+      ),
+    // SPEC-INTG-002 REQ-010: the Outlook default calendar joins on the same terms (OD-8 (A)).
+    if (prefs.microsoftLinked(ConnectionId.outlookCalendar) &&
+        await connectionStatusOf(ref, ConnectionId.outlookCalendar) ==
+            ConnectionStatus.connected)
+      ConnectedCalendar(
+        ConnectionId.outlookCalendar,
+        ref.read(outlookCalendarPortProvider),
       ),
   ];
 }
@@ -622,6 +727,11 @@ const googleFailedLine = 'Google 연결을 마치지 못했어요';
 const permissionInSettingsLine = '휴대폰 설정에서 허용해 주세요';
 const googleRevokeHintLine = 'Google 계정 설정에서도 콜비 권한을 지울 수 있어요';
 
+/// SPEC-INTG-002 AC-003 c: the Microsoft screen was closed, or a permission / the organisation refused.
+const microsoftCancelledLine = 'Microsoft 로그인을 마치지 않아 연결하지 않았어요';
+const microsoftRefusedLine = '권한을 받지 못해 연결하지 않았어요. 회사·학교 계정은 조직 정책으로 막힐 수 있어요';
+const microsoftFailedLine = 'Microsoft 연결을 마치지 못했어요';
+
 Future<bool> _showLocationConsent(BuildContext context) async {
   final allowed = await showModalBottomSheet<bool>(
     useRootNavigator: true,
@@ -648,6 +758,19 @@ Future<bool> _consented(
     ConnectionId.deviceContacts => showContactsConsentSheet(context),
     ConnectionId.location => _showLocationConsent(context),
     ConnectionId.gmail => showMailConsentSheet(context, info),
+    ConnectionId.outlookMail => showMailConsentSheet(
+      context,
+      info,
+      provider: MailConsentProvider.microsoft,
+      otherOutlookLinked: prefs.microsoftLinked(ConnectionId.outlookCalendar),
+    ),
+    ConnectionId.outlookCalendar => showCalendarConsentSheet(
+      context,
+      info,
+      extra: outlookCalendarConsentLines(
+        otherOutlookLinked: prefs.microsoftLinked(ConnectionId.outlookMail),
+      ),
+    ),
     _ => showCalendarConsentSheet(context, info),
   };
   final allowed = await sheet;
@@ -697,6 +820,9 @@ Future<String?> connectConnection(
       );
       return null;
     }
+    if (microsoftItems.contains(id)) {
+      return await _connectMicrosoft(ref, prefs, id);
+    }
     final PermissionView view;
     switch (id) {
       case ConnectionId.deviceContacts:
@@ -733,8 +859,58 @@ Future<String?> connectConnection(
   }
 }
 
+// @MX:NOTE: [AUTO] SPEC-INTG-002 OD-7 (A): the first Outlook item signs in with its own permission; the second asks
+// the same account for its one permission only (incremental consent). The two switches stay apart.
+Future<String?> _connectMicrosoft(
+  WidgetRef ref,
+  ConnectionPrefs prefs,
+  ConnectionId id,
+) async {
+  final mail = id == ConnectionId.outlookMail;
+  final auth = ref.read(microsoftAuthProvider);
+  final other = otherMicrosoftItem(id)!;
+  try {
+    if (prefs.microsoftLinked(other)) {
+      await auth.addScopes([mail ? outlookMailScope : outlookCalendarScope]);
+    } else {
+      await auth.signIn(mail ? outlookMailScopes : outlookCalendarScopes);
+    }
+  } on MicrosoftSignInException catch (e) {
+    await prefs.setMicrosoftLinked(id, false);
+    return switch (e.kind) {
+      MicrosoftSignInFailure.cancelled => microsoftCancelledLine,
+      MicrosoftSignInFailure.refused => microsoftRefusedLine,
+      MicrosoftSignInFailure.failed => microsoftFailedLine,
+    };
+  } catch (_) {
+    await prefs.setMicrosoftLinked(id, false);
+    return microsoftFailedLine;
+  }
+  await prefs.setMicrosoftLinked(id, true);
+  await prefs.setMicrosoftCheck(id, GoogleCheck.ok);
+  return null;
+}
+
 /// SPEC-INTG-002 OD-14 (A): the Google items share one grant.
 const googleItems = {ConnectionId.googleCalendar, ConnectionId.gmail};
+
+/// SPEC-INTG-002 OD-14 (A): the Outlook items share one Microsoft sign-in but switch off apart.
+const microsoftItems = {ConnectionId.outlookMail, ConnectionId.outlookCalendar};
+
+/// The other Outlook item, or null outside Microsoft.
+ConnectionId? otherMicrosoftItem(ConnectionId id) => switch (id) {
+  ConnectionId.outlookMail => ConnectionId.outlookCalendar,
+  ConnectionId.outlookCalendar => ConnectionId.outlookMail,
+  _ => null,
+};
+
+/// SPEC-INTG-002 REQ-004 / AC-004 c: the consent stays on the Microsoft account until the user removes it there.
+const microsoftAccountLine = 'Microsoft 계정의 앱 권한 화면에서 콜비를 지워야 완전히 끊어져요';
+
+/// "그러면 Outlook 캘린더도 함께 끊겨요" / "그러면 Outlook 메일도 함께 끊겨요": removing Kolbi on the account page is
+/// per app, so the other Outlook item ends there too (OD-14 (A) (6)).
+String microsoftTogetherLine(ConnectionId other) =>
+    '그러면 ${connectionInfoOf(other).title}도 함께 끊겨요';
 
 /// The other Google item, or null for a connection outside Google.
 ConnectionId? otherGoogleItem(ConnectionId id) => switch (id) {
@@ -767,6 +943,18 @@ Future<String?> disconnectConnection(WidgetRef ref, ConnectionId id) async {
     await prefs.setGoogleCheck(GoogleCheck.none);
     await prefs.setGmailLinked(false);
     await prefs.setGmailCheck(GoogleCheck.none);
+  } else if (microsoftItems.contains(id)) {
+    // OD-14 (A): one item only forgets its own switch; the device sign-in is cleared when both are off.
+    await prefs.setMicrosoftLinked(id, false);
+    await prefs.setMicrosoftCheck(id, GoogleCheck.none);
+    if (!prefs.microsoftLinked(otherMicrosoftItem(id)!)) {
+      try {
+        await ref.read(microsoftAuthProvider).signOut();
+      } catch (_) {
+        // Best effort: the switches are already off, so nothing reads the mailbox or the calendar again.
+      }
+    }
+    ref.invalidate(connectedCalendarsProvider);
   } else {
     await prefs.setEnabled(id, false);
   }
@@ -808,6 +996,33 @@ Future<void> checkGmailOnce(WidgetRef ref) async {
   ref.invalidate(connectionsProvider);
 }
 
+/// SPEC-INTG-002: the Outlook detail checks once when it opens (mail or calendar).
+Future<void> checkOutlookOnce(WidgetRef ref, ConnectionId id) async {
+  final prefs = ref.read(connectionPrefsProvider);
+  if (!prefs.microsoftLinked(id)) return;
+  if (id == ConnectionId.outlookMail) {
+    final port = ref.read(outlookMailPortProvider);
+    if (port is GraphMailAdapter) await port.check();
+  } else {
+    final port = ref.read(outlookCalendarPortProvider);
+    if (port is OutlookCalendarAdapter) await port.check();
+  }
+  ref.invalidate(connectionsProvider);
+}
+
+/// SPEC-INTG-002 OD-14: whether the other Outlook item is linked now (the sheets then add the "함께" line).
+bool otherMicrosoftLinked(WidgetRef ref, ConnectionId id) =>
+    switch (otherMicrosoftItem(id)) {
+      final other? => ref.read(connectionPrefsProvider).microsoftLinked(other),
+      null => false,
+    };
+
+/// OD-14 (A): opens a Microsoft account page where Kolbi's consent is removed (the routines' url opener).
+Future<void> openMicrosoftConsentPage(WidgetRef ref, {required bool work}) =>
+    ref
+        .read(urlOpenerProvider)
+        .open(work ? microsoftWorkAppsUrl : microsoftPersonalConsentUrl);
+
 /// SPEC-INTG-002 OD-14: whether the other Google item is linked now (the confirm sheet then says it ends too).
 bool otherGoogleLinked(WidgetRef ref, ConnectionId id) {
   final prefs = ref.read(connectionPrefsProvider);
@@ -818,7 +1033,8 @@ bool otherGoogleLinked(WidgetRef ref, ConnectionId id) {
   };
 }
 
-/// The calendars an event can go to: the device ones, then Google's primary (REQ-009, REQ-015).
+/// The calendars an event can go to: the device ones, then Google's primary, then Outlook's default (REQ-009,
+/// REQ-015, SPEC-INTG-002 REQ-010).
 Future<List<({String target, String name})>> calendarTargets(
   WidgetRef ref,
 ) async {

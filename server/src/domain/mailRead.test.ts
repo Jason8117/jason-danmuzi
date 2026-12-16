@@ -72,6 +72,22 @@ const item = (extra: object = {}) => ({
   ...extra,
 });
 
+describe("mailReadUserMessage times (sync audit S-2)", () => {
+  it("writes the app's UTC now and received times as Seoul times; other text stays", () => {
+    const checked = checkMailRead({
+      request: "내일 예약 있어?",
+      language: "ko",
+      now: "2026-12-15T16:00:00.000Z",
+      messages: [message("본문", { received: "2026-12-14T23:30:00.000Z" }), message("본문", { received: "yesterday" })],
+    });
+    if (!checked.ok) throw new Error("expected a valid body");
+    const user = mailReadUserMessage(checked.input, checked.input.now!);
+    expect(user).toContain("Now: 2026-12-16T01:00:00+09:00");
+    expect(user).toContain('"received":"2026-12-15T08:30:00+09:00"');
+    expect(user).toContain('"received":"yesterday"');
+  });
+});
+
 describe("shapeMailReading (AC-013, AC-022 a, b)", () => {
   it("keeps a well-formed item and only the REQ-013 keys", () => {
     const { reading, dropped } = shapeMailReading({ answer: "1건", items: [item({ url: "https://x.example", phone: "010-1234-5678", action: "call" })], notice: null, action: "pay" }, 3);
@@ -99,6 +115,12 @@ describe("shapeMailReading (AC-013, AC-022 a, b)", () => {
     expect(dropped).toBe(4);
     expect(reading.items.map((i) => i.kind)).toEqual(["other", "booking"]);
     expect(reading.items[1]).toMatchObject({ allDay: true, start: "2026-12-26", end: null });
+  });
+
+  it("reads a date-only start as an all-day item even when the model said allDay false (sync audit S-1)", () => {
+    const { reading, dropped } = shapeMailReading({ answer: "x", items: [item({ start: "2026-12-26", end: "2026-12-27", allDay: false })] }, 1);
+    expect(dropped).toBe(0);
+    expect(reading.items[0]).toMatchObject({ allDay: true, start: "2026-12-26", end: "2026-12-27" });
   });
 
   it("c: cuts a long title and masks 13+ digits in amountText", () => {

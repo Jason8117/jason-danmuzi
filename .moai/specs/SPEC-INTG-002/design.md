@@ -1,6 +1,6 @@
 # SPEC-INTG-002 설계
 
-판 0.1.1(2026-12-13, 계획 감사 1차 반영). OD-1~OD-14를 모두 (A)로 가정하고 쓴다. 다른 값이 정해지면 해당 절을 고친다.
+판 0.2.1(2026-12-16, spec 판과 맞춤). OD-1~OD-14를 모두 (A)로 가정하고 쓴다. 다른 값이 정해지면 해당 절을 고친다.
 
 ## 1. 전체 모양
 
@@ -44,7 +44,7 @@ ConnectionStatus mailStateFor({
 
 - Gmail은 `google` 묶음, Outlook 메일·캘린더는 `microsoft` 묶음. `soon` 묶음에는 이제 남는 항목이 없을 수 있다(Gmail이 꺼진 출시 빌드면 Gmail만).
 - 동의 판: `mailConsentVersion = 1`, `outlookCalendarConsentVersion = 1`. `consentVersionFor`가 세 항목을 더 안다.
-- `ConnectionInfo.reads/writes/sends/notSent`를 세 항목에 채운다. Gmail `sends`에 "Kolbi 서버·AI 제공자(고른 메일 일부)"를 적는다.
+- `ConnectionInfo.reads/writes/sends/notSent`를 세 항목에 채운다. Gmail `sends`에 "콜비 서버·AI 제공자(고른 메일 일부)"를 적는다.
 
 ### 2.2 메일 질의와 묶음
 
@@ -238,18 +238,18 @@ const outlookCalendarScopes = ['Calendars.ReadWrite', 'offline_access', 'User.Re
 
 Gmail:
 
-> Gmail을 연결하면, 채팅에서 메일을 찾아 달라고 할 때만 Kolbi가 받은편지함을 검색해요.
+> Gmail을 연결하면, 채팅에서 메일을 찾아 달라고 할 때만 콜비가 받은편지함을 검색해요.
 > - 읽는 것: 요청과 관계있는 메일 최대 5통의 보낸 사람·제목·날짜·본문 일부
-> - 보내는 곳: Kolbi 서버와 서버가 쓰는 AI 제공자(예약·일정을 읽기 위해). 서버는 메일을 저장하지 않아요.
+> - 보내는 곳: 콜비 서버와 서버가 쓰는 AI 제공자(예약·일정을 읽기 위해). 서버는 메일을 저장하지 않아요.
 > - 하지 않는 것: 메일 보내기·지우기, 첨부 내려받기, 묻지 않을 때 읽기
 > - 로그인 정보는 이 기기에만 있어요.
-> - 연결을 끊으면 Google이 Kolbi에 준 허가를 모두 거둬요. Google 캘린더도 함께 끊기니 필요하면 다시 연결해 주세요.
+> - 연결을 끊으면 Google이 콜비에 준 허가를 모두 거둬요. Google 캘린더도 함께 끊기니 필요하면 다시 연결해 주세요.
 
-Outlook 메일은 같은 문구에 요청 권한을 "메일 읽기"만 적고, 끊기 줄은 "Microsoft 계정의 앱 권한 화면에서 Kolbi를 지워야 완전히 끊어져요"로 바꾸고, 다른 Outlook 항목이 연결돼 있으면 "그러면 Outlook 캘린더(또는 메일)도 함께 끊겨요"를 붙인다(계정 화면의 삭제는 앱 단위, OD-14). Outlook 캘린더는 INTG-001 Google 캘린더 문구를 Outlook으로 바꾸고 요청 권한을 "캘린더 읽기·쓰기"만 적는다(OD-7 (A)). 끊기 확인 시트도 같은 문장을 쓴다(OD-14).
+Outlook 메일은 같은 문구에 요청 권한을 "메일 읽기"만 적고, 끊기 줄은 "Microsoft 계정의 앱 권한 화면에서 콜비를 지워야 완전히 끊어져요"로 바꾸고, 다른 Outlook 항목이 연결돼 있으면 "그러면 Outlook 캘린더(또는 메일)도 함께 끊겨요"를 붙인다(계정 화면의 삭제는 앱 단위, OD-14). Outlook 캘린더는 INTG-001 Google 캘린더 문구를 Outlook으로 바꾸고 요청 권한을 "캘린더 읽기·쓰기"만 적는다(OD-7 (A)). 끊기 확인 시트도 같은 문장을 쓴다(OD-14).
 
 ## 7. 데이터 흐름과 보관 요약
 
-| 데이터 | 기기 | Kolbi 서버 | AI 제공자 | 보관 |
+| 데이터 | 기기 | 콜비 서버 | AI 제공자 | 보관 |
 |---|---|---|---|---|
 | Google·Microsoft 토큰 | 패키지 저장소 | 없음 | 없음 | 기기만 |
 | 찾은 메일 본문(≤5통, 자름·가림) | 메모리 | 메모리(요청 동안) | 요청 입력 | 0 |

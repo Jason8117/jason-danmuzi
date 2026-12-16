@@ -616,10 +616,11 @@ void main() {
         expect(find.byKey(const Key('chat-connections-sheet')), findsOneWidget);
         expect(find.byKey(const Key('connections-list')), findsOneWidget);
         expect(find.text('곧 연결할 수 있어요 (7)'), findsNothing);
-        final soon = find.byKey(const Key('connections-soon'));
-        expect(tester.getSize(soon).height, greaterThanOrEqualTo(48));
-        // SPEC-INTG-002 AC-001 b: Gmail moved to the Google group (non-release build).
-        expect(find.text('곧 연결할 수 있어요 (2)'), findsOneWidget);
+        // SPEC-INTG-002 AC-001 b: Gmail moved to Google and Outlook to Microsoft (non-release build); no soon
+        // fold is left, and the rows keep the touch height.
+        expect(find.byKey(const Key('connections-soon')), findsNothing);
+        final outlook = find.byKey(const Key('connection-outlookMail'));
+        expect(tester.getSize(outlook).height, greaterThanOrEqualTo(48));
         expect(
           find.descendant(
             of: find.byKey(const Key('connection-location')),

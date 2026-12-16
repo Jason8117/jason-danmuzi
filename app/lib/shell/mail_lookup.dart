@@ -20,16 +20,41 @@ import 'server_info.dart';
 // SPEC-INTG-002 design.md §5.1–5.2: the assistant reaches the mail connections only through the shell
 // (`allowedCrossFeature` stays empty). Results come back as kolbi_core shapes only.
 
-/// Whether a mailbox is linked on this device (Gmail now; a linked one that needs a new sign-in still counts —
-/// the card then offers [다시 연결]). False on the web.
-final mailConnectedProvider = Provider<bool>((ref) {
-  ref.watch(connectionPrefsProvider);
-  if (ref.watch(connectionPlatformProvider) == MapPlatform.web) return false;
-  final fake = ref.watch(fakeConnectionsEnabledProvider);
-  final supported = fake || ref.watch(googleAuthProvider).configured;
-  final enabled = fake || ref.watch(gmailEnabledProvider);
-  return supported && enabled && ref.read(connectionPrefsProvider).gmailLinked;
+/// The mailboxes this build offers: the sign-in is set up and the release gate is open (OD-4). Empty on the web.
+final _offeredMailIdsProvider = Provider<List<ConnectionId>>((ref) {
+  if (ref.watch(connectionPlatformProvider) == MapPlatform.web) return const [];
+  if (ref.watch(fakeConnectionsEnabledProvider)) {
+    return const [ConnectionId.gmail, ConnectionId.outlookMail];
+  }
+  return [
+    if (ref.watch(googleAuthProvider).configured &&
+        ref.watch(gmailEnabledProvider))
+      ConnectionId.gmail,
+    if (ref.watch(microsoftAuthProvider).configured &&
+        ref.watch(outlookEnabledProvider))
+      ConnectionId.outlookMail,
+  ];
 });
+
+/// The offered mailboxes the user linked (a linked one that needs a new sign-in still counts — the card then offers
+/// [다시 연결]).
+List<ConnectionId> _linkedMailIds(Ref ref) {
+  final prefs = ref.watch(connectionPrefsProvider);
+  return [
+    for (final id in ref.watch(_offeredMailIdsProvider))
+      if (id == ConnectionId.gmail
+          ? prefs.gmailLinked
+          : prefs.microsoftLinked(id))
+        id,
+  ];
+}
+
+final _linkedMailIdsProvider = Provider<List<ConnectionId>>(_linkedMailIds);
+
+/// Whether any mailbox (Gmail, Outlook mail) is linked on this device. False on the web.
+final mailConnectedProvider = Provider<bool>(
+  (ref) => ref.watch(_linkedMailIdsProvider).isNotEmpty,
+);
 
 /// REQ-011 / S-8: `mailConnected` goes only to a server that lists `mail_read`; otherwise the field is absent
 /// (null), so an older server sees the request it always saw.
@@ -39,9 +64,18 @@ bool? mailConnectedForIntake(WidgetRef ref) {
   return ref.read(mailConnectedProvider);
 }
 
-/// Whether this device can link a mailbox at all (the web cannot: the not-connected line then says so).
-bool mailConnectable(WidgetRef ref) =>
-    ref.read(connectionPlatformProvider) != MapPlatform.web;
+/// What the not-connected card can offer here: a mailbox to link, the phone app (web), or nothing yet (a build that
+/// offers no mailbox, OD-4).
+enum MailConnectOffer { connect, web, preparing }
+
+MailConnectOffer mailConnectOffer(WidgetRef ref) {
+  if (ref.read(connectionPlatformProvider) == MapPlatform.web) {
+    return MailConnectOffer.web;
+  }
+  return ref.read(_offeredMailIdsProvider).isEmpty
+      ? MailConnectOffer.preparing
+      : MailConnectOffer.connect;
+}
 
 /// How one mail lookup ended (REQ-017, REQ-019).
 @immutable
@@ -54,19 +88,30 @@ final class MailLookupNotConnected extends MailLookupOutcome {
   const MailLookupNotConnected();
 }
 
-/// Every linked mailbox needs a new sign-in.
+/// Every linked mailbox needs a new sign-in; [accounts] names them (`Gmail`, `Outlook`).
 final class MailLookupNeedsReauth extends MailLookupOutcome {
-  const MailLookupNeedsReauth();
+  const MailLookupNeedsReauth({this.accounts = const ['Gmail']});
+  final List<String> accounts;
 }
 
 /// Nothing found (or nothing left to search after clamping); the server was not called.
+/// REQ-019: [reconnect] and [missed] name the linked accounts that could not be searched.
 final class MailLookupEmpty extends MailLookupOutcome {
-  const MailLookupEmpty();
+  const MailLookupEmpty({this.reconnect = const [], this.missed = const []});
+  final List<String> reconnect;
+  final List<String> missed;
 }
 
-/// The network or the server failed; [다시 시도].
+/// The network or the server failed; [다시 시도]. [reconnect] names accounts that also need a new sign-in.
 final class MailLookupFailed extends MailLookupOutcome {
-  const MailLookupFailed();
+  const MailLookupFailed({this.reconnect = const []});
+  final List<String> reconnect;
+}
+
+/// Review 1 S-1: the server refused the request itself (a 4xx such as 400 `bad_request`); trying the same again
+/// cannot help, so the card offers [다른 말로 찾기] only and the mail is not sent again by itself.
+final class MailLookupRejected extends MailLookupOutcome {
+  const MailLookupRejected();
 }
 
 /// The server answered (a [MailReading.limitReached] reading included).
@@ -75,15 +120,25 @@ final class MailLookupDone extends MailLookupOutcome {
   final MailReading reading;
 }
 
-/// The linked mailboxes, each with whether its last check failed.
-List<({MailPort port, bool reauth})> _linkedMailboxes(WidgetRef ref) {
-  if (!ref.read(mailConnectedProvider)) return const [];
+/// The linked mailboxes, each with its connection and whether its last check failed.
+List<({ConnectionId id, MailPort port, bool reauth})> _linkedMailboxes(
+  WidgetRef ref,
+) {
   final prefs = ref.read(connectionPrefsProvider);
   return [
-    (
-      port: ref.read(gmailMailPortProvider),
-      reauth: prefs.gmailLastCheck == GoogleCheck.failed,
-    ),
+    for (final id in ref.read(_linkedMailIdsProvider))
+      if (id == ConnectionId.gmail)
+        (
+          id: id,
+          port: ref.read(gmailMailPortProvider),
+          reauth: prefs.gmailLastCheck == GoogleCheck.failed,
+        )
+      else
+        (
+          id: id,
+          port: ref.read(outlookMailPortProvider),
+          reauth: prefs.microsoftLastCheck(id) == GoogleCheck.failed,
+        ),
   ];
 }
 
@@ -92,71 +147,131 @@ List<({MailPort port, bool reauth})> _linkedMailboxes(WidgetRef ref) {
 // from mail" all hold here; the card only shows what this returns.
 // @MX:SPEC: SPEC-INTG-002 REQ-017
 /// Searches every linked mailbox together, sends the newest 5 to `/v1/mail/read`, and returns the outcome.
-/// [onFound] tells the card how many messages are being read.
+/// [onFound] tells the card how many messages are being read. [mounted] says whether the calling screen is still
+/// there; once it is gone no [WidgetRef] is used and nothing more is sent (the caller drops the outcome anyway).
 Future<MailLookupOutcome> runMailLookup(
   WidgetRef ref,
   String request,
   MailQuery? rawQuery, {
   void Function(int count)? onFound,
+  bool Function()? mounted,
 }) async {
+  bool alive() => mounted?.call() ?? true;
   final boxes = _linkedMailboxes(ref);
   if (boxes.isEmpty) return const MailLookupNotConnected();
   final ready = [
     for (final b in boxes)
-      if (!b.reauth) b.port,
+      if (!b.reauth) b,
   ];
-  if (ready.isEmpty) return const MailLookupNeedsReauth();
+  if (ready.isEmpty) {
+    return MailLookupNeedsReauth(
+      accounts: [for (final b in boxes) b.port.kind.label],
+    );
+  }
+  // REQ-019: a linked mailbox that already needs a new sign-in is named under the result, too.
+  final reconnect = <String>[
+    for (final b in boxes)
+      if (b.reauth) b.port.kind.label,
+  ];
   final query = clampMailQuery(
     rawQuery ?? const MailQuery(keywords: [], sinceDays: 30),
   );
-  if (query.keywords.isEmpty) return const MailLookupEmpty();
+  if (query.keywords.isEmpty) return MailLookupEmpty(reconnect: reconnect);
+  // Everything used after the waits is read now, while the screen is surely there (review 1 Nit 8).
+  final prefs = ref.read(connectionPrefsProvider);
+  final calls = ref.read(callsRepositoryProvider);
+  final clock = ref.read(clockProvider);
 
   final found = <MailMessage>[];
-  final reconnect = <String>[];
-  var otherFailure = false;
+  final searched = <ConnectionId>[];
+  // REQ-019: accounts that failed for another reason than the permission (network, 5xx).
+  final missed = <String>[];
+  var failures = 0;
   await Future.wait([
-    for (final port in ready)
+    for (final box in ready)
       () async {
         try {
-          found.addAll(await port.search(query));
+          found.addAll(await box.port.search(query));
+          searched.add(box.id);
         } on MailFailure catch (failure) {
+          failures++;
           if (failure.kind == MailFailureKind.permission) {
-            reconnect.add(port.kind.label);
+            reconnect.add(box.port.kind.label);
           } else {
-            otherFailure = true;
+            missed.add(box.port.kind.label);
           }
         } catch (_) {
-          otherFailure = true;
+          failures++;
+          missed.add(box.port.kind.label);
         }
       }(),
   ]);
+  if (!alive()) return const MailLookupFailed();
   ref.invalidate(connectionsProvider);
-  final failedAll = reconnect.length + (otherFailure ? 1 : 0) >= ready.length;
+  final failedAll = failures >= ready.length;
   if (found.isEmpty && failedAll) {
-    return otherFailure
-        ? const MailLookupFailed()
-        : const MailLookupNeedsReauth();
+    return missed.isNotEmpty
+        ? MailLookupFailed(reconnect: reconnect)
+        : MailLookupNeedsReauth(accounts: reconnect);
   }
   final batch = prepareMailBatch(found);
-  if (batch.isEmpty) return const MailLookupEmpty();
+  if (batch.isEmpty) {
+    return MailLookupEmpty(reconnect: reconnect, missed: missed);
+  }
   onFound?.call(batch.length);
-  final now = ref.read(clockProvider)();
+  final now = clock();
   try {
-    final reading = await ref
-        .read(callsRepositoryProvider)
-        .readMail(request, batch, now: now, reconnect: reconnect);
-    unawaited(
-      ref.read(connectionPrefsProvider).markUsed(ConnectionId.gmail, now),
+    // Review 1 S-1: the route takes 500 characters; the chat box allows 1,000.
+    final reading = await calls.readMail(
+      clampMailRequest(request),
+      batch,
+      now: now,
+      reconnect: reconnect,
+      missed: missed,
     );
+    for (final id in searched) {
+      unawaited(prefs.markUsed(id, now));
+    }
     return MailLookupDone(reading);
+  } on ApiException catch (e) {
+    final status = e.statusCode;
+    if (status != null &&
+        status >= 400 &&
+        status < 500 &&
+        status != 408 &&
+        status != 429) {
+      return const MailLookupRejected();
+    }
+    return MailLookupFailed(reconnect: reconnect);
   } catch (_) {
-    return const MailLookupFailed();
+    return MailLookupFailed(reconnect: reconnect);
   }
 }
 
-/// [연결하기] / [다시 연결] on the card: the Gmail detail (its [연결] runs the consent sheet first).
-Future<void> openMailConnection(BuildContext context) =>
-    showConnectionDetail(context, ConnectionId.gmail);
+/// [연결하기] / [다시 연결] on the card: the detail of the mailbox that needs a new sign-in, else Gmail when this
+/// build offers it, else Outlook mail (its [연결] runs the consent sheet first). [account] (`Gmail`, `Outlook`)
+/// names the mailbox directly (REQ-019, one account's [다시 연결] line).
+Future<void> openMailConnection(
+  BuildContext context,
+  WidgetRef ref, {
+  String? account,
+}) {
+  if (account != null) {
+    return showConnectionDetail(
+      context,
+      account == MailAccountKind.outlook.label
+          ? ConnectionId.outlookMail
+          : ConnectionId.gmail,
+    );
+  }
+  final boxes = _linkedMailboxes(ref);
+  final reauth = boxes.where((b) => b.reauth).firstOrNull;
+  final id =
+      reauth?.id ??
+      ref.read(_offeredMailIdsProvider).firstOrNull ??
+      ConnectionId.gmail;
+  return showConnectionDetail(context, id);
+}
 
 /// REQ-018: [캘린더에 추가] for one mail item. The draft has no task id, so nothing is recorded as "already
 /// added"; the event goes in only on the sheet's [추가]. No calendar → connect one or get the `.ics` file.

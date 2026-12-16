@@ -163,6 +163,90 @@ void main() {
     });
   }
 
+  // Nit 3: Google answers a usage limit with 403, too; only a permission 403 asks for a new sign-in.
+  for (final reason in [
+    'rateLimitExceeded',
+    'userRateLimitExceeded',
+    'quotaExceeded',
+    'dailyLimitExceeded',
+  ]) {
+    test(
+      'd: 403 $reason is a passing (server) failure; nothing recorded',
+      () async {
+        final a = adapter(
+          (_) async => json({
+            'error': {
+              'code': 403,
+              'errors': [
+                {'domain': 'usageLimits', 'reason': reason},
+              ],
+            },
+          }, 403),
+        );
+        await expectLater(
+          a.search(query),
+          throwsA(
+            isA<MailFailure>().having(
+              (f) => f.kind,
+              'kind',
+              MailFailureKind.server,
+            ),
+          ),
+        );
+        expect(checks, isEmpty);
+      },
+    );
+  }
+
+  test('d: 403 RATE_LIMIT_EXCEEDED in details is a passing failure', () async {
+    final a = adapter(
+      (_) async => json({
+        'error': {
+          'code': 403,
+          'status': 'PERMISSION_DENIED',
+          'details': [
+            {'reason': 'RATE_LIMIT_EXCEEDED'},
+          ],
+        },
+      }, 403),
+    );
+    await expectLater(
+      a.search(query),
+      throwsA(
+        isA<MailFailure>().having(
+          (f) => f.kind,
+          'kind',
+          MailFailureKind.server,
+        ),
+      ),
+    );
+    expect(checks, isEmpty);
+  });
+
+  test('d: 403 insufficientPermissions stays a permission failure', () async {
+    final a = adapter(
+      (_) async => json({
+        'error': {
+          'code': 403,
+          'errors': [
+            {'reason': 'insufficientPermissions'},
+          ],
+        },
+      }, 403),
+    );
+    await expectLater(
+      a.search(query),
+      throwsA(
+        isA<MailFailure>().having(
+          (f) => f.kind,
+          'kind',
+          MailFailureKind.permission,
+        ),
+      ),
+    );
+    expect(checks, [GoogleCheck.failed]);
+  });
+
   test('d: 500 is a server failure; nothing recorded', () async {
     final a = adapter((_) async => json({}, 500));
     await expectLater(

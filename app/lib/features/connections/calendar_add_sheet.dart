@@ -12,6 +12,8 @@ const addFailedLine = '캘린더에 넣지 못했어요';
 const googleOfflineLine = '지금은 Google 캘린더에 닿지 않아요';
 const googleReauthLine = 'Google 캘린더를 다시 연결해 주세요';
 const devicePermissionLine = '캘린더 권한이 없어 넣지 못했어요';
+const outlookOfflineLine = '지금은 Outlook 캘린더에 닿지 않아요';
+const outlookReauthLine = 'Outlook 캘린더를 다시 연결해 주세요';
 
 /// Sync audit 1 M1: no calendar is chosen to read, so no overlap was looked for.
 const noCalendarChosenLine = '읽을 캘린더를 고르지 않아 겹치는 일정은 보지 않았어요';
@@ -129,13 +131,22 @@ class _CalendarAddSheetState extends ConsumerState<CalendarAddSheet> {
       widget.onAdded?.call();
     } on CalendarFailure catch (failure) {
       final google = target.calendar.id == ConnectionId.googleCalendar;
+      final outlook = target.calendar.id == ConnectionId.outlookCalendar;
       if (mounted) {
         setState(
           () => _failed = switch (failure.kind) {
             CalendarFailureKind.permission =>
-              google ? googleReauthLine : devicePermissionLine,
+              google
+                  ? googleReauthLine
+                  : outlook
+                  ? outlookReauthLine
+                  : devicePermissionLine,
             CalendarFailureKind.network =>
-              google ? googleOfflineLine : addFailedLine,
+              google
+                  ? googleOfflineLine
+                  : outlook
+                  ? outlookOfflineLine
+                  : addFailedLine,
             CalendarFailureKind.server => addFailedLine,
           },
         );
