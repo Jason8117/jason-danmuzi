@@ -4,8 +4,10 @@ import formbody from "@fastify/formbody";
 import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { ZodError } from "zod";
+import type { AccountsAuth } from "../accountsAuth.js";
 import type { Authenticator } from "../auth/authenticator.js";
 import type { Principal } from "../auth/principal.js";
+import { AuthError } from "../auth/errors.js";
 import { StaticTokenAuthenticator } from "../auth/staticToken.js";
 import type { AppConfig } from "../config.js";
 import { isValidIdempotencyKey, requestFingerprint } from "../domain/idempotency.js";
@@ -28,6 +30,7 @@ import { MailReadFailed, type MailReadService } from "../brain/models/mailReadSe
 import { checkMailRead, MAIL_READ_LIMIT_REACHED, MAIL_READ_LIMITS } from "../domain/mailRead.js";
 import { type RunService, RunServiceError } from "../agent/runService.js";
 import { publicRun } from "../agent/runView.js";
+import { registerAuthRoutes, registerStaticAuthConfig } from "./authRoutes.js";
 import {
   ApprovalDecisionBody,
   ApprovalParams,
@@ -57,8 +60,10 @@ declare module "fastify" {
 }
 
 export interface AppDeps {
-  config: Pick<AppConfig, "API_TOKEN" | "CORS_ORIGINS" | "provider" | "llm">;
-  /** SPEC-AUTH-001 REQ-002: decides who a request acts for; absent means the static API_TOKEN mode. */
+  config: Pick<AppConfig, "API_TOKEN" | "AUTH_MODE" | "CORS_ORIGINS" | "provider" | "llm">;
+  /** SPEC-AUTH-001 REQ-002: the login service; AUTH_MODE=accounts does not start without it. */
+  auth?: AccountsAuth;
+  /** Decides who a request acts for in the static mode; absent means the API_TOKEN check. */
   authenticator?: Authenticator;
   calls: CallService;
   bus: EventBus;
@@ -122,6 +127,7 @@ export function publicTask(task: CallTask): PublicTask {
 // @MX:REASON: The router decodes the path ("/%761/tasks" runs "/v1/tasks"), so the raw URL alone must never open a route.
 /** An unmatched path has no route; the raw URL still decides there, so unknown /v1/ paths stay 401. */
 function needsToken(request: FastifyRequest): boolean {
+  if (request.routeOptions.config?.public) return false;
   return (request.routeOptions.url ?? "").startsWith("/v1/") || request.url.startsWith("/v1/");
 }
 
@@ -178,6 +184,9 @@ export function publicEvent(event: ServerEvent, userId: string): object | undefi
   }
 }
 
+/** Close code of a stream whose access token expired or whose login ended; the reason says which. */
+const STREAM_ENDED = 4401;
+
 /** Path without the query string, so "/hook?x=1" matches a route declared as "/hook". */
 function pathOf(url: string): string {
   const query = url.indexOf("?");
@@ -231,7 +240,9 @@ function registerProviderRoutes(app: FastifyInstance, routes: ProviderRoutes): v
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
-  const { config, calls, bus, providerRoutes } = deps;
+  const { config, calls, bus, providerRoutes, auth } = deps;
+  // @MX:NOTE: [AUTO] Never fall back to the static token check here: without API_TOKEN it lets everyone in.
+  if (config.AUTH_MODE === "accounts" && !auth) throw new Error("AUTH_MODE=accounts needs its login service; the server does not start without it");
   const app = Fastify({
     logger:
       deps.logger === false
@@ -241,12 +252,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
               // The stream URL can carry ?token=; keep it out of request logs.
               req: (req: { method: string; url: string }) => ({
                 method: req.method,
-                url: req.url.replace(/token=[^&]*/g, "token=***"),
+                // accounts: no query at all, since an app may put a token in one by mistake and spell it in other ways.
+                url: auth ? pathOf(req.url) : req.url.replace(/token=[^&]*/g, "token=***"),
               }),
             },
             ...(typeof deps.logger === "object" ? { stream: deps.logger.stream } : {}),
           },
     bodyLimit: 64 * 1024,
+    ...(auth?.trustProxy && { trustProxy: auth.trustProxy }),
   });
 
   await app.register(formbody);
@@ -277,6 +290,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (error instanceof RoutineError) {
       return reply.status(error.statusCode).send({ error: error.code, message: error.message });
     }
+    if (error instanceof AuthError) {
+      if (error.retryAfterSec !== undefined) reply.header("retry-after", error.retryAfterSec);
+      return reply.status(error.statusCode).send({ error: error.code, message: error.message });
+    }
     // SPEC-AGENT-001: fixed messages; 409 plan_changed carries the current run (public shape).
     if (error instanceof RunServiceError) {
       return reply
@@ -302,7 +319,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.status(500).send({ error: "internal", message: "Unexpected server error" });
   });
 
-  const authenticator = deps.authenticator ?? new StaticTokenAuthenticator(config.API_TOKEN);
+  const authenticator = auth?.sessions ?? deps.authenticator ?? new StaticTokenAuthenticator(config.API_TOKEN);
   app.decorateRequest("principal", null);
   app.addHook("onRequest", async (request, reply) => {
     if (!needsToken(request)) return;
@@ -312,7 +329,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (!request.principal) {
       return reply.status(401).send({ error: "unauthorized", message: "Missing or invalid API token" });
     }
+    // Unknown paths run nothing, so they stay a plain 404.
+    if (auth && !request.is404 && !request.routeOptions.config?.beforeConsent) await auth.accounts.requireConsent(request.principal.userId);
   });
+  if (auth) {
+    // The default answer and its log line repeat the address with its query.
+    app.setNotFoundHandler((_request, reply) => reply.status(404).send({ error: "not_found", message: "Not found" }));
+    registerAuthRoutes(app, auth, userOf);
+  } else {
+    registerStaticAuthConfig(app);
+  }
 
   app.get("/health", async () => ({ ok: true }));
 
@@ -642,6 +668,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   app.get("/v1/stream", { websocket: true }, (socket, request) => {
     const userId = userOf(request);
+    const session = request.principal?.session;
+    // Before the snapshot: a login that ended during the handshake gets nothing.
+    if (auth && session) {
+      const detach = auth.streams.attach(session, (reason) => socket.close(STREAM_ENDED, reason));
+      socket.on("close", detach);
+      if (socket.readyState !== socket.OPEN) return;
+    }
     const send = (payload: object) => {
       if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload));
     };
@@ -651,10 +684,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (payload) send(payload);
     });
     const ping = setInterval(() => socket.ping(), 25_000);
-    socket.on("close", () => {
+    const stop = () => {
       unsubscribe();
       clearInterval(ping);
-    });
+    };
+    socket.on("close", stop);
   });
 
   if (providerRoutes) registerProviderRoutes(app, providerRoutes);

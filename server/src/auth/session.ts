@@ -10,7 +10,6 @@ import type { SessionStreams } from "./sessionStreams.js";
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Records of an ended login stay this long, so a late token still gets the right answer (design.md §3.2). */
 const KEEP_ENDED_MS = 90 * DAY_MS;
-const REFRESHES_PER_MINUTE = 10;
 
 export interface TokenPair {
   accessToken: string;
@@ -21,6 +20,8 @@ export interface TokenPair {
 export interface SessionOptions {
   accessTtlMs: number;
   refreshIdleMs: number;
+  /** Per login (design.md §3.2). */
+  refreshesPerMinute: number;
   clock: () => number;
   streams: SessionStreams;
   logger: { info(data: object, message: string): void; warn(data: object, message: string): void };
@@ -37,7 +38,7 @@ export class SessionService implements Authenticator {
     private readonly store: AccountStore,
     private readonly options: SessionOptions,
   ) {
-    this.refreshLimit = new RateLimit(REFRESHES_PER_MINUTE, 60_000, options.clock);
+    this.refreshLimit = new RateLimit(options.refreshesPerMinute, 60_000, options.clock);
   }
 
   /** Header only: an access token never travels in a URL. */

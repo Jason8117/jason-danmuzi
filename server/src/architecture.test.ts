@@ -304,9 +304,24 @@ describe("accounts storage stays out of the static server (SPEC-AUTH-001 plan §
     ]);
   });
 
-  it("nothing outside store/sqlite imports it yet (AUTH_MODE=accounts does not start before PR②b)", () => {
-    const users = files.filter((file) => !file.startsWith("store/sqlite/") && /(?:from|import\()\s*"[^"]*\/sqlite\//.test(source(file)));
-    expect(users).toEqual([]);
+  it("outside store/sqlite only index.ts loads it, and only in accounts mode", () => {
+    const users = files.filter((file) => !file.startsWith("store/sqlite/")).flatMap((file) =>
+      source(file)
+        .split("\n")
+        .filter((line) => /(?:from|import\()\s*"[^"]*\/sqlite\//.test(line))
+        .map((line) => `${file}: ${line.trim()}`),
+    );
+    expect(users).toEqual(['index.ts: ? await (await import("./store/sqlite/storage.js")).openAccountsStorage(config, { logger })']);
+    expect(source("index.ts")).toMatch(/config\.AUTH_MODE === "accounts"\s*\? await \(await import\("\.\/store\/sqlite\/storage\.js"\)\)/);
+  });
+
+  // plan §F.3: the JSON files stay closed in accounts mode, and the last write of the usage counts is not left out.
+  it("index.ts uses the accounts storage for every record and at shutdown", () => {
+    const index = source("index.ts");
+    for (const [field, opener] of [["tasks", "JsonFileTaskStore"], ["routines", "JsonFileRoutineStore"], ["runs", "JsonFileRunStore"]]) {
+      expect(index.replace(/\s+/g, " ")).toMatch(new RegExp(`accounts\\?\\.${field} \\?\\? \\(?await ${opener}\\.open`));
+    }
+    expect(index).toContain("store: accounts ?? store,");
   });
 
   it("index.ts gives buildApp everything the container wired, the quota included", () => {

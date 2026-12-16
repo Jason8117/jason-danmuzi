@@ -1,3 +1,4 @@
+import type { AccountsAuth } from "./accountsAuth.js";
 import { AiBrain } from "./brain/aiBrain.js";
 import { HeuristicBrain } from "./brain/heuristicBrain.js";
 import { loadPromptSet, type PromptSet } from "./brain/promptFiles.js";
@@ -78,6 +79,8 @@ export interface Container {
   runs?: RunService;
   /** SPEC-AUTH-001 REQ-012: the users' limits, for buildApp; absent in static mode. */
   quota?: DailyUserQuota;
+  /** SPEC-AUTH-001 REQ-002: the login service, for buildApp; absent in static mode. */
+  auth?: AccountsAuth;
 }
 
 /** Test seams for the agent run wiring; index.ts passes the JSON file store. */
@@ -91,11 +94,12 @@ export interface AgentWiring {
 export interface AccountsWiring {
   /** One object for CallService, RunService, both web tools and buildApp. Absent: server-wide limits only, as before. */
   quota?: DailyUserQuota;
+  auth?: AccountsAuth;
 }
 
 /** What buildApp needs of the wired server; index.ts and the tests pass the same, so no part can be left out. */
 export function appDeps(config: AppConfig, container: Container): AppDeps {
-  const { calls, bus, providerRoutes, realCalls, places, routines, intakeRoute, placeJudge, entitiesEnabled, lookup, vision, mailReader, runs, quota } = container;
+  const { calls, bus, providerRoutes, realCalls, places, routines, intakeRoute, placeJudge, entitiesEnabled, lookup, vision, mailReader, runs, quota, auth } = container;
   return {
     config,
     calls,
@@ -113,6 +117,7 @@ export function appDeps(config: AppConfig, container: Container): AppDeps {
     mailReader,
     runs,
     quota,
+    auth,
   };
 }
 
@@ -133,7 +138,7 @@ export function createContainer(
   routineStore: RoutineStore = new InMemoryRoutineStore(),
   prompts: PromptSet = loadPromptSet({ overrideDir: config.PROMPTS_DIR }),
   agent: AgentWiring = {},
-  { quota }: AccountsWiring = {},
+  { quota, auth }: AccountsWiring = {},
 ): Container {
   const bus = new EventBus();
 
@@ -318,5 +323,6 @@ export function createContainer(
     agentRunsEnabled,
     ...(runs && { runs }),
     ...(quota && { quota }),
+    ...(auth && { auth }),
   };
 }

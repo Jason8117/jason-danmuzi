@@ -85,6 +85,7 @@ export async function openAccounts(path: string, clock: Clock, settings: Provide
   const options = {
     accessTtlMs: 30 * 60_000,
     refreshIdleMs: 90 * DAY,
+    refreshesPerMinute: 10,
     clock: clock.now,
     streams,
     logger: { info: log, warn: log },
