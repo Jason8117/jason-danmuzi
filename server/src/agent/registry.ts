@@ -182,7 +182,18 @@ export function availableActions(realCalls: boolean): ToolActionId[] {
   return TOOL_ACTIONS.filter((action) => !realCalls || REGISTRY[action].adapter === "real");
 }
 
+const MONEY_ACTIONS: readonly ToolActionId[] = ["web.submit", "web.commit", "web.pay"];
+
+// @MX:NOTE: [AUTO] The planner describes a price it has yet to read in words ("읽은 가격"). That is an unknown amount, not
+// a broken plan: the field is dropped and commitment is set, so the step keeps its R3 confirmation (argFloor).
+// @MX:SPEC: SPEC-AGENT-001 REQ-005
+function withUnknownAmount(action: ToolActionId, raw: unknown): unknown {
+  if (!MONEY_ACTIONS.includes(action) || typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
+  const { amountWon: given, ...rest } = raw as Record<string, unknown>;
+  return typeof given === "string" ? { ...rest, commitment: true } : raw;
+}
+
 export function parseStepArgs(action: ToolActionId, raw: unknown): { ok: true; args: StepArgs } | { ok: false } {
-  const parsed = REGISTRY[action].args.safeParse(raw);
+  const parsed = REGISTRY[action].args.safeParse(withUnknownAmount(action, raw));
   return parsed.success ? { ok: true, args: parsed.data as StepArgs } : { ok: false };
 }

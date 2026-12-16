@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_STEPS, checkPlan } from "./planCheck.js";
+import { finalRisk } from "./risk.js";
 
 // SPEC-AGENT-001 M1: plan check (AC-002b/c, AC-003c, AC-004 plan_too_long, REQ-002, REQ-004).
 
@@ -91,6 +92,34 @@ describe("checkPlan (REQ-002, REQ-003, REQ-004)", () => {
     if (!result.ok) return;
     expect(result.steps[0]!.purpose).toContain("[민감정보 삭제]");
     expect(Array.from(result.steps[0]!.purpose).length).toBeLessThanOrEqual(120);
+  });
+
+  it("an amount written in words reads as unknown money: the plan stays, the step is R3 (WEB-001 follow-up)", () => {
+    const site = "shop.example.test";
+    const common = { purpose: "주문", risk: "R2", category: "general", dependsOn: [0] };
+    const result = checkPlan(
+      {
+        steps: [
+          read({ replanAfter: true }),
+          { action: "web.commit", args: { site, item: "고른 텀블러", amountWon: "읽은 가격" }, ...common },
+          { action: "web.pay", args: { site, item: "고른 텀블러", amountWon: "아직 모름" }, ...common },
+          { action: "web.submit", args: { site, form: "예약", content: "커트", amountWon: "읽은 예약금", commitment: false }, ...common },
+        ],
+      },
+      { realCalls: false },
+    );
+    if (!result.ok) throw new Error(result.reason);
+    for (const step of result.steps.slice(1)) {
+      expect(step.args).not.toHaveProperty("amountWon");
+      expect(step.args.commitment).toBe(true);
+      expect(finalRisk({ action: step.action, args: step.args, proposedRisk: step.proposedRisk }).risk).toBe("R3");
+    }
+  });
+
+  it("a known amount stays as written, and only money actions take the unknown-amount reading", () => {
+    const pay = { action: "web.pay", args: { site: "shop.example.test", item: "공연표", amountWon: 30000 }, purpose: "결제", risk: "R3", category: "general" };
+    expect(checkPlan({ steps: [pay] }, { realCalls: false })).toMatchObject({ ok: true, steps: [{ args: { amountWon: 30000 } }] });
+    expect(checkPlan({ steps: [read({ args: { url: "https://shop.example.com/item", amountWon: "읽은 가격" } })] }, { realCalls: false }).ok).toBe(false);
   });
 
   it("keeps an unknown proposed risk as null for finalRisk to read as R2", () => {
