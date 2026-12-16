@@ -58,6 +58,26 @@ describe("CallMate API", () => {
     expect(res.statusCode).toBe(401);
   });
 
+  it("checks the token on the route that runs, however the path is written", async () => {
+    const id = "00000000-0000-4000-8000-000000000000";
+    const requests: { method: "GET" | "POST" | "DELETE"; path: string }[] = [
+      { method: "GET", path: "/v1/config" },
+      { method: "GET", path: "/v1/tasks" },
+      { method: "POST", path: "/v1/tasks" },
+      { method: "POST", path: "/v1/intake" },
+      { method: "POST", path: `/v1/tasks/${id}/approve-plan` },
+      { method: "DELETE", path: `/v1/tasks/${id}` },
+    ];
+    for (const { method, path } of requests) {
+      for (const url of [path, path.replace("/v1/", "/%761/"), path.replace("/v1/", "/v%31/"), path.replace("/v1/", "/%76%31/"), `http://x${path}`]) {
+        const res = await app.inject({ method, url, ...(method === "POST" && { payload: {} }) });
+        expect(res.statusCode, `${method} ${url}`).toBe(401);
+      }
+    }
+    expect((await app.inject({ method: "GET", url: "/health" })).statusCode).toBe(200);
+    expect((await app.inject({ method: "GET", url: "/v1/nothing-here" })).statusCode).toBe(401);
+  });
+
   it("validates phone numbers", async () => {
     const res = await app.inject({
       method: "POST",
@@ -357,6 +377,7 @@ describe("/v1/stream (SPEC-ARCH-001 AC-019)", () => {
   it("rejects stream connections without a token", async () => {
     await expect(app.injectWS("/v1/stream")).rejects.toThrow("Unexpected server response: 401");
     await expect(app.injectWS("/v1/stream?token=wrong")).rejects.toThrow("Unexpected server response: 401");
+    await expect(app.injectWS("/%761/stream")).rejects.toThrow("Unexpected server response: 401");
   });
 });
 

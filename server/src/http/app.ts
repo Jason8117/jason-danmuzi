@@ -104,12 +104,19 @@ function tokenMatches(expected: string, provided: string | undefined): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+// @MX:ANCHOR: [AUTO] Whether a request needs the API token, judged by the route that will run.
+// @MX:REASON: The router decodes the path ("/%761/tasks" runs "/v1/tasks"), so the raw URL alone must never open a route.
+/** An unmatched path has no route; the raw URL still decides there, so unknown /v1/ paths stay 401. */
+function needsToken(request: FastifyRequest): boolean {
+  return (request.routeOptions.url ?? "").startsWith("/v1/") || request.url.startsWith("/v1/");
+}
+
 function providedToken(request: FastifyRequest): string | undefined {
   const header = request.headers.authorization;
   if (header?.startsWith("Bearer ")) return header.slice(7);
   // Browsers cannot set headers on WebSocket handshakes, so the stream also accepts ?token=.
   const query = request.query as Record<string, string | undefined>;
-  return request.url.startsWith("/v1/stream") ? query.token : undefined;
+  return request.routeOptions.url === "/v1/stream" ? query.token : undefined;
 }
 
 /** Path without the query string, so "/hook?x=1" matches a route declared as "/hook". */
@@ -237,7 +244,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   app.addHook("onRequest", async (request, reply) => {
-    if (!request.url.startsWith("/v1/") || !config.API_TOKEN) return;
+    if (!needsToken(request) || !config.API_TOKEN) return;
     if (!tokenMatches(config.API_TOKEN, providedToken(request))) {
       return reply.status(401).send({ error: "unauthorized", message: "Missing or invalid API token" });
     }
