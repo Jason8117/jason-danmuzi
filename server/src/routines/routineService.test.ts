@@ -111,7 +111,7 @@ describe("routine service (SPEC-ROUTINE-001 design.md D1, D2)", () => {
       code: "routine_not_found",
     });
     await service.delete(created.id);
-    expect(events.at(-1)).toEqual({ type: "routine.deleted", routineId: created.id });
+    expect(events.at(-1)).toEqual({ type: "routine.deleted", userId: "owner", routineId: created.id });
     expect(service.list()).toEqual([]);
     await expect(service.delete(created.id)).rejects.toBeInstanceOf(RoutineError);
   });

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { EventBus } from "../events/eventBus.js";
 import type { RoutineStore } from "./routineStore.js";
-import { MAX_ROUTINES, type Routine, RoutineError, type RoutineInput, type RoutinePatch } from "./types.js";
+import { MAX_ROUTINES, OWNERLESS_ROUTINE_USER_ID, type Routine, RoutineError, type RoutineInput, type RoutinePatch } from "./types.js";
 
 export interface RoutineServiceOptions {
   now?: () => Date;
@@ -44,6 +44,7 @@ export class RoutineService {
       const at = this.now().toISOString();
       const routine: Routine = {
         id: this.newId(),
+        userId: OWNERLESS_ROUTINE_USER_ID,
         kind: "reminder",
         title: input.title,
         schedule: input.schedule,
@@ -54,7 +55,7 @@ export class RoutineService {
         version: 1,
       };
       await this.commit([...this.routines, routine]);
-      this.bus.publish({ type: "routine.updated", routine });
+      this.bus.publish({ type: "routine.updated", userId: routine.userId, routine });
       return routine;
     });
   }
@@ -78,9 +79,10 @@ export class RoutineService {
 
   delete(id: string): Promise<void> {
     return this.serial(async () => {
-      if (!this.routines.some((r) => r.id === id)) throw notFound();
+      const routine = this.routines.find((r) => r.id === id);
+      if (!routine) throw notFound();
       await this.commit(this.routines.filter((r) => r.id !== id));
-      this.bus.publish({ type: "routine.deleted", routineId: id });
+      this.bus.publish({ type: "routine.deleted", userId: routine.userId, routineId: id });
     });
   }
 
@@ -93,7 +95,7 @@ export class RoutineService {
       if (!edited) return current;
       const routine: Routine = { ...edited, version: current.version + 1, updatedAt: this.now().toISOString() };
       await this.commit(this.routines.map((r) => (r.id === id ? routine : r)));
-      this.bus.publish({ type: "routine.updated", routine });
+      this.bus.publish({ type: "routine.updated", userId: routine.userId, routine });
       return routine;
     });
   }

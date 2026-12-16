@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { OWNER_USER_ID } from "../auth/principal.js";
 import { HeuristicBrain } from "../brain/heuristicBrain.js";
 import { bundledPromptSet, type PromptSet } from "../brain/promptFiles.js";
 import { callPromptTag, composeAgentInstructions, openingLine } from "../brain/prompts.js";
@@ -186,7 +187,7 @@ export class CallService {
   // @MX:SPEC: SPEC-LIFECYCLE-001
   async recoverInterruptedTasks({ deadlineMs = RECOVERY_DEADLINE_MS }: { deadlineMs?: number } = {}): Promise<void> {
     const toHangUp: CallTask[] = [];
-    for (const task of this.store.list()) {
+    for (const task of this.store.listAll()) {
       // SPEC-SCHED-001 REQ-007: schedules survive a restart; the runner's late window decides them later.
       if (task.status === "scheduled") continue;
       if (task.callAt && !task.startedAt && (task.status === "planning" || task.status === "awaiting_approval")) {
@@ -270,7 +271,7 @@ export class CallService {
   // @MX:REASON: The shutdown budget (SPEC-LIFECYCLE-001 REQ-003) must hold even when the provider never answers.
   // @MX:SPEC: SPEC-LIFECYCLE-001
   async terminateActiveCalls({ deadlineMs }: TerminateActiveCallsOptions): Promise<void> {
-    const tasks = this.store.list().filter((task) => isActiveCall(task.status));
+    const tasks = this.store.listAll().filter((task) => isActiveCall(task.status));
     if (tasks.length === 0) return;
 
     for (const task of tasks) {
@@ -316,7 +317,7 @@ export class CallService {
   }
 
   list(): CallTask[] {
-    return this.store.list();
+    return this.store.listAll();
   }
 
   get(id: string): CallTask {
@@ -343,7 +344,7 @@ export class CallService {
     const { key, fingerprint } = options.idempotency;
     const at = this.clock();
     const earlier = this.store
-      .list()
+      .listAll()
       .find((task) => task.idempotencyKey === key && withinIdempotencyWindow(task.createdAt, at));
     if (earlier) {
       if (earlier.requestFingerprint !== fingerprint) {
@@ -388,6 +389,7 @@ export class CallService {
     const task: CallTask = {
       ...checked,
       id: randomUUID(),
+      userId: OWNER_USER_ID,
       version: 0,
       status: callAt ? "scheduled" : "planning",
       transcript: [],
@@ -410,7 +412,7 @@ export class CallService {
 
   /** SPEC-SCHED-001 REQ-003: scheduled tasks not placed yet. */
   countScheduled(): number {
-    return this.store.list().filter((task) => task.status === "scheduled").length;
+    return this.store.listAll().filter((task) => task.status === "scheduled").length;
   }
 
   /** Waits for the data file write; a failure is only logged (the store keeps retrying, spec §4, S-6). */
@@ -439,7 +441,7 @@ export class CallService {
   /** SPEC-SCHED-001 REQ-005: ids of scheduled tasks, earliest callAt first. */
   scheduledIds(): string[] {
     return this.store
-      .list()
+      .listAll()
       .filter((task) => task.status === "scheduled")
       .sort((a, b) => Date.parse(a.callAt ?? "") - Date.parse(b.callAt ?? "") || a.createdAt.localeCompare(b.createdAt))
       .map((task) => task.id);
@@ -467,7 +469,7 @@ export class CallService {
       this.finishWithoutCall(task, "failed");
       return { event: "missed", lateMs };
     }
-    const live = this.store.list().filter((t) => isActiveCall(t.status)).length;
+    const live = this.store.listAll().filter((t) => isActiveCall(t.status)).length;
     if (live + this.starting.size >= this.options.maxConcurrentCalls) return { event: "deferred_concurrency", lateMs };
     if (this.callsInLastDay() >= this.options.maxCallsPerDay) {
       this.failSchedule(task, "daily_limit", false);
@@ -535,7 +537,7 @@ export class CallService {
     // SPEC-SRV-002 REQ-020: a name may also come from what was read from the user's attachment (never invented).
     const named = intakeContext.attachmentNotes ? `${text}\n${intakeContext.attachmentNotes}` : text;
     const mentioned = cleanName !== "" && normalizeName(named).includes(normalizeName(cleanName));
-    const history = answeredHistory(this.store.list());
+    const history = answeredHistory(this.store.listAll());
     const targetName = mentioned ? cleanName : findKnownName(history, named);
 
     let phoneNumber = fromText.phoneNumber;
@@ -708,7 +710,7 @@ export class CallService {
     }
     this.store.delete(id);
     this.refinable.delete(id);
-    this.bus.publish({ type: "task.deleted", taskId: id });
+    this.bus.publish({ type: "task.deleted", userId: task.userId, taskId: id });
   }
 
   /** SPEC-PROMPT-001 REQ-005: the tag of the prompt file the brain used, kept on the task (internal field). */
@@ -855,7 +857,7 @@ export class CallService {
   }
 
   private assertWithinLimits(): void {
-    const tasks = this.store.list();
+    const tasks = this.store.listAll();
     if (tasks.filter((t) => isActiveCall(t.status)).length >= this.options.maxConcurrentCalls) {
       throw new ServiceError(429, "too_many_active_calls", "Too many calls are in progress");
     }
@@ -867,7 +869,7 @@ export class CallService {
   /** Calls started in the last 24 hours on the injected clock (SPEC-SCHED-001 REQ-025). */
   private callsInLastDay(): number {
     const since = this.clock().getTime() - 24 * 60 * 60 * 1000;
-    return this.store.list().filter((t) => t.startedAt && Date.parse(t.startedAt) >= since).length;
+    return this.store.listAll().filter((t) => t.startedAt && Date.parse(t.startedAt) >= since).length;
   }
 
   private openSession(taskId: string): CallSession {
@@ -1116,6 +1118,6 @@ export class CallService {
     task.version += 1;
     task.updatedAt = now();
     this.store.save(task);
-    this.bus.publish({ type: "task.updated", task });
+    this.bus.publish({ type: "task.updated", userId: task.userId, task });
   }
 }

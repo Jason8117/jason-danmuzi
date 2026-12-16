@@ -12,12 +12,12 @@ import { isValidIdempotencyKey, requestFingerprint } from "../domain/idempotency
 import { parseIntakeContext, withAgentRuns, withMailConnected } from "../domain/intent.js";
 import { InvalidTransitionError } from "../domain/stateMachine.js";
 import type { CallTask, PlaceJudgeInput, PlaceRelevance } from "../domain/types.js";
-import type { EventBus } from "../events/eventBus.js";
+import type { EventBus, ServerEvent } from "../events/eventBus.js";
 import type { PlaceSearch } from "../places/placeSearch.js";
 import { PlaceSearchError } from "../places/types.js";
 import type { ProviderRoutes } from "../providers/types.js";
 import type { RoutineService } from "../routines/routineService.js";
-import { RoutineError } from "../routines/types.js";
+import { publicRoutine, RoutineError } from "../routines/types.js";
 import { type CallService, ServiceError } from "../services/callService.js";
 import { LookupFailed, type LookupService } from "../brain/models/lookupService.js";
 import { VisionFailed, type VisionService } from "../brain/models/visionService.js";
@@ -94,10 +94,13 @@ export interface AppDeps {
 type RequestWithRawBody = FastifyRequest & { rawBody?: string };
 
 // @MX:ANCHOR: [AUTO] Every task that leaves the server (eight exits, design.md §2.2) goes through publicTask.
-// @MX:REASON: The Idempotency-Key, request fingerprint and busy ranges are internal (SPEC-SRV-001 REQ-004, SPEC-INTG-001 REQ-019).
-/** The task as clients see it: without the internal idempotency fields, busy ranges and prompt records (SPEC-PROMPT-001). */
-export function publicTask(task: CallTask): CallTask {
+// @MX:REASON: The owner, Idempotency-Key, request fingerprint and busy ranges are internal (SPEC-SRV-001 REQ-004, SPEC-INTG-001 REQ-019).
+export type PublicTask = Omit<CallTask, "userId">;
+
+/** The task as clients see it: without its owner, the internal idempotency fields, busy ranges and prompt records (SPEC-PROMPT-001). */
+export function publicTask(task: CallTask): PublicTask {
   const {
+    userId: _owner,
     idempotencyKey: _key,
     requestFingerprint: _fingerprint,
     busyTimes: _busy,
@@ -121,6 +124,27 @@ function needsToken(request: FastifyRequest): boolean {
 function userOf(request: FastifyRequest): string {
   if (!request.principal) throw new Error("No principal on an authenticated route");
   return request.principal.userId;
+}
+
+// @MX:ANCHOR: [AUTO] Every event that leaves the server: to its owner only, without the owner's id.
+// @MX:REASON: Skipping the comparison would stream one user's calls to everyone who is connected (REQ-009).
+// @MX:SPEC: SPEC-AUTH-001 REQ-009
+export function publicEvent(event: ServerEvent, userId: string): object | undefined {
+  if (event.userId !== userId) return undefined;
+  switch (event.type) {
+    case "task.updated":
+      return { type: event.type, task: publicTask(event.task) };
+    case "task.deleted":
+      return { type: event.type, taskId: event.taskId };
+    case "run.updated":
+      return { type: event.type, run: publicRun(event.run) };
+    case "run.deleted":
+      return { type: event.type, runId: event.runId };
+    case "routine.updated":
+      return { type: event.type, routine: publicRoutine(event.routine) };
+    case "routine.deleted":
+      return { type: event.type, routineId: event.routineId };
+  }
 }
 
 /** Path without the query string, so "/hook?x=1" matches a route declared as "/hook". */
@@ -444,21 +468,21 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // SPEC-ROUTINE-001 design.md D1: validate and delegate; GET, POST and DELETE only (the CORS list and ApiClient).
   const routines = deps.routines;
   if (routines) {
-    app.get("/v1/routines", async () => ({ routines: routines.list() }));
+    app.get("/v1/routines", async () => ({ routines: routines.list().map(publicRoutine) }));
 
     app.post("/v1/routines", async (request, reply) => {
       const routine = await routines.create(RoutineInputBody.parse(request.body));
-      return reply.status(201).send(routine);
+      return reply.status(201).send(publicRoutine(routine));
     });
 
     app.post("/v1/routines/:id", async (request) => {
       const { id } = RoutineParams.parse(request.params);
-      return routines.update(id, RoutinePatchBody.parse(request.body ?? {}));
+      return publicRoutine(await routines.update(id, RoutinePatchBody.parse(request.body ?? {})));
     });
 
-    app.post("/v1/routines/:id/pause", async (request) => routines.pause(RoutineParams.parse(request.params).id));
+    app.post("/v1/routines/:id/pause", async (request) => publicRoutine(await routines.pause(RoutineParams.parse(request.params).id)));
 
-    app.post("/v1/routines/:id/resume", async (request) => routines.resume(RoutineParams.parse(request.params).id));
+    app.post("/v1/routines/:id/resume", async (request) => publicRoutine(await routines.resume(RoutineParams.parse(request.params).id)));
 
     app.delete("/v1/routines/:id", async (request, reply) => {
       await routines.delete(RoutineParams.parse(request.params).id);
@@ -577,20 +601,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     });
   }
 
-  app.get("/v1/stream", { websocket: true }, (socket) => {
+  app.get("/v1/stream", { websocket: true }, (socket, request) => {
+    const userId = userOf(request);
     const send = (payload: object) => {
       if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload));
     };
     send({ type: "snapshot", tasks: calls.list().map(publicTask), ...(runs && { runs: runs.list().map(publicRun) }) });
-    const unsubscribe = bus.subscribe((event) =>
-      send(
-        event.type === "task.updated"
-          ? { ...event, task: publicTask(event.task) }
-          : event.type === "run.updated"
-            ? { ...event, run: publicRun(event.run) }
-            : event,
-      ),
-    );
+    const unsubscribe = bus.subscribe((event) => {
+      const payload = publicEvent(event, userId);
+      if (payload) send(payload);
+    });
     const ping = setInterval(() => socket.ping(), 25_000);
     socket.on("close", () => {
       unsubscribe();

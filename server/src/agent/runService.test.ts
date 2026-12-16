@@ -580,7 +580,7 @@ describe("cancel, delete, retention, restart, shutdown (REQ-001, REQ-014)", () =
     await h.service.delete(run.id);
     expect(h.store.get(run.id)).toBeUndefined();
     expect(existsSync(join(h.evidenceDir, run.id))).toBe(false);
-    expect(h.events.at(-1)).toEqual({ type: "run.deleted", runId: run.id });
+    expect(h.events.at(-1)).toEqual({ type: "run.deleted", userId: "owner", runId: run.id });
     await expectError(() => h.service.delete(run.id), 404);
   });
 

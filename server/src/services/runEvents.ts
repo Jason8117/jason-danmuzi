@@ -6,6 +6,6 @@ import type { EventBus } from "../events/eventBus.js";
 // which keeps changing after the event; every subscriber gets the run as it was, without internal fields.
 export function bridgeRunEvents(runs: RunService, bus: EventBus): () => void {
   return runs.subscribe((event) =>
-    bus.publish(event.type === "run.updated" ? { type: "run.updated", run: structuredClone(publicRun(event.run)) } : event),
+    bus.publish(event.type === "run.updated" ? { type: "run.updated", userId: event.userId, run: structuredClone(publicRun(event.run)) } : event),
   );
 }

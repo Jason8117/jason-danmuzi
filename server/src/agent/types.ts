@@ -236,6 +236,8 @@ export interface ApprovedFingerprints {
 
 export interface AgentRun {
   id: string;
+  /** Internal, SPEC-AUTH-001 REQ-008: the user this run belongs to; never sent to clients or models. */
+  userId: string;
   version: number;
   planVersion: number;
   status: RunStatus;

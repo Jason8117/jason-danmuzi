@@ -2,13 +2,16 @@ import type { AgentRun, RunResult } from "./types.js";
 
 // SPEC-AGENT-001 REQ-020 (used by the HTTP layer in M4): every run that leaves the server goes through publicRun.
 
+/** A run without its owner (SPEC-AUTH-001 REQ-008). */
+export type PublicRun = Omit<AgentRun, "userId">;
+
 const PLACEHOLDER = /\[(주소|링크)\d+\]/g;
 const UNKNOWN = { ko: "(링크)", en: "(link)" };
 
 // SPEC-WEB-001 REQ-024 with screen check 1 (finding 2): [주소n] / [링크n] are for what models read. Text a person sees
 // gets the source back as records keep it (host and path, masked); a placeholder the run never handed out becomes a
 // plain word, so a placeholder is never shown as is. Phone numbers stay masked (they are not placeholders here).
-function restorer(run: AgentRun): (text: string) => string {
+function restorer(run: PublicRun): (text: string) => string {
   const names = run.sourceNames ?? {};
   return (text) => text.replace(PLACEHOLDER, (placeholder) => names[placeholder] ?? UNKNOWN[run.language]);
 }
@@ -31,10 +34,10 @@ function shownResult(result: RunResult, shown: (text: string) => string): RunRes
 }
 
 // @MX:ANCHOR: [AUTO] The public shape of a run for HTTP responses, run.updated events and the stream snapshot.
-// @MX:REASON: Internal fingerprints, request numbers, prompt tags and source names must never leave; candidates only while pending; placeholders are shown as their sources.
+// @MX:REASON: The owner, internal fingerprints, request numbers, prompt tags and source names must never leave; candidates only while pending; placeholders are shown as their sources.
 // @MX:SPEC: SPEC-AGENT-001 REQ-020
-export function publicRun(run: AgentRun): AgentRun {
-  const { approvedFingerprints: _fp, startApproved: _start, requestNumbers: _numbers, promptTags: _tags, sourceNames: _names, ...rest } = run;
+export function publicRun(run: PublicRun & { userId?: string }): PublicRun {
+  const { userId: _owner, approvedFingerprints: _fp, startApproved: _start, requestNumbers: _numbers, promptTags: _tags, sourceNames: _names, ...rest } = run;
   const shown = restorer(run);
   return {
     ...rest,

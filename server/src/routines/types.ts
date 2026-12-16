@@ -13,8 +13,16 @@ export interface RoutineSchedule {
   tz: "Asia/Seoul";
 }
 
+/**
+ * SPEC-AUTH-001 REQ-014: who a routine stored without an owner belongs to. The same value as auth/principal's
+ * OWNER_USER_ID (store/ownership.test.ts); routines/ may not import auth/ (architecture.test.ts, SPEC-ROUTINE-001).
+ */
+export const OWNERLESS_ROUTINE_USER_ID = "owner";
+
 export interface Routine {
   id: string;
+  /** Internal, SPEC-AUTH-001 REQ-008: the user this routine belongs to; never sent to clients. */
+  userId: string;
   kind: "reminder";
   title: string;
   schedule: RoutineSchedule;
@@ -23,6 +31,16 @@ export interface Routine {
   createdAt: string;
   updatedAt: string;
   version: number;
+}
+
+export type PublicRoutine = Omit<Routine, "userId">;
+
+// @MX:ANCHOR: [AUTO] The public shape of a routine for HTTP responses and routine.updated events.
+// @MX:REASON: The stored value carries its owner, which must never leave the server (SPEC-AUTH-001 REQ-008, AC-008 d).
+// @MX:SPEC: SPEC-AUTH-001
+export function publicRoutine(routine: Routine): PublicRoutine {
+  const { userId: _owner, ...rest } = routine;
+  return rest;
 }
 
 /** POST /v1/routines, already validated (http/schemas.ts). */

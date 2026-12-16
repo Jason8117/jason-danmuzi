@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { OWNER_USER_ID } from "../auth/principal.js";
 import { IDEMPOTENCY_WINDOW_MS } from "../domain/idempotency.js";
 import type { PlaceSearch } from "../places/placeSearch.js";
 import { logger as defaultLogger, type Logger } from "../logger.js";
@@ -77,7 +78,8 @@ export class RunServiceError extends Error {
   }
 }
 
-export type RunEvent = { type: "run.updated"; run: AgentRun } | { type: "run.deleted"; runId: string };
+/** SPEC-AUTH-001 REQ-009: both name the owner of the run. */
+export type RunEvent = { userId: string } & ({ type: "run.updated"; run: AgentRun } | { type: "run.deleted"; runId: string });
 
 export interface ConfirmInput {
   confirmId?: unknown;
@@ -272,7 +274,7 @@ export class RunService {
   }
 
   list(): AgentRun[] {
-    return this.store.list().slice(0, 50);
+    return this.store.listAll().slice(0, 50);
   }
 
   get(id: string): AgentRun {
@@ -304,6 +306,7 @@ export class RunService {
     const at = this.now();
     const run: AgentRun = {
       id: randomUUID(),
+      userId: OWNER_USER_ID,
       version: 0,
       planVersion: 1,
       status: "planning",
@@ -485,7 +488,7 @@ export class RunService {
     await this.evidence.deleteRun(id);
     this.cleanup(id);
     this.outputs.delete(id);
-    this.emit({ type: "run.deleted", runId: id });
+    this.emit({ type: "run.deleted", userId: run.userId, runId: id });
   }
 
   async readEvidence(id: string, evidenceId: string): Promise<{ mime: string; bytes: Buffer } | undefined> {
@@ -501,7 +504,7 @@ export class RunService {
   // @MX:SPEC: SPEC-AGENT-001 REQ-001
   /** Restart: running / awaiting_confirm (and planning) runs end as failed(interrupted); nothing is re-run. */
   async recover(): Promise<void> {
-    for (const run of this.store.list()) {
+    for (const run of this.store.listAll()) {
       if (run.status === "summarizing") {
         this.complete(run, undefined);
         continue;
@@ -523,13 +526,13 @@ export class RunService {
   /** REQ-014: deletes runs past AGENT_RECORD_DAYS and cancels runs idle past AGENT_IDLE_DAYS. */
   async sweep(): Promise<void> {
     const now = this.clock();
-    for (const run of this.store.list()) {
+    for (const run of this.store.listAll()) {
       const decision = retentionDecision(run, now, this.limits);
       if (decision === "delete") {
         this.store.delete(run.id);
         await this.evidence.deleteRun(run.id);
         this.outputs.delete(run.id);
-        this.emit({ type: "run.deleted", runId: run.id });
+        this.emit({ type: "run.deleted", userId: run.userId, runId: run.id });
         this.log.info({ op: "agent_run", runId: run.id, status: "deleted", reason: "retention" }, "Run deleted");
       } else if (decision === "idle") {
         await this.cancel(run.id, "idle_timeout");
@@ -1357,7 +1360,7 @@ export class RunService {
     run.version += 1;
     run.updatedAt = this.now();
     this.store.save(run);
-    this.emit({ type: "run.updated", run });
+    this.emit({ type: "run.updated", userId: run.userId, run });
   }
 
   private emit(event: RunEvent): void {

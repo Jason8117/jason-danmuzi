@@ -153,7 +153,7 @@ describe("run events reach the bus as public runs (AC-020c)", () => {
     // Statuses as they were when published, not the live object's latest.
     expect(updates.map((e) => (e.type === "run.updated" ? e.run.status : ""))).toEqual(["planning", "awaiting_plan_approval"]);
     await c.runs!.delete(run.id);
-    expect(events.at(-1)).toEqual({ type: "run.deleted", runId: run.id });
+    expect(events.at(-1)).toEqual({ type: "run.deleted", userId: "owner", runId: run.id });
   });
 });
 

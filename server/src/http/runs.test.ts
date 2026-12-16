@@ -303,7 +303,7 @@ describe("cancel, delete and evidence (AC-013, AC-014b)", () => {
     expect(res.statusCode).toBe(204);
     expect(existsSync(join(ctx.evidenceDir, run.id))).toBe(false);
     expect((await ctx.app.inject({ method: "GET", url: `/v1/runs/${run.id}`, headers: auth })).statusCode).toBe(404);
-    expect(events).toContainEqual({ type: "run.deleted", runId: run.id });
+    expect(events).toContainEqual({ type: "run.deleted", userId: "owner", runId: run.id });
     expect((await ctx.app.inject({ method: "DELETE", url: `/v1/runs/${run.id}`, headers: auth })).statusCode).toBe(404);
   });
 
