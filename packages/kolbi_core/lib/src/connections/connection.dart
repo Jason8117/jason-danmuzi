@@ -212,7 +212,7 @@ const _infos = <ConnectionInfo>[
     group: ConnectionGroup.google,
     title: 'Gmail',
     reads: ['채팅에서 메일을 찾아 달라고 할 때만, 관계있는 메일 최대 5통의 보낸 사람·제목·날짜·본문 일부'],
-    sends: ['Kolbi 서버·AI 제공자(고른 메일 일부, 예약·일정을 읽을 때만). 서버는 메일을 저장하지 않아요'],
+    sends: ['콜비 서버·AI 제공자(고른 메일 일부, 예약·일정을 읽을 때만). 서버는 메일을 저장하지 않아요'],
     notSent: ['메일 보내기·지우기', '첨부', '묻지 않을 때 읽기', 'Google 로그인 정보'],
   ),
   ConnectionInfo(
@@ -220,7 +220,7 @@ const _infos = <ConnectionInfo>[
     group: ConnectionGroup.microsoft,
     title: 'Outlook 메일',
     reads: ['채팅에서 메일을 찾아 달라고 할 때만, 관계있는 메일 최대 5통의 보낸 사람·제목·날짜·본문 일부'],
-    sends: ['Kolbi 서버·AI 제공자(고른 메일 일부, 예약·일정을 읽을 때만). 서버는 메일을 저장하지 않아요'],
+    sends: ['콜비 서버·AI 제공자(고른 메일 일부, 예약·일정을 읽을 때만). 서버는 메일을 저장하지 않아요'],
     notSent: ['메일 보내기·지우기', '첨부', '묻지 않을 때 읽기', 'Microsoft 로그인 정보'],
   ),
   ConnectionInfo(

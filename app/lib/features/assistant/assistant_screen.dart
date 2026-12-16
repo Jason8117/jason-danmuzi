@@ -342,6 +342,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     });
   }
 
+  MailCardStage _mailNotConnectedStage() => switch (mailConnectOffer(ref)) {
+    MailConnectOffer.connect => MailCardStage.notConnected,
+    MailConnectOffer.web => MailCardStage.web,
+    MailConnectOffer.preparing => MailCardStage.preparing,
+  };
+
   void _showMailCard(MailCardState card) => setState(() {
     _intentSlot = null;
     _mailCard = card;
@@ -375,13 +381,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         setState(() => _mailCard = null);
         _chat.mailRead(reading);
       case MailLookupNotConnected():
-        _showMailCard(
-          MailCardState(
-            mailConnectable(ref)
-                ? MailCardStage.notConnected
-                : MailCardStage.web,
-          ),
-        );
+        _showMailCard(MailCardState(_mailNotConnectedStage()));
       case MailLookupNeedsReauth(:final accounts):
         _showMailCard(
           MailCardState(MailCardStage.needsReauth, accounts: accounts),
@@ -1410,14 +1410,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       case MailLookupRoute(:final query):
         await _mailLookup(text, query);
       case MailNotConnectedRoute(:final reply):
-        _showMailCard(
-          MailCardState(
-            mailConnectable(ref)
-                ? MailCardStage.notConnected
-                : MailCardStage.web,
-            text: reply,
-          ),
-        );
+        _showMailCard(MailCardState(_mailNotConnectedStage(), text: reply));
       case ReminderRoute(:final draft):
         _openRoutineForm(
           ChatRoutineFormRequest(

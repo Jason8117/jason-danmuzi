@@ -20,21 +20,33 @@ import 'server_info.dart';
 // SPEC-INTG-002 design.md §5.1–5.2: the assistant reaches the mail connections only through the shell
 // (`allowedCrossFeature` stays empty). Results come back as kolbi_core shapes only.
 
-/// The mailboxes this build offers and the user linked (a linked one that needs a new sign-in still counts — the
-/// card then offers [다시 연결]). Empty on the web.
+/// The mailboxes this build offers: the sign-in is set up and the release gate is open (OD-4). Empty on the web.
+final _offeredMailIdsProvider = Provider<List<ConnectionId>>((ref) {
+  if (ref.watch(connectionPlatformProvider) == MapPlatform.web) return const [];
+  if (ref.watch(fakeConnectionsEnabledProvider)) {
+    return const [ConnectionId.gmail, ConnectionId.outlookMail];
+  }
+  return [
+    if (ref.watch(googleAuthProvider).configured &&
+        ref.watch(gmailEnabledProvider))
+      ConnectionId.gmail,
+    if (ref.watch(microsoftAuthProvider).configured &&
+        ref.watch(outlookEnabledProvider))
+      ConnectionId.outlookMail,
+  ];
+});
+
+/// The offered mailboxes the user linked (a linked one that needs a new sign-in still counts — the card then offers
+/// [다시 연결]).
 List<ConnectionId> _linkedMailIds(Ref ref) {
   final prefs = ref.watch(connectionPrefsProvider);
-  if (ref.watch(connectionPlatformProvider) == MapPlatform.web) return const [];
-  final fake = ref.watch(fakeConnectionsEnabledProvider);
-  final gmail =
-      (fake || ref.watch(googleAuthProvider).configured) &&
-      (fake || ref.watch(gmailEnabledProvider)) &&
-      prefs.gmailLinked;
-  final outlook =
-      (fake || ref.watch(microsoftAuthProvider).configured) &&
-      (fake || ref.watch(outlookEnabledProvider)) &&
-      prefs.microsoftLinked(ConnectionId.outlookMail);
-  return [if (gmail) ConnectionId.gmail, if (outlook) ConnectionId.outlookMail];
+  return [
+    for (final id in ref.watch(_offeredMailIdsProvider))
+      if (id == ConnectionId.gmail
+          ? prefs.gmailLinked
+          : prefs.microsoftLinked(id))
+        id,
+  ];
 }
 
 final _linkedMailIdsProvider = Provider<List<ConnectionId>>(_linkedMailIds);
@@ -52,9 +64,18 @@ bool? mailConnectedForIntake(WidgetRef ref) {
   return ref.read(mailConnectedProvider);
 }
 
-/// Whether this device can link a mailbox at all (the web cannot: the not-connected line then says so).
-bool mailConnectable(WidgetRef ref) =>
-    ref.read(connectionPlatformProvider) != MapPlatform.web;
+/// What the not-connected card can offer here: a mailbox to link, the phone app (web), or nothing yet (a build that
+/// offers no mailbox, OD-4).
+enum MailConnectOffer { connect, web, preparing }
+
+MailConnectOffer mailConnectOffer(WidgetRef ref) {
+  if (ref.read(connectionPlatformProvider) == MapPlatform.web) {
+    return MailConnectOffer.web;
+  }
+  return ref.read(_offeredMailIdsProvider).isEmpty
+      ? MailConnectOffer.preparing
+      : MailConnectOffer.connect;
+}
 
 /// How one mail lookup ended (REQ-017, REQ-019).
 @immutable
@@ -245,15 +266,10 @@ Future<void> openMailConnection(
   }
   final boxes = _linkedMailboxes(ref);
   final reauth = boxes.where((b) => b.reauth).firstOrNull;
-  final fake = ref.read(fakeConnectionsEnabledProvider);
-  final gmailOffered =
-      (fake || ref.read(googleAuthProvider).configured) &&
-      (fake || ref.read(gmailEnabledProvider));
   final id =
       reauth?.id ??
-      (gmailOffered || !ref.read(microsoftAuthProvider).configured
-          ? ConnectionId.gmail
-          : ConnectionId.outlookMail);
+      ref.read(_offeredMailIdsProvider).firstOrNull ??
+      ConnectionId.gmail;
   return showConnectionDetail(context, id);
 }
 

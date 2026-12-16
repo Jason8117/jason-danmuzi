@@ -8,7 +8,7 @@ List<String> outlookCalendarConsentLines({required bool otherOutlookLinked}) =>
     [
       '요청하는 권한: 캘린더 읽기·쓰기(Calendars.ReadWrite), 로그인 유지, 기본 프로필 읽기',
       '로그인 정보는 이 기기에만 있어요.',
-      '연결을 끊으면 이 기기에서 더 읽지 않아요. Microsoft 계정의 앱 권한 화면에서 Kolbi를 지워야 완전히 끊어져요.',
+      '연결을 끊으면 이 기기에서 더 읽지 않아요. Microsoft 계정의 앱 권한 화면에서 콜비를 지워야 완전히 끊어져요.',
       if (otherOutlookLinked) '그러면 Outlook 메일도 함께 끊겨요.',
     ];
 

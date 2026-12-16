@@ -82,6 +82,8 @@ Future<ChatApp> start(
   MailPort? mail,
   MailPort? outlook,
   MapPlatform platform = MapPlatform.android,
+  bool gmailEnabled = true,
+  bool outlookEnabled = true,
   ScriptedCalendar? device,
   ServerInfo server = mailServer,
   Completer<void>? hold,
@@ -97,6 +99,8 @@ Future<ChatApp> start(
       withContacts: false,
     ),
     connectionPlatformProvider.overrideWithValue(platform),
+    gmailEnabledProvider.overrideWithValue(gmailEnabled),
+    outlookEnabledProvider.overrideWithValue(outlookEnabled),
     gmailMailPortProvider.overrideWithValue(
       mail ?? FakeMailPort(now: shellNow),
     ),
@@ -219,6 +223,44 @@ void main() {
       findsNothing,
     );
     expect(find.byKey(const Key('mail-lookup-connect')), findsNothing);
+  });
+
+  // OD-4: a release build without the KOLBI_*_ENABLED values offers no mailbox.
+  for (final fromServer in [true, false]) {
+    testWidgets(
+      'OD-4 no mailbox offered (server says so: $fromServer): the preparing line, no [연결하기]',
+      (tester) async {
+        final app = await start(
+          tester,
+          prefs: named,
+          notConnected: fromServer,
+          gmailEnabled: false,
+          outlook: EmptyMail(),
+          outlookEnabled: false,
+        );
+        await sendText(tester, '제주 호텔 예약 언제였지?');
+        expect(line(tester), '메일 연결은 아직 준비 중이에요');
+        expect(
+          find.descendant(of: card, matching: find.byType(OutlinedButton)),
+          findsNothing,
+        );
+        expect(app.calls.mailReadCalls, isEmpty);
+      },
+    );
+  }
+
+  testWidgets('OD-4 only Outlook offered: [연결하기] opens the Outlook detail', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      prefs: named,
+      gmailEnabled: false,
+      outlook: EmptyMail(),
+    );
+    await sendText(tester, '제주 호텔 예약 언제였지?');
+    await tapAndSettle(tester, find.byKey(const Key('mail-lookup-connect')));
+    expect(find.text('Outlook 메일'), findsWidgets);
   });
 
   testWidgets('AC-019 needs reauth: [다시 연결]; nothing searched', (tester) async {

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 const mailNotConnectedLine = '메일이 아직 연결되지 않았어요. 연결하면 받은 메일에서 찾아 드릴게요.';
 const mailWebLine = '이 기기에서는 쓸 수 없어요, 휴대폰 앱에서 연결해 주세요';
+const mailPreparingLine = '메일 연결은 아직 준비 중이에요';
 const mailEmptyLine = '찾은 메일이 없어요. 다른 말로 다시 찾아 보세요';
 const mailFailedLine = '메일을 읽지 못했어요. 잠시 뒤 다시 시도해 주세요';
 const mailLimitLine = '오늘 메일 찾기 횟수를 다 썼어요. 내일 다시 해 주세요.';
@@ -22,6 +23,9 @@ enum MailCardStage {
   reading,
   notConnected,
   web,
+
+  /// This build offers no mailbox yet (OD-4).
+  preparing,
   needsReauth,
   empty,
   failed,
@@ -31,7 +35,7 @@ enum MailCardStage {
   limit,
 }
 
-/// The one button a stage offers (REQ-019); none for reading, web and limit.
+/// The one button a stage offers (REQ-019); none for reading, web, preparing and limit.
 enum MailCardAction { connect, reconnect, rephrase, retry }
 
 /// The screen-memory card (REQ-024 of INTENT-001: never stored).
@@ -67,6 +71,7 @@ class MailCardState {
       count == null ? '메일을 찾는 중이에요' : '메일 $count통 읽는 중이에요',
     MailCardStage.notConnected => text ?? mailNotConnectedLine,
     MailCardStage.web => '${text ?? mailNotConnectedLine}\n$mailWebLine',
+    MailCardStage.preparing => mailPreparingLine,
     MailCardStage.needsReauth => '${accounts.join('·')}을 다시 연결해 주세요',
     MailCardStage.empty => mailEmptyLine,
     MailCardStage.failed => mailFailedLine,

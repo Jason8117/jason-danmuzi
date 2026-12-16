@@ -905,7 +905,7 @@ ConnectionId? otherMicrosoftItem(ConnectionId id) => switch (id) {
 };
 
 /// SPEC-INTG-002 REQ-004 / AC-004 c: the consent stays on the Microsoft account until the user removes it there.
-const microsoftAccountLine = 'Microsoft 계정의 앱 권한 화면에서 Kolbi를 지워야 완전히 끊어져요';
+const microsoftAccountLine = 'Microsoft 계정의 앱 권한 화면에서 콜비를 지워야 완전히 끊어져요';
 
 /// "그러면 Outlook 캘린더도 함께 끊겨요" / "그러면 Outlook 메일도 함께 끊겨요": removing Kolbi on the account page is
 /// per app, so the other Outlook item ends there too (OD-14 (A) (6)).
