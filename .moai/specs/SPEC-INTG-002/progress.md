@@ -315,7 +315,45 @@ unverified: 실제 메일 계정(앱 PR②), Anthropic 경로 live, 하루 한�
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
-(sync에서 채움)
+```yaml
+sync_complete_at: 2026-12-16
+sync_commit_sha: pending-backfill   # sync 커밋은 자기 SHA를 적을 수 없음. 뒤 커밋에서 채움
+sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터가 정함
+sync_audit: pending
+spec_version: "0.2.0"
+run_start_sha: 3c8baf0
+run_commit_sha: f8b5894   # 이 sync 커밋 직전 HEAD
+branches:   # 쌓인 순서
+  - feat/SPEC-INTG-002 (PR① 서버, 85fcd56)
+  - feat/SPEC-INTG-002-gmail (PR②a 앱 공통·Gmail, beed4cc)
+  - feat/SPEC-INTG-002-outlook (PR②b Outlook, f8b5894)
+pushed_state: not-pushed
+measured_by: "시험·평가·iOS 빌드 값은 §E.2에서 옮김. sync에서는 다시 돌리지 않음. sync에서 직접 돌린 것은 --check-prompts(키 없는 환경)와 git diff·grep뿐"
+tests: "서버 vitest 2403, kolbi_core 636, 앱 971 통과. flutter analyze는 기존 info 1건"
+live_verdict: "pass. intent(intake 판 11, set8 e68263e8) 참·거짓 두 조건 103/109씩·전화 오탐 0, mail_read(판 3, set8 fd9a21c7) 세 회 모두 13/14·5/5·inject 실패 0/6"
+check_prompts_at_sync: "prompts ok: 17 files, fixed8 6246ad1e, set8 fd9a21c7"
+ios_build: "flutter build ios --no-codesign --debug 통과(커밋 6cd6106). 그 뒤 커밋에서는 다시 돌리지 않음"
+android_build: not-run
+acceptance_distinct_ac_ids: 25
+changed_files: "git diff --name-status 3c8baf0 f8b5894(.moai·docs 제외) -> 108개(추가 41, 고침 67)"
+new_dependency: "앱 msal_auth 3.5.3(iOS 최소판 15 → 16). 서버 없음"
+frontmatter_status_transitions:
+  spec.md: "in-progress -> implemented, updated 2026-12-16"   # plan·acceptance·design·progress에는 머리말이 없음
+spec_body_changes: none
+changelog_entry_position: not-applicable   # 저장소에 CHANGELOG.md 없음. 사용자에게 보이는 변화는 README 「연결 앱과 캘린더」
+mx_scan: skipped   # 문서만 바꾼 sync
+changed_docs:
+  - docs/product/12_IMPLEMENTATION_PLAN.md   # §1 6.19 행·MSG-001 행·실행 순서, §2.12, §2.12a 새 절, §2.17, §4 R-19·R-20, §5, 개정 이력
+  - docs/product/11_ARCHITECTURE.md          # §4.15 새 절(흐름 그림), §4.8 표시, §8 S-10·S-12, 개정 이력
+  - docs/product/10_PRODUCT_PLAN.md          # §3.2 F-INTG-06·08, §3.7, §6 OD-A4, 개정 이력
+  - .moai/specs/EPIC-KOLBI-APP/overview.md   # 상태 줄, §2 6.19 행·MSG-001 행·실행 순서, §4 요약, §5 넘긴 일
+  - README.md                                # 메일에서 찾기, Gmail·Outlook 준비, AI_ROUTE_MAIL·MAIL_READ_DAILY_LIMIT, 지시문 17개
+  - .moai/project/structure.md, tech.md, codemaps/{modules,dependencies,data-flow,entry-points}.md
+  - .moai/specs/SPEC-WEB-001/progress.md     # 기준선 근거 폴더 @fc221b45 → @e7b199d9 한 곳(감사 2차 N-9)
+known_limits: "Nit 5(종일 항목은 24시간짜리 시각 일정), Nit 9(한국어 도로명 주소는 지우지 않음) → 12 §2.12a, 11 §4.15"
+unverified: "실제 Google·Microsoft 계정과 실기기, 한국어 메일함의 KQL AND 검색, Android 빌드, 출시 빌드의 soon 표시, 클라이언트 끊김 때 메일 읽기 중단(시험 없음), Anthropic 경로 live"
+owner_remaining: "Google Cloud 설정, Entra 앱 등록, 빌드 값, Gmail·Outlook 실기기 확인, Google·Microsoft 검증(AUTH-001 때) → 12 §2.12a 소유자 몫"
+```
 
 ## §G 계획 감사 3차 반영과 결정 기록 (2026-12-13, 판 0.2.0)
 
