@@ -1,10 +1,12 @@
 import { Readable } from "node:stream";
-import { timingSafeEqual } from "node:crypto";
 import cors from "@fastify/cors";
 import formbody from "@fastify/formbody";
 import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { ZodError } from "zod";
+import type { Authenticator } from "../auth/authenticator.js";
+import type { Principal } from "../auth/principal.js";
+import { StaticTokenAuthenticator } from "../auth/staticToken.js";
 import type { AppConfig } from "../config.js";
 import { isValidIdempotencyKey, requestFingerprint } from "../domain/idempotency.js";
 import { parseIntakeContext, withAgentRuns, withMailConnected } from "../domain/intent.js";
@@ -45,8 +47,17 @@ import {
   TaskParams,
 } from "./schemas.js";
 
+declare module "fastify" {
+  interface FastifyRequest {
+    /** Set by the auth hook on every /v1 route; null elsewhere. Read it through userOf(). */
+    principal: Principal | null;
+  }
+}
+
 export interface AppDeps {
   config: Pick<AppConfig, "API_TOKEN" | "CORS_ORIGINS" | "provider" | "llm">;
+  /** SPEC-AUTH-001 REQ-002: decides who a request acts for; absent means the static API_TOKEN mode. */
+  authenticator?: Authenticator;
   calls: CallService;
   bus: EventBus;
   /** Routes the active provider declares; registered exactly as declared. */
@@ -97,13 +108,6 @@ export function publicTask(task: CallTask): CallTask {
   return rest;
 }
 
-function tokenMatches(expected: string, provided: string | undefined): boolean {
-  if (!provided) return false;
-  const a = Buffer.from(expected);
-  const b = Buffer.from(provided);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
 // @MX:ANCHOR: [AUTO] Whether a request needs the API token, judged by the route that will run.
 // @MX:REASON: The router decodes the path ("/%761/tasks" runs "/v1/tasks"), so the raw URL alone must never open a route.
 /** An unmatched path has no route; the raw URL still decides there, so unknown /v1/ paths stay 401. */
@@ -111,12 +115,12 @@ function needsToken(request: FastifyRequest): boolean {
   return (request.routeOptions.url ?? "").startsWith("/v1/") || request.url.startsWith("/v1/");
 }
 
-function providedToken(request: FastifyRequest): string | undefined {
-  const header = request.headers.authorization;
-  if (header?.startsWith("Bearer ")) return header.slice(7);
-  // Browsers cannot set headers on WebSocket handshakes, so the stream also accepts ?token=.
-  const query = request.query as Record<string, string | undefined>;
-  return request.routeOptions.url === "/v1/stream" ? query.token : undefined;
+// @MX:ANCHOR: [AUTO] The user a handler acts for: the only way a route gets a userId.
+// @MX:REASON: A route the auth hook did not cover has no principal and must fail, never fall back to some user.
+// @MX:SPEC: SPEC-AUTH-001 REQ-002, REQ-008
+function userOf(request: FastifyRequest): string {
+  if (!request.principal) throw new Error("No principal on an authenticated route");
+  return request.principal.userId;
 }
 
 /** Path without the query string, so "/hook?x=1" matches a route declared as "/hook". */
@@ -243,9 +247,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.status(500).send({ error: "internal", message: "Unexpected server error" });
   });
 
+  const authenticator = deps.authenticator ?? new StaticTokenAuthenticator(config.API_TOKEN);
+  app.decorateRequest("principal", null);
   app.addHook("onRequest", async (request, reply) => {
-    if (!needsToken(request) || !config.API_TOKEN) return;
-    if (!tokenMatches(config.API_TOKEN, providedToken(request))) {
+    if (!needsToken(request)) return;
+    // Only the stream may carry its token in the query, judged by the route that will run like needsToken.
+    const url = request.routeOptions.url === "/v1/stream" ? request.url : pathOf(request.url);
+    request.principal = await authenticator.authenticate({ headers: request.headers, url });
+    if (!request.principal) {
       return reply.status(401).send({ error: "unauthorized", message: "Missing or invalid API token" });
     }
   });
