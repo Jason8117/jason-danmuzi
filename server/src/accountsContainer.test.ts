@@ -181,14 +181,16 @@ describe("every path of one user's limits, on a server made by createContainer (
 
 describe("the server-wide limits of accounts mode (AC-012 b)", () => {
   it("calls and lookups say it is the service, and web work fails its step", async () => {
-    const s = await serve({ MAX_CALLS_PER_DAY: "1", LOOKUP_DAILY_LIMIT: "1", WEB_DAILY_LIMIT: "1", USER_CONCURRENT_CALLS: "9" });
+    const s = await serve({ MAX_CALLS_PER_DAY: "1", LOOKUP_DAILY_LIMIT: "1", WEB_DAILY_LIMIT: "20", USER_CONCURRENT_CALLS: "9" });
     const b = await s.start("B");
     expect(b.status).toBe(200);
     expect(await s.start("A")).toMatchObject(limited("service_busy"));
     const query = { query: "근처 치과", kind: "lookup" };
     await s.post("B", "/v1/lookup", query);
     expect((await s.post("A", "/v1/lookup", query)).body).toMatchObject({ limitReached: true, limitScope: "service" });
-    s.storage.usage.today().add("server", "web", 1);
+    expect(await s.runOnce("A", "무선 이어폰 가격 알려 줘", plan.search())).toMatchObject({ status: "done" });
+    // As a day of other users' web work before a restart would leave it.
+    s.storage.usage.today().add("server", "web", 20);
     expect(await s.runOnce("A", "무선 이어폰 가격 알려 줘", plan.search())).toMatchObject({ status: "failed", failureCode: "web_daily_limit" });
   });
 
