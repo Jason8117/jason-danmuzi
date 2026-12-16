@@ -872,7 +872,7 @@ sequenceDiagram
 **플랫폼 설정**: iOS 최소판 15 → 16, URL 스킴 `msauth.$(PRODUCT_BUNDLE_IDENTIFIER)`, 키체인 그룹 `com.microsoft.adalcache`. Android `BrowserTabActivity`(`msauth://<패키지>/<서명 해시>`, 해시는 `-PKOLBI_MS_SIGNATURE_HASH`), `ACCESS_NETWORK_STATE`, `assets/msal_config.json`. 빌드 값은 `KOLBI_MS_CLIENT_ID`, `KOLBI_MS_ANDROID_REDIRECT_URI`, `KOLBI_GMAIL_ENABLED`, `KOLBI_OUTLOOK_ENABLED`다. 값은 저장소에 넣지 않는다.
 
 **알려진 한계**
-- 종일 항목은 24시간짜리 시각 일정으로 들어간다(예: 12/24 00:00~12/25 00:00). Google·Outlook 넣기가 시각 일정만 쓰기 때문이다.
+- 종일 항목은 하루를 24시간으로 친 시각 일정으로 들어간다(예: 12/24 00:00~12/25 00:00). 날짜만 적힌 끝은 마지막 날까지 포함으로 본다(12/26~12/27은 이틀). Google·Outlook 넣기가 시각 일정만 쓰기 때문이다.
 - 요약 줄에서 지우는 "주소 꼴"은 링크·도메인 꼴이다. 한국어 도로명 주소("연동 123-45")는 지우지 않는다. 그 줄에는 장소 칸이 들어가지 않는다.
 - 메일 본문에서 가리는 것은 13자리 이상 숫자뿐이다. 메일 속 전화번호는 메일 읽기 모델에 그대로 갈 수 있다(S-12).
 

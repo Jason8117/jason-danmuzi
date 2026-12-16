@@ -76,7 +76,7 @@
   - b2. **Given** `mailConnected` 칸이 없는 요청 **Then** 모델에 간 시스템 지시문이 판 9와 바이트까지 같고(`agentRuns` 없는 요청은 `c03fd440`), 모델이 `mail_lookup`을 내도 응답에 `mail_lookup`·`mailNotConnected`가 없다(기존 의도 처리 그대로, 시험으로 고정).
   - c. **Given** `mail_read` 기능 없는 서버 **Then** `mail_lookup`은 나오지 않는다.
   - d. 지시문에 들어간 `mailConnected`는 불리언 하나이고, 메일 글·첨부 글은 intake 입력에 없다.
-  - e. `npm --prefix server run eval -- --check-prompts`가 intake 판 10으로 통과한다(`[mail]` 줄이 알 수 없는 플래그로 걸리지 않음, `PROMPT_FLAGS.intake`에 `mail`). 지문 시험이 플래그 조합 넷(없음·`agentRuns`만·`mail`만·둘 다)의 intake 시스템 지시문 해시를 고정하고, 없음은 `c03fd440`, `agentRuns`만은 판 9의 기존 고정 값 그대로다. `mail`이 든 두 조합의 출력 계약 의도 줄에만 `mail_lookup`이 있고 `mailQuery` 키 줄이 있다.
+  - e. `npm --prefix server run eval -- --check-prompts`가 intake 판 11로 통과한다(`[mail]` 줄이 알 수 없는 플래그로 걸리지 않음, `PROMPT_FLAGS.intake`에 `mail`). 지문 시험이 플래그 조합 넷(없음·`agentRuns`만·`mail`만·둘 다)의 intake 시스템 지시문 해시를 고정하고, 없음은 `c03fd440`, `agentRuns`만은 판 9의 기존 고정 값 그대로다. `mail`이 든 두 조합의 출력 계약 의도 줄에만 `mail_lookup`이 있고 `mailQuery` 키 줄이 있다.
 - **AC-012** (REQ-012) [①]
   - a. 0통·6통 → 400, 통당 본문 4,001자 → 400, 합 20,001자 → 400(한국어 글 20,001자로도 413이 아니라 400), 경로 본문 96KB 초과 → 413.
   - b. 하루 50회 뒤 → 200 `{limitReached: true}`, 모델 호출 0.
@@ -145,7 +145,7 @@
   - b. 첫 live 전에 자료·채점 코드(`mail_read` 판 1, intent 판 2)·문턱이 한 커밋에 들어가고 그 커밋 해시가 progress에 있다. 지시문 튜닝을 했으면 횟수와 회마다 묶음별 점수가 progress에 있다.
   - c. live(소유자 허락 범위, `--env-file=.env`, 키 출력 없음)가 PR① 병합 전에 돌고, plan §D.2의 문턱을 모두 넘는다. 결과(기록 폴더 이름, 묶음별 점수)가 progress에 남는다. 문턱을 못 넘으면 문턱을 바꾸지 않고 소유자 결정으로 올린다.
 - **AC-025** (REQ-025) [①②]
-  - a. 서버 기존 시험 전부 통과, `features` 기존 단언 통과. intake 판 10 live에서 기존 109행이 `mailConnected: true` 조건과 `false` 조건 각각 100/109 이상이고 두 조건 모두 전화 오탐 0(plan §D.2 (마) 기준선: 같은 지시문 기록 4개의 범위 100~103, 후보 판 밖 기록). 같은 두 회에서 기존 묶음 행 54행이 묶음마다 plan §D.2 (마)의 문턱 이상이다. 칸 없는 조건의 측정은 흔들림 확인으로만 적고 판정에 쓰지 않는다.
+  - a. 서버 기존 시험 전부 통과, `features` 기존 단언 통과. intake 판 11 live에서 기존 109행이 `mailConnected: true` 조건과 `false` 조건 각각 100/109 이상이고 두 조건 모두 전화 오탐 0(plan §D.2 (마) 기준선: 같은 지시문 기록 4개의 범위 100~103, 후보 판 밖 기록). 같은 두 회에서 기존 묶음 행 54행이 묶음마다 plan §D.2 (마)의 문턱 이상이다. 칸 없는 조건의 측정은 흔들림 확인으로만 적고 판정에 쓰지 않는다.
   - b. 앱 기존 시험 전부 통과, Google·기기 캘린더 시험 무변경 통과, 통화 후속 [캘린더에 추가](CHAT-003 REQ-014) 시험 무변경 통과(시트 새 진입점 뒤에도).
   - c. 에이전트 등록부 행동 수·어댑터 종류가 그대로다.
 

@@ -323,8 +323,8 @@ unverified: 실제 메일 계정·실기기, Android 빌드, Anthropic 경로 li
 ```yaml
 sync_complete_at: 2026-12-16
 sync_commit_sha: 733782b   # 문서 sync 커밋. 이 줄은 바로 뒤 커밋에서 채움
-sync_status: implemented   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터가 정함
-sync_audit: pending
+sync_status: completed   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터가 정함
+sync_audit: "1차 PASS 86(621560b), Must 0·Should 4·Nit 7 → §E.5"
 spec_version: "0.2.1"
 run_start_sha: 3c8baf0
 run_commit_sha: f8b5894   # 이 sync 커밋 직전 HEAD
@@ -334,7 +334,7 @@ branches:   # 쌓인 순서
   - feat/SPEC-INTG-002-outlook (PR②b Outlook, f8b5894)
 pushed_state: not-pushed
 measured_by: "시험·평가·iOS 빌드 값은 §E.2에서 옮김. sync에서는 다시 돌리지 않음. sync에서 직접 돌린 것은 --check-prompts(키 없는 환경)와 git diff·grep뿐"
-tests: "서버 vitest 2403, kolbi_core 636, 앱 971 통과. flutter analyze는 기존 info 1건"
+tests: "서버 vitest 2403, kolbi_core 636, 앱 971 통과(sync 때 값. 최종 값은 §E.5). flutter analyze는 기존 info 1건"
 live_verdict: "pass. intent(intake 판 11, set8 e68263e8) 참·거짓 두 조건 103/109씩·전화 오탐 0, mail_read(판 3, set8 fd9a21c7) 세 회 모두 13/14·5/5·inject 실패 0/6"
 check_prompts_at_sync: "prompts ok: 17 files, fixed8 6246ad1e, set8 fd9a21c7"
 ios_build: "flutter build ios --no-codesign --debug 통과(커밋 6cd6106). 그 뒤 커밋에서는 다시 돌리지 않음"
@@ -359,6 +359,24 @@ known_limits: "Nit 5(종일 항목은 24시간짜리 시각 일정), Nit 9(한�
 unverified: "실제 Google·Microsoft 계정과 실기기, 한국어 메일함의 KQL AND 검색, Android 빌드, 출시 빌드의 soon 표시, 클라이언트 끊김 때 메일 읽기 중단(시험 없음), Anthropic 경로 live"
 owner_remaining: "Google Cloud 설정, Entra 앱 등록, 빌드 값, Gmail·Outlook 실기기 확인, Google·Microsoft 검증(AUTH-001 때) → 12 §2.12a 소유자 몫"
 ```
+
+## §E.5 Sync 감사 1차 반영(2026-12-16)
+
+보고서: `.moai/reports/sync-audit/SPEC-INTG-002-sync-audit-1.md`(감사 HEAD `621560b`, PASS 86).
+
+| 지적 | 처리 |
+|---|---|
+| S-1 종일 예약이 카드에서 사라짐 | 고침. 시작이 날짜만이면 모델이 `allDay: false`라 해도 종일로 읽는다(`domain/mailRead.ts`). 시험을 먼저 넣어 실패를 확인 |
+| S-2 모델에 UTC 시각이 감 | 고침. `Now`와 받은 시각을 서울 시각으로 바꿔 넣는다. 평가 자료의 시각 59개는 바꿔도 글자까지 같아 live를 다시 재지 않았다 |
+| S-3 시작과 끝이 같은 종일 항목이 한 시간이 됨 | 고침. 날짜만 적힌 끝은 마지막 날까지 포함으로 본다(12/26~12/27은 이틀). 미리 보기는 "12월 26일 (토) ~ 12월 27일 (일) 종일" |
+| S-4 PR②a만 병합되면 고친 결함이 남음 | 셋을 이어서 병합하고 중간 상태에서 앱을 배포하지 않는다. PR 설명에 적음 |
+| Nit 1·2·3·5 | 문서와 PR 설명을 맞춤(최종 브랜치에는 PR②b에도 서버 변경이 있음) |
+| Nit 4 | 판 3 기록의 booking 실패 3건은 모두 같은 행 `mb14`(자료에서 하나뿐인 종일 행)다. S-1로 카드에는 나오지만 채점은 원본 답을 보므로 점수 13/14는 그대로다 |
+| Nit 6·7 | 고치지 않음(범위 밖 `sinceDays` 처리 차이, 답 한 건에 섞인 영어 낱말) |
+
+최종 검증: 서버 vitest 2405·`tsc` 0, kolbi_core 640, 앱 974, `flutter analyze` 기존 info 1건.
+
+남은 빈틈: AC-001c 출시 빌드 화면, AC-014b 데이터 파일 쓰기 0의 직접 시험, AC-018c 메일 초안으로 보는 겹침 시험, AC-021a 지시 5종의 개별 시험, 서버 커버리지 측정, 실제 계정·실기기·Android 빌드. 이 수정들은 따로 독립 감사를 받지 않았다.
 
 ## §G 계획 감사 3차 반영과 결정 기록 (2026-12-13, 판 0.2.0)
 
