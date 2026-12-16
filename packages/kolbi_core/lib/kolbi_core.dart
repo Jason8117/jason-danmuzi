@@ -104,6 +104,7 @@ export 'src/chat/chat_entries.dart'
         UserAttachment,
         AttachmentReading,
         AttachmentReadingItem,
+        MailLookupResult,
         ChatRun,
         ChatRunStep,
         ChatRunRecord,
@@ -206,6 +207,7 @@ export 'src/connections/calendar_draft.dart'
         calendarDraftNote,
         CalendarEventDraft,
         calendarEventDraftFor,
+        mailEventDraftFor,
         calendarDraftTimeLabel;
 export 'src/connections/connection.dart'
     show
@@ -216,6 +218,9 @@ export 'src/connections/connection.dart'
         GoogleCheck,
         connectionStateFor,
         googleCalendarStateFor,
+        mailStateFor,
+        mailConsentVersion,
+        outlookCalendarConsentVersion,
         calendarConsentVersion,
         contactsConsentVersion,
         locationConsentVersion,
@@ -307,7 +312,8 @@ export 'src/follow_up.dart'
         offersCalendarDraft,
         appointmentTitleOf,
         appointmentEndOf,
-        buildCalendarDraft;
+        buildCalendarDraft,
+        buildDraftIcs;
 export 'src/format/formatters.dart'
     show formatPhone, formatDuration, formatRelative, formatClock;
 export 'src/format/korean_particle.dart'
@@ -377,6 +383,31 @@ export 'src/models/intake_models.dart'
         ApprovalReplyDecision,
         Clarify,
         goalWithConditions;
+export 'src/mail/html_text.dart' show htmlToText;
+export 'src/models/mail_models.dart'
+    show
+        MailAccountKind,
+        MailQuery,
+        mailQueryMaxKeywords,
+        mailQueryMaxDays,
+        clampMailQuery,
+        gmailQ,
+        graphSearch,
+        mailMatchesQuery,
+        MailMessage,
+        mailBatchSize,
+        mailRequestChars,
+        clampMailRequest,
+        mailBodyChars,
+        mailBatchChars,
+        prepareMailBatch,
+        MailSource,
+        MailItem,
+        MailReading,
+        stripContactLike,
+        mailHistoryChars,
+        mailItemTimeLabel,
+        mailHistoryLine;
 export 'src/models/place_models.dart'
     show
         PlacePhoneCheck,

@@ -67,7 +67,7 @@ describe('the "mail" history rule is fixed in code (AC-016 c)', () => {
 
 describe("mail-read prompt (AC-016 a, b)", () => {
   it("is a bundled prompt file", () => {
-    expect(set.get("mail-read").tag).toMatch(/^mail-read@2#[0-9a-f]{8}$/);
+    expect(set.get("mail-read").tag).toMatch(/^mail-read@3#[0-9a-f]{8}$/);
   });
 
   it("keeps the fixed safety block when the file body is empty", () => {

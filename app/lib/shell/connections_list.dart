@@ -77,9 +77,16 @@ class _ConnectionsListState extends ConsumerState<ConnectionsList> {
   Widget build(BuildContext context) {
     final rows = ref.watch(connectionsProvider).value;
     final theme = Theme.of(context);
+    // SPEC-INTG-002 OD-4: an account item this build does not offer yet (Gmail or Outlook without the release
+    // flag) reads as "soon" and sits with the other soon rows.
+    bool isSoon(ConnectionRow r) =>
+        r.info.group == ConnectionGroup.soon ||
+        ((r.info.group == ConnectionGroup.google ||
+                r.info.group == ConnectionGroup.microsoft) &&
+            r.status == ConnectionStatus.soon);
     List<Widget> group(ConnectionGroup g) => [
       for (final r in rows ?? const <ConnectionRow>[])
-        if (r.info.group == g)
+        if (r.info.group == g && !isSoon(r))
           _row(
             context,
             key: r.id.name,
@@ -91,7 +98,7 @@ class _ConnectionsListState extends ConsumerState<ConnectionsList> {
     ];
     final soon = [
       for (final r in rows ?? const <ConnectionRow>[])
-        if (r.info.group == ConnectionGroup.soon) r,
+        if (isSoon(r)) r,
     ];
     return Column(
       key: const Key('connections-list'),
@@ -117,15 +124,25 @@ class _ConnectionsListState extends ConsumerState<ConnectionsList> {
             line: '지도 앱 고르기에서 써요',
             onTap: () => _open(ConnectionId.maps, googleMaps: true),
           ),
-          Semantics(
-            expanded: _soonOpen,
-            child: ListTile(
-              key: const Key('connections-soon'),
-              title: Text('곧 연결할 수 있어요 (${soon.length})'),
-              trailing: Icon(_soonOpen ? Icons.expand_less : Icons.expand_more),
-              onTap: () => setState(() => _soonOpen = !_soonOpen),
+          // SPEC-INTG-002 AC-001 b: the Outlook items have their own group.
+          if (group(ConnectionGroup.microsoft) case final microsoft
+              when microsoft.isNotEmpty) ...[
+            _group(context, 'Microsoft'),
+            ...microsoft,
+          ],
+          // Nothing left to come in this build: no empty fold.
+          if (soon.isNotEmpty)
+            Semantics(
+              expanded: _soonOpen,
+              child: ListTile(
+                key: const Key('connections-soon'),
+                title: Text('곧 연결할 수 있어요 (${soon.length})'),
+                trailing: Icon(
+                  _soonOpen ? Icons.expand_less : Icons.expand_more,
+                ),
+                onTap: () => setState(() => _soonOpen = !_soonOpen),
+              ),
             ),
-          ),
           if (_soonOpen)
             for (final r in soon)
               _row(

@@ -3,6 +3,7 @@ import '../network/live_channel.dart';
 import '../models/call_models.dart';
 import '../models/intake_models.dart';
 import '../models/lookup_models.dart';
+import '../models/mail_models.dart';
 import '../models/attachment_read_models.dart';
 import '../format/seoul_time.dart' show seoulIsoOf;
 
@@ -124,6 +125,33 @@ class CallsRepository {
       timeout: attachmentReadTimeout,
       abortTrigger: abortTrigger,
     ) as Map).cast<String, Object?>(),
+  );
+
+  /// SPEC-INTG-002 REQ-012: the server's mail budget plus 10 s.
+  static const mailReadTimeout = Duration(seconds: 45);
+
+  /// `POST /v1/mail/read`: [messages] is a [prepareMailBatch] result. The bodies are sent once and never stored.
+  Future<MailReading> readMail(
+    String request,
+    List<MailMessage> messages, {
+    DateTime? now,
+    List<String> reconnect = const [],
+    List<String> missed = const [],
+  }) async => MailReading.fromServer(
+    (await _api.postWith(
+      '/v1/mail/read',
+      {
+        'request': clampMailRequest(request),
+        'language': 'ko',
+        if (now != null) 'now': now.toUtc().toIso8601String(),
+        'messages': [for (final m in messages) m.toRequestJson()],
+      },
+      const {},
+      timeout: mailReadTimeout,
+    ) as Map).cast<String, Object?>(),
+    [for (final m in messages) m.source],
+    reconnect: reconnect,
+    missed: missed,
   );
 
   Future<CallTask> approvePlan(String id, {String? openingLine}) async => _task(

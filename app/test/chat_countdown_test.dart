@@ -118,6 +118,9 @@ class _HostBodyState extends ConsumerState<_HostBody> {
                     AttachmentReading(:final combined) => 'reading:$combined',
                     // SPEC-AGENT-001: the stored run line (sealed class grew).
                     ChatRun(:final request) => 'run:$request',
+                    // SPEC-INTG-002: the stored mail card (sealed class grew).
+                    MailLookupResult(:final reading) =>
+                      'mail:${reading.answer}',
                   }),
               ],
             ),

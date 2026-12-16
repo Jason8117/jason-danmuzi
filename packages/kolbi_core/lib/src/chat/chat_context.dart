@@ -5,6 +5,7 @@ import '../models/intake_models.dart';
 import 'chat_approval.dart' show ChatApprovalItem;
 import 'chat_entries.dart';
 import 'chat_retention.dart' show maskForStorage;
+import '../models/mail_models.dart' show mailHistoryLine;
 
 // SPEC-INTENT-001 REQ-001 (design.md §2.1): the optional context `POST /v1/intake` gets. Pure; the server masks
 // phone numbers again and keeps nothing. Only the user's and the assistant's bubbles go out — never result
@@ -140,6 +141,7 @@ Map<String, Object?> intakeContextFor({
   List<String> attachmentPhones = const [],
   bool fromAttachment = false,
   bool agentRuns = false,
+  bool? mailConnected,
 }) {
   final bubbles = _historyOf(entries);
   final history = bubbles.length > _historyItems
@@ -156,6 +158,8 @@ Map<String, Object?> intakeContextFor({
     if (fromAttachment) 'fromAttachment': true,
     // SPEC-AGENT-001 REQ-021: only when the server lists agent_runs; the server still overwrites it.
     if (agentRuns) 'agentRuns': true,
+    // SPEC-INTG-002 REQ-011: only toward a server that lists mail_read (null otherwise, so older prompts stay).
+    'mailConnected': ?mailConnected,
     'pending': {
       'card': pendingCard.name,
       'placeNames': [
@@ -201,7 +205,10 @@ List<Map<String, String>> _historyOf(List<ChatEntry> entries) => [
     else if (entry case AssistantSaid(:final text))
       {'role': 'assistant', 'text': _cut(maskForStorage(text), _historyChars)}
     else if (entry case AttachmentReading())
-      {'role': 'attachment', 'text': attachmentHistoryLine(entry)},
+      {'role': 'attachment', 'text': attachmentHistoryLine(entry)}
+    // SPEC-INTG-002 REQ-020: one code-made line per mail result; never its answer, sources, place or amount.
+    else if (entry case MailLookupResult(:final reading))
+      {'role': 'mail', 'text': mailHistoryLine(reading)},
 ];
 
 // @MX:ANCHOR: [AUTO] Whether the next sentence belongs to an attachment flow, from the stored conversation only.

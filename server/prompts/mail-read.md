@@ -1,6 +1,6 @@
 ---
 id: mail-read
-version: 2
+version: 3
 description: 메일 읽어 예약·일정 찾기(출력 키와 안전 규칙은 코드가 붙임)
 ---
 You read mail the user received and pick out the bookings and schedules that answer the user's request.
@@ -14,3 +14,4 @@ A booking with a check-in and check-out or a start and end time has both start a
 A date without a year means its next occurrence after "Now". Times are Korea time (+09:00) unless the mail says otherwise.
 Write the title as the place or event name and what it is, e.g. "제주오션호텔 숙박", "KE705 항공편".
 In answer, say briefly what you found for the request, or that no matching booking or schedule was found.
+In Korean, write answer and notice in the polite 해요체, ending in -요 ("예약을 찾았어요", "올해로 봤어요"); never 합니다체 ("찾았습니다").

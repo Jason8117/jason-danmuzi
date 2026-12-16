@@ -74,35 +74,28 @@ void main() {
       }
     });
 
-    test(
-      'Gmail and Outlook are always soon, device mail is always info only',
-      () {
-        for (final id in [
-          ConnectionId.gmail,
-          ConnectionId.outlookMail,
-          ConnectionId.outlookCalendar,
-        ]) {
-          expect(connectionInfoOf(id).fixedState, ConnectionStatus.soon);
-          expect(connectionInfoOf(id).group, ConnectionGroup.soon);
-        }
-        expect(
-          connectionInfoOf(ConnectionId.deviceMail).fixedState,
-          ConnectionStatus.infoOnly,
-        );
-        expect(
-          connectionInfoOf(ConnectionId.deviceCalendar).fixedState,
-          isNull,
-        );
-        expect(
-          connectionInfoOf(ConnectionId.googleCalendar).group,
-          ConnectionGroup.google,
-        );
-        expect(
-          connectionInfoOf(ConnectionId.deviceContacts).group,
-          ConnectionGroup.device,
-        );
-      },
-    );
+    test('Outlook is a real Microsoft item (SPEC-INTG-002 AC-001 b), device mail is always info only', () {
+      for (final id in [
+        ConnectionId.outlookMail,
+        ConnectionId.outlookCalendar,
+      ]) {
+        expect(connectionInfoOf(id).fixedState, isNull);
+        expect(connectionInfoOf(id).group, ConnectionGroup.microsoft);
+      }
+      expect(
+        connectionInfoOf(ConnectionId.deviceMail).fixedState,
+        ConnectionStatus.infoOnly,
+      );
+      expect(connectionInfoOf(ConnectionId.deviceCalendar).fixedState, isNull);
+      expect(
+        connectionInfoOf(ConnectionId.googleCalendar).group,
+        ConnectionGroup.google,
+      );
+      expect(
+        connectionInfoOf(ConnectionId.deviceContacts).group,
+        ConnectionGroup.device,
+      );
+    });
 
     test('the calendar sentences name the three places busy times go (REQ-003, REQ-023)', () {
       for (final id in [
