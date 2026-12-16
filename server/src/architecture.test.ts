@@ -280,3 +280,26 @@ describe("records of one user (SPEC-AUTH-001)", () => {
     expect(bad).toEqual([]);
   });
 });
+
+describe("accounts storage stays out of the static server (SPEC-AUTH-001 plan §F.2, design.md §6)", () => {
+  const files = readdirSync(new URL("./", import.meta.url), { recursive: true, encoding: "utf8" })
+    .map((file) => file.split(sep).join("/"))
+    .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"));
+
+  it("node:sqlite is loaded in one place, when a database is opened", () => {
+    const users = files.flatMap((file) => linesContaining(source(file), ['"node:sqlite"']).map((line) => `${file}: ${line.replace(/^\d+: /, "")}`));
+    expect(users).toEqual([
+      'store/sqlite/database.ts: import type { DatabaseSync } from "node:sqlite";',
+      'store/sqlite/database.ts: const { DatabaseSync } = await import("node:sqlite");',
+    ]);
+  });
+
+  it("nothing outside store/sqlite imports it yet (AUTH_MODE=accounts does not start before PR②b)", () => {
+    const users = files.filter((file) => !file.startsWith("store/sqlite/") && /(?:from|import\()\s*"[^"]*\/sqlite\//.test(source(file)));
+    expect(users).toEqual([]);
+  });
+
+  it("index.ts gives buildApp everything the container wired, the quota included", () => {
+    expect(source("index.ts")).toContain("buildApp(appDeps(config, container))");
+  });
+});

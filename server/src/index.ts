@@ -1,5 +1,5 @@
 import { loadConfig } from "./config.js";
-import { agentRunsEnabledFor, createContainer } from "./container.js";
+import { agentRunsEnabledFor, appDeps, createContainer } from "./container.js";
 import { startPromptSet } from "./brain/promptFiles.js";
 import { buildApp } from "./http/app.js";
 import { logger } from "./logger.js";
@@ -19,44 +19,13 @@ const routineStore = await JsonFileRoutineStore.open(config.routinesFile, { logg
 // SPEC-AGENT-001: opened only when agent runs are on (AGENT_RUNS_ENABLED, default !realCalls); the container decides,
 // so a real-call server without the setting never opens runs.json.
 const runStore = agentRunsEnabledFor(config) ? await JsonFileRunStore.open(config.runsFile, { logger }) : undefined;
-const {
-  calls,
-  bus,
-  providerRoutes,
-  realCalls,
-  places,
-  routines,
-  intakeRoute,
-  aiRoutes,
-  placeJudge,
-  entitiesEnabled,
-  lookup,
-  vision,
-  mailReader,
-  agentRunsEnabled,
-  runs,
-} = createContainer(config, store, logger, routineStore, prompts, { runStore });
+const container = createContainer(config, store, logger, routineStore, prompts, { runStore });
+const { calls, places, routines, aiRoutes, lookup, vision, mailReader, agentRunsEnabled, runs } = container;
 // Before listen(): hangs up calls a previous process left behind (bounded to 10 s), then marks runs that were
 // running as interrupted and cancels the call tasks they made (SPEC-AGENT-001 AC-001c).
 await recoverAfterRestart({ calls, runs });
 
-const app = await buildApp({
-  config,
-  calls,
-  bus,
-  providerRoutes,
-  realCalls,
-  places,
-  routines,
-  intakeRoute,
-  placeJudge,
-  entitiesEnabled,
-  schedulerEnabled: config.SCHEDULER_ENABLED,
-  lookup,
-  vision,
-  mailReader,
-  runs,
-});
+const app = await buildApp(appDeps(config, container));
 
 if (!config.API_TOKEN) {
   logger.warn({}, "API_TOKEN is not set: the API is open to anyone who can reach it. Use only on a trusted network.");

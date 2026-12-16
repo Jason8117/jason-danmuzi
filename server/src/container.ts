@@ -8,7 +8,9 @@ import { MODEL_TASKS } from "./brain/models/types.js";
 import type { CallBrain } from "./brain/types.js";
 import type { AppConfig } from "./config.js";
 import type { PlaceJudgeInput, PlaceRelevance } from "./domain/types.js";
+import type { DailyUserQuota } from "./domain/userQuota.js";
 import { EventBus } from "./events/eventBus.js";
+import type { AppDeps } from "./http/app.js";
 import type { Logger } from "./logger.js";
 import { KakaoLocalPlaceSearch } from "./places/kakaoLocalPlaceSearch.js";
 import { createPlaceSearch, type PlaceSearch } from "./places/placeSearch.js";
@@ -74,6 +76,8 @@ export interface Container {
   agentRunsEnabled: boolean;
   /** SPEC-AGENT-001: wired only when agent runs are on; absent means no /v1/runs routes (404) and no "agent_runs". */
   runs?: RunService;
+  /** SPEC-AUTH-001 REQ-012: the users' limits, for buildApp; absent in static mode. */
+  quota?: DailyUserQuota;
 }
 
 /** Test seams for the agent run wiring; index.ts passes the JSON file store. */
@@ -81,6 +85,35 @@ export interface AgentWiring {
   runStore?: RunStore;
   /** Replaces the model planner (tests). Without it the model planner is used when an agent route exists. */
   planner?: RunPlanner;
+}
+
+/** SPEC-AUTH-001 plan §F.2: given in accounts mode only (the open AccountsStorage fits). */
+export interface AccountsWiring {
+  /** One object for CallService, RunService, both web tools and buildApp. Absent: server-wide limits only, as before. */
+  quota?: DailyUserQuota;
+}
+
+/** What buildApp needs of the wired server; index.ts and the tests pass the same, so no part can be left out. */
+export function appDeps(config: AppConfig, container: Container): AppDeps {
+  const { calls, bus, providerRoutes, realCalls, places, routines, intakeRoute, placeJudge, entitiesEnabled, lookup, vision, mailReader, runs, quota } = container;
+  return {
+    config,
+    calls,
+    bus,
+    providerRoutes,
+    realCalls,
+    places,
+    routines,
+    intakeRoute,
+    placeJudge,
+    entitiesEnabled,
+    schedulerEnabled: config.SCHEDULER_ENABLED,
+    lookup,
+    vision,
+    mailReader,
+    runs,
+    quota,
+  };
 }
 
 /**
@@ -100,6 +133,7 @@ export function createContainer(
   routineStore: RoutineStore = new InMemoryRoutineStore(),
   prompts: PromptSet = loadPromptSet({ overrideDir: config.PROMPTS_DIR }),
   agent: AgentWiring = {},
+  { quota }: AccountsWiring = {},
 ): Container {
   const bus = new EventBus();
 
@@ -149,6 +183,7 @@ export function createContainer(
     approvalTimeoutMs: config.APPROVAL_TIMEOUT_SEC * 1000,
     maxCallDurationMs: config.MAX_CALL_DURATION_SEC * 1000,
     prompts,
+    quota,
   });
 
   // Judged on the assembled provider, not CALL_PROVIDER: "auto" without full KAT settings is simulated.
@@ -222,12 +257,13 @@ export function createContainer(
     }
     // SPEC-WEB-001 REQ-017, design.md §3.0/§7: the real web tools share one daily count. The HTTPS fetcher gets no test
     // seam here (AC-022e); practice hosts reach the fake fetcher only with WEB_FETCH_FAKE (refused with KAT by config).
-    const webCounter = new DailyCounter(config.WEB_DAILY_LIMIT);
+    const webCounter = new DailyCounter(config.WEB_DAILY_LIMIT, Date.now, quota?.usage);
     const webTools = {
       "web.read": new WebReadTool({
         reader: new WebGate({ fetcher: new HttpsPageFetcher(), counter: webCounter }),
         ...(config.WEB_FETCH_FAKE && { practice: new PracticeRoute(new FakeFetcher()) }),
         log,
+        quota,
       }),
       // Screen check 1 (finding 4): a practice server searches the practice pages, so its results can be read on.
       "web.search": new WebSearchTool({
@@ -235,6 +271,7 @@ export function createContainer(
         counter: webCounter,
         practice: config.WEB_FETCH_FAKE,
         log,
+        quota,
       }),
     };
     runs = new RunService({
@@ -254,6 +291,7 @@ export function createContainer(
       tools: webTools,
       practiceWeb: config.WEB_FETCH_FAKE,
       logger: log,
+      quota,
     });
     // design.md §7: setting values only.
     log.info({ realTools: runs.realTools(), webFetch: config.WEB_FETCH_FAKE ? "fake" : "real" }, "Agent run tools");
@@ -279,5 +317,6 @@ export function createContainer(
     prompts,
     agentRunsEnabled,
     ...(runs && { runs }),
+    ...(quota && { quota }),
   };
 }

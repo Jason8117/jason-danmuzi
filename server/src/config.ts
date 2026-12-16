@@ -1,5 +1,6 @@
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
+import { DEFAULT_USER_LIMITS, type UserLimits } from "./domain/userQuota.js";
 import { DEFAULT_REASONING_EFFORT, REASONING_EFFORTS } from "./brain/models/reasoning.js";
 import { parseRouteValue, resolveRouteSpecs, visionRouteSpecs, withoutGemini } from "./brain/models/routes.js";
 import { MODEL_TASKS, type ModelTask, type RouteSpec } from "./brain/models/types.js";
@@ -19,6 +20,8 @@ function isSafeKakaoBaseUrl(value: string): boolean {
   if (url.protocol === "https:") return true;
   return url.protocol === "http:" && (url.hostname === "127.0.0.1" || url.hostname === "localhost");
 }
+
+const userLimit = (value: number) => z.coerce.number().int().positive().default(value);
 
 const EnvSchema = z.object({
   PORT: z.coerce.number().int().positive().default(8787),
@@ -46,6 +49,20 @@ const EnvSchema = z.object({
   AGENT_RECORD_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   /** SPEC-AGENT-001 REQ-014: a run waiting on the user this many days is canceled (idle_timeout). */
   AGENT_IDLE_DAYS: z.coerce.number().int().min(1).max(30).default(7),
+  /** SPEC-AUTH-001 REQ-013: the database of accounts mode; without it, kolbi.db beside DATA_FILE. Static mode never opens it. */
+  DATABASE_FILE: optional,
+  /** SPEC-AUTH-001 REQ-012, design.md §5: what one user may use in accounts mode (owner decision OD-6). */
+  USER_CONCURRENT_CALLS: userLimit(DEFAULT_USER_LIMITS.concurrentCalls),
+  USER_PENDING_SCHEDULED: userLimit(DEFAULT_USER_LIMITS.pendingScheduled),
+  USER_CALLS_PER_DAY: userLimit(DEFAULT_USER_LIMITS.perDay.calls),
+  USER_TASK_CREATE_PER_DAY: userLimit(DEFAULT_USER_LIMITS.perDay.task_create),
+  USER_RUN_CREATE_PER_DAY: userLimit(DEFAULT_USER_LIMITS.perDay.run_create),
+  USER_LOOKUP_PER_DAY: userLimit(DEFAULT_USER_LIMITS.perDay.lookup),
+  USER_ATTACHMENT_PER_DAY: userLimit(DEFAULT_USER_LIMITS.perDay.attachment),
+  USER_MAIL_READ_PER_DAY: userLimit(DEFAULT_USER_LIMITS.perDay.mail),
+  USER_WEB_PER_DAY: userLimit(DEFAULT_USER_LIMITS.perDay.web),
+  USER_INTAKE_PER_DAY: userLimit(DEFAULT_USER_LIMITS.perDay.intake),
+  USER_PLACE_SEARCH_PER_DAY: userLimit(DEFAULT_USER_LIMITS.perDay.place_search),
   CALL_PROVIDER: z.enum(["auto", "simulated", "kat"]).default("auto"),
   PUBLIC_BASE_URL: optional,
   OPENAI_API_KEY: optional,
@@ -155,6 +172,10 @@ export type AppConfig = z.infer<typeof EnvSchema> & {
   /** SPEC-AGENT-001: the runs file and the evidence folder beside it, computed once here. */
   runsFile: string;
   runEvidenceDir: string;
+  /** SPEC-AUTH-001: the accounts database, computed once here. */
+  databaseFile: string;
+  /** SPEC-AUTH-001 REQ-012: the USER_* settings together; used in accounts mode only. */
+  userLimits: UserLimits;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -206,6 +227,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error("the runs file must differ from DATA_FILE and the routines file");
   }
 
+  const databaseFile = parsed.DATABASE_FILE ?? join(dirname(parsed.DATA_FILE), "kolbi.db");
+  if ([parsed.DATA_FILE, routinesFile, runsFile].some((file) => resolve(file) === resolve(databaseFile))) {
+    throw new Error("DATABASE_FILE must differ from DATA_FILE, the routines file and the runs file");
+  }
+
   // A malformed AI_ROUTE_* stops the start; the message names the key, never the value.
   const aiRoutes = resolveRouteSpecs(parsed, parsed.OPENAI_MODEL, {
     openai: parsed.OPENAI_API_KEY,
@@ -237,6 +263,22 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     routinesFile,
     runsFile,
     runEvidenceDir: join(dirname(runsFile), "run-evidence"),
+    databaseFile,
+    userLimits: {
+      concurrentCalls: parsed.USER_CONCURRENT_CALLS,
+      pendingScheduled: parsed.USER_PENDING_SCHEDULED,
+      perDay: {
+        calls: parsed.USER_CALLS_PER_DAY,
+        task_create: parsed.USER_TASK_CREATE_PER_DAY,
+        run_create: parsed.USER_RUN_CREATE_PER_DAY,
+        lookup: parsed.USER_LOOKUP_PER_DAY,
+        attachment: parsed.USER_ATTACHMENT_PER_DAY,
+        mail: parsed.USER_MAIL_READ_PER_DAY,
+        web: parsed.USER_WEB_PER_DAY,
+        intake: parsed.USER_INTAKE_PER_DAY,
+        place_search: parsed.USER_PLACE_SEARCH_PER_DAY,
+      },
+    },
     provider,
     llm: aiRoutes.intake.length > 0 ? "openai" : "heuristic",
     aiRoutes,

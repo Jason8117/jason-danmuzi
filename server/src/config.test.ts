@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "./config.js";
+import { DEFAULT_USER_LIMITS } from "./domain/userQuota.js";
 
 describe("KAKAO_LOCAL_BASE_URL (SPEC-PLACE-001 sync audit 1 I3)", () => {
   it("accepts https and loopback http only, without echoing the value", () => {
@@ -66,5 +67,29 @@ describe("AUTH_MODE (SPEC-AUTH-001 AC-002 a, d)", () => {
     }
     expect(message).toContain("AUTH_MODE");
     expect(message).not.toContain("accounts");
+  });
+});
+
+describe("accounts storage and per-user limits (SPEC-AUTH-001 plan §A.3, design.md §5)", () => {
+  const load = (env: Record<string, string> = {}) => loadConfig({ CALL_PROVIDER: "simulated", ...env });
+
+  it("the database is kolbi.db beside DATA_FILE unless DATABASE_FILE says otherwise, and never one of the JSON files", () => {
+    expect(load({ DATA_FILE: "/srv/data/tasks.json" }).databaseFile).toBe("/srv/data/kolbi.db");
+    expect(load({ DATA_FILE: "/srv/data/tasks.json", DATABASE_FILE: "/srv/db/a.db" }).databaseFile).toBe("/srv/db/a.db");
+    for (const name of ["tasks", "runs", "routines"]) {
+      expect(() => load({ DATA_FILE: "/srv/data/tasks.json", DATABASE_FILE: `/srv/data/${name}.json` })).toThrow(/DATABASE_FILE/);
+    }
+  });
+
+  it("the limits are the owner's decision OD-6 unless set", () => {
+    expect(load().userLimits).toEqual(DEFAULT_USER_LIMITS);
+    const names = ["CALLS", "TASK_CREATE", "RUN_CREATE", "LOOKUP", "ATTACHMENT", "MAIL_READ", "WEB", "INTAKE", "PLACE_SEARCH"];
+    const env = Object.fromEntries(names.map((name, i) => [`USER_${name}_PER_DAY`, String(i + 1)]));
+    expect(load({ ...env, USER_CONCURRENT_CALLS: "3", USER_PENDING_SCHEDULED: "4" }).userLimits).toEqual({
+      concurrentCalls: 3,
+      pendingScheduled: 4,
+      perDay: { calls: 1, task_create: 2, run_create: 3, lookup: 4, attachment: 5, mail: 6, web: 7, intake: 8, place_search: 9 },
+    });
+    expect(() => load({ USER_CALLS_PER_DAY: "-1" })).toThrow(/USER_CALLS_PER_DAY/);
   });
 });
