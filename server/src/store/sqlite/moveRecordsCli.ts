@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { loadConfig } from "../../config.js";
+import { evidenceDirs, loadConfig } from "../../config.js";
 import type { Logger } from "../../logger.js";
-import { type Movable, moveTo, readMovable } from "./moveRecords.js";
+import { type Movable, moveWithEvidence, readMovable } from "./moveRecords.js";
 
 // SPEC-AUTH-001 AC-014 c: `npm run move-records` prints counts only; `-- --apply --user <account id>` moves. It reads
 // the same settings as the server (DATA_FILE, RUNS_FILE, ROUTINES_FILE, DATABASE_FILE, TERMS_VERSION, PRIVACY_VERSION).
@@ -38,8 +38,13 @@ export async function main(args: string[], env: NodeJS.ProcessEnv, out: (line: s
       return 0;
     }
     if (!values.user) throw new Error("--apply needs --user <account id>");
-    const moved = await moveTo(values.user, movable, config.databaseFile, config.consentVersions, logger);
+    const dirs = evidenceDirs(config.runsFile, config.databaseFile);
+    const { moved, evidenceFiles } = await moveWithEvidence(values.user, movable, config.databaseFile, config.consentVersions, logger, {
+      from: dirs.static,
+      to: dirs.accounts,
+    });
     for (const table of TABLES) out(`${table}: ${moved[table].moved} moved, ${moved[table].skipped} skipped (moved before)`);
+    out(`evidence: ${evidenceFiles} files copied`);
     return 0;
   } catch (error) {
     // A JSON error quotes the file, which holds names and numbers.

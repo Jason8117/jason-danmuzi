@@ -302,6 +302,11 @@ export type AppConfig = Env & {
   userLimits: UserLimits;
 };
 
+/** Where each mode keeps run evidence; the move command copies from the first to the second (SPEC-AUTH-001 plan §F.3). */
+export function evidenceDirs(runsFile: string, databaseFile: string): { static: string; accounts: string } {
+  return { static: join(dirname(runsFile), "run-evidence"), accounts: join(dirname(databaseFile), "accounts-run-evidence") };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = EnvSchema.parse(env);
   const katReady = Boolean(
@@ -390,7 +395,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     runsFile,
     // accounts: beside its database and under another name, because DATABASE_FILE is beside DATA_FILE by default and a
     // run deleted in one mode must not take the other mode's files.
-    runEvidenceDir: accounts ? join(dirname(databaseFile), "accounts-run-evidence") : join(dirname(runsFile), "run-evidence"),
+    runEvidenceDir: evidenceDirs(runsFile, databaseFile)[accounts ? "accounts" : "static"],
     databaseFile,
     ...(accounts && { accounts }),
     consentVersions: { termsVersion: parsed.TERMS_VERSION, privacyVersion: parsed.PRIVACY_VERSION },

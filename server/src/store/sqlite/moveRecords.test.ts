@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -177,5 +177,59 @@ describe("--apply", () => {
     expect(broken).toMatchObject({ code: 1, text: expect.stringMatching(/not valid JSON/) });
     expect(broken.text).not.toContain("비밀");
     expect(await stored()).toEqual([[], [], []]);
+  });
+});
+
+// plan §F.3: the runs' evidence moves with them, from RUNS_FILE's run-evidence to DATABASE_FILE's accounts-run-evidence.
+describe("--apply copies the evidence of the runs it moved", () => {
+  const DONE = "11111111-1111-4111-8111-111111111111";
+  const OPEN = "22222222-2222-4222-8222-222222222222";
+  const PNG = "33333333-3333-4333-8333-333333333333.png";
+  const TXT = "44444444-4444-4444-8444-444444444444.txt";
+  const from = (...parts: string[]) => join(dir, "run-evidence", ...parts);
+  const to = (...parts: string[]) => join(dir, "accounts-run-evidence", ...parts);
+  const evidence = () => {
+    for (const id of [DONE, OPEN]) {
+      mkdirSync(from(id), { recursive: true });
+      writeFileSync(from(id, PNG), `그림 ${id}`, { mode: 0o644 });
+      writeFileSync(from(id, TXT), `글 ${id}`, { mode: 0o644 });
+    }
+  };
+  const sourceFiles = () => [DONE, OPEN].flatMap((id) => [PNG, TXT].map((name) => [readFileSync(from(id, name), "utf8"), statSync(from(id, name)).mtimeMs]));
+
+  beforeEach(() => {
+    write("runs.json", [run(DONE), run(OPEN, "waiting_user")]);
+    evidence();
+  });
+
+  it("copies only the moved runs' files, readable by the owner only, and leaves the originals as they were", async () => {
+    const before = sourceFiles();
+    const { code, text } = await command("--apply", "--user", "agreed");
+    expect(code).toBe(0);
+    expect(text).toContain("evidence: 2 files copied");
+    expect(readdirSync(to()).sort()).toEqual([DONE]);
+    expect(readdirSync(to(DONE)).sort()).toEqual([PNG, TXT].sort());
+    expect(readFileSync(to(DONE, PNG), "utf8")).toBe(`그림 ${DONE}`);
+    for (const name of [PNG, TXT]) expect(statSync(to(DONE, name)).mode & 0o777).toBe(0o600);
+    expect(sourceFiles()).toEqual(before);
+  });
+
+  it("run again, the result is the same; a run deleted after the move gets no files back", async () => {
+    await command("--apply", "--user", "agreed");
+    const again = await command("--apply", "--user", "agreed");
+    expect(again).toMatchObject({ code: 0 });
+    expect(readdirSync(to(DONE)).sort()).toEqual([PNG, TXT].sort());
+    expect(readFileSync(to(DONE, TXT), "utf8")).toBe(`글 ${DONE}`);
+    rmSync(to(), { recursive: true });
+    await inDatabase((db) => db.exec("DELETE FROM runs"));
+    expect((await command("--apply", "--user", "agreed")).text).toContain("evidence: 0 files copied");
+    expect(existsSync(to(DONE))).toBe(false);
+  });
+
+  it("a link or a folder in the evidence is not followed", async () => {
+    symlinkSync(file("tasks.json"), from(DONE, "55555555-5555-4555-8555-555555555555.txt"));
+    mkdirSync(from(DONE, "nested"));
+    await command("--apply", "--user", "agreed");
+    expect(readdirSync(to(DONE)).sort()).toEqual([PNG, TXT].sort());
   });
 });
