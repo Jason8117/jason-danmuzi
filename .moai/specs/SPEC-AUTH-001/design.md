@@ -344,7 +344,7 @@ SQLite를 고르면 더해지는 일은 다음과 같다.
 
 | | Apple | 카카오 |
 |---|---|---|
-| 쓰는 알림 | 서버 알림 JWT의 `consent-revoked`·`account-deleted` | **계정 상태 변경 웹훅**의 `User Unlinked`(서명된 SET) |
+| 쓰는 알림 | 서버 알림 JWT의 `consent-revoked`·`account-delete`(구현은 `account-deleted`도 같은 뜻으로 받음. 실제 이름은 소유자 등록 뒤 확인) | **계정 상태 변경 웹훅**의 `User Unlinked`(서명된 SET) |
 | 사건 시각 | `event_time` | `toe` |
 | 확인할 것 | 서명, `iss`, `aud`(번들 ID), `jti` 한 번 | 서명, `iss`, `aud`(대표 REST API 키), `app_id`, `jti` 한 번 |
 | 응답 | 저장한 뒤 200 | 저장한 뒤 3초 안에 202, 검증 실패는 400 |
