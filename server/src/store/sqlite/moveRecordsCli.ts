@@ -6,7 +6,7 @@ import type { Logger } from "../../logger.js";
 import { type Movable, moveTo, readMovable } from "./moveRecords.js";
 
 // SPEC-AUTH-001 AC-014 c: `npm run move-records` prints counts only; `-- --apply --user <account id>` moves. It reads
-// the same settings as the server (DATA_FILE, RUNS_FILE, ROUTINES_FILE, DATABASE_FILE).
+// the same settings as the server (DATA_FILE, RUNS_FILE, ROUTINES_FILE, DATABASE_FILE, TERMS_VERSION, PRIVACY_VERSION).
 
 const TABLES = ["tasks", "runs", "routines"] as const;
 
@@ -38,7 +38,7 @@ export async function main(args: string[], env: NodeJS.ProcessEnv, out: (line: s
       return 0;
     }
     if (!values.user) throw new Error("--apply needs --user <account id>");
-    const moved = await moveTo(values.user, movable, config.databaseFile, logger);
+    const moved = await moveTo(values.user, movable, config.databaseFile, config.consentVersions, logger);
     for (const table of TABLES) out(`${table}: ${moved[table].moved} moved, ${moved[table].skipped} skipped (moved before)`);
     return 0;
   } catch (error) {

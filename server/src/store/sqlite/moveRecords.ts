@@ -1,6 +1,7 @@
 import { JsonFileRunStore, serializeRun } from "../../agent/runStore.js";
 import { isTerminalRun } from "../../agent/stateMachine.js";
 import type { AgentRun } from "../../agent/types.js";
+import type { ConsentVersions } from "../../auth/accountStore.js";
 import { OWNER_USER_ID } from "../../auth/principal.js";
 import type { AppConfig } from "../../config.js";
 import { type CallTask, isTerminal } from "../../domain/types.js";
@@ -8,6 +9,7 @@ import type { Logger } from "../../logger.js";
 import { JsonFileRoutineStore } from "../../routines/routineStore.js";
 import { OWNERLESS_ROUTINE_USER_ID, type Routine } from "../../routines/types.js";
 import { JsonFileTaskStore } from "../taskStore.js";
+import { hasConsent } from "./accountStore.js";
 import { closeQuietly, openDatabase, transaction } from "./database.js";
 import { RecordRows } from "./recordStores.js";
 
@@ -50,16 +52,16 @@ export async function readMovable(files: Files, logger: Logger): Promise<Movable
 }
 
 /**
- * Moves everything or nothing, to an account that has agreed to the terms. Each record moves once ever: `moved_records`
+ * Moves everything or nothing, to an account that has agreed to the versions the server asks for now. Each record moves once ever: `moved_records`
  * remembers its kind and id (no user), so one the user deleted later, or whose account is gone, never comes back.
  */
-export async function moveTo(userId: string, movable: Movable, databaseFile: string, logger: Logger): Promise<Moved> {
+export async function moveTo(userId: string, movable: Movable, databaseFile: string, versions: ConsentVersions, logger: Logger): Promise<Moved> {
   // Taking the lock also makes sure no accounts server is running on this database.
   const db = await openDatabase(databaseFile, { logger, mustExist: true });
   try {
     return transaction(db, () => {
       if (!db.prepare("SELECT 1 FROM accounts WHERE id = ?").get(userId)) throw new Error("There is no account with this id");
-      if (!db.prepare("SELECT 1 FROM consents WHERE user_id = ? LIMIT 1").get(userId)) throw new Error("This account has not agreed to the terms yet");
+      if (!hasConsent(db, userId, versions)) throw new Error("This account has not agreed to the current terms yet");
       const mark = db.prepare("INSERT INTO moved_records (kind, id) VALUES (?, ?) ON CONFLICT DO NOTHING");
       const insert = <T extends CallTask | AgentRun | Routine>(kind: keyof Movable, records: readonly T[], serialize?: (record: T) => T) => {
         const rows = new RecordRows<T>(db, kind, serialize);

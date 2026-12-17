@@ -28,6 +28,9 @@ async function command(...args: string[]) {
   return { code, text: lines.join("\n") };
 }
 
+const commandWith = (env: NodeJS.ProcessEnv, ...args: string[]) =>
+  main(args, { CALL_PROVIDER: "simulated", DATA_FILE: file("tasks.json"), ...env }, () => undefined);
+
 async function inDatabase<T>(work: (db: Awaited<ReturnType<typeof openDatabase>>) => T): Promise<T> {
   const db = await openDatabase(file("kolbi.db"), { logger: quiet });
   try {
@@ -101,6 +104,15 @@ describe("--apply", () => {
     await inDatabase((db) => db.exec(`INSERT INTO consents VALUES ('undecided', '1', '1', 1, '${AT}')`));
     expect((await command("--apply", "--user", "undecided")).text).toContain("tasks: 0 moved, 2 skipped (moved before)");
     expect((await stored())[0]).toEqual(["t1:agreed", "t2:agreed"]);
+  });
+
+  it("asks for consent to the versions the server uses now, both of them", async () => {
+    const args = ["--apply", "--user", "agreed"];
+    expect(await commandWith({ TERMS_VERSION: "2" }, ...args)).toBe(1);
+    expect(await commandWith({ PRIVACY_VERSION: "2" }, ...args)).toBe(1);
+    expect(await stored()).toEqual([[], [], []]);
+    await inDatabase((db) => db.exec(`INSERT INTO consents VALUES ('agreed', '2', '2', 1, '${AT}')`));
+    expect(await commandWith({ TERMS_VERSION: "2", PRIVACY_VERSION: "2" }, ...args)).toBe(0);
   });
 
   it("a record deleted after the move does not come back, for this account or another", async () => {

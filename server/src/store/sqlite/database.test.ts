@@ -98,6 +98,20 @@ describe("opening the database", () => {
     expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
   });
 
+  it("a database of version 1 gets the login tables and keeps its rows", async () => {
+    const old = await open();
+    for (const table of ["token_pairs", "sessions", "identities", "challenges", "used_id_tokens"]) old.exec(`DROP TABLE ${table}`);
+    old.exec("PRAGMA user_version = 1; INSERT INTO accounts VALUES ('a', 'then'); INSERT INTO consents VALUES ('a', '1', '1', 1, 'then')");
+    old.close();
+    const db = await open();
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 2 });
+    expect(db.prepare("SELECT id FROM accounts").all()).toEqual([{ id: "a" }]);
+    db.exec("INSERT INTO sessions VALUES ('s', 'a', 1, 1, NULL); INSERT INTO token_pairs VALUES ('s', 1, 'x', 'y', 2, NULL)");
+    // Everything of a login goes with its account.
+    db.exec("DELETE FROM accounts");
+    expect(db.prepare("SELECT 1 FROM token_pairs").get()).toBeUndefined();
+  });
+
   it("mustExist never makes a new file", async () => {
     await expect(open({ mustExist: true })).rejects.toThrow(/DATABASE_FILE/);
     expect(existsSync(path)).toBe(false);

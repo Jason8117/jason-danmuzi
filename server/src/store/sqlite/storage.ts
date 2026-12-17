@@ -2,6 +2,7 @@ import type { AppConfig } from "../../config.js";
 import { DailyUserQuota } from "../../domain/userQuota.js";
 import type { Logger } from "../../logger.js";
 import type { FinalFlushResult } from "../writeQueue.js";
+import { SqliteAccountStore } from "./accountStore.js";
 import { openDatabase } from "./database.js";
 import { checkNodeVersion } from "./nodeVersion.js";
 import { eraseUserRecords, SqliteRoutineStore, SqliteRunStore, SqliteTaskStore } from "./recordStores.js";
@@ -15,6 +16,8 @@ export interface AccountsStorage {
   usage: SqliteDailyUsage;
   /** The one limit object for createContainer (plan §F.2). */
   quota: DailyUserQuota;
+  /** Accounts, logins and consents; every change is written before it is answered, so there is nothing to flush. */
+  accounts: SqliteAccountStore;
   eraseUserRecords(userId: string): void;
   /** The shutdown handler's `store`: every store's last write, and the first failure if any. */
   finalFlush(): Promise<FinalFlushResult>;
@@ -24,7 +27,7 @@ export interface AccountsStorage {
 
 /**
  * SPEC-AUTH-001 design.md §6. Rejects when Node is too old, the database cannot be opened or another server has it;
- * the caller must then not start. Nothing calls it until AUTH_MODE=accounts may start (PR②b).
+ * the caller must then not start. index.ts calls it for AUTH_MODE=accounts only.
  */
 export async function openAccountsStorage(
   config: Pick<AppConfig, "databaseFile" | "provider" | "userLimits">,
@@ -45,6 +48,7 @@ export async function openAccountsStorage(
       routines,
       usage,
       quota: new DailyUserQuota(config.userLimits, usage),
+      accounts: new SqliteAccountStore(db),
       eraseUserRecords: (userId) => eraseUserRecords(db, userId, { tasks, runs, routines }),
       async finalFlush() {
         const results = await Promise.all([tasks, runs, usage].map((store) => store.finalFlush()));

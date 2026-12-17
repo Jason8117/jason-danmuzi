@@ -192,6 +192,7 @@ const routineAt = (path = "", body?: object) => async (): Promise<Target> => {
 /** design.md §4: a function makes A's record for a route with an id; a string says why the route has none. */
 const TABLE: Record<string, (() => Promise<Target>) | string> = {
   "GET /v1/config": "server settings, no records",
+  "GET /v1/auth/config": "the login mode, no records",
   "GET /v1/tasks": "list",
   "POST /v1/tasks": "makes the caller's record",
   "GET /v1/tasks/:id": taskAt(),
@@ -413,7 +414,9 @@ describe("a request without a principal", () => {
     for (const route of Object.keys(TABLE)) {
       const [method, path] = route.split(" ") as [Method, string];
       const res = await app.inject({ method, url: path.replace(/:\w+/g, randomUUID()), headers: { authorization: "Bearer nobody" } });
-      expect(res.statusCode, route).toBe(401);
+      // The one public route of a static server (REQ-001). Written out, so a route made public by mistake fails here.
+      if (route === "GET /v1/auth/config") expect([res.statusCode, res.body]).toEqual([200, '{"mode":"static"}']);
+      else expect(res.statusCode, route).toBe(401);
     }
   });
 });

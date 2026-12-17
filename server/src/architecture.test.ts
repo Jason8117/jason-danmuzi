@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { sep } from "node:path";
+import { posix, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /** Reads a source file relative to src/, so the rules check the code as written. */
@@ -269,15 +269,25 @@ describe("records of one user (SPEC-AUTH-001)", () => {
   });
 
   // design.md §2: who a request acts for never depends on records, services or HTTP.
-  it("auth imports only domain types and node:crypto", () => {
+  it("auth imports only domain types and node:crypto, and auth/identity also jose", () => {
     const files = allFiles().filter((file) => file.startsWith("auth/"));
     expect(files).toContain("auth/staticToken.ts");
+    const allowed = (file: string, specifier: string) =>
+      specifier.startsWith(".")
+        ? /^(?:auth|domain)\//.test(posix.join(posix.dirname(file), specifier))
+        : specifier === "node:crypto" || (specifier === "jose" && file.startsWith("auth/identity/"));
     const bad = files.flatMap((file) =>
       importedModules(source(file))
-        .filter((specifier) => !specifier.startsWith("./") && !specifier.startsWith("../domain/") && specifier !== "node:crypto")
+        .filter((specifier) => !allowed(file, specifier))
         .map((specifier) => `${file}: ${specifier}`),
     );
     expect(bad).toEqual([]);
+  });
+
+  // SPEC-AUTH-001 design.md §10: the token library stays where identity tokens are checked.
+  it("jose is imported in auth/identity only", () => {
+    const users = allFiles().filter((file) => !file.startsWith("auth/identity/") && /["']jose["']/.test(source(file)));
+    expect(users).toEqual([]);
   });
 });
 
@@ -294,9 +304,25 @@ describe("accounts storage stays out of the static server (SPEC-AUTH-001 plan §
     ]);
   });
 
-  it("nothing outside store/sqlite imports it yet (AUTH_MODE=accounts does not start before PR②b)", () => {
-    const users = files.filter((file) => !file.startsWith("store/sqlite/") && /(?:from|import\()\s*"[^"]*\/sqlite\//.test(source(file)));
-    expect(users).toEqual([]);
+  it("outside store/sqlite only index.ts loads it, and only in accounts mode", () => {
+    const users = files.filter((file) => !file.startsWith("store/sqlite/")).flatMap((file) =>
+      source(file)
+        .split("\n")
+        .filter((line) => /(?:from|import\()\s*"[^"]*\/sqlite\//.test(line))
+        .map((line) => `${file}: ${line.trim()}`),
+    );
+    expect(users).toEqual(['index.ts: ? await (await import("./store/sqlite/storage.js")).openAccountsStorage(config, { logger })']);
+    expect(source("index.ts")).toMatch(/config\.AUTH_MODE === "accounts"\s*\? await \(await import\("\.\/store\/sqlite\/storage\.js"\)\)/);
+  });
+
+  // plan §F.3: the JSON files stay closed in accounts mode, and the last write of the usage counts is not left out.
+  it("index.ts uses the accounts storage for every record and at shutdown", () => {
+    const index = source("index.ts");
+    for (const [field, opener] of [["tasks", "JsonFileTaskStore"], ["routines", "JsonFileRoutineStore"], ["runs", "JsonFileRunStore"]]) {
+      expect(index.replace(/\s+/g, " ")).toMatch(new RegExp(`accounts\\?\\.${field} \\?\\? \\(?await ${opener}\\.open`));
+    }
+    expect(index).toContain("store: accounts ?? store,");
+    expect(index).toContain("for (const warning of startWarnings(config)) logger.warn({}, warning);");
   });
 
   it("index.ts gives buildApp everything the container wired, the quota included", () => {

@@ -1,5 +1,9 @@
 import { dirname, join, resolve } from "node:path";
+import { isIP } from "node:net";
 import { z } from "zod";
+import type { ProviderSettings } from "./auth/identity/providers.js";
+import { decodeAuthSecret } from "./auth/secrets.js";
+import type { ConsentVersions } from "./auth/accountStore.js";
 import { DEFAULT_USER_LIMITS, type UserLimits } from "./domain/userQuota.js";
 import { DEFAULT_REASONING_EFFORT, REASONING_EFFORTS } from "./brain/models/reasoning.js";
 import { parseRouteValue, resolveRouteSpecs, visionRouteSpecs, withoutGemini } from "./brain/models/routes.js";
@@ -23,12 +27,36 @@ function isSafeKakaoBaseUrl(value: string): boolean {
 
 const userLimit = (value: number) => z.coerce.number().int().positive().default(value);
 
+const consentVersion = optional.pipe(z.string().regex(/^[\w.-]{1,40}$/).default("1"));
+
 const EnvSchema = z.object({
   PORT: z.coerce.number().int().positive().default(8787),
   HOST: z.string().default("127.0.0.1"),
   API_TOKEN: optional,
-  /** SPEC-AUTH-001 REQ-002: how requests are authenticated. "accounts" is refused until the login PR adds it. */
-  AUTH_MODE: optional.pipe(z.enum(["static"]).default("static")),
+  /** SPEC-AUTH-001 REQ-002: how requests are authenticated: the one API_TOKEN, or a login per user. */
+  AUTH_MODE: optional.pipe(z.enum(["static", "accounts"]).default("static")),
+  /** SPEC-AUTH-001 plan §A.3, accounts mode only (accountsConfig below checks them). Never logged. */
+  AUTH_SECRET: optional,
+  ACCESS_TOKEN_TTL_SEC: z.coerce.number().int().min(60).max(86_400).default(1_800),
+  REFRESH_IDLE_DAYS: z.coerce.number().int().min(1).max(365).default(90),
+  /** Attempts per minute: each of login, challenge and refresh from one address, and refreshes of one login. */
+  AUTH_IP_PER_MINUTE: z.coerce.number().int().positive().default(120),
+  AUTH_REFRESH_PER_MINUTE: z.coerce.number().int().positive().default(10),
+  TRUST_PROXY: optional,
+  KAKAO_NATIVE_APP_KEY: optional,
+  KAKAO_ADMIN_KEY: optional,
+  KAKAO_APP_ID: optional,
+  APPLE_TEAM_ID: optional,
+  APPLE_KEY_ID: optional,
+  APPLE_PRIVATE_KEY: optional,
+  APPLE_CLIENT_ID: optional,
+  GOOGLE_CLIENT_IDS: optional,
+  /** SPEC-AUTH-001 design.md §11: the practice login. */
+  FAKE_LOGIN: z
+    .enum(["true", "false", ""])
+    .default("false")
+    .transform((v) => v === "true"),
+  NODE_ENV: optional,
   /** Comma-separated origins allowed to call the API from a browser (Flutter web). Mobile apps need none. */
   CORS_ORIGINS: optional,
   DATA_FILE: z.string().default("data/tasks.json"),
@@ -51,6 +79,9 @@ const EnvSchema = z.object({
   AGENT_IDLE_DAYS: z.coerce.number().int().min(1).max(30).default(7),
   /** SPEC-AUTH-001 REQ-013: the database of accounts mode; without it, kolbi.db beside DATA_FILE. Static mode never opens it. */
   DATABASE_FILE: optional,
+  /** SPEC-AUTH-001 REQ-004: the terms and privacy notice in force; a new value asks every user to agree again. */
+  TERMS_VERSION: consentVersion,
+  PRIVACY_VERSION: consentVersion,
   /** SPEC-AUTH-001 REQ-012, design.md §5: what one user may use in accounts mode (owner decision OD-6). */
   USER_CONCURRENT_CALLS: userLimit(DEFAULT_USER_LIMITS.concurrentCalls),
   USER_PENDING_SCHEDULED: userLimit(DEFAULT_USER_LIMITS.pendingScheduled),
@@ -151,7 +182,93 @@ const EnvSchema = z.object({
     .refine(isSafeKakaoBaseUrl, { message: "KAKAO_LOCAL_BASE_URL must be an https URL (http only for localhost)" }),
 });
 
-export type AppConfig = z.infer<typeof EnvSchema> & {
+type Env = z.infer<typeof EnvSchema>;
+
+/** SPEC-AUTH-001 design.md §3: what the login service needs. */
+export interface AccountsConfig {
+  secret: Buffer;
+  providers: ProviderSettings;
+  accessTtlMs: number;
+  refreshIdleMs: number;
+  attemptsPerIp: number;
+  refreshesPerMinute: number;
+  trustProxy: string[] | undefined;
+}
+
+const listOf = (value: string | undefined): string[] => (value ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+
+function isLoopback(host: string): boolean {
+  const name = host.trim().toLowerCase();
+  return name === "localhost" || name === "::1" || (isIP(name) === 4 && name.startsWith("127."));
+}
+
+/** An address or a network. Never "true" or a number of hops: then any client could name its own address. */
+function isProxyAddress(value: string): boolean {
+  const [address = "", bits, ...rest] = value.split("/");
+  const version = isIP(address);
+  if (version === 0 || rest.length > 0) return false;
+  return bits === undefined || (/^\d{1,3}$/.test(bits) && Number(bits) >= 1 && Number(bits) <= (version === 4 ? 32 : 128));
+}
+
+/** The settings of one provider: all of them, or undefined when none is set. */
+function complete<K extends string>(env: Partial<Record<K, string | undefined>>, names: readonly K[], turnedOnBy: readonly K[]): Record<K, string> | undefined {
+  if (turnedOnBy.every((name) => !env[name])) return undefined;
+  const missing = names.filter((name) => !env[name]);
+  if (missing.length > 0) throw new Error(`This login provider also needs ${missing.join(", ")}`);
+  return Object.fromEntries(names.map((name) => [name, env[name]])) as Record<K, string>;
+}
+
+// @MX:ANCHOR: [AUTO] Every reason AUTH_MODE=accounts may not start (REQ-002). Messages name settings, never values.
+// @MX:REASON: Each check closes a way to run open to everyone: a shared token beside logins, a guessable secret, or the
+// practice login on a server with real calls or real users.
+// @MX:SPEC: SPEC-AUTH-001 REQ-002
+function accountsConfig(env: Env, realCalls: boolean): AccountsConfig | undefined {
+  if (env.AUTH_MODE !== "accounts") return undefined;
+  if (env.FAKE_LOGIN) {
+    if (realCalls || env.NODE_ENV?.toLowerCase() === "production") {
+      throw new Error("FAKE_LOGIN is only allowed with simulated calls and outside production");
+    }
+    // Anyone who reaches the server can log in, so only this machine may reach it.
+    if (!isLoopback(env.HOST)) throw new Error("FAKE_LOGIN is only allowed when HOST is a loopback address such as localhost");
+    if (env.PUBLIC_BASE_URL) throw new Error("FAKE_LOGIN is not allowed together with PUBLIC_BASE_URL");
+  }
+  // Until PR④ confirms phone numbers and PR②c lets users withdraw.
+  if (realCalls) throw new Error("AUTH_MODE: user logins cannot be used with real phone calls yet");
+  if (env.API_TOKEN) throw new Error("API_TOKEN must not be set together with user logins (AUTH_MODE)");
+  const secret = env.AUTH_SECRET && decodeAuthSecret(env.AUTH_SECRET);
+  if (!secret) throw new Error("AUTH_SECRET must be base64 of at least 32 random bytes");
+
+  const kakao = complete(env, ["KAKAO_NATIVE_APP_KEY", "KAKAO_REST_API_KEY", "KAKAO_ADMIN_KEY", "KAKAO_APP_ID"], ["KAKAO_NATIVE_APP_KEY", "KAKAO_ADMIN_KEY", "KAKAO_APP_ID"]);
+  const appleNames = ["APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY", "APPLE_CLIENT_ID"] as const;
+  const apple = complete(env, appleNames, appleNames);
+  const clientIds = listOf(env.GOOGLE_CLIENT_IDS);
+  const providers: ProviderSettings = {
+    ...(kakao && { kakao: { nativeAppKey: kakao.KAKAO_NATIVE_APP_KEY } }),
+    ...(apple && {
+      // A .env file holds the key on one line, with \n for its line breaks.
+      apple: { teamId: apple.APPLE_TEAM_ID, keyId: apple.APPLE_KEY_ID, privateKey: apple.APPLE_PRIVATE_KEY.replace(/\\n/g, "\n"), clientId: apple.APPLE_CLIENT_ID },
+    }),
+    ...(clientIds.length > 0 && { google: { clientIds } }),
+  };
+  const real = Object.keys(providers).length;
+  if (env.FAKE_LOGIN && real > 0) throw new Error("FAKE_LOGIN is not allowed on a server with a real login provider");
+  if (!env.FAKE_LOGIN && real === 0) {
+    throw new Error("User logins need a provider: KAKAO_NATIVE_APP_KEY, APPLE_CLIENT_ID or GOOGLE_CLIENT_IDS (FAKE_LOGIN on a practice server)");
+  }
+  const proxies = listOf(env.TRUST_PROXY);
+  if (!proxies.every(isProxyAddress)) throw new Error("TRUST_PROXY must list IP addresses or networks");
+  return {
+    secret,
+    providers: env.FAKE_LOGIN ? { fake: true } : providers,
+    accessTtlMs: env.ACCESS_TOKEN_TTL_SEC * 1000,
+    refreshIdleMs: env.REFRESH_IDLE_DAYS * 24 * 60 * 60 * 1000,
+    attemptsPerIp: env.AUTH_IP_PER_MINUTE,
+    refreshesPerMinute: env.AUTH_REFRESH_PER_MINUTE,
+    trustProxy: proxies.length > 0 ? proxies : undefined,
+  };
+}
+
+export type AppConfig = Env & {
   provider: "simulated" | "kat";
   /** /v1/config `brain`: "openai" means "an AI model interprets requests" (the old value name), whichever provider. */
   llm: "openai" | "heuristic";
@@ -174,6 +291,10 @@ export type AppConfig = z.infer<typeof EnvSchema> & {
   runEvidenceDir: string;
   /** SPEC-AUTH-001: the accounts database, computed once here. */
   databaseFile: string;
+  /** SPEC-AUTH-001: present exactly when AUTH_MODE=accounts. */
+  accounts?: AccountsConfig;
+  /** SPEC-AUTH-001 REQ-004: TERMS_VERSION and PRIVACY_VERSION together. */
+  consentVersions: ConsentVersions;
   /** SPEC-AUTH-001 REQ-012: the USER_* settings together; used in accounts mode only. */
   userLimits: UserLimits;
 };
@@ -197,6 +318,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   const provider =
     parsed.CALL_PROVIDER === "simulated" || !katReady ? "simulated" : "kat";
+
+  const accounts = accountsConfig(parsed, provider === "kat");
 
   // Real calls cost money and reach real people, so the API must never be open.
   if (provider === "kat" && !parsed.API_TOKEN) {
@@ -262,8 +385,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     visionGeminiDropped: vision.geminiDropped,
     routinesFile,
     runsFile,
-    runEvidenceDir: join(dirname(runsFile), "run-evidence"),
+    // accounts: beside its database and under another name, because DATABASE_FILE is beside DATA_FILE by default and a
+    // run deleted in one mode must not take the other mode's files.
+    runEvidenceDir: accounts ? join(dirname(databaseFile), "accounts-run-evidence") : join(dirname(runsFile), "run-evidence"),
     databaseFile,
+    ...(accounts && { accounts }),
+    consentVersions: { termsVersion: parsed.TERMS_VERSION, privacyVersion: parsed.PRIVACY_VERSION },
     userLimits: {
       concurrentCalls: parsed.USER_CONCURRENT_CALLS,
       pendingScheduled: parsed.USER_PENDING_SCHEDULED,

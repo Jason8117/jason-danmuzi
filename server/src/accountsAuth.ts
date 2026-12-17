@@ -1,0 +1,68 @@
+import { AccountService } from "./auth/accounts.js";
+import type { AccountStore } from "./auth/accountStore.js";
+import type { Fetch } from "./auth/identity/limitedFetch.js";
+import { createProviders } from "./auth/identity/providers.js";
+import { ipKey, RateLimit } from "./auth/rateLimit.js";
+import { deriveKey } from "./auth/secrets.js";
+import { SessionService } from "./auth/session.js";
+import { SessionStreams } from "./auth/sessionStreams.js";
+import type { AppConfig } from "./config.js";
+import type { Logger } from "./logger.js";
+
+/** Everything buildApp needs to run in accounts mode. */
+export interface AccountsAuth {
+  accounts: AccountService;
+  sessions: SessionService;
+  streams: SessionStreams;
+  /** Proxies whose X-Forwarded-For is believed (TRUST_PROXY); undefined means the connection's own address counts. */
+  trustProxy: string[] | undefined;
+  /** Counts one attempt of this kind from this address; returns the seconds to wait, or 0. */
+  attempt(kind: "challenge" | "login" | "refresh", ip: string): number;
+}
+
+export interface AccountsAuthOptions {
+  logger: Logger;
+  fetch?: Fetch;
+  clock?: () => number;
+}
+
+/** What the operator should know at the start of an accounts server. Names settings, never values. */
+export function startWarnings(config: Pick<AppConfig, "accounts" | "PUBLIC_BASE_URL">): string[] {
+  if (!config.accounts) return [];
+  return [
+    ...(config.accounts.providers.fake ? ["FAKE_LOGIN is on: anyone who can reach this server can log in. Practice only."] : []),
+    // Behind a proxy or tunnel every request comes from its address, so one client could use up everyone's attempts.
+    ...(config.PUBLIC_BASE_URL && !config.accounts.trustProxy
+      ? ["PUBLIC_BASE_URL is set without TRUST_PROXY: if a proxy or tunnel is in front, all users share one attempt limit and one client can keep everyone from logging in or refreshing."]
+      : []),
+  ];
+}
+
+/** SPEC-AUTH-001 design.md §3: the login service of AUTH_MODE=accounts. `fetch` and `clock` are for tests. */
+export async function createAccountsAuth(
+  config: Pick<AppConfig, "accounts" | "consentVersions">,
+  store: AccountStore,
+  { logger, fetch = (url, init) => globalThis.fetch(url, init), clock = Date.now }: AccountsAuthOptions,
+): Promise<AccountsAuth> {
+  const settings = config.accounts;
+  if (!settings) throw new Error("AUTH_MODE is not accounts");
+  const streams = new SessionStreams(clock);
+  const options = {
+    accessTtlMs: settings.accessTtlMs,
+    refreshIdleMs: settings.refreshIdleMs,
+    refreshesPerMinute: settings.refreshesPerMinute,
+    clock,
+    streams,
+    logger,
+    versions: config.consentVersions,
+    providerTokenKey: deriveKey(settings.secret, "provider-token"),
+  };
+  const sessions = new SessionService(store, options);
+  const accounts = new AccountService(store, sessions, await createProviders(settings.providers, fetch), options);
+  const limits = {
+    challenge: new RateLimit(settings.attemptsPerIp, 60_000, clock),
+    login: new RateLimit(settings.attemptsPerIp, 60_000, clock),
+    refresh: new RateLimit(settings.attemptsPerIp, 60_000, clock),
+  };
+  return { accounts, sessions, streams, trustProxy: settings.trustProxy, attempt: (kind, ip) => limits[kind].take(ipKey(ip)) };
+}

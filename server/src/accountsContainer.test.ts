@@ -12,8 +12,7 @@ import { InMemoryTaskStore } from "./store/taskStore.js";
 import { type AccountsStorage, openAccountsStorage } from "./store/sqlite/storage.js";
 
 // SPEC-AUTH-001 plan §F.2 (AC-012 a~g through createContainer, AC-013 a, c, e, AC-014 b): the server as it is wired for
-// accounts mode. AUTH_MODE=accounts itself still refuses to start (PR②b), so the storage is handed to the container
-// here, and the fake authenticator takes the user from a header.
+// accounts mode. Logins are tested in accountsServer.test.ts; here the fake authenticator takes the user from a header.
 
 const CALL = { targetName: "라 파스타", phoneNumber: "010-1234-5678", goal: "영업시간 문의", requesterName: "김민수" };
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -39,7 +38,7 @@ afterEach(async () => {
 
 const configOf = (env: Record<string, string> = {}): AppConfig => loadConfig({ ...ENV, DATA_FILE: join(dir, "tasks.json"), ...env });
 
-/** Opens the database and wires the server on it, as index.ts will in PR②b. */
+/** Opens the database and wires the server on it, as index.ts does. */
 async function serve(env: Record<string, string> = {}) {
   const config = configOf(env);
   const storage: AccountsStorage = await openAccountsStorage(config, { logger: quietLog, nodeVersion: "24.24.0", clock: () => now });

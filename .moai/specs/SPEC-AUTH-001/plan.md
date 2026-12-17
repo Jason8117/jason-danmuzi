@@ -1,6 +1,6 @@
 # SPEC-AUTH-001 실행 계획
 
-판 0.2.0(2026-12-16). 우선순위와 순서만 적고 시간은 예측하지 않는다.
+판 0.2.1(2026-12-17). 우선순위와 순서만 적고 시간은 예측하지 않는다.
 
 ## §A Context
 
@@ -165,14 +165,14 @@ PR①은 사용자별 한도를 선택 인자 `quota`(`domain/userQuota.ts`의 `
 - `services/callService.ts`의 `callsInLastDay`(서버 전체 하루 통화)는 저장된 작업에서 세므로 작업을 지우면 줄어든다. 한도 객체가 있을 때는 사용량 표로 센다. `static`은 지금 계산을 유지한다.
 - 끝나는 조건: `createContainer`로 만든 서버에서 표의 길마다 한도를 채우면 걸린다. 다섯 자리 중 하나의 연결을 빼면 시험이 실패한다. ②a에서 `accounts`는 아직 시작을 거부하므로 시험은 한도 객체를 넣어 만든 컨테이너로 한다. `static` 컨테이너에는 한도 객체가 없음도 확인한다.
 
-### §F.3 ②a가 넘긴 일(M3·M4의 끝나는 조건)
+### §F.3 앞 PR이 넘긴 일(M3~M6의 끝나는 조건)
 
 ②b(M3):
 
 - `index.ts`는 `accounts`에서 `openAccountsStorage`를 열어 `createContainer`의 마지막 인자로 넣는다. 이때 JSON 저장소(`JsonFileTaskStore`·`JsonFileRunStore`·`JsonFileRoutineStore`)는 열지 않는다. `static`은 지금처럼 SQLite를 불러오지 않는다.
 - 종료 처리의 `store`에는 작업 저장소가 아니라 `openAccountsStorage`가 돌려준 객체를 넣는다. 그래야 사용량의 마지막 쓰기가 빠지지 않는다.
 - `architecture.test.ts`의 "`store/sqlite` 밖에서는 불러오지 않는다" 규칙을 `index.ts`가 `accounts`일 때만 동적으로 불러오는 것을 허용하도록 바꾼다. `container.ts`와 `static` 경로의 금지는 남긴다.
-- 동의 판(`TERMS_VERSION`·`PRIVACY_VERSION`)이 생기면 옮기기 명령이 어느 판의 동의를 요구할지 정하고 시험한다. 지금은 판을 가리지 않고 동의 기록이 하나라도 있으면 된다.
+- 동의 판(`TERMS_VERSION`·`PRIVACY_VERSION`)이 생기면 옮기기 명령이 어느 판의 동의를 요구할지 정하고 시험한다. (②b에서 정함: 지금 판의 약관과 개인정보에 모두 동의한 계정에만 옮긴다.)
 
 ②c(M4):
 
@@ -180,6 +180,23 @@ PR①은 사용자별 한도를 선택 인자 `quota`(`domain/userQuota.ts`의 `
 - 계정 쪽 줄(계정, 로그인, 동의)과 사용량의 사용자 ID도 `VACUUM` 전에 지우거나 익명 값으로 바꾼다.
 - 지운 사용자의 늦은 저장을 거부하고, 반복 알림 서비스의 메모리와 증거 파일을 비운다(design §7.1).
 - `moved_records`는 지우지 않는다(design §7).
+- 갱신 표의 첫 줄: `auth/session.ts`의 `refresh`가 `withdrawn_tokens`를 가장 먼저 보고 401 `account_withdrawn`을 준다. 표는 스키마 3판으로 더한다(1·2판은 고치지 않음).
+- 로그인 응답의 `previousLogin: "withdrawn"`과 409 `withdrawal_in_progress`(design §3.1, §3.3).
+- 동의하지 않은 계정의 24시간 청소는 `identities.last_login_at`으로 잰다. 예전 판에라도 동의한 계정은 대상이 아니다(AC-004 f).
+- 탈퇴가 시작되면 그 사용자의 로그인을 모두 폐기하고, 로그인마다 `SessionStreams.endSession`을 부른다. 빠뜨리면 열린 실시간 연결이 토큰 만료까지 남는다(AC-007 b).
+- Apple 폐기용 토큰은 `identities.provider_token`에 암호화돼 있다. `unseal(deriveKey(AUTH_SECRET, "provider-token"), 값, providerTokenContext("apple", sub))`로 푼다. 값이 없거나 `undefined`가 나오면 폐기용 토큰이 없는 것으로 다룬다(design §3.2).
+- 옮기기 명령이 증거 파일도 복사하게 한다. `static`의 증거는 `RUNS_FILE` 옆 `run-evidence`, `accounts`의 증거는 `DATABASE_FILE` 옆 `accounts-run-evidence`에 있고 지금은 줄만 옮긴다. 그래서 **옮긴 실행의 기록은 보이지만 그림과 글 사본은 404다.** 원본 파일은 그대로 남아 있으므로 나중에 복사해도 된다. 복사는 옮긴 실행의 것만, 0600으로 하고, 되풀이해도 같은 결과여야 한다.
+
+③(M5·M6), ②b의 서버가 정한 것:
+
+- 로그인이 실패하거나 503을 받으면 `challenge`부터 다시 한다. 한 번 보낸 `challenge`는 결과와 상관없이 쓴 것이다.
+- 교체된 접근 토큰에는 만료와 같은 401 `token_expired`가 온다. 앱은 같은 길로 다룬다: 저장된 토큰이 이미 바뀌었으면 그것으로, 아니면 갱신하고 다시 보낸다(design §9.1).
+- 서버가 닫은 실시간 연결의 코드는 4401이고 이유는 `token_expired` 또는 `session_revoked`다. 앞은 갱신하고 다시 잇고, 뒤는 로그인 화면으로 간다.
+- 동의는 `POST /v1/account/consents`에 `{termsVersion, privacyVersion, over14: true}`. 판은 계정 응답의 `consent`에서 읽는다. 409 `consent_outdated`면 계정을 다시 읽고 새 문서를 보여 준다.
+- 동의 전에는 계정 경로 말고는 모두 403이다. `/v1/config`도 그렇다.
+- `next`의 `name`은 늘 온다. 기기에 이름이 있으면 건너뛴다.
+- 시험 사용자 버튼은 `challenge`에 `practiceUser`를 보내고 응답의 `idToken`으로 로그인한다(design §11).
+- 가짜 로그인의 연습 서버는 루프백에서만 켜진다. iOS 시뮬레이터는 `127.0.0.1`로, Android 에뮬레이터는 `10.0.2.2`나 `adb reverse tcp:<포트> tcp:<포트>`로, USB로 이은 Android 휴대폰은 `adb reverse`로 확인한다. 실제 iPhone은 실제 제공자 로그인으로만 확인할 수 있다(소유자 등록 뒤).
 
 ## §G Anti-Patterns
 
