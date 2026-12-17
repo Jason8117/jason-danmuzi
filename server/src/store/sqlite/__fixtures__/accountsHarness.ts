@@ -56,6 +56,11 @@ export function idToken(clock: Clock, { provider = "kakao", sub = "person-1", no
     .sign(key);
 }
 
+/** Any claims, signed with the pretend providers' key: the provider notices of PR②c. */
+export function signed(claims: JWTPayload, { kid = "k1", key = rsa.privateKey }: Pick<TokenOptions, "kid" | "key"> = {}): Promise<string> {
+  return new SignJWT(claims).setProtectedHeader({ alg: "RS256", kid }).sign(key);
+}
+
 /** Answers the key addresses; `requests` lists every address asked. */
 export function pretendFetch() {
   const state = {

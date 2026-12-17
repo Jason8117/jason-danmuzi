@@ -490,6 +490,14 @@ describe("withdrawing through HTTP (AC-007 b, AC-017 b, AC-021 f)", () => {
     expect(s.storage.db.prepare("SELECT count(*) AS n FROM withdrawals").get()).toEqual({ n: 0 });
   });
 
+  it("the provider notice routes are outside /v1 and its login: a false Kakao notice is 400, not 401", async () => {
+    const s = await serve();
+    const res = await s.app.inject({ method: "POST", url: "/webhooks/kakao/account", headers: { "content-type": "application/secevent+jwt" }, payload: "not.a.token" });
+    expect([res.statusCode, res.json().error]).toEqual([400, "invalid_notice"]);
+    // No Apple settings on this server: no Apple route.
+    expect((await s.app.inject({ method: "POST", url: "/webhooks/apple", payload: { payload: "x" } })).statusCode).toBe(404);
+  });
+
   it("works before the terms are agreed: the account goes, its token says account_withdrawn, a new login is a new account", async () => {
     const s = await serve();
     const a = await s.login({ sub: "a" });

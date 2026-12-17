@@ -1,0 +1,298 @@
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import Fastify from "fastify";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { registerNoticeRoutes } from "../../http/noticeRoutes.js";
+import { Clock, DAY, idToken, signed, strangerKey } from "./__fixtures__/accountsHarness.js";
+import { CALL, openServer, type Server, type ServerOptions } from "./__fixtures__/withdrawalHarness.js";
+
+// SPEC-AUTH-001 REQ-018 and design.md §7.2 (AC-018 c e h i j): Apple's server notices and Kakao's account state
+// webhook, signed with the pretend providers' key. Nothing leaves the process.
+
+let dir: string;
+let clock: Clock;
+const servers: Server[] = [];
+const open = async (options: ServerOptions = {}) => {
+  const s = await openServer(dir, clock, options);
+  servers.push(s);
+  return s;
+};
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "notices-"));
+  clock = new Clock();
+});
+afterEach(async () => {
+  for (const s of servers.splice(0)) await s.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const sec = (ms: number) => Math.floor(ms / 1000);
+const UNLINKED = "https://schemas.openid.net/secevent/oauth/event-type/user-unlinked";
+
+interface AppleOptions {
+  sub: string;
+  type?: string;
+  eventMs?: number;
+  /** Apple's example gives seconds; milliseconds are told apart by their size. */
+  inSeconds?: boolean;
+  jti?: string;
+  aud?: string;
+  key?: CryptoKey;
+  eventsAsObject?: boolean;
+}
+const appleNotice = ({ sub, type = "consent-revoked", eventMs = clock.ms, inSeconds = false, jti = randomUUID(), aud = "com.example.app", key, eventsAsObject = false }: AppleOptions) => {
+  const events = { type, sub, event_time: inSeconds ? sec(eventMs) : eventMs };
+  return signed({ iss: "https://appleid.apple.com", aud, iat: sec(clock.ms), jti, events: eventsAsObject ? events : JSON.stringify(events) }, key ? { key } : {});
+};
+
+interface KakaoOptions {
+  sub: string;
+  reason?: string;
+  toeMs?: number;
+  jti?: string;
+  aud?: string;
+  appId?: string;
+  event?: string;
+  key?: CryptoKey;
+}
+const kakaoNotice = ({ sub, reason = "UNLINK_FROM_APPS", toeMs = clock.ms, jti = randomUUID(), aud = "kakao-rest", appId = "4321", event = UNLINKED, key }: KakaoOptions) =>
+  signed({ iss: "https://kauth.kakao.com", aud, iat: sec(clock.ms), jti, toe: toeMs, sub, app_id: appId, events: { [event]: { subject: { sub }, reason } } }, key ? { key } : {});
+
+/** Gone: no account, login or identity of `userId` is left. */
+const gone = (s: Server, userId: string) => s.count("accounts") === 0 || s.rows("SELECT id FROM accounts WHERE id = ?", userId).length === 0;
+
+describe("only a genuine notice counts, and each one once (AC-018 c)", () => {
+  it("a wrong signature, audience or app id changes nothing; a right one starts the withdrawal", async () => {
+    const s = await open();
+    const a = await s.enter({ sub: "kakao-a" });
+    const apple = await s.enter({ provider: "apple", sub: "apple-a" });
+    clock.forward(60_000);
+    const refused = [
+      ["kakao", await kakaoNotice({ sub: "kakao-a", key: strangerKey })],
+      ["kakao", await kakaoNotice({ sub: "kakao-a", aud: "another-app" })],
+      ["kakao", await kakaoNotice({ sub: "kakao-a", appId: "9999" })],
+      ["kakao", "not.a.token"],
+      ["apple", await appleNotice({ sub: "apple-a", key: strangerKey })],
+      ["apple", await appleNotice({ sub: "apple-a", aud: "com.example.other" })],
+    ] as const;
+    for (const [provider, raw] of refused) await expect(s.withdrawals.receive(provider, raw), `${provider} ${raw.slice(-12)}`).rejects.toThrow(/notice/i);
+    expect([s.count("withdrawals"), s.count("provider_events")]).toEqual([0, 0]);
+    await s.withdrawals.receive("kakao", await kakaoNotice({ sub: "kakao-a" }));
+    await s.withdrawals.receive("apple", await appleNotice({ sub: "apple-a", type: "account-delete" }));
+    await s.withdrawals.idle();
+    expect([gone(s, a.account.id), gone(s, apple.account.id)]).toEqual([true, true]);
+  });
+
+  it("the same jti twice is handled once, also after the person joined again", async () => {
+    const s = await open();
+    await s.enter({ sub: "kakao-a" });
+    clock.forward(60_000);
+    const jti = randomUUID();
+    await s.withdrawals.receive("kakao", await kakaoNotice({ sub: "kakao-a", jti }));
+    await s.withdrawals.idle();
+    clock.forward(60_000);
+    const again = await s.enter({ sub: "kakao-a" });
+    clock.forward(60_000);
+    await s.withdrawals.receive("kakao", await kakaoNotice({ sub: "kakao-a", jti }));
+    await s.withdrawals.idle();
+    expect(gone(s, again.account.id)).toBe(false);
+    expect(s.count("provider_events")).toBe(1);
+  });
+
+  it("a notice of nobody we know, or of another kind, keeps only its jti and is a success", async () => {
+    const s = await open();
+    const a = await s.enter({ sub: "kakao-a" });
+    clock.forward(60_000);
+    await s.withdrawals.receive("kakao", await kakaoNotice({ sub: "kakao-stranger" }));
+    await s.withdrawals.receive("kakao", await kakaoNotice({ sub: "kakao-a", event: "https://schemas.openid.net/secevent/oauth/event-type/user-linked" }));
+    await s.withdrawals.receive("apple", await appleNotice({ sub: "apple-nobody", type: "email-disabled" }));
+    await s.withdrawals.idle();
+    expect(gone(s, a.account.id)).toBe(false);
+    expect([s.count("provider_events"), s.count("withdrawals")]).toEqual([3, 0]);
+  });
+
+  it("Apple's events may come as a string or an object, and its time in seconds or milliseconds", async () => {
+    const s = await open();
+    const one = await s.enter({ provider: "apple", sub: "apple-1" });
+    const two = await s.enter({ provider: "apple", sub: "apple-2" });
+    clock.forward(60_000);
+    await s.withdrawals.receive("apple", await appleNotice({ sub: "apple-1", inSeconds: true }));
+    await s.withdrawals.receive("apple", await appleNotice({ sub: "apple-2", eventsAsObject: true }));
+    await s.withdrawals.idle();
+    expect([gone(s, one.account.id), gone(s, two.account.id)]).toEqual([true, true]);
+  });
+});
+
+describe("a notice older than the last login is not acted on (AC-018 e)", () => {
+  it("after a withdrawal and a new join, a notice from before the join keeps the new account; one from after removes it", async () => {
+    const s = await open();
+    const a = await s.enter({ sub: "kakao-a" });
+    await s.withdrawals.withdraw(a.account.id, { hangUp: false });
+    await s.withdrawals.idle();
+    const before = clock.ms;
+    clock.forward(60_000);
+    const again = await s.enter({ sub: "kakao-a" });
+    await s.withdrawals.receive("kakao", await kakaoNotice({ sub: "kakao-a", toeMs: before }));
+    await s.withdrawals.idle();
+    expect(gone(s, again.account.id)).toBe(false);
+    clock.forward(60_000);
+    await s.withdrawals.receive("kakao", await kakaoNotice({ sub: "kakao-a" }));
+    await s.withdrawals.idle();
+    expect(gone(s, again.account.id)).toBe(true);
+  });
+
+  it("two logins handled out of order keep the later iat; Kakao's own unlink (UNLINK_FROM_SERVICE) is ignored", async () => {
+    const s = await open();
+    const first = await s.auth.accounts.challenge("kakao");
+    const early = await idToken(clock, { sub: "kakao-a", nonce: first.nonce });
+    const earlyMs = clock.ms;
+    clock.forward(120_000);
+    const late = await s.login({ sub: "kakao-a" });
+    await s.auth.accounts.consent(late.account.id, { termsVersion: "1", privacyVersion: "1" });
+    await s.auth.accounts.login({ provider: "kakao", challengeId: first.challengeId, idToken: early });
+    expect(s.rows("SELECT last_iat FROM identities")).toEqual([{ last_iat: sec(clock.ms) }]);
+    await s.withdrawals.receive("kakao", await kakaoNotice({ sub: "kakao-a", toeMs: earlyMs + 60_000 }));
+    clock.forward(60_000);
+    await s.withdrawals.receive("kakao", await kakaoNotice({ sub: "kakao-a", reason: "UNLINK_FROM_SERVICE" }));
+    await s.withdrawals.idle();
+    expect(gone(s, late.account.id)).toBe(false);
+  });
+});
+
+describe("Kakao's reasons (AC-018 j, OD-9 A)", () => {
+  it.each(["ACCOUNT_DELETE", "FORCED_ACCOUNT_DELETE", "UNLINK_FROM_APPS"])("%s starts the withdrawal, a live call is hung up", async (reason) => {
+    const s = await open();
+    const a = await s.enter({ sub: "kakao-a" });
+    const task = s.calls.create(a.account.id, CALL);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await s.calls.approvePlan(a.account.id, task.id).catch(() => undefined);
+    clock.forward(60_000);
+    await s.withdrawals.receive("kakao", await kakaoNotice({ sub: "kakao-a", reason }));
+    await s.withdrawals.idle();
+    expect(gone(s, a.account.id)).toBe(true);
+    expect(s.calls.hasLiveCall(a.account.id)).toBe(false);
+  });
+});
+
+describe("our own Apple revocation (AC-018 h)", () => {
+  const withRevocation = async (s: Server) => {
+    s.net.token = () => Response.json({ refresh_token: "apple-refresh-1", id_token: "x.eyJzdWIiOiJhcHBsZS0xIn0.x" });
+    const first = await s.enter({ provider: "apple", sub: "apple-1", code: "code-1" });
+    await s.withdrawals.withdraw(first.account.id, { hangUp: false });
+    await s.withdrawals.idle();
+    expect(s.net.revocations).toHaveLength(1);
+    const [row] = s.rows("SELECT started_at AS startedAt, ended_at AS endedAt FROM provider_revocations") as { startedAt: number; endedAt: number }[];
+    clock.forward(30_000);
+    const again = await s.enter({ provider: "apple", sub: "apple-1" });
+    return { row: row!, again };
+  };
+
+  it("consent-revoked from the call up to a minute after the answer is ignored, also when it comes three hours late", async () => {
+    const s = await open();
+    const { row, again } = await withRevocation(s);
+    clock.forward(3 * 60 * 60_000);
+    await s.withdrawals.receive("apple", await appleNotice({ sub: "apple-1", eventMs: row.endedAt + 59_000 }));
+    await s.withdrawals.receive("apple", await appleNotice({ sub: "apple-1", eventMs: row.startedAt, inSeconds: true }));
+    await s.withdrawals.idle();
+    expect(gone(s, again.account.id)).toBe(false);
+  });
+
+  it("one a minute and a second after the answer, later than the new login, removes the new account", async () => {
+    const s = await open();
+    const { row, again } = await withRevocation(s);
+    await s.withdrawals.receive("apple", await appleNotice({ sub: "apple-1", eventMs: row.endedAt + 61_000 }));
+    await s.withdrawals.idle();
+    expect(gone(s, again.account.id)).toBe(true);
+  });
+
+  it("the times of the last try count; a day after it the row is gone", async () => {
+    const s = await open();
+    s.net.revoke = () => new Response("", { status: 503 });
+    s.net.token = () => Response.json({ refresh_token: "apple-refresh-1", id_token: "x.eyJzdWIiOiJhcHBsZS0xIn0.x" });
+    const first = await s.enter({ provider: "apple", sub: "apple-1", code: "code-1" });
+    await s.withdrawals.withdraw(first.account.id, { hangUp: false });
+    await s.withdrawals.idle();
+    s.net.revoke = () => new Response("", { status: 200 });
+    clock.forward(10 * 60_000);
+    await s.withdrawals.tick();
+    expect(s.net.revocations).toHaveLength(2);
+    expect(s.rows("SELECT started_at FROM provider_revocations")).toEqual([{ started_at: clock.ms }]);
+    clock.forward(DAY + 1);
+    await s.withdrawals.tick();
+    expect(s.count("provider_revocations")).toBe(0);
+  });
+});
+
+describe("the answer comes after the store (AC-018 i)", () => {
+  const app = async (s: Server) => {
+    const server = Fastify();
+    registerNoticeRoutes(server, s.withdrawals);
+    await server.ready();
+    return server;
+  };
+  const toKakao = (server: Awaited<ReturnType<typeof app>>, body: string) =>
+    server.inject({ method: "POST", url: "/webhooks/kakao/account", headers: { "content-type": "application/secevent+jwt" }, payload: body });
+  const toApple = (server: Awaited<ReturnType<typeof app>>, payload: unknown) => server.inject({ method: "POST", url: "/webhooks/apple", payload });
+
+  it("Kakao gets 202 for a stored notice and 400 for a false one; Apple 200 and 400", async () => {
+    const s = await open();
+    const a = await s.enter({ sub: "kakao-a" });
+    const apple = await s.enter({ provider: "apple", sub: "apple-a" });
+    clock.forward(60_000);
+    const server = await app(s);
+    expect((await toKakao(server, await kakaoNotice({ sub: "kakao-a", key: strangerKey }))).statusCode).toBe(400);
+    expect((await toKakao(server, await kakaoNotice({ sub: "kakao-a" }))).statusCode).toBe(202);
+    expect((await toApple(server, { payload: await appleNotice({ sub: "apple-a", aud: "other" }) })).statusCode).toBe(400);
+    expect((await toApple(server, { nothing: true })).statusCode).toBe(400);
+    expect((await toApple(server, { payload: await appleNotice({ sub: "apple-a" }) })).statusCode).toBe(200);
+    await s.withdrawals.idle();
+    expect([gone(s, a.account.id), gone(s, apple.account.id), s.count("provider_events")]).toEqual([true, true, 2]);
+    await server.close();
+  });
+
+  it("a notice that could not be stored is not a success; sent again it is handled", async () => {
+    const s = await open();
+    const a = await s.enter({ sub: "kakao-a" });
+    clock.forward(60_000);
+    const server = await app(s);
+    const notice = await kakaoNotice({ sub: "kakao-a" });
+    s.db.exec("CREATE TRIGGER refuse BEFORE INSERT ON provider_events BEGIN SELECT RAISE(ABORT, 'no'); END");
+    expect((await toKakao(server, notice)).statusCode).toBe(500);
+    expect([s.count("withdrawals"), s.auth.state.closing.size]).toEqual([0, 0]);
+    s.db.exec("DROP TRIGGER refuse");
+    expect((await toKakao(server, notice)).statusCode).toBe(202);
+    await s.withdrawals.idle();
+    expect(gone(s, a.account.id)).toBe(true);
+    await server.close();
+  });
+
+  it("stopped right after the answer, the next start erases everything", async () => {
+    let stop = () => undefined as void;
+    const s0 = await open({ hooks: { beforeStep: async (step) => (step === 3 ? stop() : undefined) } });
+    const a = await s0.enter({ sub: "kakao-a" });
+    clock.forward(60_000);
+    const server = await app(s0);
+    stop = () => s0.crash();
+    expect((await toKakao(server, await kakaoNotice({ sub: "kakao-a" }))).statusCode).toBe(202);
+    await server.close();
+    const s = await open();
+    expect(s.count("withdrawals")).toBe(1);
+    await s.withdrawals.resume();
+    await s.withdrawals.idle();
+    expect(s.findAnywhere(a.account.id)).toEqual([]);
+  });
+
+  it("a jti is kept 30 days", async () => {
+    const s = await open();
+    clock.forward(60_000);
+    await s.withdrawals.receive("kakao", await kakaoNotice({ sub: "kakao-nobody" }));
+    clock.forward(30 * DAY - 1_000);
+    await s.withdrawals.tick();
+    expect(s.count("provider_events")).toBe(1);
+    clock.forward(2_000);
+    await s.withdrawals.tick();
+    expect(s.count("provider_events")).toBe(0);
+  });
+});

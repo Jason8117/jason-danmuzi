@@ -2,6 +2,7 @@ import type { AccountsAuth } from "./accountsAuth.js";
 import type { RunService } from "./agent/runService.js";
 import type { AccountStore } from "./auth/accountStore.js";
 import { type Fetch, fetchStatus } from "./auth/identity/limitedFetch.js";
+import { createNoticeVerifiers } from "./auth/identity/notices.js";
 import { deriveKey } from "./auth/secrets.js";
 import { type Revoker, type UserWork, WithdrawalService, type WithdrawalHooks, type WithdrawalOptions } from "./auth/withdrawal.js";
 import type { AppConfig } from "./config.js";
@@ -97,6 +98,14 @@ export function createWithdrawals(
     subjectKey: deriveKey(settings.secret, "subject"),
     clock,
     logger,
+    // design.md §7.2: Apple's notices name the bundle id, Kakao's SET the REST API key and the app id.
+    verifiers: createNoticeVerifiers(
+      {
+        ...(settings.providers.apple && { apple: { clientId: settings.providers.apple.clientId } }),
+        ...(kakao && { kakao: { restApiKey: kakao.restApiKey, appId: kakao.appId } }),
+      },
+      fetch,
+    ),
     ...(settleMs !== undefined && { settleMs }),
     ...(hooks && { hooks }),
   });

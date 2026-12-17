@@ -32,6 +32,7 @@ import { checkMailRead, MAIL_READ_LIMIT_REACHED, MAIL_READ_LIMITS } from "../dom
 import { type RunService, RunServiceError } from "../agent/runService.js";
 import { publicRun } from "../agent/runView.js";
 import { registerAuthRoutes, registerStaticAuthConfig } from "./authRoutes.js";
+import { registerNoticeRoutes } from "./noticeRoutes.js";
 import {
   ApprovalDecisionBody,
   ApprovalParams,
@@ -339,6 +340,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // The default answer and its log line repeat the address with its query.
     app.setNotFoundHandler((_request, reply) => reply.status(404).send({ error: "not_found", message: "Not found" }));
     registerAuthRoutes(app, auth, userOf, deps.withdrawals);
+    // REQ-018: outside /v1, so the login hook leaves them alone; their own signature is their check.
+    if (deps.withdrawals) registerNoticeRoutes(app, deps.withdrawals);
   } else {
     registerStaticAuthConfig(app);
   }

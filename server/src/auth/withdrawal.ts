@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { AccountStore, AccountTx, RetryCall, WithdrawalRow } from "./accountStore.js";
 import { providerTokenContext } from "./accounts.js";
 import { AuthError, withdrawalInProgress } from "./errors.js";
+import { NoticeRejected, type NoticeProvider, type NoticeVerifier, type ProviderNotice } from "./identity/notices.js";
 import { seal, subjectKeyOf, unseal } from "./secrets.js";
 import type { SessionStreams } from "./sessionStreams.js";
 
@@ -19,6 +20,10 @@ export const REVOKE_FOR_MS = 7 * DAY_MS;
 export const WITHDRAWN_TOKENS_MS = 90 * DAY_MS;
 /** An account without any consent goes this long after its last login (OD-13). */
 export const UNCONSENTED_MS = 24 * 60 * MINUTE_MS;
+/** Apple's consent-revoked this long after our revocation was answered is its echo (design.md §7.2). */
+export const ECHO_AFTER_MS = MINUTE_MS;
+/** A revocation without an answer counts as answered when its time limit ended (REVOKE_TIMEOUT_MS of apple.ts). */
+const REVOKE_LIMIT_MS = 10_000;
 const TICK_MS = MINUTE_MS;
 const SWEEP_MS = 60 * MINUTE_MS;
 const LONGEST_WAIT_MS = 6 * 60 * MINUTE_MS;
@@ -70,6 +75,8 @@ export interface WithdrawalOptions {
   logger: { info(data: object, message: string): void; warn(data: object, message: string): void; error(data: object, message: string): void };
   settleMs?: number;
   hooks?: WithdrawalHooks;
+  /** The providers whose notices are taken (REQ-018); a provider without one has no webhook route. */
+  verifiers?: Partial<Record<NoticeProvider, NoticeVerifier>>;
 }
 
 interface Begun {
@@ -115,6 +122,61 @@ export class WithdrawalService {
     if (!begun) throw withdrawalInProgress();
     this.started(begun);
     return begun.manualRevoke ? { manualRevoke: ["apple"] } : {};
+  }
+
+  /** True when notices of this provider are taken. */
+  accepts(provider: NoticeProvider): boolean {
+    return this.options.verifiers?.[provider] !== undefined;
+  }
+
+  // @MX:ANCHOR: [AUTO] A provider notice: verified, then its jti and step 2 written in one transaction, then answered.
+  // @MX:REASON: Answering before the write loses the withdrawal when the server stops in between; a late notice must
+  // not remove an account made again after it (AC-018 e i). Steps 3 to 6 run after the answer.
+  // @MX:SPEC: SPEC-AUTH-001 REQ-018
+  /** Rejects with NoticeRejected when the notice is not genuine; any other rejection means it was not stored. */
+  async receive(provider: NoticeProvider, raw: string): Promise<void> {
+    const verify = this.options.verifiers?.[provider];
+    if (!verify) throw new NoticeRejected();
+    const notice = await verify(raw);
+    const { store, state, clock } = this.options;
+    let locked: string | undefined;
+    let begun: Begun | undefined;
+    try {
+      begun = await store.run((tx) => {
+        if (!tx.rememberProviderEvent(notice.provider, notice.jti, clock())) return undefined;
+        const userId = this.actedOn(tx, notice);
+        if (!userId || state.closing.has(userId)) return undefined;
+        const started = this.begin(tx, userId, { keepTokens: true });
+        // There is no confirmation screen for a notice: a live call is hung up (design.md §7.2).
+        if (started) state.closing.add((locked = userId));
+        return started;
+      });
+    } catch (error) {
+      if (locked) state.closing.delete(locked);
+      throw error;
+    }
+    if (!begun) return;
+    this.options.logger.info({ provider }, "A provider notice started a withdrawal");
+    this.started(begun);
+  }
+
+  /** The user a notice removes, or undefined when it is to be ignored (design.md §7.2). */
+  private actedOn(tx: AccountTx, notice: ProviderNotice): string | undefined {
+    if (notice.kind === "ignore" || !notice.subject || notice.eventMs === undefined) return undefined;
+    const identity = tx.identityBySubject(notice.provider, notice.subject);
+    if (!identity) return undefined;
+    // Both times are the provider's clock: anything up to the last login happened before this account.
+    if (notice.eventMs / 1000 <= identity.lastIatSec) return undefined;
+    if (notice.kind === "consent-revoked") {
+      const ours = tx.revocationOf(subjectKeyOf(this.options.subjectKey, notice.provider, notice.subject));
+      if (ours) {
+        // event_time may be in seconds: the call's time loses its milliseconds before the comparison.
+        const from = Math.floor(ours.startedAt / 1000) * 1000;
+        const to = (ours.endedAt ?? ours.startedAt + REVOKE_LIMIT_MS) + ECHO_AFTER_MS;
+        if (notice.eventMs >= from && notice.eventMs <= to) return undefined;
+      }
+    }
+    return identity.userId;
   }
 
   /** Resolves when every withdrawal and provider call started so far has ended (tests, shutdown). */
