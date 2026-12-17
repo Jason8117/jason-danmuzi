@@ -151,7 +151,7 @@ export class WithdrawalService {
         if (!tx.rememberProviderEvent(notice.provider, notice.jti, clock())) return undefined;
         const userId = this.actedOn(tx, notice);
         if (!userId || state.closing.has(userId)) return undefined;
-        const started = this.begin(tx, userId, { keepTokens: true });
+        const started = this.begin(tx, userId, { keepTokens: true, notice: notice.provider });
         // There is no confirmation screen for a notice: a live call is hung up (design.md §7.2).
         if (started) state.closing.add((locked = userId));
         return started;
@@ -250,8 +250,16 @@ export class WithdrawalService {
 
   // ── steps ────────────────────────────────────────────────────────────────
 
-  /** Step 2 in the caller's transaction. Undefined when the user is withdrawing already, or has agreed meanwhile. */
-  private begin(tx: AccountTx, userId: string, { keepTokens, onlyUnconsented = false }: { keepTokens: boolean; onlyUnconsented?: boolean }): Begun | undefined {
+  /**
+   * Step 2 in the caller's transaction. Undefined when the user is withdrawing already, or has agreed meanwhile.
+   * `notice`: the provider whose notice started it; that provider cut the link already and keeps no value here
+   * (REQ-018 0.2.2, design.md §7.2, AC-018 k).
+   */
+  private begin(
+    tx: AccountTx,
+    userId: string,
+    { keepTokens, onlyUnconsented = false, notice }: { keepTokens: boolean; onlyUnconsented?: boolean; notice?: NoticeProvider },
+  ): Begun | undefined {
     if (tx.withdrawalOfUser(userId)) return undefined;
     const identity = tx.identityOf(userId);
     if (!identity) throw new Error("A withdrawing user has no account");
@@ -265,8 +273,9 @@ export class WithdrawalService {
     let revokeSub: string | null = null;
     let revokeToken: string | null = null;
     let manualRevoke = false;
-    if (identity.provider === "kakao" && revokers.kakao) revokeSub = identity.subject;
-    if (identity.provider === "apple") {
+    const told = identity.provider === notice;
+    if (identity.provider === "kakao" && revokers.kakao && !told) revokeSub = identity.subject;
+    if (identity.provider === "apple" && !told) {
       // plan §F.3: no value, or one that does not open (AUTH_SECRET changed), is no token.
       const token = identity.providerToken ? unseal(providerTokenKey, identity.providerToken, providerTokenContext("apple", identity.subject)) : undefined;
       if (token && revokers.apple) revokeToken = seal(providerTokenKey, token, withdrawalContext(id));

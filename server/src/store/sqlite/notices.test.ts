@@ -184,6 +184,65 @@ describe("Kakao's member number as a JSON number", () => {
   });
 });
 
+// SPEC-AUTH-001 0.2.2 REQ-018 (AC-018 k): the provider that sent the notice has cut the link already; it is not called,
+// and its value goes at once.
+describe("a withdrawal a notice started does not call that provider (AC-018 k)", () => {
+  const APPLE_TOKEN = () => Response.json({ refresh_token: "apple-refresh-1", id_token: "x.eyJzdWIiOiJhcHBsZS0xIn0.x" });
+  /** The provider values of every withdrawal row when step 6 begins. */
+  const atSix = (seen: unknown[][]) => ({
+    hooks: { beforeStep: async (step: number) => void (step === 6 && seen.push(servers.at(-1)!.rows("SELECT revoke_sub, revoke_token FROM withdrawals"))) },
+  });
+
+  it.each([
+    { name: "Kakao's unlink", provider: "kakao" as const, sub: "kakao-a" },
+    { name: "Apple's account-delete", provider: "apple" as const, sub: "apple-1", type: "account-delete" },
+    { name: "Apple's consent-revoked", provider: "apple" as const, sub: "apple-1", type: "consent-revoked" },
+  ])("$name: no unlink or revoke, no value kept, nothing tried again", async ({ provider, sub, type }) => {
+    const seen: unknown[][] = [];
+    const s = await open(atSix(seen));
+    s.net.token = APPLE_TOKEN;
+    const a = await s.enter(provider === "apple" ? { provider, sub, code: "code-1" } : { sub });
+    clock.forward(60_000);
+    const raw = provider === "apple" ? await appleNotice({ sub, type: type! }) : await kakaoNotice({ sub });
+    await s.withdrawals.receive(provider, raw);
+    // Right after step 2 the row holds no value of that provider.
+    expect(s.rows("SELECT revoke_sub, revoke_token FROM withdrawals")).toEqual([{ revoke_sub: null, revoke_token: null }]);
+    await s.withdrawals.idle();
+    expect(seen).toEqual([[{ revoke_sub: null, revoke_token: null }]]);
+    expect(gone(s, a.account.id)).toBe(true);
+    expect(s.count("withdrawals")).toBe(0);
+    expect(s.count("provider_revocations")).toBe(0);
+    expect(s.findAnywhere(sub).filter((name) => !name.startsWith("kolbi.db"))).toEqual([]);
+    expect(s.findAnywhere("apple-refresh-1").filter((name) => !name.startsWith("kolbi.db"))).toEqual([]);
+    for (const days of [1, 8]) {
+      clock.forward(days * DAY);
+      await s.withdrawals.tick();
+    }
+    expect(s.net.revocations).toEqual([]);
+  });
+
+  it("the same accounts withdrawn in the app, or swept without consent, are told once (AC-018 a)", async () => {
+    const s = await open();
+    s.net.token = APPLE_TOKEN;
+    const kakao = await s.enter({ sub: "kakao-a" });
+    const apple = await s.enter({ provider: "apple", sub: "apple-1", code: "code-1" });
+    await s.withdrawals.withdraw(kakao.account.id, { hangUp: false });
+    await s.withdrawals.withdraw(apple.account.id, { hangUp: false });
+    await s.withdrawals.idle();
+    const urls = () => s.net.revocations.map((call) => call.url).sort();
+    expect(urls()).toEqual(["https://appleid.apple.com/auth/revoke", "https://kapi.kakao.com/v1/user/unlink"]);
+
+    s.net.revocations.length = 0;
+    await s.login({ sub: "kakao-b" });
+    s.net.token = () => Response.json({ refresh_token: "apple-refresh-2", id_token: `x.${Buffer.from('{"sub":"apple-2"}').toString("base64url")}.x` });
+    await s.login({ provider: "apple", sub: "apple-2", code: "code-2" });
+    clock.forward(24 * 60 * 60_000);
+    await s.withdrawals.sweepUnconsented();
+    await s.withdrawals.idle();
+    expect(urls()).toEqual(["https://appleid.apple.com/auth/revoke", "https://kapi.kakao.com/v1/user/unlink"]);
+  });
+});
+
 describe("Kakao's reasons (AC-018 j, OD-9 A)", () => {
   it.each(["ACCOUNT_DELETE", "FORCED_ACCOUNT_DELETE", "UNLINK_FROM_APPS"])("%s starts the withdrawal, a live call is hung up", async (reason) => {
     const s = await open();
