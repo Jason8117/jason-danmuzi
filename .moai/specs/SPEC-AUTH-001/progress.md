@@ -223,12 +223,69 @@ PR②c와 ③이 이어서 할 일은 plan §F.3에 옮겼다.
 | N-5 | `nbf`는 60초까지 앞선 것을 받고, `exp`는 여유 없이 다시 봄 | 여유 빼기 1, `exp`에도 여유 4 |
 | N-6 | 실제 경로의 `/64`, 열쇠 나누기, 다른 주소로 넘기는 응답, 200이 아닌 응답, 닫힌 연결, `sub` 255자 | 1, 1, 1, 2, 1(목록에서 빼지 않기 2), 1(254자 1) |
 
+### PR②c 탈퇴·제공자 알림(M4)
+
+- 기준 `9d65eed`(서버 시험 142개 파일, 2,775개). 커밋 `e22a34a`, `a8770ee`, `f0ce902`, `4f02b5f`, `456baf6`, `b298b9f`와 이 기록을 담은 커밋. 명령은 모두 `server/`에서 돌렸다.
+- Node 23.7.0과 24.24.0에서 각각 146개 파일, 전체 시험 2,842개 통과, 건너뜀 0, `tsc` 0. `staticGolden` 시험과 파일은 바뀌지 않았고, `static`은 `node:sqlite`를 읽지 않는다(`src/architecture.test.ts`). 새 의존성은 없다.
+- 시험 순서: 묶음마다 실패하는 시험을 먼저 쓰고 실패 출력을 남긴 뒤 구현했다(스키마 3판, 늦은 저장 거부, 탈퇴 단계, KAT 끊기 결과, 제공자 알림, 옮기기의 증거 복사). 탈퇴 경로의 HTTP 시험만 경로를 먼저 썼고, 경로를 잠시 빼서 그 시험 3개가 404로 실패하는 것을 확인했다. AC-018 d는 이미 맞던 동작을 확인하는 시험이다.
+
+| AC | 결과 | 확인한 시험(`npx vitest run <파일>`) |
+|---|---|---|
+| AC-004 f | 통과 | `src/store/sqlite/withdraw.test.ts`(24시간, 예전 판 동의, 연결 끊기 1회, 토큰 해시 없음) |
+| AC-007 b | 통과 | `src/store/sqlite/withdraw.test.ts`, `src/accountsServer.test.ts`(두 휴대폰의 연결이 4401 `account_withdrawn`으로 닫힘) |
+| AC-011 e | 통과 | `src/store/sqlite/withdraw.test.ts` |
+| AC-017 a~k | 통과 | `src/store/sqlite/withdraw.test.ts`, `src/store/sqlite/lateSaves.test.ts`, `src/store/sqlite/withdrawal.test.ts`, `src/accountsServer.test.ts`(b의 HTTP), `src/providers/kat/katProvider.test.ts`(h의 끊기 실패) |
+| AC-018 a, b, f, g | 통과 | `src/store/sqlite/withdraw.test.ts` |
+| AC-018 c, d, e, h, i, j | 통과 | `src/store/sqlite/notices.test.ts`. i의 HTTP 경로가 `/v1` 밖인 것은 `src/accountsServer.test.ts`도 |
+| 옮기기의 증거 복사(plan §F.3) | 통과 | `src/store/sqlite/moveRecords.test.ts` |
+
+새 파일의 줄 덮임(Node 24.24.0, `--coverage`): `auth/withdrawal.ts` 94%, `auth/identity/notices.ts` 98%, `http/noticeRoutes.ts` 100%, `withdrawalWiring.ts` 86%, `store/sqlite/moveRecords.ts` 98%. `src/auth/**` 전체는 줄 97%다.
+
+연습 서버: Node 23.7.0과 24.24.0 각각에서 `env -i`로 PATH와 HOME만 넘기고, 127.0.0.1의 빈 포트(8787 아님), `CALL_PROVIDER=simulated`, `accounts` + 가짜 로그인, 임시 폴더의 데이터베이스로 `src/index.ts`를 켰다. A가 두 휴대폰에 로그인하고 B도 로그인 → A의 통화가 거는 중일 때 `hangUp: false`면 409 `call_in_progress`이고 바로 다음 요청은 200 → `hangUp: true`면 200 `{}`, A의 두 연결이 4401 `account_withdrawn`으로 닫히고 B의 연결은 그대로 → A의 두 갱신 토큰 모두 401 `account_withdrawn` → A가 옛 갱신 토큰을 보내며 다시 로그인하면 새 계정, `previousLogin: "withdrawn"`, 작업 0 → B의 작업은 그대로 → 동의하지 않은 C의 탈퇴 200 → 재시작 뒤에도 A의 옛 토큰은 `account_withdrawn`. 데이터베이스 파일에 A의 옛 계정 ID와 작업 글이 없었고, 로그와 데이터베이스에 비밀 값 21개가 없었다. 지우기가 두 번째 로그인보다 먼저 끝나서, 지우는 중의 409는 연습 서버에서는 보지 못했다(시험에서 확인). 서버는 멈추고 임시 파일은 지웠다.
+
+일부러 하나씩 바꾸고 전체 시험을 돌린 결과(15가지, 14가지는 실패가 났고 모두 되돌림):
+
+| 바꾼 것 | 실패한 시험 수 |
+|---|---|
+| 저장소의 거부 빼기: 작업 / 실행 / 증거 쓰기 전(AC-017 f, plan §F.1) | 3 / 1 / 1 |
+| 알림을 저장하기 전에 답하기(AC-018 i, plan §F.1) | 4 |
+| 갱신의 첫 줄(`withdrawn_tokens`) 빼기 | 4 |
+| 통화 확인 빼기 / 실시간 연결 닫기 빼기 | 3 / 3 |
+| 늦은 알림 규칙 / Apple 우리 폐기 구간 / `jti` 중복 확인 빼기 | 2 / 1 / 1 |
+| 파일을 새로 쓰지 못해도 제공자에 알림 | 1 |
+| 예약 시각의 탈퇴 확인 빼기 | 1 |
+| 재가입 때 남은 폐기 지우기 빼기 / 지우는 중 로그인 409 빼기 | 1 / 1 |
+| 청소 직전 같은 트랜잭션의 동의 재확인 빼기 | **0(살아남음)** |
+
+마지막 것은 찾기와 지우기 사이에 동의가 들어오는 경쟁만 막으므로 지금 시험으로는 그 틈을 만들 수 없다. 찾는 질의가 이미 동의한 계정을 빼므로 보통의 경우는 다른 시험이 지킨다.
+
+기대값을 바꾼 기존 시험(모두 조정자의 승인을 받음):
+
+| 시험 | 바꾼 것 | 이유 |
+|---|---|---|
+| `src/store/sqlite/database.test.ts` | 1판 파일을 올린 뒤의 `user_version` 기대값을 `SCHEMA_VERSION`으로. 1판을 흉내 내는 준비에서 지우는 표 목록에 3판의 네 표를 더함 | plan §F.3의 스키마 3판. 나머지 확인은 그대로. 새 시험은 `src/store/sqlite/withdrawal.test.ts`(2판→3판, `SCHEMA_VERSION`이 3) |
+| `src/accountsServer.test.ts` | 404 목록에서 `POST /v1/account/withdraw`만 빼고 제목의 "withdrawing is not there yet"를 지움. 시험 준비가 탈퇴 서비스를 함께 만들고 닫을 때 끝나기를 기다림 | 탈퇴 경로가 ②c에 들어옴. 토큰 없이 401, 동의 전 탈퇴 200, 400, 409를 새 시험으로 확인 |
+
+설계에 없어 좁게 정한 것:
+
+- 계정 상태 `withdrawing`은 열을 더하지 않고 `withdrawals` 줄에 `user_id`가 있는 것으로 나타낸다. 5단계에서 `user_id`를 지우고 `stage`를 `rewrite`로, 파일을 새로 쓰면 `notify`로 바꾼다. 새로 쓰지 못하면 `rewrite`에 머물고 1분마다 다시 쓰며, 그때까지 제공자에 알리지 않는다.
+- 저장 포트의 `save`는 `boolean | void`를 돌려주고 `false`만 거부로 본다. `void`를 돌려주는 기존 구현은 거부가 아니다(`src/store/sqlite/lateSaves.test.ts`).
+- 끊기 결과는 `CallProvider`의 선택 메서드 `tryHangup`·`tryTerminate`로 받는다. 기존 `hangup`은 그대로 던지지 않는다. 통화 ID를 아직 받지 못한 통화는 끊을 것이 없는 것으로 본다(나중에 들어오는 모르는 통화는 이미 바로 끊김).
+- 오늘 사용량은 5단계에서 `HMAC(AUTH_SECRET에서 나눈 열쇠, [provider, sub])`의 16진 값으로 옮기고, 같은 날 재가입하면 새 사용자 ID로 되돌린다.
+- 탈퇴 응답은 `{}` 또는 `{manualRevoke: ["apple"]}`이다. 본문은 `{confirm: true, hangUp: boolean}`만 받고 나머지는 400이다. 동의 전에도 부를 수 있다(AC-021 f).
+- 제공자 알림 경로는 Apple 설정이 있으면 `POST /webhooks/apple`(본문 `{payload}`, 성공 200), 카카오 서버 설정이 있으면 `POST /webhooks/kakao/account`(`application/secevent+jwt`, 성공 202)다. 서명이 틀리면 400 `invalid_notice`이고 아무것도 저장하지 않는다. 공개키를 받지 못하면 503, 저장에 실패하면 500이다.
+- 카카오 알림은 사건 종류 이름에 `unlink`가 들어 있는 것만 탈퇴로 본다. 회원번호는 사건의 `subject.sub`나 최상위 `sub`, `app_id`는 최상위나 사건 안에서 읽는다. Apple의 `events`는 문자열과 객체를 모두 받고, `account-delete`와 `account-deleted`를 모두 탈퇴로 본다. 사건 시각이 없으면 아무것도 하지 않는다.
+- 옮기기 명령은 옮긴 실행 가운데 지금 데이터베이스에 남은 것의 증거만, UUID 이름의 일반 파일만 복사한다. 링크와 폴더는 따라가지 않는다. 출력에 `evidence: N files copied` 줄이 더해졌다.
+
+확인하지 못한 것: 카카오 계정 상태 변경 웹훅의 실제 사건 이름·`reason`·회원번호 위치와 `aud` 값, Apple 서버 알림의 실제 `events` 모양과 `account-delete` 이름, 두 제공자의 사건 시각 단위(크기로 가림), 실제 카카오 연결 끊기와 Apple 폐기 응답(가짜 HTTP로만 확인), 실제 KAT 끊기 실패. `StreamEnd`의 `account_withdrawn`(4401)은 앱(③)이 새로 다뤄야 한다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 - PR①(M1): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적한 빈틈을 메움.
 - PR②a(M2): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적을 반영함.
 - PR②b(M3): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적을 반영함.
-- PR②c~④(M4~M7): 시작하지 않음.
+- PR②c(M4): 구현과 시험을 마침. 독립 검토 전.
+- PR③~④(M5~M7): 시작하지 않음.
 
 ## §E.4 Sync-phase Audit-Ready Signal
 

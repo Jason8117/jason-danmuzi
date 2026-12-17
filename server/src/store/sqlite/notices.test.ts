@@ -296,3 +296,23 @@ describe("the answer comes after the store (AC-018 i)", () => {
     expect(s.count("provider_events")).toBe(0);
   });
 });
+
+describe("what the store keeps of a provider (AC-018 d)", () => {
+  it("no column for Kakao's or Google's access token, and no ID token as it came, for any provider", async () => {
+    const s = await open();
+    s.net.token = () => Response.json({ refresh_token: "apple-refresh-1", access_token: "apple-access-1", id_token: "x.eyJzdWIiOiJhcHBsZS0xIn0.x" });
+    const raw: string[] = [];
+    for (const [provider, sub] of [["kakao", "kakao-1"], ["google", "google-1"], ["apple", "apple-1"]] as const) {
+      const { challengeId, nonce } = await s.auth.accounts.challenge(provider);
+      const token = await idToken(clock, { provider, sub, nonce });
+      raw.push(token, token.slice(0, token.lastIndexOf(".")), token.slice(token.lastIndexOf(".") + 1));
+      await s.auth.accounts.login({ provider, challengeId, idToken: token, ...(provider === "apple" && { authorizationCode: "code-1" }) });
+    }
+    const columns = (s.rows("SELECT m.name AS t, p.name AS c FROM sqlite_master m, pragma_table_info(m.name) p WHERE m.type = 'table'") as { t: string; c: string }[]).map((row) => `${row.t}.${row.c}`);
+    // Our own access token, as its hash and expiry; nothing of the providers' access tokens or ID tokens.
+    expect(columns.filter((name) => /access/i.test(name))).toEqual(["token_pairs.access_hash", "token_pairs.access_expires_at"]);
+    expect(columns.filter((name) => /access_token|^[a-z_]+\.id_token|idtoken/i.test(name))).toEqual([]);
+    await s.storage.finalFlush();
+    for (const needle of [...raw, "apple-access-1", "apple-refresh-1"]) expect(s.findAnywhere(needle), needle.slice(0, 16)).toEqual([]);
+  });
+});
