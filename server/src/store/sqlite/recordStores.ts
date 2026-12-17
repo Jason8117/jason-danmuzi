@@ -6,6 +6,7 @@ import type { Logger } from "../../logger.js";
 import type { RoutineStore } from "../../routines/routineStore.js";
 import type { Routine } from "../../routines/types.js";
 import { InMemoryTaskStore } from "../taskStore.js";
+import type { ErasedUsers } from "../erasedUsers.js";
 import { errorCodes, type FinalFlushResult, WriteQueue, type WriteQueueTiming } from "../writeQueue.js";
 import { type AppDatabase, rewriteFile, transaction } from "./database.js";
 
@@ -27,6 +28,8 @@ export interface SqliteStoreOptions extends WriteQueueTiming {
   logger: Logger;
   /** Wraps each write attempt; a test seam for failing writes. */
   commit?: (write: () => void) => Promise<void>;
+  /** Users whose records a withdrawal erased; their late saves are refused (design.md §7.1). */
+  erased?: ErasedUsers;
 }
 
 /** REQ-014: a record without an owner, or of the static user, belongs to no account and is never given to one. */
@@ -125,18 +128,23 @@ class ChangedRows<T extends StoredRecord> {
 
 export class SqliteTaskStore extends InMemoryTaskStore {
   private readonly changes: ChangedRows<CallTask>;
+  private readonly erased: ErasedUsers | undefined;
 
   constructor(db: AppDatabase, options: SqliteStoreOptions) {
     super();
+    this.erased = options.erased;
     const rows = new RecordRows<CallTask>(db, "tasks");
     for (const task of rows.load()) this.tasks.set(task.id, task);
     this.changes = new ChangedRows(db, rows, this.tasks, options);
   }
 
-  override save(task: CallTask): void {
-    ownerOf(task);
+  override save(task: CallTask): boolean {
+    // The owner is checked first and always: `erased?.` would skip its argument when there is no erased list.
+    const owner = ownerOf(task);
+    if (this.erased?.hasUser(owner)) return false;
     super.save(task);
     this.changes.mark(task.id);
+    return true;
   }
 
   override delete(id: string): boolean {
@@ -156,19 +164,23 @@ export class SqliteTaskStore extends InMemoryTaskStore {
 
 export class SqliteRunStore extends InMemoryRunStore {
   private readonly changes: ChangedRows<AgentRun>;
+  private readonly erased: ErasedUsers | undefined;
 
   constructor(db: AppDatabase, options: SqliteStoreOptions) {
     super();
+    this.erased = options.erased;
     // serializeRun stays the one place a stored run is shaped (SPEC-AGENT-001 REQ-018).
     const rows = new RecordRows<AgentRun>(db, "runs", serializeRun);
     for (const run of rows.load()) this.runs.set(run.id, run);
     this.changes = new ChangedRows(db, rows, this.runs, { ...options, failedMessage: RUN_STORE_WRITE_FAILED });
   }
 
-  override save(run: AgentRun): void {
-    ownerOf(run);
+  override save(run: AgentRun): boolean {
+    const owner = ownerOf(run);
+    if (this.erased?.hasUser(owner) || this.erased?.hasRun(run.id)) return false;
     super.save(run);
     this.changes.mark(run.id);
+    return true;
   }
 
   override delete(id: string): boolean {
@@ -203,7 +215,8 @@ export class SqliteRoutineStore implements RoutineStore {
     return [...this.routines];
   }
 
-  async save(routines: readonly Routine[]): Promise<void> {
+  async save(routines: readonly Routine[]): Promise<boolean> {
+    if (routines.some((routine) => this.options.erased?.hasUser(routine.userId))) return false;
     // The service replaces a changed routine with a new object and never edits one in place.
     const known = new Map(this.routines.map((routine) => [routine.id, routine]));
     const kept = new Set(routines.map((routine) => routine.id));
@@ -217,6 +230,7 @@ export class SqliteRoutineStore implements RoutineStore {
       throw error;
     }
     this.routines = [...routines];
+    return true;
   }
 
   /** Memory only, for eraseUserRecords. */
@@ -225,30 +239,41 @@ export class SqliteRoutineStore implements RoutineStore {
   }
 }
 
+/** The rows are erased, but the file still holds parts of them: rewrite it again later (design.md §6). */
+export class RewriteFailedError extends Error {}
+
+export interface EraseOptions {
+  /** More of the user's rows, removed in the same transaction (the withdrawal's account rows and usage). */
+  also?: () => void;
+  /** Test seam: replaces the rewrite of the file. */
+  rewrite?: (db: AppDatabase) => void;
+}
+
 /**
  * Removes one user's records from the database and the stores' memory, then rewrites the file and empties the WAL:
- * afterwards neither holds them. When the rewrite fails the records stay erased and it throws; call it again later,
- * until it succeeds. Stopping the user's work, refusing later saves, evidence files and
- * usage counts belong to the withdrawal (design.md §7.1, PR②c).
+ * afterwards neither holds them. When the rewrite fails the records stay erased and it throws RewriteFailedError; call
+ * the rewrite again later, until it succeeds. The withdrawal marks the user erased first, so a late save is refused.
  */
-// @MX:WARN: [AUTO] The services may still hold the erased objects; a later save would bring them back.
-// @MX:REASON: The refusal of erased users' saves is PR②c's part of the stores; until then nothing calls this function.
+// @MX:WARN: [AUTO] The services may still hold the erased objects; only the stores' refusal keeps them out.
+// @MX:REASON: A summary or a run step that ends after the erase saves what it holds (design.md §7.1, AC-017 f).
 // @MX:SPEC: SPEC-AUTH-001 REQ-017
 export function eraseUserRecords(
   db: AppDatabase,
   userId: string,
   stores: { tasks: SqliteTaskStore; runs: SqliteRunStore; routines: SqliteRoutineStore },
+  { also, rewrite = rewriteFile }: EraseOptions = {},
 ): void {
   transaction(db, () => {
     for (const table of ["tasks", "runs", "routines"] as const) db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(userId);
+    also?.();
   });
   // A row still waiting for its write is now absent from memory, so that write deletes instead of inserting.
   for (const task of stores.tasks.listByUser(userId)) stores.tasks.delete(task.id);
   for (const run of stores.runs.listByUser(userId)) stores.runs.delete(run.id);
   stores.routines.forget(userId);
   try {
-    rewriteFile(db);
+    rewrite(db);
   } catch (error) {
-    throw new Error("The records are erased, but the database file could not be rewritten and may still hold parts of them", { cause: error });
+    throw new RewriteFailedError("The records are erased, but the database file could not be rewritten and may still hold parts of them", { cause: error });
   }
 }

@@ -53,6 +53,7 @@ import type {
   EndOptions,
   GuidanceDelivery,
   GuidanceNote,
+  HangupOutcome,
 } from "../providers/types.js";
 import type { TaskStore } from "../store/taskStore.js";
 
@@ -81,6 +82,8 @@ export interface CallServiceOptions {
    * service_busy; absent (static mode), the limits and codes are the server-wide ones alone, as before.
    */
   quota?: UserQuota;
+  /** SPEC-AUTH-001 design.md §7.1: users being withdrawn; nothing new starts for them. */
+  closing?: ReadonlySet<string>;
 }
 
 interface PendingApproval {
@@ -172,6 +175,8 @@ export class CallService {
    * Task id to its user, so a seat counts for the user and for the server (SPEC-AUTH-001 design.md §4.3).
    */
   private readonly starting = new Map<string, string>();
+  /** Summaries and transcript passes still running, by task id: a withdrawal waits for them (design.md §7.1 step 4). */
+  private readonly background = new Map<string, Promise<void>>();
   private shuttingDown = false;
 
   constructor(
@@ -380,6 +385,7 @@ export class CallService {
 
   create(userId: string, input: CallTaskInput, options: CreateTaskOptions = {}): CallTask {
     this.assertNotShuttingDown();
+    this.assertNotClosing(userId);
     // Nothing is stored, published or planned before the number passes the policy (SPEC-POLICY-001 REQ-001..003).
     const conditions = input.conditions ?? [];
     const { conditions: _ignored, ...rest } = input;
@@ -488,6 +494,8 @@ export class CallService {
     if (this.shuttingDown) return undefined;
     const task = this.store.get(id);
     if (!task || task.status !== "scheduled" || !task.callAt) return undefined;
+    // SPEC-AUTH-001 AC-011 e: the withdrawal cancels it; until then it is not placed.
+    if (this.options.closing?.has(task.userId)) return undefined;
     const at = this.clock();
     const lateMs = Math.max(0, at.getTime() - Date.parse(task.callAt));
     const decision = dueDecision(task.callAt, at);
@@ -659,6 +667,7 @@ export class CallService {
   private async startCall(id: string, planOverride?: Partial<CallPlan>): Promise<CallTask> {
     this.assertNotShuttingDown();
     const task = this.getInternal(id);
+    this.assertNotClosing(task.userId);
     if (task.status !== "awaiting_approval" || !task.plan) {
       throw new ServiceError(409, "invalid_state", "The plan is not waiting for approval");
     }
@@ -877,6 +886,79 @@ export class CallService {
       } finally {
         this.starting.delete(task.id);
       }
+    }
+  }
+
+  private assertNotClosing(userId: string): void {
+    if (this.options.closing?.has(userId)) throw new ServiceError(409, "withdrawal_in_progress", "This account is being withdrawn");
+  }
+
+  // ── withdrawal (SPEC-AUTH-001 design.md §7.1) ───────────────────────────
+
+  // @MX:NOTE: [AUTO] Synchronous, so the withdrawal can check and lock in one step (step 1): a seat taken by a fired
+  // schedule counts as a live call although it has not dialed yet.
+  // @MX:SPEC: SPEC-AUTH-001 REQ-017
+  hasLiveCall(userId: string): boolean {
+    return this.store.listByUser(userId).some((task) => isActiveCall(task.status)) || [...this.starting.values()].includes(userId);
+  }
+
+  /**
+   * Step 3: hangs up the user's live calls and cancels the rest of their unfinished tasks (schedules included), without a
+   * summary. Returns the provider call ids whose hang-up failed, to be hung up again.
+   */
+  async stopUser(userId: string): Promise<string[]> {
+    const failed: string[] = [];
+    const live = this.store.listByUser(userId).filter((task) => isActiveCall(task.status));
+    for (const task of live) {
+      const session = this.sessions.get(task.id);
+      if (!session) continue;
+      // Provider callbacks of these calls end nothing normally from now on.
+      session.ending = true;
+      clearTimeout(session.durationTimer);
+    }
+    await Promise.all(
+      live.map(async (task) => {
+        const outcome: HangupOutcome = await (this.provider.tryHangup
+          ? this.provider.tryHangup(task.id)
+          : this.provider.hangup(task.id).then((): HangupOutcome => ({ ok: true }))
+        ).catch((): HangupOutcome => ({ ok: false }));
+        const callId = outcome.ok ? undefined : (outcome.providerCallId ?? this.store.get(task.id)?.providerCallId ?? task.providerCallId);
+        if (callId) failed.push(callId);
+      }),
+    );
+    for (const task of this.store.listByUser(userId)) {
+      if (isTerminal(task.status) || task.status === "summarizing") continue;
+      for (const approval of task.approvals) if (approval.status === "pending") approval.status = "expired";
+      this.finishWithoutCall(task, "canceled");
+    }
+    return failed;
+  }
+
+  /** Step 4: resolves when the summaries and transcript passes of the user's calls that were already running ended. */
+  async settleUser(userId: string): Promise<void> {
+    const mine = [...this.background].filter(([taskId]) => this.store.get(taskId)?.userId === userId).map(([, work]) => work);
+    await Promise.all(mine.map((work) => work.catch(() => undefined)));
+  }
+
+  /** Step 5, after the rows: what memory still holds of these tasks (design.md §4.3). */
+  forgetTasks(taskIds: readonly string[]): void {
+    const ids = new Set(taskIds);
+    for (const id of ids) {
+      const session = this.sessions.get(id);
+      if (session) {
+        session.ending = true;
+        clearTimeout(session.durationTimer);
+        session.controller.abort();
+        this.sessions.delete(id);
+      }
+      this.refinable.delete(id);
+      this.starting.delete(id);
+      this.background.delete(id);
+    }
+    for (const [approvalId, pending] of this.pendingApprovals) {
+      if (!ids.has(pending.taskId)) continue;
+      clearTimeout(pending.timer);
+      this.pendingApprovals.delete(approvalId);
     }
   }
 
@@ -1109,8 +1191,16 @@ export class CallService {
     if (options.error) task.error = options.error;
     // The first code decided is kept; summarize() only fills a missing one (design.md §8.1).
     if (options.failureCode) task.failureCode ??= options.failureCode;
+    // SPEC-AUTH-001 design.md §7.1 step 3: no new AI summary for a user being withdrawn.
+    if (this.options.closing?.has(task.userId)) {
+      this.transition(task, "canceled");
+      return;
+    }
     this.transition(task, "summarizing");
-    void this.summarize(taskId);
+    const work = this.summarize(taskId).finally(() => {
+      if (this.background.get(taskId) === work) this.background.delete(taskId);
+    });
+    this.background.set(taskId, work);
   }
 
   private async summarize(taskId: string): Promise<void> {
@@ -1195,7 +1285,8 @@ export class CallService {
     }
     task.version += 1;
     task.updatedAt = now();
-    this.store.save(task);
+    // A late save of an erased user is refused by the store, and then nothing is published (design.md §7.1).
+    if (this.store.save(task) === false) return;
     this.bus.publish({ type: "task.updated", userId: task.userId, task });
   }
 }

@@ -37,6 +37,8 @@ export interface TextEvidenceInput {
 export interface EvidenceStoreOptions {
   clock?: () => Date;
   placeholderPath?: string;
+  /** Runs a withdrawal erased (SPEC-AUTH-001 design.md §7.1): nothing is written for them. */
+  erased?: { hasRun(runId: string): boolean };
 }
 
 // @MX:ANCHOR: [AUTO] The only code that turns a run id and an evidence id into a file path (G-9).
@@ -46,8 +48,10 @@ export class EvidenceStore {
   private readonly root: string;
   private readonly clock: () => Date;
   private readonly placeholder: string;
+  private readonly erased: EvidenceStoreOptions["erased"];
 
   constructor(root: string, options: EvidenceStoreOptions = {}) {
+    this.erased = options.erased;
     this.root = resolve(root);
     this.clock = options.clock ?? (() => new Date());
     this.placeholder = options.placeholderPath ?? PLACEHOLDER_PNG;
@@ -59,8 +63,7 @@ export class EvidenceStore {
     const ref = { id, kind: "screenshot" as const, mime: "image/png" };
     const path = this.pathOf(runId, ref);
     if (path === null) throw new Error("Invalid run id for evidence");
-    await mkdir(join(this.root, runId), { recursive: true });
-    await copyFile(this.placeholder, path);
+    await this.write(runId, () => copyFile(this.placeholder, path));
     const bytes = await readFile(path);
     return { ...ref, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"), at: this.clock().toISOString() };
   }
@@ -75,8 +78,7 @@ export class EvidenceStore {
     if (path === null) throw new Error("Invalid run id for evidence");
     const header = [`url: ${meta.where}`, `fetched: ${meta.fetchedAt}`, ...(meta.status !== undefined ? [`status: ${meta.status}`] : []), "", ""].join("\n");
     const bytes = cutUtf8(maskSensitiveDigits(maskPhoneNumbers(header + content)), TEXT_EVIDENCE_BYTES);
-    await mkdir(join(this.root, runId), { recursive: true });
-    await writeFile(path, bytes);
+    await this.write(runId, () => writeFile(path, bytes));
     return { ...ref, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"), at: this.clock().toISOString() };
   }
 
@@ -88,6 +90,18 @@ export class EvidenceStore {
       return await readFile(path);
     } catch {
       return undefined;
+    }
+  }
+
+  // @MX:NOTE: [AUTO] Checked before and after: mkdir(recursive) would bring back a folder the withdrawal removed meanwhile.
+  // @MX:SPEC: SPEC-AUTH-001 REQ-017
+  private async write(runId: string, put: () => Promise<void>): Promise<void> {
+    if (this.erased?.hasRun(runId)) throw new Error("The run was erased");
+    await mkdir(join(this.root, runId), { recursive: true });
+    await put();
+    if (this.erased?.hasRun(runId)) {
+      await this.deleteRun(runId);
+      throw new Error("The run was erased");
     }
   }
 

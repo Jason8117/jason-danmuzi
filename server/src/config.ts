@@ -193,6 +193,8 @@ export interface AccountsConfig {
   attemptsPerIp: number;
   refreshesPerMinute: number;
   trustProxy: string[] | undefined;
+  /** Kakao's server-side keys: the unlink at a withdrawal and the account notices (design.md §7.1, §7.2). */
+  kakaoServer?: { restApiKey: string; adminKey: string; appId: string };
 }
 
 const listOf = (value: string | undefined): string[] => (value ?? "").split(",").map((item) => item.trim()).filter(Boolean);
@@ -265,6 +267,7 @@ function accountsConfig(env: Env, realCalls: boolean): AccountsConfig | undefine
     attemptsPerIp: env.AUTH_IP_PER_MINUTE,
     refreshesPerMinute: env.AUTH_REFRESH_PER_MINUTE,
     trustProxy: proxies.length > 0 ? proxies : undefined,
+    ...(kakao && !env.FAKE_LOGIN && { kakaoServer: { restApiKey: kakao.KAKAO_REST_API_KEY, adminKey: kakao.KAKAO_ADMIN_KEY, appId: kakao.KAKAO_APP_ID } }),
   };
 }
 

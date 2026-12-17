@@ -92,6 +92,13 @@ export class RoutineService {
   }
 
   /** Undefined for another user's routine exactly as for a missing one (SPEC-AUTH-001 REQ-008). */
+  /** SPEC-AUTH-001 design.md §7.1 step 5: the user's routines leave memory after their rows. */
+  forgetUser(userId: string): Promise<void> {
+    return this.serial(async () => {
+      this.routines = this.routines.filter((routine) => routine.userId !== userId);
+    });
+  }
+
   private owned(userId: string, id: string): Routine | undefined {
     return this.routines.find((r) => r.id === id && r.userId === userId);
   }
@@ -112,11 +119,14 @@ export class RoutineService {
 
   /** Saves, then swaps memory; a failed write leaves memory as it was. */
   private async commit(next: Routine[]): Promise<void> {
+    let saved: boolean | void;
     try {
-      await this.store.save(next);
+      saved = await this.store.save(next);
     } catch {
       throw new RoutineError(500, "routine_save_failed", "Routine could not be saved");
     }
+    // The store refused a routine of an erased user (design.md §7.1): as if it was never there.
+    if (saved === false) throw notFound();
     this.routines = next;
   }
 

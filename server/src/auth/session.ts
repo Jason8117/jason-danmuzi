@@ -51,6 +51,8 @@ export class SessionService implements Authenticator {
       const pair = tx.pairByAccess(hash);
       const session = pair && tx.session(pair.sessionId);
       if (!pair || !session) return null;
+      // Until its records are gone; then the login is gone too, and the refresh says account_withdrawn (AC-007 b).
+      if (tx.withdrawalOfUser(session.userId)) return accountWithdrawn();
       if (session.revokedAt !== null) return sessionRevoked();
       // A token of an older pair is as good as expired: the app has, or can get, a newer one.
       if (pair.seq !== tx.lastSeq(session.id) || now >= pair.accessExpiresAt) return tokenExpired();

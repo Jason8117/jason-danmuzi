@@ -63,9 +63,17 @@ export function pretendFetch() {
     bodies: [] as string[],
     keys: (): Response | Promise<Response> => Response.json({ keys: [publicJwk] }),
     token: (): Response | Promise<Response> => new Response("{}", { status: 400 }),
+    /** Apple's auth/revoke and Kakao's unlink (withdrawal, PR②c); their bodies and headers are kept apart. */
+    revoke: (): Response | Promise<Response> => new Response("", { status: 200 }),
+    unlink: (): Response | Promise<Response> => Response.json({ id: 1 }),
+    revocations: [] as { url: string; body: string; authorization: string | null }[],
   };
   const fetch = async (url: string, init: RequestInit) => {
     state.requests.push(url);
+    if (url === "https://appleid.apple.com/auth/revoke" || url === "https://kapi.kakao.com/v1/user/unlink") {
+      state.revocations.push({ url, body: String(init.body), authorization: new Headers(init.headers).get("authorization") });
+      return url.includes("apple") ? state.revoke() : state.unlink();
+    }
     if (url !== "https://appleid.apple.com/auth/token") return state.keys();
     state.bodies.push(String(init.body));
     return state.token();
@@ -91,6 +99,7 @@ export async function openAccounts(path: string, clock: Clock, settings: Provide
     logger: { info: log, warn: log },
     versions: VERSIONS,
     providerTokenKey: randomBytes(32),
+    subjectKey: randomBytes(32),
   };
   const sessions = new SessionService(store, options);
   const accounts = new AccountService(store, sessions, await createProviders(settings, fetch), options);

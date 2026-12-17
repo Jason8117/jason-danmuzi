@@ -95,6 +95,9 @@ export interface CallSession {
   end(options?: EndOptions): void;
 }
 
+/** What a hang-up the server must know the result of gives back (SPEC-AUTH-001 design.md §7.1). */
+export type HangupOutcome = { ok: true } | { ok: false; providerCallId?: string };
+
 export interface CallProvider {
   readonly name: ProviderId;
   /** Starts dialing. Resolves once the call is initiated, not when it ends. */
@@ -106,6 +109,10 @@ export interface CallProvider {
    * Optional: providers that never report a call id (simulated) do not implement it.
    */
   terminateByProviderCallId?(providerCallId: string): Promise<void>;
+  /** A hang-up whose failure the withdrawal must know (SPEC-AUTH-001 design.md §7.1). Without it, hangup() counts as done. */
+  tryHangup?(taskId: string): Promise<HangupOutcome>;
+  /** The same by the provider's call id, for the hang-ups tried again. */
+  tryTerminate?(providerCallId: string): Promise<boolean>;
   /** Routes this provider needs (webhooks, media streams). Optional: the simulated provider has none. */
   routes?(): ProviderRoutes;
 }

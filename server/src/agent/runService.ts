@@ -114,6 +114,8 @@ export interface RunServiceOptions {
   practiceWeb?: boolean;
   /** SPEC-AUTH-001 REQ-012: one user's limits (run creations, place searches of a run); absent in the static mode. */
   quota?: UserQuota;
+  /** SPEC-AUTH-001 design.md §7.1: users being withdrawn; no new run starts for them. */
+  closing?: ReadonlySet<string>;
   clock?: () => Date;
   logger?: Logger;
 }
@@ -237,6 +239,7 @@ export class RunService {
   private readonly web = new Map<string, WebState>();
   private readonly practiceWeb: boolean;
   private readonly quota: UserQuota | undefined;
+  private readonly closing: ReadonlySet<string> | undefined;
   private readonly idempotency = new Map<string, { fingerprint: string; at: number; run: Promise<AgentRun> }>();
   private sweepTimer: NodeJS.Timeout | undefined;
   private shuttingDown = false;
@@ -257,6 +260,7 @@ export class RunService {
     this.requesterName = options.requesterName;
     this.practiceWeb = options.practiceWeb ?? false;
     this.quota = options.quota;
+    this.closing = options.closing;
     this.clock = options.clock ?? (() => new Date());
     this.log = options.logger ?? defaultLogger;
     this.tools = {
@@ -311,6 +315,7 @@ export class RunService {
   /** REQ-001, REQ-003: plans the request and returns the run in its first post-planning state. */
   async create(userId: string, input: { text: unknown; language?: unknown; requesterName?: unknown }): Promise<AgentRun> {
     if (this.shuttingDown) throw new RunServiceError(503, "shutting_down", "서버가 종료 중입니다. 잠시 후 다시 시도해 주세요.");
+    if (this.closing?.has(userId)) throw new RunServiceError(409, "withdrawal_in_progress", "This account is being withdrawn");
     if (typeof input.text !== "string" || input.text.trim() === "" || [...input.text].length > 500) {
       throw new RunServiceError(400, "invalid_request", "text must be 1-500 characters");
     }
@@ -574,6 +579,30 @@ export class RunService {
     this.sweepTimer = undefined;
     for (const timer of this.confirmTimers.values()) clearTimeout(timer);
     this.confirmTimers.clear();
+  }
+
+  // ── withdrawal (SPEC-AUTH-001 design.md §7.1) ───────────────────────────
+
+  /** Step 3: cancels the user's unfinished runs and the calls they made. */
+  async stopUser(userId: string): Promise<void> {
+    for (const run of this.store.listByUser(userId)) if (!isTerminalRun(run.status)) await this.cancelRun(run, "user");
+  }
+
+  /** Step 4: resolves when no driver works on a run of the user any more (a tool that ignores the abort included). */
+  async settleUser(userId: string): Promise<void> {
+    await Promise.all(this.store.listByUser(userId).map((run) => this.settled(run.id)));
+  }
+
+  /** Step 5, after the rows: the evidence folders and what memory holds of these runs and of the user (design.md §4.3). */
+  async forgetUser(userId: string, runIds: readonly string[]): Promise<void> {
+    for (const id of runIds) {
+      this.cleanup(id);
+      this.outputs.delete(id);
+      this.again.delete(id);
+      this.drives.delete(id);
+    }
+    for (const key of this.idempotency.keys()) if (key.startsWith(`${userId}\u0000`)) this.idempotency.delete(key);
+    await Promise.all(runIds.map((id) => this.evidence.deleteRun(id)));
   }
 
   /** Shutdown step 0 (E-4): no new run and no new step from now on; a restart marks unfinished runs interrupted. */
@@ -1389,7 +1418,8 @@ export class RunService {
     if (names.length > 0) run.sourceNames = Object.fromEntries(names.map(([placeholder, url]) => [placeholder, recordUrl(url)]));
     run.version += 1;
     run.updatedAt = this.now();
-    this.store.save(run);
+    // A late save of an erased user is refused by the store, and then nothing is published (design.md §7.1).
+    if (this.store.save(run) === false) return;
     this.emit({ type: "run.updated", userId: run.userId, run });
   }
 

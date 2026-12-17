@@ -35,6 +35,38 @@ export interface ConsentVersions {
   privacyVersion: string;
 }
 
+/** A provider call id hung up again after a failed hang-up, until `until` (design.md §7.1). */
+export interface RetryCall {
+  id: string;
+  until: number;
+}
+
+/**
+ * design.md §7.1. `userId` is set until the records are erased; `revokeSub` (Kakao) and `revokeToken` (Apple, encrypted)
+ * until the provider was told, at most 7 days. `subjectKey` is an HMAC of (provider, sub) and names nobody.
+ */
+export interface WithdrawalRow {
+  id: string;
+  userId: string | null;
+  provider: string;
+  subjectKey: string;
+  stage: "erase" | "rewrite" | "notify";
+  revokeSub: string | null;
+  revokeToken: string | null;
+  startedAt: number;
+  tries: number;
+  nextTryAt: number | null;
+  calls: RetryCall[];
+}
+
+export interface Identity {
+  provider: string;
+  subject: string;
+  providerToken: string | null;
+  /** The provider's clock, seconds: the latest `iat` of a login (design.md §7.2). */
+  lastIatSec: number;
+}
+
 /** Every step of one transaction; nothing here waits. */
 export interface AccountTx {
   /** design.md §3.2, the first line: a refresh token of a withdrawn account. */
@@ -68,6 +100,33 @@ export interface AccountTx {
   account(userId: string): Account | undefined;
   hasConsent(userId: string, versions: ConsentVersions): boolean;
   addConsent(userId: string, versions: ConsentVersions, at: number): void;
+
+  // Withdrawals (design.md §7).
+  identityOf(userId: string): Identity | undefined;
+  identityBySubject(provider: string, subject: string): (Identity & { userId: string }) | undefined;
+  hasAnyConsent(userId: string): boolean;
+  /** Accounts without any consent whose last login was at or before `at`. */
+  unconsentedBefore(at: number): string[];
+  sessionIdsOf(userId: string): string[];
+  /** The refresh token hashes of every pair of every login of the user, replaced ones too. */
+  refreshHashesOf(userId: string): string[];
+  revokeSessionsOf(userId: string, at: number): void;
+  addWithdrawnTokens(hashes: readonly string[], expiresAt: number): void;
+  addWithdrawal(row: WithdrawalRow): void;
+  withdrawal(id: string): WithdrawalRow | undefined;
+  withdrawals(): WithdrawalRow[];
+  withdrawalOfUser(userId: string): WithdrawalRow | undefined;
+  withdrawalsOfSubject(subjectKey: string): WithdrawalRow[];
+  updateWithdrawal(id: string, change: Partial<Pick<WithdrawalRow, "stage" | "revokeSub" | "revokeToken" | "tries" | "nextTryAt" | "calls">>): void;
+  deleteWithdrawal(id: string): void;
+  /** Moves today's counts of a withdrawn (provider, sub) to its new account (design.md §7.1). */
+  handOverUsage(from: string, to: string): void;
+  /** False when this provider notice was handled before. */
+  rememberProviderEvent(provider: string, jti: string, at: number): boolean;
+  revocationOf(subjectKey: string): { startedAt: number; endedAt: number | null } | undefined;
+  noteRevocation(subjectKey: string, startedAt: number, endedAt: number | null): void;
+  /** withdrawn_tokens past their date, notice ids after 30 days, revocation times a day after the last call. */
+  deleteExpiredWithdrawalData(now: number): void;
 }
 
 export interface AccountStore {
