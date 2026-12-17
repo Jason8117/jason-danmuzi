@@ -1,5 +1,6 @@
-import { chmod, copyFile, lstat, mkdir, readdir } from "node:fs/promises";
+import { lstat, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { privateFolder, writePrivateFile } from "../../agent/evidenceStore.js";
 import { JsonFileRunStore, serializeRun } from "../../agent/runStore.js";
 import { isTerminalRun } from "../../agent/stateMachine.js";
 import type { AgentRun } from "../../agent/types.js";
@@ -76,13 +77,14 @@ async function copyEvidence(runIds: readonly string[], { from, to }: EvidenceFol
     } catch {
       continue; // a run without evidence
     }
-    await mkdir(join(to, runId), { recursive: true, mode: 0o700 });
+    await privateFolder(join(to, runId));
     for (const name of names) {
       const source = join(from, runId, name);
       if (!EVIDENCE_FILE.test(name) || !(await lstat(source)).isFile()) continue;
       const target = join(to, runId, name);
-      await copyFile(source, target);
-      await chmod(target, 0o600);
+      // A file of an earlier copy, or a link, goes first (rm does not follow a link); the copy is made 0600 (review N-6).
+      await rm(target, { force: true });
+      await writePrivateFile(target, await readFile(source));
       copied += 1;
     }
   }

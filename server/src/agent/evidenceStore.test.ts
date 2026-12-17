@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -45,5 +45,35 @@ describe("EvidenceStore", () => {
     await expect(store.deleteRun(RUN)).resolves.toBeUndefined();
     await expect(store.deleteRun("../..")).resolves.toBeUndefined();
     expect(existsSync(root)).toBe(true);
+  });
+});
+
+// PR②c review N-6: evidence is the owner's from the first byte, and a link in the way is not followed.
+describe("EvidenceStore files and folders", () => {
+  let base: string;
+  beforeEach(() => {
+    base = mkdtempSync(join(tmpdir(), "evidence-modes-"));
+  });
+  afterEach(() => rmSync(base, { recursive: true, force: true }));
+
+  it("folders are 0700 and files 0600 when they are made", async () => {
+    const root = join(base, "run-evidence");
+    const store = new EvidenceStore(root);
+    const text = await store.addText(RUN, "본문", { where: "a.test/", fetchedAt: "2026-12-06T01:02:03.000Z" });
+    const png = await store.addPlaceholder(RUN);
+    expect([statSync(root).mode & 0o777, statSync(join(root, RUN)).mode & 0o777]).toEqual([0o700, 0o700]);
+    for (const name of [`${text.id}.txt`, `${png.id}.png`]) expect(statSync(join(root, RUN, name)).mode & 0o777).toBe(0o600);
+  });
+
+  it("a run folder that is a link is not written through", async () => {
+    const root = join(base, "run-evidence");
+    const elsewhere = join(base, "elsewhere");
+    mkdirSync(root);
+    mkdirSync(elsewhere);
+    symlinkSync(elsewhere, join(root, RUN));
+    const store = new EvidenceStore(root);
+    await expect(store.addText(RUN, "본문", { where: "a.test/", fetchedAt: "2026-12-06T01:02:03.000Z" })).rejects.toThrow();
+    expect(readdirSync(elsewhere)).toEqual([]);
+    expect(lstatSync(join(root, RUN)).isSymbolicLink()).toBe(true);
   });
 });

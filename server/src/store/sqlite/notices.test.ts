@@ -161,6 +161,29 @@ describe("a notice older than the last login is not acted on (AC-018 e)", () => 
   });
 });
 
+// PR②c review N-7: Kakao's member numbers are numbers; a SET may carry one unquoted.
+describe("Kakao's member number as a JSON number", () => {
+  it("is read like the same number in a string", async () => {
+    const s = await open();
+    const a = await s.enter({ sub: "4100000001" });
+    clock.forward(60_000);
+    await s.withdrawals.receive("kakao", await kakaoNotice({ sub: 4100000001 as unknown as string }));
+    await s.withdrawals.idle();
+    expect(s.findAnywhere(a.account.id)).toEqual([]);
+  });
+
+  it("a number that is not a safe whole number is no member number", async () => {
+    const s = await open();
+    const a = await s.enter({ sub: "4100000001" });
+    clock.forward(60_000);
+    await s.withdrawals.receive("kakao", await kakaoNotice({ sub: 4100000001.5 as unknown as string }));
+    await s.withdrawals.receive("kakao", await kakaoNotice({ sub: 2 ** 53 as unknown as string }));
+    await s.withdrawals.idle();
+    expect(s.count("withdrawals")).toBe(0);
+    expect(await s.auth.accounts.view(a.account.id)).toMatchObject({ id: a.account.id });
+  });
+});
+
 describe("Kakao's reasons (AC-018 j, OD-9 A)", () => {
   it.each(["ACCOUNT_DELETE", "FORCED_ACCOUNT_DELETE", "UNLINK_FROM_APPS"])("%s starts the withdrawal, a live call is hung up", async (reason) => {
     const s = await open();

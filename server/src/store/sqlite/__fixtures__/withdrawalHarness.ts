@@ -106,6 +106,8 @@ export interface ServerOptions {
   settleMs?: number;
   /** Replaces the file rewrite after an erase (a failing disk). */
   rewrite?: () => void;
+  /** Another call provider than HeldProvider (KAT with a pretend fetch); the test holds it itself. */
+  provider?: CallProvider;
 }
 
 export async function openServer(dir: string, clock: Clock, options: ServerOptions = {}) {
@@ -120,7 +122,7 @@ export async function openServer(dir: string, clock: Clock, options: ServerOptio
   const bus = new EventBus();
   const events: ServerEvent[] = [];
   bus.subscribe((event) => void events.push(event));
-  const provider = new HeldProvider();
+  const provider = (options.provider ?? new HeldProvider()) as HeldProvider;
   const held: Held = { started: [] };
   const calls = new CallService(storage.tasks, bus, heldBrain(held), provider, {
     maxConcurrentCalls: 5,

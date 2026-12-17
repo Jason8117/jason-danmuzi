@@ -55,8 +55,9 @@ export function createWithdrawals(
     },
     forget: async (userId, { taskIds, runIds }) => {
       calls.forgetTasks(taskIds);
-      await runs?.forgetUser(userId, runIds);
+      // Routines first: until the service forgets them, another user's routine change carries them along (review N-4).
       await routines.forgetUser(userId);
+      await runs?.forgetUser(userId, runIds);
     },
     hangUpAgain: async (providerCallId) => {
       if (provider.tryTerminate) return provider.tryTerminate(providerCallId);

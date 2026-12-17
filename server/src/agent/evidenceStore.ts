@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { maskSensitiveDigits } from "../domain/approvalComment.js";
@@ -10,6 +10,20 @@ import type { EvidenceRef } from "./types.js";
 // Fake tools leave a fixed placeholder PNG (no text drawn on it, no new dependency); the record says which step.
 
 /** The fixed placeholder screenshot. "../../src/agent" resolves from both src/agent and dist/agent. */
+/**
+ * SPEC-AUTH-001 review N-6: an evidence file is the owner's from its first byte ("wx": O_CREAT | O_EXCL, which also
+ * refuses a link already at the path instead of following it).
+ */
+export async function writePrivateFile(path: string, bytes: Uint8Array | string): Promise<void> {
+  await writeFile(path, bytes, { mode: 0o600, flag: "wx" });
+}
+
+/** Makes the folder (and missing parents) 0700; a link or a file in its place is refused, not followed. */
+export async function privateFolder(path: string): Promise<void> {
+  await mkdir(path, { recursive: true, mode: 0o700 });
+  if (!(await lstat(path)).isDirectory()) throw new Error("An evidence folder is not a folder");
+}
+
 export const PLACEHOLDER_PNG = fileURLToPath(new URL("../../src/agent/fixtures/placeholder.png", import.meta.url));
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -63,7 +77,7 @@ export class EvidenceStore {
     const ref = { id, kind: "screenshot" as const, mime: "image/png" };
     const path = this.pathOf(runId, ref);
     if (path === null) throw new Error("Invalid run id for evidence");
-    await this.write(runId, () => copyFile(this.placeholder, path));
+    await this.write(runId, async () => writePrivateFile(path, await readFile(this.placeholder)));
     const bytes = await readFile(path);
     return { ...ref, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"), at: this.clock().toISOString() };
   }
@@ -78,7 +92,7 @@ export class EvidenceStore {
     if (path === null) throw new Error("Invalid run id for evidence");
     const header = [`url: ${meta.where}`, `fetched: ${meta.fetchedAt}`, ...(meta.status !== undefined ? [`status: ${meta.status}`] : []), "", ""].join("\n");
     const bytes = cutUtf8(maskSensitiveDigits(maskPhoneNumbers(header + content)), TEXT_EVIDENCE_BYTES);
-    await this.write(runId, () => writeFile(path, bytes));
+    await this.write(runId, () => writePrivateFile(path, bytes));
     return { ...ref, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"), at: this.clock().toISOString() };
   }
 
@@ -97,7 +111,7 @@ export class EvidenceStore {
   // @MX:SPEC: SPEC-AUTH-001 REQ-017
   private async write(runId: string, put: () => Promise<void>): Promise<void> {
     if (this.erased?.hasRun(runId)) throw new Error("The run was erased");
-    await mkdir(join(this.root, runId), { recursive: true });
+    await privateFolder(join(this.root, runId));
     await put();
     if (this.erased?.hasRun(runId)) {
       await this.deleteRun(runId);

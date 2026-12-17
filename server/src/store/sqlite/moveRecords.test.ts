@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -231,5 +231,28 @@ describe("--apply copies the evidence of the runs it moved", () => {
     mkdirSync(from(DONE, "nested"));
     await command("--apply", "--user", "agreed");
     expect(readdirSync(to(DONE)).sort()).toEqual([PNG, TXT].sort());
+  });
+
+  // PR②c review N-6.
+  it("a link already at the target is replaced, not followed; the copy is 0600 from the start", async () => {
+    const outside = file("outside.txt");
+    writeFileSync(outside, "그대로", { mode: 0o644 });
+    mkdirSync(to(DONE), { recursive: true });
+    symlinkSync(outside, to(DONE, TXT));
+    expect((await command("--apply", "--user", "agreed")).code).toBe(0);
+    expect(readFileSync(outside, "utf8")).toBe("그대로");
+    expect(statSync(outside).mode & 0o777).toBe(0o644);
+    expect(lstatSync(to(DONE, TXT)).isFile()).toBe(true);
+    expect(readFileSync(to(DONE, TXT), "utf8")).toBe(`글 ${DONE}`);
+    expect(statSync(to(DONE, TXT)).mode & 0o777).toBe(0o600);
+  });
+
+  it("a run folder at the target that is a link is not written through", async () => {
+    const elsewhere = file("elsewhere");
+    mkdirSync(elsewhere);
+    mkdirSync(to(), { recursive: true });
+    symlinkSync(elsewhere, to(DONE));
+    expect((await command("--apply", "--user", "agreed")).code).not.toBe(0);
+    expect(readdirSync(elsewhere)).toEqual([]);
   });
 });

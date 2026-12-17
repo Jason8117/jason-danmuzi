@@ -202,6 +202,8 @@ export class SqliteRunStore extends InMemoryRunStore {
 export class SqliteRoutineStore implements RoutineStore {
   private readonly rows: RecordRows<Routine>;
   private routines: Routine[];
+  /** The routines of erased users as the store last had them, by id (save). */
+  private readonly forgotten = new Map<string, Routine>();
 
   constructor(
     private readonly db: AppDatabase,
@@ -215,8 +217,14 @@ export class SqliteRoutineStore implements RoutineStore {
     return [...this.routines];
   }
 
-  async save(routines: readonly Routine[]): Promise<boolean> {
-    if (routines.some((routine) => this.options.erased?.hasUser(routine.userId))) return false;
+  async save(all: readonly Routine[]): Promise<boolean> {
+    // review N-4: the service forgets an erased user after the store; until then its list still holds that user's
+    // routines as they were. Those are left out; a new or changed one of an erased user refuses the whole save.
+    const routines: Routine[] = [];
+    for (const routine of all) {
+      if (!this.options.erased?.hasUser(routine.userId)) routines.push(routine);
+      else if (this.forgotten.get(routine.id) !== routine) return false;
+    }
     // The service replaces a changed routine with a new object and never edits one in place.
     const known = new Map(this.routines.map((routine) => [routine.id, routine]));
     const kept = new Set(routines.map((routine) => routine.id));
@@ -229,12 +237,16 @@ export class SqliteRoutineStore implements RoutineStore {
       this.options.logger.error({ path: this.options.path, ...errorCodes(error) }, "Routines write failed");
       throw error;
     }
-    this.routines = [...routines];
+    this.routines = routines;
+    // Once the service's list has none of them, they are not looked for again.
+    const listed = new Set(all.map((routine) => routine.id));
+    for (const id of this.forgotten.keys()) if (!listed.has(id)) this.forgotten.delete(id);
     return true;
   }
 
   /** Memory only, for eraseUserRecords. */
   forget(userId: string): void {
+    for (const routine of this.routines) if (routine.userId === userId) this.forgotten.set(routine.id, routine);
     this.routines = this.routines.filter((routine) => routine.userId !== userId);
   }
 }

@@ -69,6 +69,24 @@ describe("the record stores refuse an erased user's save", () => {
     expect(routines.initial().map((r) => r.id)).toEqual(["x-b"]);
   });
 
+  // PR②c review N-4: the service forgets A after the store does; B's change in between is not lost.
+  it("routines: A's leftovers in another user's list are left out, and B's change is written", async () => {
+    const routines = new SqliteRoutineStore(db, options());
+    const mine = routine("x-b", B);
+    const theirs = routine("x-a", A);
+    expect(await routines.save([mine, theirs])).toBe(true);
+    erased.markUser(A);
+    db.exec("DELETE FROM routines WHERE user_id = '" + A + "'");
+    routines.forget(A);
+    const changed = { ...mine, enabled: false, version: 2 };
+    expect(await routines.save([changed, theirs])).toBe(true);
+    expect(rows("routines")).toEqual([B]);
+    expect(JSON.parse(String(db.prepare("SELECT json FROM routines").get()!.json)).enabled).toBe(false);
+    expect(routines.initial()).toEqual([changed]);
+    // A change of A's own is still refused.
+    expect(await routines.save([changed, { ...theirs, version: 2 }])).toBe(false);
+  });
+
   it("usage: an erased user's late count is dropped", async () => {
     const usage = new SqliteDailyUsage(db, options());
     erased.markUser(A);

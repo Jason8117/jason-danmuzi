@@ -46,6 +46,9 @@ export const toMs = (value: unknown): number | undefined => {
 };
 
 const text = (value: unknown): string | undefined => (typeof value === "string" && value !== "" && value.length <= 255 ? value : undefined);
+/** Kakao's member number: a string, or a JSON number when it is a safe whole number (review N-7). */
+const memberNumber = (value: unknown): string | undefined =>
+  typeof value === "number" ? (Number.isSafeInteger(value) && value >= 0 ? String(value) : undefined) : text(value);
 const record = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 
@@ -87,7 +90,7 @@ function kakaoNotice(payload: JWTPayload & { jti: string }, appId: string): Prov
   const event = record(unlink?.[1]);
   const appOf = payload.app_id ?? event?.app_id;
   if (appOf === undefined || String(appOf) !== appId) throw new NoticeRejected();
-  const subject = text(event && record(event.subject)?.sub) ?? text(payload.sub);
+  const subject = memberNumber(event && record(event.subject)?.sub) ?? memberNumber(payload.sub);
   const kind = !event ? "ignore" : event.reason === OUR_UNLINK ? "ignore" : "withdraw";
   return { provider: "kakao", jti: payload.jti, subject, eventMs: toMs(payload.toe), kind };
 }

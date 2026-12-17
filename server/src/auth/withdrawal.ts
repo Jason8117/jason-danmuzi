@@ -86,6 +86,9 @@ interface Begun {
   manualRevoke: boolean;
 }
 
+/** What one try of step 6 does, decided in the transaction that read the row (review S-5). */
+type NotifyPlan = { row: WithdrawalRow; then: "settle" | "drop" | "expire" } | { row: WithdrawalRow; then: "call"; revoker: Revoker; value: string; startedAt: number };
+
 /** Apple's token sits in the withdrawal row bound to that row, so it opens nowhere else. */
 const withdrawalContext = (id: string) => JSON.stringify(["withdrawal", id]);
 
@@ -94,6 +97,8 @@ const callInProgress = () => new AuthError(409, "call_in_progress", "A call is g
 export class WithdrawalService {
   readonly hooks: WithdrawalHooks;
   private readonly jobs = new Set<Promise<void>>();
+  /** Withdrawal ids whose steps run now: one run of each at a time, whoever starts it (review S-1, N-3). */
+  private readonly running = new Set<string>();
   private readonly reachedSteps = new Set<WithdrawalStep>();
   private timers: NodeJS.Timeout[] = [];
   private ticking: Promise<void> | undefined;
@@ -194,9 +199,10 @@ export class WithdrawalService {
    * (design.md §7.1). Provider calls are left to the timer.
    */
   async resume(): Promise<void> {
-    const rows = await this.options.store.run((tx) => tx.withdrawals());
-    for (const row of rows) if (row.userId && row.stage === "erase") this.options.state.closing.add(row.userId);
-    for (const row of rows) if (row.userId && row.stage === "erase") await this.track(this.finish(row.id, row.userId, row.subjectKey));
+    const rows = (await this.options.store.run((tx) => tx.withdrawals())).filter((row) => row.userId && row.stage === "erase");
+    // All of them are locked first, then they run side by side: the slowest one bounds the start (review N-1).
+    for (const row of rows) this.options.state.closing.add(row.userId!);
+    await Promise.all(rows.map((row) => this.finishOnce(row.id, row.userId!, row.subjectKey)));
   }
 
   /** Timers of the retries and the hourly sweep; tick() and sweepUnconsented() once now. */
@@ -237,7 +243,8 @@ export class WithdrawalService {
         continue;
       }
       this.options.logger.info({}, "An account without consent was removed after 24 hours");
-      this.started(begun);
+      // design.md §9.2: the app goes back to the login screen without the withdrawal message (review N-5).
+      this.started(begun, "session_revoked");
     }
   }
 
@@ -282,11 +289,22 @@ export class WithdrawalService {
   }
 
   /** After step 2 is written: every login's live connections close, and steps 3 to 6 run. */
-  private started(begun: Begun): void {
-    for (const sessionId of begun.sessionIds) this.options.streams.endSession(sessionId, "account_withdrawn");
+  private started(begun: Begun, reason: "account_withdrawn" | "session_revoked" = "account_withdrawn"): void {
+    for (const sessionId of begun.sessionIds) this.options.streams.endSession(sessionId, reason);
     void this.track(
-      this.options.store.run((tx) => tx.withdrawal(begun.id)).then((row) => (row ? this.finish(row.id, begun.userId, row.subjectKey) : undefined)),
+      this.options.store.run((tx) => tx.withdrawal(begun.id)).then((row) => (row ? this.finishOnce(row.id, begun.userId, row.subjectKey) : undefined)),
     );
+  }
+
+  /** Runs `job` unless the same withdrawal runs already; tracked for idle(). */
+  private once(id: string, job: () => Promise<void>): Promise<void> {
+    if (this.running.has(id)) return Promise.resolve();
+    this.running.add(id);
+    return this.track(job().finally(() => this.running.delete(id)));
+  }
+
+  private finishOnce(id: string, userId: string, subjectKey: string): Promise<void> {
+    return this.once(id, () => this.finish(id, userId, subjectKey));
   }
 
   private track(job: Promise<void>): Promise<void> {
@@ -302,8 +320,28 @@ export class WithdrawalService {
     await this.hooks.beforeStep?.(step);
   }
 
+  // @MX:WARN: [AUTO] The user leaves closing only once the row has left stage erase: a step that fails before that
+  // (a full disk, a failed stop) keeps the login at 409 until the tick runs this again (review S-1).
+  // @MX:REASON: Letting the person in while their rows are still there would hand them the records being erased.
   private async finish(id: string, userId: string, subjectKey: string): Promise<void> {
-    const { work, eraser, store, state, clock, settleMs = SETTLE_MS } = this.options;
+    const { store, state } = this.options;
+    let rewritten: boolean;
+    try {
+      rewritten = await this.erase(id, userId, subjectKey);
+    } finally {
+      const row = await store.run((tx) => tx.withdrawal(id)).catch(() => "unknown" as const);
+      if (row !== "unknown" && row?.stage !== "erase") state.closing.delete(userId);
+    }
+    if (!rewritten) return; // tick() rewrites, then tells the provider
+    await store.run((tx) => tx.updateWithdrawal(id, { stage: "notify" }));
+    await this.step(6);
+    // Inside this run, so a tick that reads the row as notify meanwhile leaves it alone (review N-3).
+    await this.notify(id);
+  }
+
+  /** Steps 3 to 5 of one withdrawal; true when the file was rewritten. */
+  private async erase(id: string, userId: string, subjectKey: string): Promise<boolean> {
+    const { work, eraser, store, clock, settleMs = SETTLE_MS } = this.options;
     await this.step(3);
     const failed = await work.stop(userId);
     if (failed.length > 0) {
@@ -318,42 +356,55 @@ export class WithdrawalService {
 
     await this.step(5);
     const erased = eraser.erase(userId, id, subjectKey);
-    try {
-      await work.forget(userId, erased);
-    } finally {
-      state.closing.delete(userId);
-    }
-    if (!erased.rewritten) return; // tick() rewrites, then tells the provider
-    await store.run((tx) => tx.updateWithdrawal(id, { stage: "notify" }));
-    await this.step(6);
-    void this.track(this.notify(id));
+    await work.forget(userId, erased);
+    return erased.rewritten;
   }
 
+  // @MX:NOTE: [AUTO] The row is read, the revocation marked (state.revoking) and its value taken in one transaction: a
+  // login of the same person queued behind it gets 409 instead of dropping the row while the call goes out (review S-5).
+  // @MX:SPEC: SPEC-AUTH-001 REQ-018
   /** Step 6: one try to tell the provider, when it is due. */
   private async notify(id: string): Promise<void> {
     const { store, clock, revokers, state, providerTokenKey } = this.options;
-    const row = await store.run((tx) => tx.withdrawal(id));
-    if (!row || row.stage !== "notify") return;
-    const now = clock();
-    if (!row.revokeSub && !row.revokeToken) return this.settleRow(row);
-    if (now - row.startedAt >= REVOKE_FOR_MS) {
+    let marked: string | undefined;
+    let plan: NotifyPlan | undefined;
+    try {
+      plan = await store.run((tx): NotifyPlan | undefined => {
+        const row = tx.withdrawal(id);
+        if (!row || row.stage !== "notify") return undefined;
+        const now = clock();
+        if (!row.revokeSub && !row.revokeToken) return { row, then: "settle" };
+        if (now - row.startedAt >= REVOKE_FOR_MS) return { row, then: "expire" };
+        if (row.nextTryAt !== null && now < row.nextTryAt) return undefined;
+        const revoker = row.revokeSub ? revokers.kakao : revokers.apple;
+        const value = row.revokeSub ?? unseal(providerTokenKey, row.revokeToken!, withdrawalContext(id));
+        if (!revoker || value === undefined) return { row, then: "drop" };
+        // design.md §7.2: Apple's notice of our own revocation is told apart by these times.
+        if (row.revokeToken) tx.noteRevocation(row.subjectKey, now, null);
+        state.revoking.add((marked = row.subjectKey));
+        return { row, then: "call", revoker, value, startedAt: now };
+      });
+    } catch (error) {
+      if (marked) state.revoking.delete(marked);
+      throw error;
+    }
+    if (!plan) return;
+    const { row } = plan;
+    if (plan.then === "settle") return this.settleRow(row);
+    if (plan.then === "expire") {
       this.options.logger.warn({ provider: row.provider }, "The provider could not be told of a withdrawal in 7 days; its values are removed");
       return this.dropValues(row);
     }
-    if (row.nextTryAt !== null && now < row.nextTryAt) return;
-    const revoker = row.revokeSub ? revokers.kakao : revokers.apple;
-    const value = row.revokeSub ?? unseal(providerTokenKey, row.revokeToken!, withdrawalContext(id));
-    let ok = !revoker || value === undefined;
-    if (!ok) {
-      state.revoking.add(row.subjectKey);
-      const startedAt = clock();
+    let ok = true;
+    if (plan.then === "call") {
       try {
-        // design.md §7.2: Apple's notice of our own revocation is told apart by these times.
-        if (row.revokeToken) await store.run((tx) => tx.noteRevocation(row.subjectKey, startedAt, null));
-        ok = await revoker!(value!).catch(() => false);
+        ok = await plan.revoker(plan.value).catch(() => false);
       } finally {
-        if (row.revokeToken) await store.run((tx) => tx.noteRevocation(row.subjectKey, startedAt, clock()));
-        state.revoking.delete(row.subjectKey);
+        try {
+          if (row.revokeToken) await store.run((tx) => tx.noteRevocation(row.subjectKey, plan.startedAt, clock()));
+        } finally {
+          state.revoking.delete(row.subjectKey);
+        }
       }
     }
     // A new login of the same person may have dropped the row meanwhile (design.md §7.2).
@@ -366,11 +417,18 @@ export class WithdrawalService {
     await store.run((tx) => tx.updateWithdrawal(id, { tries, nextTryAt: clock() + wait }));
   }
 
-  /** The provider values go; the row goes too unless call ids wait. The file is rewritten so no copy of them stays. */
+  /**
+   * The provider values go and the file is rewritten so no copy of them stays; then the row goes too unless call ids
+   * wait. A failed rewrite puts the row back at stage rewrite, for the tick to do it again (review N-2).
+   */
   private async dropValues(row: WithdrawalRow): Promise<void> {
-    await this.options.store.run((tx) => tx.updateWithdrawal(row.id, { revokeSub: null, revokeToken: null }));
+    const { store, eraser } = this.options;
+    await store.run((tx) => tx.updateWithdrawal(row.id, { revokeSub: null, revokeToken: null }));
+    if (!eraser.rewrite()) {
+      await store.run((tx) => tx.updateWithdrawal(row.id, { stage: "rewrite" }));
+      return;
+    }
     await this.settleRow({ ...row, revokeSub: null, revokeToken: null });
-    this.options.eraser.rewrite();
   }
 
   private async settleRow(row: WithdrawalRow): Promise<void> {
@@ -380,25 +438,39 @@ export class WithdrawalService {
   }
 
   private async tickOnce(): Promise<void> {
-    const { store, clock, work, eraser } = this.options;
+    const { store, clock, state } = this.options;
     await store.run((tx) => tx.deleteExpiredWithdrawalData(clock()));
     for (const row of await store.run((tx) => tx.withdrawals())) {
-      if (row.calls.length > 0) {
-        const left: RetryCall[] = [];
-        for (const call of row.calls) {
-          if (call.until <= clock()) continue;
-          if (!(await work.hangUpAgain(call.id).catch(() => false))) left.push(call);
+      // A withdrawal whose steps 3 to 5 failed (a full disk, a failed stop) runs again; it was never let go (review S-1).
+      if (row.stage === "erase") {
+        if (row.userId && !this.running.has(row.id)) {
+          state.closing.add(row.userId);
+          await this.finishOnce(row.id, row.userId, row.subjectKey);
         }
-        await store.run((tx) => tx.updateWithdrawal(row.id, { calls: left }));
-        row.calls = left;
-        await this.settleRow(row);
+        continue;
       }
-      if (row.stage === "rewrite") {
-        if (!eraser.rewrite()) continue;
-        await store.run((tx) => tx.updateWithdrawal(row.id, { stage: "notify" }));
-        row.stage = "notify";
-      }
-      if (row.stage === "notify") await this.notify(row.id);
+      await this.once(row.id, () => this.retry(row));
     }
+  }
+
+  /** The tick's part of one row past step 5: hang-ups again, the rewrite, then step 6. */
+  private async retry(row: WithdrawalRow): Promise<void> {
+    const { store, clock, work, eraser } = this.options;
+    if (row.calls.length > 0) {
+      const left: RetryCall[] = [];
+      for (const call of row.calls) {
+        if (call.until <= clock()) continue;
+        if (!(await work.hangUpAgain(call.id).catch(() => false))) left.push(call);
+      }
+      await store.run((tx) => tx.updateWithdrawal(row.id, { calls: left }));
+      row.calls = left;
+      await this.settleRow(row);
+    }
+    if (row.stage === "rewrite") {
+      if (!eraser.rewrite()) return;
+      await store.run((tx) => tx.updateWithdrawal(row.id, { stage: "notify" }));
+      row.stage = "notify";
+    }
+    if (row.stage === "notify") await this.notify(row.id);
   }
 }

@@ -1,10 +1,11 @@
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { plan, RecordingTool } from "../../agent/__fixtures__/harness.js";
 import { hashOf } from "../../auth/secrets.js";
 import { SETTLE_MS } from "../../auth/withdrawal.js";
+import { KatCallProvider } from "../../providers/kat/katProvider.js";
 import { Clock, DAY } from "./__fixtures__/accountsHarness.js";
 import { CALL, Gate, openServer, type Server, type ServerOptions } from "./__fixtures__/withdrawalHarness.js";
 
@@ -528,5 +529,251 @@ describe("accounts that never agreed (AC-004 f)", () => {
     clock.forward(20 * 60 * 60_000);
     await s.withdrawals.sweepUnconsented();
     expect(s.count("accounts")).toBe(1);
+  });
+});
+
+// PR②c review follow-ups (S-1, N-1..N-5): a step that fails, two runs of one withdrawal, and the order of the clean-up.
+describe("a step that fails with something else than a rewrite (S-1)", () => {
+  const diskFull = () => Object.assign(new Error("database or disk is full"), { code: "ERR_SQLITE_ERROR", errcode: 13 });
+
+  it("a full disk in step 5: the row stays at erase, the tick finishes it, and the person can join again", async () => {
+    const s = await open();
+    const a = await s.enter({ sub: "person-a" });
+    const erase = vi.spyOn(s.storage, "eraseUser").mockImplementationOnce(() => {
+      throw diskFull();
+    });
+    await s.withdrawals.withdraw(a.account.id, { hangUp: false });
+    await s.withdrawals.idle();
+    expect(s.rows("SELECT stage FROM withdrawals")).toEqual([{ stage: "erase" }]);
+    expect(await refusal(s.login({ sub: "person-a" }))).toBe("409 withdrawal_in_progress");
+    // Still closing: no new work of A starts on the records that wait to be erased.
+    expect(s.auth.state.closing.has(a.account.id)).toBe(true);
+    expect(() => s.calls.create(a.account.id, CALL)).toThrow();
+    await s.withdrawals.tick();
+    await s.withdrawals.idle();
+    expect(erase).toHaveBeenCalledTimes(2);
+    expect(s.findAnywhere(a.account.id)).toEqual([]);
+    expect(s.count("withdrawals")).toBe(0);
+    expect((await s.login({ sub: "person-a" })).account.id).not.toBe(a.account.id);
+  });
+
+  it("a failed stop in step 3 is tried again by the tick", async () => {
+    const s = await open();
+    const a = await s.enter({ sub: "person-a" });
+    vi.spyOn(s.calls, "stopUser").mockRejectedValueOnce(diskFull());
+    await s.withdrawals.withdraw(a.account.id, { hangUp: false });
+    await s.withdrawals.idle();
+    expect(s.rows("SELECT stage FROM withdrawals")).toEqual([{ stage: "erase" }]);
+    await s.withdrawals.tick();
+    await s.withdrawals.idle();
+    expect(s.findAnywhere(a.account.id)).toEqual([]);
+  });
+
+  it("a withdrawal that is running is not started a second time by the tick", async () => {
+    const gate = new Gate();
+    const s = await open({ hooks: { beforeStep: (step) => (step === 4 ? gate.promise : Promise.resolve()) } });
+    const a = await s.enter({ sub: "person-a" });
+    const stop = vi.spyOn(s.calls, "stopUser");
+    await s.withdrawals.withdraw(a.account.id, { hangUp: false });
+    await until(() => s.withdrawals.reached(4));
+    await s.withdrawals.tick();
+    gate.open();
+    await s.withdrawals.idle();
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(s.findAnywhere(a.account.id)).toEqual([]);
+  });
+});
+
+describe("one try at a time to tell the provider (N-3)", () => {
+  it("a tick while step 6 begins does not cut Kakao's link twice", async () => {
+    const six = new Gate();
+    const answer = new Gate();
+    const s = await open({ hooks: { beforeStep: (step) => (step === 6 ? six.promise : Promise.resolve()) } });
+    s.net.unlink = async () => {
+      await answer.promise;
+      return Response.json({ id: 1 });
+    };
+    const a = await s.enter({ sub: "person-a" });
+    await s.withdrawals.withdraw(a.account.id, { hangUp: false });
+    await until(() => s.withdrawals.reached(6));
+    const ticked = s.withdrawals.tick();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    six.open();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    answer.open();
+    await ticked;
+    await s.withdrawals.idle();
+    expect(s.net.revocations).toHaveLength(1);
+    expect(s.count("withdrawals")).toBe(0);
+  });
+});
+
+describe("a revocation is marked in the transaction that reads it (S-5)", () => {
+  it("a login whose transaction comes right after the read already waits for the revocation", async () => {
+    const s = await open();
+    const a = await s.enter({ sub: "person-a" });
+    const run = s.storage.accounts.run.bind(s.storage.accounts);
+    const seen: boolean[] = [];
+    vi.spyOn(s.storage.accounts, "run").mockImplementation((work) =>
+      run((tx) => {
+        let read = false;
+        const result = work(new Proxy(tx, { get: (target, key) => (key === "withdrawal" && (read = true), Reflect.get(target, key, target)) }));
+        // At the end of the transaction: what a login transaction queued right behind it will see.
+        if (read && s.net.revocations.length === 0 && s.rows("SELECT stage FROM withdrawals WHERE stage = 'notify'").length > 0) {
+          seen.push(s.auth.state.revoking.size > 0);
+        }
+        return result;
+      }),
+    );
+    await s.withdrawals.withdraw(a.account.id, { hangUp: false });
+    await s.withdrawals.idle();
+    expect(s.net.revocations).toHaveLength(1);
+    expect(seen).toEqual([true]);
+  });
+});
+
+describe("the rewrite after the provider values go (N-2)", () => {
+  it("fails: the row goes back to rewrite and the tick does it again, without telling the provider twice", async () => {
+    let rewrites = 0;
+    const s = await open({
+      rewrite: () => {
+        if (++rewrites === 2) throw new Error("disk full");
+      },
+    });
+    const a = await s.enter({ sub: "person-a" });
+    await s.withdrawals.withdraw(a.account.id, { hangUp: false });
+    await s.withdrawals.idle();
+    expect(s.rows("SELECT stage, revoke_sub FROM withdrawals")).toEqual([{ stage: "rewrite", revoke_sub: null }]);
+    await s.withdrawals.tick();
+    expect(rewrites).toBe(3);
+    expect(s.count("withdrawals")).toBe(0);
+    expect(s.net.revocations).toHaveLength(1);
+  });
+});
+
+describe("the consent check right before the sweep erases (S-4)", () => {
+  it("an agreement that lands between the search and the erase keeps the account", async () => {
+    const s = await open();
+    const late = await s.login({ sub: "agrees-just-now" });
+    clock.forward(24 * 60 * 60_000);
+    const run = s.storage.accounts.run.bind(s.storage.accounts);
+    let calls = 0;
+    vi.spyOn(s.storage.accounts, "run").mockImplementation(async (work) => {
+      const result = await run(work);
+      // Right after unconsentedBefore: the person agrees before the erase transaction.
+      if (++calls === 1) s.db.prepare("INSERT INTO consents VALUES (?, '1', '1', 1, 'now')").run(late.account.id);
+      return result;
+    });
+    await s.withdrawals.sweepUnconsented();
+    await s.withdrawals.idle();
+    expect(s.count("accounts")).toBe(1);
+    expect(s.count("withdrawals")).toBe(0);
+    expect(s.auth.state.closing.size).toBe(0);
+  });
+});
+
+describe("withdrawals left by a stopped server run side by side (N-1)", () => {
+  it("both reach step 4 before either ends; neither person gets in meanwhile", async () => {
+    const never = new Promise<void>(() => undefined);
+    const s0 = await open({ hooks: { beforeStep: (at) => (at === 3 ? never : Promise.resolve()) } });
+    const a = await s0.enter({ sub: "person-a" });
+    const b = await s0.enter({ sub: "person-b" });
+    await s0.withdrawals.withdraw(a.account.id, { hangUp: false });
+    await s0.withdrawals.withdraw(b.account.id, { hangUp: false });
+    s0.crash();
+    const gate = new Gate();
+    let atFour = 0;
+    const s = await open({ hooks: { beforeStep: (at) => (at === 4 ? (atFour++, gate.promise) : Promise.resolve()) } });
+    const resumed = s.withdrawals.resume();
+    await until(() => atFour === 2);
+    expect(await refusal(s.login({ sub: "person-a" }))).toBe("409 withdrawal_in_progress");
+    expect(await refusal(s.login({ sub: "person-b" }))).toBe("409 withdrawal_in_progress");
+    gate.open();
+    await resumed;
+    expect(s.findAnywhere(a.account.id)).toEqual([]);
+    expect(s.findAnywhere(b.account.id)).toEqual([]);
+  });
+});
+
+describe("another user's routine change while A is erased (N-4)", () => {
+  it("is saved", async () => {
+    const gate = new Gate();
+    const s = await open();
+    const a = await s.enter({ sub: "person-a" });
+    const b = await s.enter({ sub: "person-b" });
+    const daily = { title: "출석", schedule: { freq: "daily", time: "21:00", tz: "Asia/Seoul" }, openUrl: null } as const;
+    await s.routines.create(a.account.id, daily);
+    const mine = await s.routines.create(b.account.id, daily);
+    const forget = s.runs.forgetUser.bind(s.runs);
+    let erasing = false;
+    vi.spyOn(s.runs, "forgetUser").mockImplementation(async (...args) => {
+      erasing = true;
+      await gate.promise;
+      return forget(...args);
+    });
+    await s.withdrawals.withdraw(a.account.id, { hangUp: false });
+    await until(() => erasing);
+    const changed = await s.routines.pause(b.account.id, mine.id);
+    gate.open();
+    await s.withdrawals.idle();
+    expect(changed.enabled).toBe(false);
+    expect(s.rows("SELECT user_id FROM routines").map((row) => row.user_id)).toEqual([b.account.id]);
+    expect(JSON.parse(String(s.rows("SELECT json FROM routines")[0]!.json)).enabled).toBe(false);
+  });
+});
+
+describe("the live connections of an account that never agreed (N-5)", () => {
+  it("close as session_revoked: the app goes back to the login screen without the withdrawal message", async () => {
+    const s = await open();
+    await s.login({ sub: "never-agreed-1" });
+    const ended = vi.spyOn(s.auth.streams, "endSession");
+    clock.forward(24 * 60 * 60_000);
+    await s.withdrawals.sweepUnconsented();
+    await s.withdrawals.idle();
+    expect(ended.mock.calls.map(([, reason]) => reason)).toEqual(["session_revoked"]);
+  });
+});
+
+describe("a withdrawal while KAT has not yet answered the call's creation (S-2)", () => {
+  it("the call is hung up once KAT answers; a failed hang-up leaves its call id to try again", async () => {
+    let answer!: () => void;
+    const created = new Promise<void>((resolve) => (answer = resolve));
+    const urls: string[] = [];
+    const fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      urls.push(url);
+      if (url.endsWith("/termination")) return Response.json({ message: "boom" }, { status: 500 });
+      await created;
+      return Response.json({ result: { callId: "c-late" } });
+    }) as typeof globalThis.fetch;
+    const kat = new KatCallProvider(
+      {
+        apiKey: "key",
+        groupId: "g-1",
+        fromNumber: "07012345678",
+        webhookSecret: "secret",
+        publicBaseUrl: "https://example.test",
+        apiBaseUrl: "https://kat.test/v1",
+        realtime: { apiKey: "sk", model: "m", voice: "v" },
+        fetch,
+        maxCallDurationSec: 600,
+      } as ConstructorParameters<typeof KatCallProvider>[0],
+      { info: () => undefined, warn: () => undefined } as never,
+    );
+    const s = await open({ provider: kat, settleMs: 50 });
+    const a = await s.enter({ sub: "person-a" });
+    const task = s.calls.create(a.account.id, CALL);
+    await until(() => s.calls.get(a.account.id, task.id).status === "awaiting_approval");
+    // approvePlan waits for the dial, which waits for KAT.
+    const approved = s.calls.approvePlan(a.account.id, task.id).catch(() => undefined);
+    await until(() => urls.length === 1);
+    await s.withdrawals.withdraw(a.account.id, { hangUp: true });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    answer();
+    await approved;
+    await s.withdrawals.idle();
+    expect(urls.filter((url) => url.endsWith("/termination"))).toEqual(["https://kat.test/v1/group/g-1/media-stream/calls/c-late/termination"]);
+    expect(s.rows("SELECT calls FROM withdrawals").map((row) => JSON.parse(String(row.calls)).map((call: { id: string }) => call.id))).toEqual([["c-late"]]);
+    expect(s.findAnywhere(a.account.id)).toEqual([]);
   });
 });
