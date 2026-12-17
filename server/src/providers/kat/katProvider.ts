@@ -3,7 +3,7 @@ import type { IncomingMessage } from "node:http";
 import type WebSocket from "ws";
 import { maskPhoneNumber, toDomesticDialString } from "../../domain/phone.js";
 import type { FailureCode, ProviderId } from "../../domain/types.js";
-import type { CallProvider, CallSession, ProviderRoutes } from "../types.js";
+import type { CallProvider, CallSession, HangupOutcome, ProviderRoutes } from "../types.js";
 import { type BridgeParams, bridgeToRealtime, type RealtimeOptions } from "../realtimeBridge.js";
 import { ApiErrorBody, CreateCallResponse, parseJson, StartFrame, StatusWebhook } from "./schemas.js";
 import { verifyKatHttpSignature, verifyKatStreamSignature } from "./webhook.js";
@@ -63,6 +63,10 @@ interface ActiveCall {
   session: CallSession;
   streamToken: string;
   callId?: string;
+  /** Settles when KAT answered the call's creation: with its call id, or undefined when the creation failed. */
+  created?: Promise<string | undefined>;
+  /** Set by the first hang-up that took this call over, so a call is hung up once (SPEC-AUTH-001 review S-2). */
+  hangingUp?: boolean;
   /** True once KAT media WebSocket was accepted and bridged to Realtime. */
   mediaBridged: boolean;
 }
@@ -152,12 +156,15 @@ export class KatCallProvider implements CallProvider {
       codec: "PCMU",
     };
 
+    let settle!: (callId: string | undefined) => void;
+    active.created = new Promise((resolve) => (settle = resolve));
     let response: unknown;
     try {
       response = await this.api("POST", `/group/${this.options.groupId}/media-stream/calls`, body, {
         "Idempotency-Key": task.id,
       });
     } catch (error) {
+      settle(undefined);
       if (error instanceof KatTimeoutError) {
         this.log.warn({ taskId: task.id, err: error.message }, "KAT call creation timed out");
         throw new Error(KAT_TIMEOUT_START_ERROR);
@@ -166,12 +173,22 @@ export class KatCallProvider implements CallProvider {
     }
     const created = CreateCallResponse.safeParse(response);
     if (!created.success) {
+      settle(undefined);
       throw new Error("KAT Cloud did not return a callId");
     }
     const { callId } = created.data;
     active.callId = callId;
-    this.byCallId.set(callId, task.id);
     session.recordProviderCallId(callId);
+    settle(callId);
+    // SPEC-AUTH-001 review S-2: the session ended while KAT was creating the call; the phone would ring for nobody.
+    if (session.signal.aborted) {
+      if (!active.hangingUp) {
+        active.hangingUp = true;
+        await this.terminateCall(callId, task.id);
+      }
+      return;
+    }
+    this.byCallId.set(callId, task.id);
     this.log.info(
       {
         taskId: task.id,
@@ -195,12 +212,33 @@ export class KatCallProvider implements CallProvider {
     await this.terminateCall(providerCallId);
   }
 
-  private async terminateCall(callId: string, taskId?: string): Promise<void> {
-    if (!callId) return;
+  /**
+   * SPEC-AUTH-001 design.md §7.1: the withdrawal keeps the call id of a failed hang-up and tries again. A call whose
+   * creation is still on its way is waited for (bounded by the request timeout), so its call id is known and a failed
+   * hang-up of it comes back too (review S-2).
+   */
+  async tryHangup(taskId: string): Promise<HangupOutcome> {
+    const active = this.calls.get(taskId);
+    if (!active || active.hangingUp) return { ok: true };
+    active.hangingUp = true;
+    const callId = active.callId ?? (await active.created);
+    if (!callId) return { ok: true };
+    return (await this.terminateCall(callId, taskId)) ? { ok: true } : { ok: false, providerCallId: callId };
+  }
+
+  tryTerminate(providerCallId: string): Promise<boolean> {
+    return this.terminateCall(providerCallId);
+  }
+
+  /** True when KAT took the hang-up. Never throws; a failure is logged. */
+  private async terminateCall(callId: string, taskId?: string): Promise<boolean> {
+    if (!callId) return true;
     try {
       await this.api("POST", `/group/${this.options.groupId}/media-stream/calls/${callId}/termination`);
+      return true;
     } catch (error) {
       this.log.warn({ taskId, callId, err: (error as Error).message }, "Hangup request failed");
+      return false;
     }
   }
 
@@ -412,7 +450,7 @@ export class KatCallProvider implements CallProvider {
         streamSid,
         session: active.session,
         options: this.options.realtime,
-        hangup: () => this.terminateCall(pstnCallId, taskId),
+        hangup: async () => void (await this.terminateCall(pstnCallId, taskId)),
         log: this.log,
       });
     };

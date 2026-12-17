@@ -193,6 +193,8 @@ export interface AccountsConfig {
   attemptsPerIp: number;
   refreshesPerMinute: number;
   trustProxy: string[] | undefined;
+  /** Kakao's server-side keys: the unlink at a withdrawal and the account notices (design.md §7.1, §7.2). */
+  kakaoServer?: { restApiKey: string; adminKey: string; appId: string };
 }
 
 const listOf = (value: string | undefined): string[] => (value ?? "").split(",").map((item) => item.trim()).filter(Boolean);
@@ -265,6 +267,7 @@ function accountsConfig(env: Env, realCalls: boolean): AccountsConfig | undefine
     attemptsPerIp: env.AUTH_IP_PER_MINUTE,
     refreshesPerMinute: env.AUTH_REFRESH_PER_MINUTE,
     trustProxy: proxies.length > 0 ? proxies : undefined,
+    ...(kakao && !env.FAKE_LOGIN && { kakaoServer: { restApiKey: kakao.KAKAO_REST_API_KEY, adminKey: kakao.KAKAO_ADMIN_KEY, appId: kakao.KAKAO_APP_ID } }),
   };
 }
 
@@ -298,6 +301,11 @@ export type AppConfig = Env & {
   /** SPEC-AUTH-001 REQ-012: the USER_* settings together; used in accounts mode only. */
   userLimits: UserLimits;
 };
+
+/** Where each mode keeps run evidence; the move command copies from the first to the second (SPEC-AUTH-001 plan §F.3). */
+export function evidenceDirs(runsFile: string, databaseFile: string): { static: string; accounts: string } {
+  return { static: join(dirname(runsFile), "run-evidence"), accounts: join(dirname(databaseFile), "accounts-run-evidence") };
+}
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = EnvSchema.parse(env);
@@ -387,7 +395,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     runsFile,
     // accounts: beside its database and under another name, because DATABASE_FILE is beside DATA_FILE by default and a
     // run deleted in one mode must not take the other mode's files.
-    runEvidenceDir: accounts ? join(dirname(databaseFile), "accounts-run-evidence") : join(dirname(runsFile), "run-evidence"),
+    runEvidenceDir: evidenceDirs(runsFile, databaseFile)[accounts ? "accounts" : "static"],
     databaseFile,
     ...(accounts && { accounts }),
     consentVersions: { termsVersion: parsed.TERMS_VERSION, privacyVersion: parsed.PRIVACY_VERSION },

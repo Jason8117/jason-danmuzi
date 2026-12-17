@@ -1,3 +1,6 @@
+import { lstat, readdir, readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { privateFolder, writePrivateFile } from "../../agent/evidenceStore.js";
 import { JsonFileRunStore, serializeRun } from "../../agent/runStore.js";
 import { isTerminalRun } from "../../agent/stateMachine.js";
 import type { AgentRun } from "../../agent/types.js";
@@ -51,15 +54,60 @@ export async function readMovable(files: Files, logger: Logger): Promise<Movable
   };
 }
 
+/** The evidence folders of runs: the static server's, read only, and the accounts server's. */
+export interface EvidenceFolders {
+  from: string;
+  to: string;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const EVIDENCE_FILE = /^[0-9a-f-]{36}\.[a-z]{2,5}$/;
+
+/**
+ * plan §F.3: the files of the moved runs that are still in the database (moved now or before, not deleted since), each
+ * copied once more on every run, so a second run gives the same result. Regular files only, owner-only (0600).
+ */
+async function copyEvidence(runIds: readonly string[], { from, to }: EvidenceFolders): Promise<number> {
+  let copied = 0;
+  for (const runId of runIds) {
+    if (!UUID.test(runId)) continue;
+    let names: string[];
+    try {
+      names = await readdir(join(from, runId));
+    } catch {
+      continue; // a run without evidence
+    }
+    await privateFolder(join(to, runId));
+    for (const name of names) {
+      const source = join(from, runId, name);
+      if (!EVIDENCE_FILE.test(name) || !(await lstat(source)).isFile()) continue;
+      const target = join(to, runId, name);
+      // A file of an earlier copy, or a link, goes first (rm does not follow a link); the copy is made 0600 (review N-6).
+      await rm(target, { force: true });
+      await writePrivateFile(target, await readFile(source));
+      copied += 1;
+    }
+  }
+  return copied;
+}
+
 /**
  * Moves everything or nothing, to an account that has agreed to the versions the server asks for now. Each record moves once ever: `moved_records`
  * remembers its kind and id (no user), so one the user deleted later, or whose account is gone, never comes back.
+ * With `evidence`, the moved runs' files are copied too (copyEvidence).
  */
-export async function moveTo(userId: string, movable: Movable, databaseFile: string, versions: ConsentVersions, logger: Logger): Promise<Moved> {
+export async function moveWithEvidence(
+  userId: string,
+  movable: Movable,
+  databaseFile: string,
+  versions: ConsentVersions,
+  logger: Logger,
+  evidence?: EvidenceFolders,
+): Promise<{ moved: Moved; evidenceFiles: number }> {
   // Taking the lock also makes sure no accounts server is running on this database.
   const db = await openDatabase(databaseFile, { logger, mustExist: true });
   try {
-    return transaction(db, () => {
+    const moved = transaction(db, () => {
       if (!db.prepare("SELECT 1 FROM accounts WHERE id = ?").get(userId)) throw new Error("There is no account with this id");
       if (!hasConsent(db, userId, versions)) throw new Error("This account has not agreed to the current terms yet");
       const mark = db.prepare("INSERT INTO moved_records (kind, id) VALUES (?, ?) ON CONFLICT DO NOTHING");
@@ -79,6 +127,11 @@ export async function moveTo(userId: string, movable: Movable, databaseFile: str
         routines: insert("routines", movable.routines.records),
       };
     });
+    if (!evidence) return { moved, evidenceFiles: 0 };
+    // Copied while the database is still locked, so no server starts on records whose files are on their way.
+    const present = db.prepare("SELECT 1 FROM runs WHERE id = ?");
+    const kept = movable.runs.records.map((run) => run.id).filter((id) => present.get(id) !== undefined);
+    return { moved, evidenceFiles: await copyEvidence(kept, evidence) };
   } finally {
     closeQuietly(db);
   }

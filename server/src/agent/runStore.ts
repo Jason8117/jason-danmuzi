@@ -20,7 +20,8 @@ export interface RunStore {
   getOwned(userId: string, id: string): AgentRun | undefined;
   /** By id alone: for work the server does on a record whose owner was already checked. */
   get(id: string): AgentRun | undefined;
-  save(run: AgentRun): void;
+  /** False when the store refused it (an erased user, design.md §7.1); then nothing is published. void counts as saved. */
+  save(run: AgentRun): boolean | void;
   delete(id: string): boolean;
   flush(): Promise<void>;
 }

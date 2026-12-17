@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AccountStore, AccountTx } from "./accountStore.js";
 import type { Authenticator, AuthRequest } from "./authenticator.js";
-import { type AuthError, sessionExpired, sessionRevoked, tokenExpired, tooManyRequests } from "./errors.js";
+import { accountWithdrawn, type AuthError, sessionExpired, sessionRevoked, tokenExpired, tooManyRequests } from "./errors.js";
 import type { Principal } from "./principal.js";
 import { RateLimit } from "./rateLimit.js";
 import { hashOf, newToken } from "./secrets.js";
@@ -51,6 +51,8 @@ export class SessionService implements Authenticator {
       const pair = tx.pairByAccess(hash);
       const session = pair && tx.session(pair.sessionId);
       if (!pair || !session) return null;
+      // Until its records are gone; then the login is gone too, and the refresh says account_withdrawn (AC-007 b).
+      if (tx.withdrawalOfUser(session.userId)) return accountWithdrawn();
       if (session.revokedAt !== null) return sessionRevoked();
       // A token of an older pair is as good as expired: the app has, or can get, a newer one.
       if (pair.seq !== tx.lastSeq(session.id) || now >= pair.accessExpiresAt) return tokenExpired();
@@ -79,12 +81,13 @@ export class SessionService implements Authenticator {
 
   // @MX:ANCHOR: [AUTO] The refresh table of design.md §3.2, top to bottom, in one transaction.
   // @MX:REASON: Order matters: checking expiry before reuse would let a thief's login outlive the owner's return (AC-006 g),
-  // and a lost answer must not log the user out (AC-006 b). ②c puts withdrawn_tokens before the first line.
+  // and a lost answer must not log the user out (AC-006 b). withdrawn_tokens comes first: those logins are gone (AC-017 i).
   // @MX:SPEC: SPEC-AUTH-001 REQ-006
   async refresh(refreshToken: string): Promise<TokenPair> {
     const hash = hashOf(refreshToken);
     const now = this.options.clock();
     const result = await this.store.run((tx): Refreshed => {
+      if (tx.withdrawnToken(hash)) return { refuse: accountWithdrawn() };
       const pair = tx.pairByRefresh(hash);
       const session = pair && tx.session(pair.sessionId);
       if (!pair || !session) return { refuse: sessionExpired() };

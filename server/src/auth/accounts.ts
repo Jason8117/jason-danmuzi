@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { Account, AccountStore, ConsentVersions } from "./accountStore.js";
-import { AuthError, invalidLogin } from "./errors.js";
+import { AuthError, invalidLogin, withdrawalInProgress } from "./errors.js";
 import type { IdentityProvider } from "./identity/identityProvider.js";
-import { hashOf, newToken, seal } from "./secrets.js";
+import { hashOf, newToken, seal, subjectKeyOf } from "./secrets.js";
 import type { SessionOptions, SessionService, TokenPair } from "./session.js";
 
 const CHALLENGE_MS = 10 * 60_000;
@@ -33,7 +33,14 @@ export interface AccountsOptions extends SessionOptions {
   versions: ConsentVersions;
   /** Encrypts Apple's refresh token; made from AUTH_SECRET for this use only. */
   providerTokenKey: Uint8Array;
+  /** Names a (provider, sub) without saying who (subjectKeyOf); made from AUTH_SECRET for this use only. */
+  subjectKey: Uint8Array;
+  /** Revocations on their way to a provider (design.md §7.2). */
+  revoking?: ReadonlySet<string>;
 }
+
+/** A login on a phone that still held a token of a withdrawn account (design.md §3.1, §9.4). */
+export type PreviousLogin = "withdrawn";
 
 /** What a provider token is bound to when it is encrypted; PR②c opens it with the same value. */
 export const providerTokenContext = (provider: string, subject: string) => JSON.stringify([provider, subject]);
@@ -54,6 +61,11 @@ export class AccountService {
 
   get providerNames(): string[] {
     return [...this.providers.keys()];
+  }
+
+  /** The withdrawal asks Apple's provider to revoke a token. */
+  provider(name: string): IdentityProvider | undefined {
+    return this.providers.get(name);
   }
 
   /** `practiceUser` asks the practice provider for the ID token a phone would get; other providers refuse it. */
@@ -79,7 +91,7 @@ export class AccountService {
   // @MX:REASON: The account is chosen by (provider, sub) of the verified token alone; matching e-mails or numbers would let
   // one person into another's account (REQ-004). The challenge is spent first, so a failed try cannot be repeated on it.
   // @MX:SPEC: SPEC-AUTH-001 REQ-003, REQ-004
-  async login(request: LoginRequest): Promise<TokenPair & { account: AccountView; next: NextStep[] }> {
+  async login(request: LoginRequest): Promise<TokenPair & { account: AccountView; next: NextStep[]; previousLogin?: PreviousLogin }> {
     const provider = this.providerOf(request.provider);
     const { clock, logger, streams } = this.options;
     const challenge = await this.store.run((tx) => tx.takeChallenge(request.challengeId));
@@ -90,16 +102,36 @@ export class AccountService {
     const result = await this.store.run((tx) => {
       if (!tx.rememberIdToken(identity.tokenHash, identity.expiresAtSec * 1000)) return undefined;
       let userId = tx.accountByIdentity(provider.name, identity.subject);
+      // design.md §7.2: neither into the account being erased nor a new one beside it.
+      if (userId && tx.withdrawalOfUser(userId)) return { refuse: withdrawalInProgress() };
       if (!userId) {
+        const key = subjectKeyOf(this.options.subjectKey, provider.name, identity.subject);
+        const left = tx.withdrawalsOfSubject(key);
+        if (left.some((row) => row.stage !== "notify") || this.options.revoking?.has(key)) return { refuse: withdrawalInProgress() };
+        // A revocation called now would cut the new login's link too (design.md §7.2): the rest of it is dropped.
+        for (const row of left) {
+          if (row.calls.length > 0) tx.updateWithdrawal(row.id, { revokeSub: null, revokeToken: null });
+          else tx.deleteWithdrawal(row.id);
+        }
         userId = randomUUID();
         tx.addAccount({ id: userId, provider: provider.name, subject: identity.subject, at: now });
+        // Leaving and joining again on the same day gives no new limits (design.md §7.1).
+        tx.handOverUsage(key, userId);
       }
       tx.noteLogin(provider.name, identity.subject, identity.issuedAtSec, now);
-      const replaced = request.previousRefreshToken === undefined ? undefined : this.sessions.replace(tx, request.previousRefreshToken);
+      const previous = request.previousRefreshToken;
+      const replaced = previous === undefined ? undefined : this.sessions.replace(tx, previous);
+      const withdrawn = previous !== undefined && tx.withdrawnToken(hashOf(previous));
       const tokens = this.sessions.start(tx, userId);
-      return { tokens, replaced, ...this.viewOf({ id: userId, provider: provider.name }, tx.hasConsent(userId, this.options.versions)) };
+      return {
+        tokens,
+        replaced,
+        ...this.viewOf({ id: userId, provider: provider.name }, tx.hasConsent(userId, this.options.versions)),
+        ...(withdrawn && { previousLogin: "withdrawn" as const }),
+      };
     });
     if (!result) throw invalidLogin();
+    if ("refuse" in result) throw result.refuse;
     if (result.replaced) streams.endSession(result.replaced);
 
     if (provider.exchangeCode) {

@@ -32,7 +32,8 @@ export interface TaskStore {
   getOwned(userId: string, id: string): CallTask | undefined;
   /** By id alone: for work the server does on a record whose owner was already checked. */
   get(id: string): CallTask | undefined;
-  save(task: CallTask): void;
+  /** False when the store refused it (an erased user, design.md §7.1); then nothing is published. void counts as saved. */
+  save(task: CallTask): boolean | void;
   delete(id: string): boolean;
   flush(): Promise<void>;
 }

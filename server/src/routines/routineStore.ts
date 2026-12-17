@@ -18,8 +18,11 @@ export interface RoutineStoreFs {
 export interface RoutineStore {
   /** The list as last saved (or loaded at start). */
   initial(): Routine[];
-  /** Persists the whole list; rejects when it could not be written. */
-  save(routines: readonly Routine[]): Promise<void>;
+  /**
+   * Persists the whole list; rejects when it could not be written. False when the store refused the list because it
+   * holds a routine of an erased user (design.md §7.1); void counts as saved.
+   */
+  save(routines: readonly Routine[]): Promise<boolean | void>;
 }
 
 export class InMemoryRoutineStore implements RoutineStore {

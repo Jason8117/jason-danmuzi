@@ -24,16 +24,20 @@ export class SqliteDailyUsage implements DailyUsage {
   private changed = new Set<Row>();
   /** One object per day in use, so a count taken before the day changed is settled on the same numbers. */
   private readonly days = new Map<string, DayUsage>();
+  /** The rows behind each of those days, for handOver. */
+  private readonly rowsOf = new Map<string, Map<string, Row>>();
   /** Days before this one are removed with the next write; yesterday stays for work settled after midnight. */
   private keepFrom = "";
   private readonly queue: WriteQueue;
   private readonly clock: () => Date;
+  private readonly erased: SqliteStoreOptions["erased"];
 
   constructor(
     private readonly db: AppDatabase,
     options: SqliteStoreOptions & { clock?: () => Date },
   ) {
     this.clock = options.clock ?? (() => new Date());
+    this.erased = options.erased;
     const commit = options.commit ?? (async (write) => write());
     this.queue = new WriteQueue(
       async () => {
@@ -77,11 +81,47 @@ export class SqliteDailyUsage implements DailyUsage {
     this.day = day;
     this.days.delete(day);
     this.days.set(day, this.current);
-    for (const old of this.days.keys()) if (this.days.size > 3) this.days.delete(old);
+    for (const old of this.days.keys()) {
+      if (this.days.size > 3) {
+        this.days.delete(old);
+        this.rowsOf.delete(old);
+      }
+    }
   }
 
   flush(): Promise<void> {
     return this.queue.flush();
+  }
+
+  // @MX:NOTE: [AUTO] Inside the caller's transaction: the withdrawal's erase (user id to anonymous subject) and a new
+  // account of the same (provider, sub) on the same day (back), so leaving and joining again gives no new limits.
+  // @MX:SPEC: SPEC-AUTH-001 REQ-017
+  /** Moves every count of `from` to `to`, in the table and in memory; counts `to` already has are added up. */
+  handOver(from: string, to: string): void {
+    const rows = this.db.prepare("SELECT day, kind, count FROM usage WHERE subject = ?").all(from) as unknown as Row[];
+    const put = this.db.prepare(
+      "INSERT INTO usage (subject, day, kind, count) VALUES (?, ?, ?, ?) ON CONFLICT (subject, day, kind) DO UPDATE SET count = count + excluded.count",
+    );
+    for (const row of rows) put.run(to, row.day, row.kind, row.count);
+    this.db.prepare("DELETE FROM usage WHERE subject = ?").run(from);
+    const key = (subject: string, kind: string) => JSON.stringify([subject, kind]);
+    for (const day of this.rowsOf.values()) {
+      for (const [name, row] of [...day]) {
+        if (row.subject !== from) continue;
+        day.delete(name);
+        this.changed.delete(row);
+        const target = day.get(key(to, row.kind));
+        if (target) {
+          target.count += row.count;
+          this.changed.add(target);
+        } else {
+          row.subject = to;
+          day.set(key(to, row.kind), row);
+          this.changed.add(row);
+        }
+      }
+    }
+    if (this.changed.size > 0) this.queue.schedule();
   }
 
   finalFlush(): Promise<FinalFlushResult> {
@@ -96,9 +136,12 @@ export class SqliteDailyUsage implements DailyUsage {
     }
     // Counts still waiting for a write are newer than the table (the clock was set back).
     for (const row of this.changed) if (row.day === day) rows.set(key(row.subject, row.kind), row);
+    this.rowsOf.set(day, rows);
     return {
       used: (subject: string, kind: QuotaKind) => rows.get(key(subject, kind))?.count ?? 0,
       add: (subject, kind, count) => {
+        // A late count of an erased user would put the user id back (design.md §7.1).
+        if (this.erased?.hasUser(subject)) return;
         let row = rows.get(key(subject, kind));
         if (!row) rows.set(key(subject, kind), (row = { subject, day, kind, count: 0 }));
         row.count += count;

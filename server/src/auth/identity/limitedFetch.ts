@@ -38,3 +38,25 @@ export async function fetchJson(fetchImpl: Fetch, url: string, init: RequestInit
     clearTimeout(timer);
   }
 }
+
+/** The status of the answer within `ms`; the body is read (at most 1 MB) and dropped. Rejects on a timeout. */
+export async function fetchStatus(fetchImpl: Fetch, url: string, init: RequestInit, ms: number): Promise<number> {
+  const controller = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error("The provider did not answer in time"));
+      controller.abort();
+    }, ms);
+  });
+  const answer = (async (): Promise<number> => {
+    const response = await fetchImpl(url, { ...init, redirect: "error", signal: controller.signal });
+    await readText(response);
+    return response.status;
+  })();
+  try {
+    return await Promise.race([answer, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

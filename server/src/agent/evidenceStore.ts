@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { maskSensitiveDigits } from "../domain/approvalComment.js";
@@ -10,6 +10,20 @@ import type { EvidenceRef } from "./types.js";
 // Fake tools leave a fixed placeholder PNG (no text drawn on it, no new dependency); the record says which step.
 
 /** The fixed placeholder screenshot. "../../src/agent" resolves from both src/agent and dist/agent. */
+/**
+ * SPEC-AUTH-001 review N-6: an evidence file is the owner's from its first byte ("wx": O_CREAT | O_EXCL, which also
+ * refuses a link already at the path instead of following it).
+ */
+export async function writePrivateFile(path: string, bytes: Uint8Array | string): Promise<void> {
+  await writeFile(path, bytes, { mode: 0o600, flag: "wx" });
+}
+
+/** Makes the folder (and missing parents) 0700; a link or a file in its place is refused, not followed. */
+export async function privateFolder(path: string): Promise<void> {
+  await mkdir(path, { recursive: true, mode: 0o700 });
+  if (!(await lstat(path)).isDirectory()) throw new Error("An evidence folder is not a folder");
+}
+
 export const PLACEHOLDER_PNG = fileURLToPath(new URL("../../src/agent/fixtures/placeholder.png", import.meta.url));
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -37,6 +51,8 @@ export interface TextEvidenceInput {
 export interface EvidenceStoreOptions {
   clock?: () => Date;
   placeholderPath?: string;
+  /** Runs a withdrawal erased (SPEC-AUTH-001 design.md §7.1): nothing is written for them. */
+  erased?: { hasRun(runId: string): boolean };
 }
 
 // @MX:ANCHOR: [AUTO] The only code that turns a run id and an evidence id into a file path (G-9).
@@ -46,8 +62,10 @@ export class EvidenceStore {
   private readonly root: string;
   private readonly clock: () => Date;
   private readonly placeholder: string;
+  private readonly erased: EvidenceStoreOptions["erased"];
 
   constructor(root: string, options: EvidenceStoreOptions = {}) {
+    this.erased = options.erased;
     this.root = resolve(root);
     this.clock = options.clock ?? (() => new Date());
     this.placeholder = options.placeholderPath ?? PLACEHOLDER_PNG;
@@ -59,8 +77,7 @@ export class EvidenceStore {
     const ref = { id, kind: "screenshot" as const, mime: "image/png" };
     const path = this.pathOf(runId, ref);
     if (path === null) throw new Error("Invalid run id for evidence");
-    await mkdir(join(this.root, runId), { recursive: true });
-    await copyFile(this.placeholder, path);
+    await this.write(runId, async () => writePrivateFile(path, await readFile(this.placeholder)));
     const bytes = await readFile(path);
     return { ...ref, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"), at: this.clock().toISOString() };
   }
@@ -75,8 +92,7 @@ export class EvidenceStore {
     if (path === null) throw new Error("Invalid run id for evidence");
     const header = [`url: ${meta.where}`, `fetched: ${meta.fetchedAt}`, ...(meta.status !== undefined ? [`status: ${meta.status}`] : []), "", ""].join("\n");
     const bytes = cutUtf8(maskSensitiveDigits(maskPhoneNumbers(header + content)), TEXT_EVIDENCE_BYTES);
-    await mkdir(join(this.root, runId), { recursive: true });
-    await writeFile(path, bytes);
+    await this.write(runId, () => writePrivateFile(path, bytes));
     return { ...ref, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"), at: this.clock().toISOString() };
   }
 
@@ -88,6 +104,18 @@ export class EvidenceStore {
       return await readFile(path);
     } catch {
       return undefined;
+    }
+  }
+
+  // @MX:NOTE: [AUTO] Checked before and after: mkdir(recursive) would bring back a folder the withdrawal removed meanwhile.
+  // @MX:SPEC: SPEC-AUTH-001 REQ-017
+  private async write(runId: string, put: () => Promise<void>): Promise<void> {
+    if (this.erased?.hasRun(runId)) throw new Error("The run was erased");
+    await privateFolder(join(this.root, runId));
+    await put();
+    if (this.erased?.hasRun(runId)) {
+      await this.deleteRun(runId);
+      throw new Error("The run was erased");
     }
   }
 

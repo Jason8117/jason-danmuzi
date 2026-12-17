@@ -1,4 +1,5 @@
-export type StreamEnd = "token_expired" | "session_revoked";
+/** account_withdrawn: the app removes what it kept of that account, as after the refresh answer (design.md §9.4). */
+export type StreamEnd = "token_expired" | "session_revoked" | "account_withdrawn";
 
 export interface StreamSession {
   id: string;
@@ -12,7 +13,7 @@ export interface StreamSession {
 export class SessionStreams {
   private readonly open = new Map<string, Set<(reason: StreamEnd) => void>>();
   /** Logins ended while a connection of theirs could still be between the auth hook and `attach`. */
-  private readonly ended = new Map<string, number>();
+  private readonly ended = new Map<string, { at: number; reason: StreamEnd }>();
 
   constructor(private readonly clock: () => number) {}
 
@@ -24,8 +25,9 @@ export class SessionStreams {
   /** Calls `end` at most once; returns what to call when the connection closed on its own. */
   attach(session: StreamSession, end: (reason: StreamEnd) => void): () => void {
     const left = session.accessExpiresAt - this.clock();
-    if (this.ended.has(session.id) || left <= 0) {
-      end(left <= 0 ? "token_expired" : "session_revoked");
+    const ended = this.ended.get(session.id);
+    if (ended || left <= 0) {
+      end(left <= 0 ? "token_expired" : ended!.reason);
       return () => undefined;
     }
     const finish = (reason: StreamEnd) => {
@@ -44,11 +46,11 @@ export class SessionStreams {
     return detach;
   }
 
-  endSession(sessionId: string): void {
+  endSession(sessionId: string, reason: Exclude<StreamEnd, "token_expired"> = "session_revoked"): void {
     const now = this.clock();
     // An hour is far longer than a handshake.
-    for (const [id, at] of this.ended) if (Math.abs(now - at) > 3_600_000) this.ended.delete(id);
-    this.ended.set(sessionId, now);
-    for (const finish of [...(this.open.get(sessionId) ?? [])]) finish("session_revoked");
+    for (const [id, { at }] of this.ended) if (Math.abs(now - at) > 3_600_000) this.ended.delete(id);
+    this.ended.set(sessionId, { at: now, reason });
+    for (const finish of [...(this.open.get(sessionId) ?? [])]) finish(reason);
   }
 }

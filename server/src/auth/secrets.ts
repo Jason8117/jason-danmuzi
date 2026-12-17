@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes } from "node:crypto";
 
 // SPEC-AUTH-001 design.md §3.2: what the server keeps of a secret. Tokens are 256 random bits, so a plain SHA-256 is enough.
 
@@ -11,6 +11,10 @@ export function decodeAuthSecret(value: string): Buffer | undefined {
   const bytes = Buffer.from(value, "base64");
   return bytes.length >= 32 ? bytes : undefined;
 }
+
+/** design.md §7.1: names (provider, sub) without saying who; the same person gets the same value again. */
+export const subjectKeyOf = (key: Uint8Array, provider: string, subject: string): string =>
+  createHmac("sha256", key).update(JSON.stringify([provider, subject])).digest("hex");
 
 /** A separate key per use, so one use never weakens another. */
 export function deriveKey(secret: Uint8Array, use: string): Buffer {

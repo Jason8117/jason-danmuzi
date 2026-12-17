@@ -5,6 +5,7 @@ import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { ZodError } from "zod";
 import type { AccountsAuth } from "../accountsAuth.js";
+import type { WithdrawalService } from "../auth/withdrawal.js";
 import type { Authenticator } from "../auth/authenticator.js";
 import type { Principal } from "../auth/principal.js";
 import { AuthError } from "../auth/errors.js";
@@ -31,6 +32,7 @@ import { checkMailRead, MAIL_READ_LIMIT_REACHED, MAIL_READ_LIMITS } from "../dom
 import { type RunService, RunServiceError } from "../agent/runService.js";
 import { publicRun } from "../agent/runView.js";
 import { registerAuthRoutes, registerStaticAuthConfig } from "./authRoutes.js";
+import { registerNoticeRoutes } from "./noticeRoutes.js";
 import {
   ApprovalDecisionBody,
   ApprovalParams,
@@ -63,6 +65,8 @@ export interface AppDeps {
   config: Pick<AppConfig, "API_TOKEN" | "AUTH_MODE" | "CORS_ORIGINS" | "provider" | "llm">;
   /** SPEC-AUTH-001 REQ-002: the login service; AUTH_MODE=accounts does not start without it. */
   auth?: AccountsAuth;
+  /** SPEC-AUTH-001 REQ-017: POST /v1/account/withdraw; absent means the route is not there (404). */
+  withdrawals?: WithdrawalService;
   /** Decides who a request acts for in the static mode; absent means the API_TOKEN check. */
   authenticator?: Authenticator;
   calls: CallService;
@@ -335,7 +339,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   if (auth) {
     // The default answer and its log line repeat the address with its query.
     app.setNotFoundHandler((_request, reply) => reply.status(404).send({ error: "not_found", message: "Not found" }));
-    registerAuthRoutes(app, auth, userOf);
+    registerAuthRoutes(app, auth, userOf, deps.withdrawals);
+    // REQ-018: outside /v1, so the login hook leaves them alone; their own signature is their check.
+    if (deps.withdrawals) registerNoticeRoutes(app, deps.withdrawals);
   } else {
     registerStaticAuthConfig(app);
   }

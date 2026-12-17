@@ -6,6 +6,7 @@ import { ipKey, RateLimit } from "./auth/rateLimit.js";
 import { deriveKey } from "./auth/secrets.js";
 import { SessionService } from "./auth/session.js";
 import { SessionStreams } from "./auth/sessionStreams.js";
+import { WithdrawalState } from "./auth/withdrawal.js";
 import type { AppConfig } from "./config.js";
 import type { Logger } from "./logger.js";
 
@@ -14,6 +15,11 @@ export interface AccountsAuth {
   accounts: AccountService;
   sessions: SessionService;
   streams: SessionStreams;
+  /** Users being withdrawn and revocations on their way (design.md §7.1, §7.2); memory only. */
+  state: WithdrawalState;
+  /** The provider HTTP and the clock the login service uses; the withdrawal tells the providers with the same. */
+  fetch: Fetch;
+  clock: () => number;
   /** Proxies whose X-Forwarded-For is believed (TRUST_PROXY); undefined means the connection's own address counts. */
   trustProxy: string[] | undefined;
   /** Counts one attempt of this kind from this address; returns the seconds to wait, or 0. */
@@ -47,6 +53,7 @@ export async function createAccountsAuth(
   const settings = config.accounts;
   if (!settings) throw new Error("AUTH_MODE is not accounts");
   const streams = new SessionStreams(clock);
+  const state = new WithdrawalState();
   const options = {
     accessTtlMs: settings.accessTtlMs,
     refreshIdleMs: settings.refreshIdleMs,
@@ -56,6 +63,8 @@ export async function createAccountsAuth(
     logger,
     versions: config.consentVersions,
     providerTokenKey: deriveKey(settings.secret, "provider-token"),
+    subjectKey: deriveKey(settings.secret, "subject"),
+    revoking: state.revoking,
   };
   const sessions = new SessionService(store, options);
   const accounts = new AccountService(store, sessions, await createProviders(settings.providers, fetch), options);
@@ -64,5 +73,5 @@ export async function createAccountsAuth(
     login: new RateLimit(settings.attemptsPerIp, 60_000, clock),
     refresh: new RateLimit(settings.attemptsPerIp, 60_000, clock),
   };
-  return { accounts, sessions, streams, trustProxy: settings.trustProxy, attempt: (kind, ip) => limits[kind].take(ipKey(ip)) };
+  return { accounts, sessions, streams, state, fetch, clock, trustProxy: settings.trustProxy, attempt: (kind, ip) => limits[kind].take(ipKey(ip)) };
 }
