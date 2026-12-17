@@ -649,3 +649,44 @@ describe("KatCallProvider input validation (SPEC-ARCH-001 AC-009, AC-010)", () =
     expect(warns.map((w) => w.msg)).toEqual(["Hanging up a signed media stream with no active session"]);
   });
 });
+
+// SPEC-AUTH-001 design.md §7.1: a withdrawal must know when a hang-up failed, to keep only the call id and try again.
+describe("KatCallProvider hang-ups whose result is returned (AC-017 h)", () => {
+  const started = async (respond: (call: FetchCall) => Promise<Response> | Response) => {
+    const { fn, calls } = fakeFetch((call) => (call.url.endsWith("/termination") ? respond(call) : json({ result: { callId: "c-1" } })));
+    const { log, warns } = recordingLog();
+    const kat = new KatCallProvider(katOptions(fn, { requestTimeoutMs: 50 }), log);
+    await kat.start(fakeSession().session);
+    return { kat, calls, warns };
+  };
+
+  it("a hang-up KAT took is ok", async () => {
+    const { kat, calls } = await started(() => json({ result: {} }));
+    await expect(kat.tryHangup("t-1")).resolves.toEqual({ ok: true });
+    expect(calls.filter((call) => call.url.endsWith("/termination"))).toHaveLength(1);
+  });
+
+  it.each([
+    { name: "timeout", respond: hangUntilAborted },
+    { name: "HTTP 500", respond: () => json({ message: "boom" }, 500) },
+  ])("a failed hang-up gives back the call id ($name), and never throws", { timeout: 2000 }, async ({ respond }) => {
+    const { kat, warns } = await started(respond);
+    await expect(kat.tryHangup("t-1")).resolves.toEqual({ ok: false, providerCallId: "c-1" });
+    expect(warns).toHaveLength(1);
+  });
+
+  it("a call without a call id yet has nothing to hang up; an unknown stream is hung up when it comes", async () => {
+    const { fn } = fakeFetch(() => json({}));
+    const kat = new KatCallProvider(katOptions(fn), recordingLog().log);
+    await expect(kat.tryHangup("t-none")).resolves.toEqual({ ok: true });
+  });
+
+  it("by call id: true when KAT took it, false when it failed", async () => {
+    const answers = [json({ message: "boom" }, 500), json({ result: {} })];
+    const { fn, calls } = fakeFetch(() => answers.shift()!);
+    const kat = new KatCallProvider(katOptions(fn), recordingLog().log);
+    await expect(kat.tryTerminate("c-2")).resolves.toBe(false);
+    await expect(kat.tryTerminate("c-2")).resolves.toBe(true);
+    expect(calls.map((call) => call.url)).toEqual(Array(2).fill("https://kat.test/v1/group/g-1/media-stream/calls/c-2/termination"));
+  });
+});

@@ -3,7 +3,7 @@ import type { IncomingMessage } from "node:http";
 import type WebSocket from "ws";
 import { maskPhoneNumber, toDomesticDialString } from "../../domain/phone.js";
 import type { FailureCode, ProviderId } from "../../domain/types.js";
-import type { CallProvider, CallSession, ProviderRoutes } from "../types.js";
+import type { CallProvider, CallSession, HangupOutcome, ProviderRoutes } from "../types.js";
 import { type BridgeParams, bridgeToRealtime, type RealtimeOptions } from "../realtimeBridge.js";
 import { ApiErrorBody, CreateCallResponse, parseJson, StartFrame, StatusWebhook } from "./schemas.js";
 import { verifyKatHttpSignature, verifyKatStreamSignature } from "./webhook.js";
@@ -195,12 +195,29 @@ export class KatCallProvider implements CallProvider {
     await this.terminateCall(providerCallId);
   }
 
-  private async terminateCall(callId: string, taskId?: string): Promise<void> {
-    if (!callId) return;
+  /**
+   * SPEC-AUTH-001 design.md §7.1: the withdrawal keeps the call id of a failed hang-up and tries again. A call without
+   * a call id yet has nothing to end here; its media stream is unknown when it comes and is hung up then.
+   */
+  async tryHangup(taskId: string): Promise<HangupOutcome> {
+    const callId = this.calls.get(taskId)?.callId;
+    if (!callId) return { ok: true };
+    return (await this.terminateCall(callId, taskId)) ? { ok: true } : { ok: false, providerCallId: callId };
+  }
+
+  tryTerminate(providerCallId: string): Promise<boolean> {
+    return this.terminateCall(providerCallId);
+  }
+
+  /** True when KAT took the hang-up. Never throws; a failure is logged. */
+  private async terminateCall(callId: string, taskId?: string): Promise<boolean> {
+    if (!callId) return true;
     try {
       await this.api("POST", `/group/${this.options.groupId}/media-stream/calls/${callId}/termination`);
+      return true;
     } catch (error) {
       this.log.warn({ taskId, callId, err: (error as Error).message }, "Hangup request failed");
+      return false;
     }
   }
 
@@ -412,7 +429,7 @@ export class KatCallProvider implements CallProvider {
         streamSid,
         session: active.session,
         options: this.options.realtime,
-        hangup: () => this.terminateCall(pstnCallId, taskId),
+        hangup: async () => void (await this.terminateCall(pstnCallId, taskId)),
         log: this.log,
       });
     };
