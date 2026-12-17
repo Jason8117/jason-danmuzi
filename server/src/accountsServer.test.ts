@@ -70,12 +70,18 @@ async function serve(env: Record<string, string> = {}, { log = quietLog, stream 
   const storage = await openAccountsStorage(config, { logger: quietLog, nodeVersion: "24.24.0", clock: () => new Date(clock.ms) });
   const { state: net, fetch } = pretendFetch();
   const auth = await createAccountsAuth(config, storage.accounts, { logger: log, fetch, clock: clock.now });
-  const container = createContainer(config, storage.tasks, quietLog, storage.routines, undefined, { runStore: storage.runs }, { quota: storage.quota, auth });
+  const container = createContainer(config, storage.tasks, quietLog, storage.routines, undefined, { runStore: storage.runs }, {
+    quota: storage.quota,
+    auth,
+    erased: storage.erased,
+    eraser: storage,
+  });
   const app = await buildApp({ ...appDeps(config, container), logger: stream ? { stream } : false });
   let open = true;
   const close = async () => {
     if (!open) return;
     open = false;
+    await container.withdrawals?.idle();
     container.runs!.stop();
     container.calls.beginShutdown();
     await container.calls.terminateActiveCalls({ deadlineMs: 100 });
@@ -127,10 +133,10 @@ describe("which routes are open (AC-001 c, AC-002)", () => {
     }
   });
 
-  it("an unknown /v1 path is 401 without a token and 404 with one; withdrawing is not there yet", async () => {
+  it("an unknown /v1 path is 401 without a token and 404 with one", async () => {
     const s = await serve();
     const { accessToken } = await s.enter("a");
-    for (const [method, url] of [["GET", "/v1/none"], ["POST", "/v1/account/withdraw"], ["POST", "/v1/account/phone/start"]] as const) {
+    for (const [method, url] of [["GET", "/v1/none"], ["POST", "/v1/account/phone/start"]] as const) {
       const body = method === "POST" ? { body: {} } : {};
       expect((await s.call(method, url, body)).status).toBe(401);
       expect((await s.call(method, url, { token: accessToken, ...body })).status).toBe(404);
@@ -455,6 +461,70 @@ describe("live connections (AC-007 a, AC-009 d)", () => {
     const stream = await connect(s, second.accessToken);
     expect((await s.refresh(first.refreshToken)).body.error).toBe("session_revoked");
     await vi.waitFor(() => expect(stream.closed()?.code).toBe(4401));
+  });
+});
+
+describe("withdrawing through HTTP (AC-007 b, AC-017 b, AC-021 f)", () => {
+  const WITHDRAW = "/v1/account/withdraw";
+  const connect = async (s: Awaited<ReturnType<typeof serve>>, token: string) => {
+    let closed: { code: number; reason: string } | undefined;
+    const messages: string[] = [];
+    const socket = await s.app.injectWS("/v1/stream", { headers: bearer(token) }, {
+      onInit: (ws) => {
+        ws.on("message", (data) => messages.push(String(data)));
+        ws.on("close", (code, reason) => (closed = { code, reason: String(reason) }));
+      },
+    });
+    await vi.waitFor(() => expect(messages).not.toHaveLength(0));
+    return { socket, closed: () => closed };
+  };
+
+  it("needs a login and the app's confirmation; a body without it changes nothing", async () => {
+    const s = await serve();
+    expect((await s.post(WITHDRAW, { confirm: true, hangUp: false })).body.error).toBe("unauthorized");
+    const a = await s.enter("a");
+    for (const body of [{}, { confirm: false, hangUp: false }, { confirm: true }, { confirm: "true", hangUp: false }]) {
+      expect((await s.post(WITHDRAW, body, { token: a.accessToken })).status, JSON.stringify(body)).toBe(400);
+    }
+    expect((await s.call("GET", "/v1/account", { token: a.accessToken })).status).toBe(200);
+    expect(s.storage.db.prepare("SELECT count(*) AS n FROM withdrawals").get()).toEqual({ n: 0 });
+  });
+
+  it("works before the terms are agreed: the account goes, its token says account_withdrawn, a new login is a new account", async () => {
+    const s = await serve();
+    const a = await s.login({ sub: "a" });
+    const answer = await s.post(WITHDRAW, { confirm: true, hangUp: false }, { token: a.accessToken });
+    expect([answer.status, answer.body]).toEqual([200, {}]);
+    await s.container.withdrawals!.idle();
+    expect((await s.call("GET", "/v1/account", { token: a.accessToken })).status).toBe(401);
+    expect((await s.refresh(a.refreshToken)).body.error).toBe("account_withdrawn");
+    const again = await s.login({ sub: "a", extra: { previousRefreshToken: a.refreshToken } });
+    expect(again.account.id).not.toBe(a.account.id);
+    expect(again.previousLogin).toBe("withdrawn");
+  });
+
+  it("a live call without hangUp is 409 and the next request works; with hangUp every phone's connection closes", async () => {
+    const s = await serve();
+    const here = await s.enter("a");
+    const there = await s.login({ sub: "a" });
+    const made = await s.post("/v1/tasks", CALL, { token: here.accessToken });
+    const id = String(made.body.id);
+    await vi.waitFor(() => expect(s.container.calls.get(here.account.id, id).status).toBe("awaiting_approval"));
+    expect((await s.post(`/v1/tasks/${id}/approve-plan`, {}, { token: here.accessToken })).status).toBe(200);
+    await vi.waitFor(() => expect(s.container.calls.hasLiveCall(here.account.id)).toBe(true));
+    const refused = await s.post(WITHDRAW, { confirm: true, hangUp: false }, { token: here.accessToken });
+    expect([refused.status, refused.body.error]).toEqual([409, "call_in_progress"]);
+    expect((await s.call("GET", `/v1/tasks/${id}`, { token: here.accessToken })).status).toBe(200);
+    const [mine, other] = [await connect(s, here.accessToken), await connect(s, there.accessToken)];
+    expect((await s.post(WITHDRAW, { confirm: true, hangUp: true }, { token: here.accessToken })).status).toBe(200);
+    await vi.waitFor(() => expect([mine.closed(), other.closed()]).toEqual([
+      { code: 4401, reason: "account_withdrawn" },
+      { code: 4401, reason: "account_withdrawn" },
+    ]));
+    for (const refreshToken of [here.refreshToken, there.refreshToken]) expect((await s.refresh(refreshToken)).body.error).toBe("account_withdrawn");
+    await s.container.withdrawals!.idle();
+    expect(s.container.calls.hasLiveCall(here.account.id)).toBe(false);
+    expect(s.storage.db.prepare("SELECT count(*) AS n FROM tasks").get()).toEqual({ n: 0 });
   });
 });
 

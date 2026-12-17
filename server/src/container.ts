@@ -29,6 +29,8 @@ import { createVisionModel } from "./brain/models/vision.js";
 import { VisionService } from "./brain/models/visionService.js";
 import { MailReadService } from "./brain/models/mailReadService.js";
 import type { TaskStore } from "./store/taskStore.js";
+import { createWithdrawals, type WithdrawalStorage } from "./withdrawalWiring.js";
+import type { WithdrawalService } from "./auth/withdrawal.js";
 import { existsSync } from "node:fs";
 import { PRACTICE_ALLOWLIST, SERVER_ALLOWLIST } from "./agent/allowlist.js";
 import { EvidenceStore, PLACEHOLDER_PNG } from "./agent/evidenceStore.js";
@@ -81,6 +83,8 @@ export interface Container {
   quota?: DailyUserQuota;
   /** SPEC-AUTH-001 REQ-002: the login service, for buildApp; absent in static mode. */
   auth?: AccountsAuth;
+  /** SPEC-AUTH-001 REQ-017: wired when the accounts storage and the login service are both given. */
+  withdrawals?: WithdrawalService;
 }
 
 /** Test seams for the agent run wiring; index.ts passes the JSON file store. */
@@ -95,11 +99,15 @@ export interface AccountsWiring {
   /** One object for CallService, RunService, both web tools and buildApp. Absent: server-wide limits only, as before. */
   quota?: DailyUserQuota;
   auth?: AccountsAuth;
+  /** Runs a withdrawal erased: their evidence files are not written (design.md §7.1). */
+  erased?: { hasRun(runId: string): boolean };
+  /** With `auth`, a withdrawal service is wired (REQ-017). The open AccountsStorage fits. */
+  eraser?: WithdrawalStorage;
 }
 
 /** What buildApp needs of the wired server; index.ts and the tests pass the same, so no part can be left out. */
 export function appDeps(config: AppConfig, container: Container): AppDeps {
-  const { calls, bus, providerRoutes, realCalls, places, routines, intakeRoute, placeJudge, entitiesEnabled, lookup, vision, mailReader, runs, quota, auth } = container;
+  const { calls, bus, providerRoutes, realCalls, places, routines, intakeRoute, placeJudge, entitiesEnabled, lookup, vision, mailReader, runs, quota, auth, withdrawals } = container;
   return {
     config,
     calls,
@@ -118,6 +126,7 @@ export function appDeps(config: AppConfig, container: Container): AppDeps {
     runs,
     quota,
     auth,
+    withdrawals,
   };
 }
 
@@ -138,7 +147,7 @@ export function createContainer(
   routineStore: RoutineStore = new InMemoryRoutineStore(),
   prompts: PromptSet = loadPromptSet({ overrideDir: config.PROMPTS_DIR }),
   agent: AgentWiring = {},
-  { quota, auth }: AccountsWiring = {},
+  { quota, auth, erased, eraser }: AccountsWiring = {},
 ): Container {
   const bus = new EventBus();
 
@@ -189,6 +198,8 @@ export function createContainer(
     maxCallDurationMs: config.MAX_CALL_DURATION_SEC * 1000,
     prompts,
     quota,
+    // design.md §7.1 step 1: no new call for a user being withdrawn.
+    ...(auth && { closing: auth.state.closing }),
   });
 
   // Judged on the assembled provider, not CALL_PROVIDER: "auto" without full KAT settings is simulated.
@@ -281,7 +292,7 @@ export function createContainer(
     };
     runs = new RunService({
       store: agent.runStore ?? new InMemoryRunStore(),
-      evidence: new EvidenceStore(config.runEvidenceDir),
+      evidence: new EvidenceStore(config.runEvidenceDir, erased ? { erased } : {}),
       // REQ-003: no rule planner; without an agent route every run ends failed(ai_unavailable).
       planner: agent.planner ?? (router.has("agent") ? new ModelRunPlanner(router, { prompts }) : undefined),
       calls: callStarterFor(calls, bus),
@@ -297,6 +308,7 @@ export function createContainer(
       practiceWeb: config.WEB_FETCH_FAKE,
       logger: log,
       quota,
+      ...(auth && { closing: auth.state.closing }),
     });
     // design.md §7: setting values only.
     log.info({ realTools: runs.realTools(), webFetch: config.WEB_FETCH_FAKE ? "fake" : "real" }, "Agent run tools");
@@ -304,6 +316,8 @@ export function createContainer(
     // REQ-014: hourly retention and idle sweep (unref'd timer).
     runs.start();
   }
+
+  const withdrawals = auth && eraser ? createWithdrawals(config, eraser, auth, { calls, runs, routines, provider }, { logger: log }) : undefined;
 
   return {
     calls,
@@ -324,5 +338,6 @@ export function createContainer(
     ...(runs && { runs }),
     ...(quota && { quota }),
     ...(auth && { auth }),
+    ...(withdrawals && { withdrawals }),
   };
 }

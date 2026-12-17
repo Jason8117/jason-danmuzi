@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest, onRequestHookHandler } from "fast
 import { z } from "zod";
 import type { AccountsAuth } from "../accountsAuth.js";
 import { tooManyRequests } from "../auth/errors.js";
+import type { WithdrawalService } from "../auth/withdrawal.js";
 
 declare module "fastify" {
   interface FastifyContextConfig {
@@ -27,14 +28,21 @@ const RefreshBody = z.object({ refreshToken: Token });
 const Version = z.string().min(1).max(40);
 /** OD-13 (A): without the user's own "I am 14 or older" nothing is stored. */
 const ConsentBody = z.object({ termsVersion: Version, privacyVersion: Version, over14: z.literal(true) });
+/** design.md §3.3: the app asks once more; `hangUp` says whether a live call may be hung up. */
+const WithdrawBody = z.object({ confirm: z.literal(true), hangUp: z.boolean() });
 
 /** The static mode has this one route; a development app asks it which way to log in. */
 export function registerStaticAuthConfig(app: FastifyInstance): void {
   app.get("/v1/auth/config", { config: { public: true } }, async () => ({ mode: "static" }));
 }
 
-/** SPEC-AUTH-001 design.md §3.3. Withdrawing (PR②c) and phone numbers (PR④) are not here yet, so they answer 404. */
-export function registerAuthRoutes(app: FastifyInstance, { accounts, sessions, attempt }: AccountsAuth, userOf: (request: FastifyRequest) => string): void {
+/** SPEC-AUTH-001 design.md §3.3. Phone numbers (PR④) are not here yet, so they answer 404. */
+export function registerAuthRoutes(
+  app: FastifyInstance,
+  { accounts, sessions, attempt }: AccountsAuth,
+  userOf: (request: FastifyRequest) => string,
+  withdrawals?: WithdrawalService,
+): void {
   // Before the body is read: an attempt counts whatever it sends.
   const limited = (kind: "challenge" | "login" | "refresh") => {
     const onRequest: onRequestHookHandler = async (request, reply) => {
@@ -70,4 +78,12 @@ export function registerAuthRoutes(app: FastifyInstance, { accounts, sessions, a
     const { termsVersion, privacyVersion } = ConsentBody.parse(request.body);
     return accounts.consent(userOf(request), { termsVersion, privacyVersion });
   });
+
+  // Before consent too: leaving the consent screen removes the account just made (AC-021 f).
+  if (withdrawals) {
+    app.post("/v1/account/withdraw", { config: { beforeConsent: true } }, async (request) => {
+      const { hangUp } = WithdrawBody.parse(request.body);
+      return withdrawals.withdraw(userOf(request), { hangUp });
+    });
+  }
 }

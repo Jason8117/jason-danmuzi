@@ -17,6 +17,9 @@ export interface AccountsAuth {
   streams: SessionStreams;
   /** Users being withdrawn and revocations on their way (design.md §7.1, §7.2); memory only. */
   state: WithdrawalState;
+  /** The provider HTTP and the clock the login service uses; the withdrawal tells the providers with the same. */
+  fetch: Fetch;
+  clock: () => number;
   /** Proxies whose X-Forwarded-For is believed (TRUST_PROXY); undefined means the connection's own address counts. */
   trustProxy: string[] | undefined;
   /** Counts one attempt of this kind from this address; returns the seconds to wait, or 0. */
@@ -70,5 +73,5 @@ export async function createAccountsAuth(
     login: new RateLimit(settings.attemptsPerIp, 60_000, clock),
     refresh: new RateLimit(settings.attemptsPerIp, 60_000, clock),
   };
-  return { accounts, sessions, streams, state, trustProxy: settings.trustProxy, attempt: (kind, ip) => limits[kind].take(ipKey(ip)) };
+  return { accounts, sessions, streams, state, fetch, clock, trustProxy: settings.trustProxy, attempt: (kind, ip) => limits[kind].take(ipKey(ip)) };
 }

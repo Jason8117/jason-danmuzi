@@ -27,11 +27,18 @@ const routineStore = accounts?.routines ?? (await JsonFileRoutineStore.open(conf
 // SPEC-AGENT-001: opened only when agent runs are on (AGENT_RUNS_ENABLED, default !realCalls); the container decides,
 // so a real-call server without the setting never opens runs.json.
 const runStore = agentRunsEnabledFor(config) ? (accounts?.runs ?? (await JsonFileRunStore.open(config.runsFile, { logger }))) : undefined;
-const container = createContainer(config, store, logger, routineStore, prompts, { runStore }, { quota: accounts?.quota, auth });
-const { calls, places, routines, aiRoutes, lookup, vision, mailReader, agentRunsEnabled, runs } = container;
+const container = createContainer(config, store, logger, routineStore, prompts, { runStore }, {
+  quota: accounts?.quota,
+  auth,
+  erased: accounts?.erased,
+  eraser: accounts,
+});
+const { calls, places, routines, aiRoutes, lookup, vision, mailReader, agentRunsEnabled, runs, withdrawals } = container;
 // Before listen(): hangs up calls a previous process left behind (bounded to 10 s), then marks runs that were
 // running as interrupted and cancels the call tasks they made (SPEC-AGENT-001 AC-001c).
 await recoverAfterRestart({ calls, runs });
+// SPEC-AUTH-001 design.md §7.1: withdrawals written before a stop go on from step 3, before schedules and logins.
+await withdrawals?.resume();
 
 const app = await buildApp(appDeps(config, container));
 
@@ -45,6 +52,8 @@ await app.listen({ port: config.PORT, host: config.HOST });
 // SPEC-SCHED-001 REQ-007: after recovery and listen(); SCHEDULER_ENABLED=false leaves schedules in place, unplaced.
 const scheduler = new ScheduleRunner(calls, logger);
 if (config.SCHEDULER_ENABLED) scheduler.start();
+// Retries of provider revocations and hang-ups, and the 24-hour sweep of accounts that never agreed (REQ-004, REQ-017).
+withdrawals?.start();
 logger.info(
   {
     provider: config.provider,
@@ -77,7 +86,12 @@ logger.info(
 
 // Live calls are hung up before app.close(), which also closes the media sockets; total budget 9 s.
 const onSignal = createShutdownHandler({
-  scheduler,
+  scheduler: {
+    stop: () => {
+      scheduler.stop();
+      withdrawals?.stop();
+    },
+  },
   runs,
   calls,
   app,

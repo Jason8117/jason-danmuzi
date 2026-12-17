@@ -35,7 +35,7 @@ export function createWithdrawals(
   storage: WithdrawalStorage,
   auth: AccountsAuth,
   parts: { calls: CallService; runs?: RunService | undefined; routines: RoutineService; provider: CallProvider },
-  { fetch = (url, init) => globalThis.fetch(url, init), clock = Date.now, logger, hooks, settleMs }: WithdrawalWiringOptions,
+  { fetch = auth.fetch, clock = auth.clock, logger, hooks, settleMs }: WithdrawalWiringOptions,
 ): WithdrawalService {
   const settings = config.accounts;
   if (!settings) throw new Error("AUTH_MODE is not accounts");
