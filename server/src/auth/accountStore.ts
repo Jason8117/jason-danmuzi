@@ -37,6 +37,8 @@ export interface ConsentVersions {
 
 /** Every step of one transaction; nothing here waits. */
 export interface AccountTx {
+  /** design.md §3.2, the first line: a refresh token of a withdrawn account. */
+  withdrawnToken(hash: string): boolean;
   session(id: string): SessionRow | undefined;
   addSession(session: { id: string; userId: string; at: number }): void;
   setLastIssued(sessionId: string, at: number): void;

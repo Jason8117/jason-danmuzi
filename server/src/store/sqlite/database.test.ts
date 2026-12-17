@@ -100,11 +100,14 @@ describe("opening the database", () => {
 
   it("a database of version 1 gets the login tables and keeps its rows", async () => {
     const old = await open();
-    for (const table of ["token_pairs", "sessions", "identities", "challenges", "used_id_tokens"]) old.exec(`DROP TABLE ${table}`);
+    // A file of version 1 has neither the tables of version 2 nor those of version 3.
+    for (const table of ["token_pairs", "sessions", "identities", "challenges", "used_id_tokens", "withdrawals", "withdrawn_tokens", "provider_events", "provider_revocations"]) {
+      old.exec(`DROP TABLE ${table}`);
+    }
     old.exec("PRAGMA user_version = 1; INSERT INTO accounts VALUES ('a', 'then'); INSERT INTO consents VALUES ('a', '1', '1', 1, 'then')");
     old.close();
     const db = await open();
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 2 });
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
     expect(db.prepare("SELECT id FROM accounts").all()).toEqual([{ id: "a" }]);
     db.exec("INSERT INTO sessions VALUES ('s', 'a', 1, 1, NULL); INSERT INTO token_pairs VALUES ('s', 1, 'x', 'y', 2, NULL)");
     // Everything of a login goes with its account.

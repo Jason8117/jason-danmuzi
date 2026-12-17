@@ -55,7 +55,9 @@ function steps(db: AppDatabase): AccountTx {
   const addConsent = sql(
     "INSERT INTO consents (user_id, terms_version, privacy_version, over_14, agreed_at) VALUES (?, ?, ?, 1, ?) ON CONFLICT DO NOTHING",
   );
+  const withdrawn = sql("SELECT 1 FROM withdrawn_tokens WHERE hash = ?");
   return {
+    withdrawnToken: (hash) => withdrawn.get(hash) !== undefined,
     session: (id) => session.get(id) as unknown as SessionRow | undefined,
     addSession: ({ id, userId, at }) => void addSession.run(id, userId, at, at),
     setLastIssued: (id, at) => void setLastIssued.run(at, id),

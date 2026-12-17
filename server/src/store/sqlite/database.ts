@@ -86,6 +86,39 @@ const MIGRATIONS = [
      expires_at INTEGER NOT NULL
    ) STRICT;
    CREATE INDEX used_id_tokens_by_expiry ON used_id_tokens(expires_at);`,
+  // Version 3, withdrawals (design.md §7). A withdrawal row names its user only until the records are erased; then
+  // only what the provider needs stays: Kakao's member number or Apple's encrypted token, at most 7 days. subject and
+  // subject_key are HMACs of (provider, sub); the other tables name nobody.
+  `CREATE TABLE withdrawals (
+     id TEXT PRIMARY KEY,
+     user_id TEXT UNIQUE,
+     provider TEXT NOT NULL,
+     subject_key TEXT NOT NULL,
+     stage TEXT NOT NULL CHECK (stage IN ('erase', 'rewrite', 'notify')),
+     revoke_sub TEXT,
+     revoke_token TEXT,
+     started_at INTEGER NOT NULL,
+     tries INTEGER NOT NULL DEFAULT 0,
+     next_try_at INTEGER,
+     calls TEXT NOT NULL DEFAULT '[]'
+   ) STRICT;
+   CREATE INDEX withdrawals_by_subject ON withdrawals(subject_key);
+   CREATE TABLE withdrawn_tokens (
+     hash TEXT PRIMARY KEY,
+     expires_at INTEGER NOT NULL
+   ) STRICT;
+   CREATE INDEX withdrawn_tokens_by_expiry ON withdrawn_tokens(expires_at);
+   CREATE TABLE provider_events (
+     provider TEXT NOT NULL,
+     jti TEXT NOT NULL,
+     received_at INTEGER NOT NULL,
+     PRIMARY KEY (provider, jti)
+   ) STRICT;
+   CREATE TABLE provider_revocations (
+     subject TEXT PRIMARY KEY,
+     started_at INTEGER NOT NULL,
+     ended_at INTEGER
+   ) STRICT;`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
