@@ -11,7 +11,8 @@ import 'device_conversation_store.dart';
 /// its profile ID. In core so settings can clear it without a feature-to-feature import.
 final conversationStoreProvider = Provider<ConversationStore>((ref) {
   final prefs = ref.watch(sharedPreferencesProvider);
-  return DeviceConversationStore(prefs, ensureLocalProfileId(prefs));
+  final account = ref.watch(activeAccountProvider);
+  return DeviceConversationStore(prefs, account ?? ensureLocalProfileId(prefs));
 });
 
 /// What changed the store last: [cleared] only for "모두 지우기", the one change that also closes the pending
@@ -86,7 +87,8 @@ class ChatHistory {
     sweepFiles();
   }
 
-  /// REQ-010: every `chatHistory.*` record on this device; the pending card closes.
+  /// REQ-010: this profile's record and attachments; the pending card closes. SPEC-AUTH-001 design.md §9.4:
+  /// another account's kept record and files stay.
   void clearAll() {
     _store.clear();
     // SPEC-CHAT-003 REQ-016: the share notice shows again after "대화 모두 지우기".
@@ -96,11 +98,9 @@ class ChatHistory {
     _changed(cleared: true);
   }
 
-  /// REQ-008 / REQ-009: app start.
+  /// REQ-008: app start. SPEC-AUTH-001 design.md §9.4: other profiles' records are kept hidden, not purged.
   void start() {
-    _store
-      ..purgeOtherProfiles()
-      ..purge(_now, _retention);
+    _store.purge(_now, _retention);
     _changed();
     sweepFiles();
   }
