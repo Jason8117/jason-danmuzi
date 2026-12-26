@@ -1052,6 +1052,96 @@ RED 출력(고치기 전):
 - PR③b(M6 출시 빌드·문구): 구현과 시험을 마침. 독립 검토(Must 0, Should 1, Nit 6)를 반영함. Nit6은 PR④로 넘김.
 - PR④(M7 휴대폰 번호): 구현과 시험을 마침. ③b Nit6([번호 확인하기])을 반영함. 독립 검토(M1, S1, S2, S5, Nit1~5)와 소유자 결정 두 가지(회신 번호 자동, [나중에] 계정별 기억, 2026-12-26)를 반영함. 재검토(Must 0, Should 2)의 S-A, S-B와 Nit-B를 반영함.
 
+## §G Sync 기록(2026-12-26)
+
+브랜치 `feat/SPEC-AUTH-001-sync`(origin/main `1d29e70`에서 만듦)에 문서만 고친 커밋 셋을 더했다. `d86f21a`는 제품 문서·README·`.moai/project`·에픽·이 절, `c308fc4`는 SPEC 본문 0.2.3(아래 "SPEC 본문 0.2.3 반영"), `a8673cc`는 `server/.env.example` 주석이다. spec 머리말의 `status`는 sync 감사 뒤에 바꿨다(아래 "sync 감사 1차와 완료"). 문서에 적은 사실은 `1d29e70`의 코드에서 확인했다.
+
+| 문서 | 고친 것 |
+|---|---|
+| `.moai/project/codemaps/entry-points.md` | 기동 추가분(계정 저장소·인증 조립·탈퇴 재개), `onRequest`의 `Authenticator`·공개 길·동의 전 길, 인증·계정·알림 길 7행, 빌드 정의 `KOLBI_*`, 출시 빌드, `main.dart`의 `startAuth`, 앱 라우트와 `AuthGate` |
+| `.moai/project/codemaps/modules.md` | 서버 `auth/`·`identity`·`phone`·탈퇴·조립·길·`userQuota`·`store/sqlite` 표와 데이터베이스 표, 앱 `features/account` 표, `kolbi_core` 인증 표 |
+| `.moai/project/codemaps/data-flow.md` | 「계정·로그인·탈퇴·번호 확인」 9단계, 기기 대화 기록 키 `chatHistory.<계정 ID>` |
+| `.moai/project/codemaps/dependencies.md` | 서버 `jose`·`node:sqlite`, 앱 `flutter_secure_storage`·`kakao_flutter_sdk_user`·`sign_in_with_apple`, Google 로그인 위치, `xml` 7.1.0 → 7.0.1과 compileSdk 37 |
+| `.moai/project/codemaps/overview.md` | 인증 요약(두 방식), "OAuth·JWT 없음" 문장을 구현에 맞게 |
+| `.moai/project/structure.md` | 서버 파일 배치, 인증 방식, 길 표, 앱 라우트 표, 목표 방향 문장 |
+| `.moai/project/tech.md` | 의존성 4개, Node 22.13·24.15, 계정 변수 표, `move-records`, 빌드 정의, 제약(저장소·번호 확인·로그), 표준 문장 |
+| `.moai/specs/EPIC-KOLBI-APP/overview.md` | 상태 줄, §2 AUTH-001 행(implemented)·PUSH-001 행(다음 차례), §4 요약, §5 넘긴 일 |
+| `README.md` | 「계정과 로그인」(변수 표, 제공자 알림, 기록 옮기기, 카카오 키, 연습), `API_TOKEN` 행, Node 판, 출시 빌드 안내. 실제 값은 적지 않음 |
+| `docs/product/10_PRODUCT_PLAN.md` | F-ACCT-01·02·05·06 구현 상태, §4.1 Phase 0, OD-9 결정됨 |
+| `docs/product/11_ARCHITECTURE.md` | §4.16 새 절, §4.2 `auth/` 줄, §6.1·§6.2(무작위 토큰, `via`), §8 S-1 고침과 S-13 |
+| `docs/product/12_IMPLEMENTATION_PLAN.md` | §1 출시 1 행과 실행 순서 줄, §2.8a 새 절(1차 출시까지 남은 PUSH-001 → MSG-001 → SAFE-001 → REL-001 포함), §2.8, §4 R-19, §5 |
+
+### SPEC 본문과 다른 곳(`d86f21a` 때 오케스트레이터에 보고, `c308fc4`에서 반영)
+
+1. 2026-12-26 소유자 결정 셋이 spec 본문에 없다: 첨부 읽기 동의는 계정별(SRV-002 REQ-017·OD-8을 바꿈), 실제 전화 서버의 회신 번호는 확인된 번호로 자동(REQ-016과 design §8은 앱이 `callbackNumber`를 보내고 다르면 400으로 적음), [나중에 할게요]는 계정별로 기억.
+2. 시작 거절 하나가 더해졌다(`accounts` + 실제 전화인데 문자 업체 설정 없음). spec·plan에 "accounts는 연습 전화만"으로 읽히는 문장이 남았는지 확인이 필요하다. `server/.env.example` 123행의 주석("For now accounts works with simulated calls only")은 코드와 맞지 않는다.
+3. PR④에서 정한 오류 코드가 spec에 없다: `callback_not_verified`, `invalid_phone`, `code_expired`, `code_mismatch`, `sms_failed`, `too_many_requests`.
+4. 문자 업체를 솔라피로 만들었으나 계약 전이고 실제로 보내 보지 않았다(plan 47행 "계약 전").
+5. `phones.verified_by` 열을 스키마 4 안에서 더했다(새 판을 올리지 않음).
+6. spec 머리말 `updated`가 2026-12-17이다.
+7. 이름이 SPEC에 없는 설계 선택: 가짜 로그인의 연습 사용자, 실시간 연결 종료 이유 3가지, `accounts-run-evidence` 폴더.
+8. Google 로그인 코드는 `features/account`가 아니라 `features/connections/calendar/google_calendar_adapter.dart`의 `PlatformGoogleSignIn`에 있다(`google_sign_in`을 한 곳에서만 쓰는 규칙).
+9. 출시 빌드는 `/v1/auth/config`를 묻지 않고 서버를 늘 `accounts`로 본다.
+
+### SPEC 본문 0.2.3 반영(2026-12-26, manager-spec)
+
+위 1~9를 spec·design·plan·acceptance 본문에 반영했다(spec HISTORY 0.2.3). 사실은 `1d29e70`의 코드(`server/src/services/callService.ts`, `server/src/config.ts`, `server/src/auth/phone/`, `app/lib/shell/phone_check.dart`, `app/lib/shell/account_session.dart`)에서 다시 확인했다. 시험은 다시 돌리지 않았고, 근거 시험은 §E.2의 PR④·③a 절에 있다.
+
+수락 기준의 뜻을 바꾼 곳:
+
+- AC-002 g(새로, 넓힘. 처음에 e로 적어 기존 e와 겹쳤던 것을 sync 감사 S-2로 g로 옮김): PR④의 시작 거절(솔라피 설정 없음·일부만 있음, `FAKE_SMS`와 솔라피·운영·루프백이 아닌 `HOST`·`PUBLIC_BASE_URL`)을 기준에 올렸다. 구현에 있던 거절이 기준에 없었기 때문이다. 근거 `config.phone.test.ts`.
+- AC-015 e(새로, 넓힘): PR④에서 정한 오류 코드를 기준에 올렸다. design §8 표와 맞춘다. 근거 `accountsPhone.test.ts`.
+- AC-015 f(새로, 넓힘): 가짜 발송기로 확인한 번호를 실제 서버가 인정하지 않는 것(PR④ 검토 S1)을 기준에 올렸다. 근거 `accountsPhone.test.ts` 'PR④ review', `phones.test.ts`.
+- AC-016 b(좁힘): 400에 코드 `callback_not_verified`를 적었다. 구현의 응답 그대로다.
+- AC-016 e·f(새로, 넓힘): 회신 번호 자동(소유자 결정 2026-12-26)을 서버와 앱 쪽 기준으로 올렸다. 근거 `phoneGate.test.ts`, `app/test/account_test.dart` 그룹 'PR④'의 M1 그룹과 설정 안내 시험.
+- AC-021 i(새로, 넓힘): [나중에 할게요] 계정별 기억(소유자 결정 2026-12-26). h는 그대로 두었다. 근거 `account_test.dart` 그룹 'PR④'의 [나중에] 그룹과 실행 카드 시험.
+- AC-022 n(새로, 넓힘): 첨부 읽기 동의 계정별(소유자 결정 2026-12-26). 근거 `account_test.dart` 그룹 'attachment-read consent per account'.
+
+본문만 바꾼 곳(수락 기준의 뜻은 그대로): spec §1.1·§1.3·REQ-002·015·016·021·022·§4 병합 시점·I-5, design §6 표·§7 표·§8·§9.3·§9.4·§12 표·§13(새 구현 메모), plan §A.0 ④ 행과 병합 문단·§A.3 설정 이름·§A.4 문자 업체 행. `server/.env.example`의 주석은 오케스트레이터가 따로 고친다.
+
+### 확인
+
+- 문서에 개인 정보(이메일, 사용자 폴더 경로)가 없는지 `git diff`를 grep으로 확인했다.
+- 시험은 sync에서 다시 돌리지 않았다. 시험 수는 §E.2 PR④ 재검토 반영의 값이다.
+
+### sync 감사 1차와 완료(2026-12-26)
+
+sync 감사 1차는 PASS 87점이었다(Must 0, Should 5, Nit 7). 보고서는 `.moai/reports/sync-audit/SPEC-AUTH-001-sync-audit-1.md`다. 감사자는 서버 전체 시험(151파일 2,923개)·`tsc --noEmit`·앱 `account_test.dart`(105개)를 다시 돌려 통과를 확인했다. 지적은 모두 문서로 반영했다.
+
+| 지적 | 반영 |
+|---|---|
+| S-1 | `12_IMPLEMENTATION_PLAN.md` §1 표·§2.8a, 에픽 상태 줄·§2 표·§4, `11_ARCHITECTURE.md` §4.16 머리의 "sync 감사 대기·0.2.2"를 completed 0.2.3으로 |
+| S-2 | AC-002의 새 항목을 e에서 g로 옮기고 위 "수락 기준의 뜻을 바꾼 곳"을 맞춤 |
+| S-3 | `10_PRODUCT_PLAN.md` Phase 0 행의 "뒤로 미루는 것"에서 이미 만든 항목을 빼고 푸시·법률 고지·다중 인스턴스 저장소만 남김 |
+| S-4 | README `FAKE_SMS` 행에 운영·`PUBLIC_BASE_URL`·이 컴퓨터 밖 `HOST` 거절을 더함(`config.ts`의 `FAKE_SMS` 검사) |
+| S-5 | 11 §4.16과 12 §2.8a의 회신 번호 문장에 "거는 순간의 번호, 작업에 저장하지 않음, 연습 서버는 입력값 그대로"를 더하고, 12 §2.8a 소유자 몫에 실계정 확인(6)과 실기기 확인(7)을 더함 |
+| N-1 | 이 절 첫 문단을 커밋 셋으로 고치고 §E.4를 채움 |
+| N-2 | README·`tech.md`·design §6의 Node 하한을 "22.13 이상(23 줄은 23.4 이상)"으로(`store/sqlite/nodeVersion.ts`의 `checkNodeVersion`) |
+| N-3 | 11 §6.2의 `onRequest` 줄 번호를 `app.ts:328`로 |
+| N-4 | SPEC-SRV-002 HISTORY에 표시 행, REQ-017 옆에 주석. 본문 문장은 그대로 |
+| N-5 | `codemaps/modules.md`의 `shell/phone_check.dart` 행에 `callbackNumberToSend`·`confirmedNumberIsCallback` |
+| N-6 | `server/.env.example`의 긴 주석 한 줄을 두 줄로 |
+| N-7 | plan §A.0 ②b 행에 "(그 PR 시점. ④부터 문자 업체가 있으면 실제 통화도)" |
+
+완료: spec 머리말 `status`를 `completed`로 바꿨다(판 0.2.3, `updated` 2026-12-26). 남은 일(제공자 등록 뒤 실계정 확인, 솔라피 계약과 실제 문자, 실기기 확인, 여러 서버 운영)은 가짜 제공자로 정한 AC 범위 밖이고, 에픽 §5와 12 §2.8a에 소유자 몫·REL-001 몫으로 남겼다.
+
 ## §E.4 Sync-phase Audit-Ready Signal
 
-_<pending sync-phase>_
+```yaml
+sync_complete_at: 2026-12-26
+sync_commit_sha: d86f21a   # 문서 sync 커밋. SPEC 본문 0.2.3은 c308fc4, .env.example 주석은 a8673cc, 감사 반영·완료는 그 다음 커밋
+sync_status: audit-passed   # sync 감사 1차 PASS 87(Must 0, Should 5, Nit 7 모두 반영), .moai/reports/sync-audit/SPEC-AUTH-001-sync-audit-1.md
+spec_version: "0.2.3"   # 2026-12-26 SPEC 본문 반영(§G)
+run_start_sha: 31fcc50   # PR #27 직전 main
+run_commit_sha: 1d29e70   # PR #35 병합, 이 sync의 바탕
+merged_prs: "#27 be59d91, #28 6ee07f2, #30 aad9bd2, #31 9d65eed, #32 ffe8cd2, #33 c5b8e1b, #34 ac263a3, #35 1d29e70"
+pushed_state: not-pushed
+measured_by: "시험 수는 §E.2(PR④ 재검토 반영)에서 옮김. sync에서는 다시 돌리지 않음"
+tests: "서버 vitest 151파일 2923, kolbi_core 686, kolbi_ui 131, 앱 1080 통과. flutter analyze는 기존 info 1건"
+acceptance_distinct_ac_ids: 25
+changed_files: "git diff --name-status 31fcc50 1d29e70(.moai·docs 제외) -> 215개(추가 93, 고침 122). PR #29(fix/ai-timeout, 5개)가 함께 들어 있음"
+new_dependency: "서버 jose 6.3.1. 앱 flutter_secure_storage 11.2.0, kakao_flutter_sdk_user 2.1.0, sign_in_with_apple 8.2.0"
+frontmatter_status_transitions: "in-progress -> completed"   # sync 감사 1차 PASS 뒤, 2026-12-26
+changelog_entry_position: not-applicable   # 저장소에 CHANGELOG.md 없음. 사용자에게 보이는 변화는 README 「계정과 로그인」
+mx_scan: skipped   # 문서만 바꾼 sync
+```
