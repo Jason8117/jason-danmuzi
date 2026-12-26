@@ -545,7 +545,7 @@ RED 출력(`/private/tmp/claude-501/s/646338418165/scratchpad/p3a/review2/`):
 | `conversationProvider`, `conversationStoreProvider`, `attachmentFileStoreProvider` | 대화 기록, 첨부 파일 | 이미 계정별(`activeAccountProvider`)이고, 바뀌면 기록 변경 신호로 대기 카드까지 비운다(그대로) |
 | `connectionsProvider`, `connectedCalendarsProvider` | 메일·캘린더 연결 | 이미 `_forgetSettings`가 `connections.*`를 지우고 다시 읽게 한다(그대로) |
 | `settingsProvider` | 이름, 콜백 번호 등 | 이미 `_forgetSettings`가 지운다(그대로) |
-| `attachmentReadConsentProvider` | 첨부 읽기 동의 | SRV-002에서 기기 설정으로 정했다. 바꾸지 않았고 아래 "남은 한계"에 적었다 |
+| `attachmentReadConsentProvider` | 첨부 읽기 동의 | 이 반영에서는 바꾸지 않았다. 뒤에 소유자 결정(2026-12-26)으로 계정별로 바꿨다(아래 "첨부 읽기 동의를 계정별로") |
 | `notificationAskedProvider`, `notificationStatusProvider` | 알림 권한을 물었는지 | 기기의 OS 권한이라 그대로 |
 
 | 항목 | 고친 것 | 시험 |
@@ -661,6 +661,7 @@ RED 출력(`/private/tmp/claude-501/s/646338418165/scratchpad/p3a/review3/`):
 - 늦은 답을 버릴 때 A의 보관된 기록에 따로 적어 두지는 않는다. A가 같은 로그인으로 돌아오기 전에 답이 오면 대화에 상태 줄이 남지 않고, 통화 자체는 업무 목록에서 보인다.
 - 첨부를 버리면 A의 첨부 폴더에 파일이 남을 수 있다. 다음 정리(sweep)에서 지워진다.
 - 실제 그래프 시험은 개발(debug) 모드 순환 검사를 거친다. 출시 빌드에는 이 검사가 없어서 원래 영향이 없었다.
+- 대화에서 건 통화의 답이 로그아웃·만료 상태(주인 없음)일 때 도착하면 버린다. 통화 작업은 서버에 만들어지지만 대화에는 상태 줄이 남지 않는다. 다른 계정 기록에 섞이는 것보다 낫다고 보고 그대로 둔다(마지막 재검토 Nit 1).
 
 ### 첨부 읽기 동의를 계정별로(소유자 결정 2026-12-26)
 
@@ -708,7 +709,8 @@ RED 출력: `/private/tmp/claude-501/s/646338418165/scratchpad/p3a/consent/red.t
 - PR②a(M2): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적을 반영함.
 - PR②b(M3): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적을 반영함.
 - PR②c(M4): 구현과 시험을 마침. 독립 검토(Must 0)의 Should·Nit을 반영함. S-3은 소유자 결정과 SPEC 0.2.2대로 반영함.
-- PR③~④(M5~M7): 시작하지 않음.
+- PR③a(M5, M6 화면): 구현과 시험을 마침. 독립 검토 네 차례(Must 3 → 1 → 1 → 0)의 지적을 모두 반영함. 마지막 재검토에서 병합해도 됨(Must 0, Should 0). 첨부 읽기 동의는 소유자 결정(2026-12-26)으로 계정별로 바꿈.
+- PR③b(M6 출시 빌드·문구)~④(M7): 시작하지 않음.
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
