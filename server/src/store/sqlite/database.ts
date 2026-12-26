@@ -267,6 +267,11 @@ function pragma(db: AppDatabase, name: string): unknown {
 function migrateSchema(db: AppDatabase): void {
   const version = Number(pragma(db, "user_version"));
   if (version < SCHEMA_VERSION) applySchema(db, MIGRATIONS.slice(version), SCHEMA_VERSION);
+  // PR④ re-review Nit-B: an early build of version 4 made `phones` without verified_by; refuse it by name.
+  const phones = db.prepare("PRAGMA table_info(phones)").all().map((row) => row.name);
+  if (phones.length > 0 && !phones.includes("verified_by")) {
+    throw new Error("its phones table is from an early test build (no verified_by); delete this practice database and start again");
+  }
 }
 
 /** All steps and the version number, or nothing. */

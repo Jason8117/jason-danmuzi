@@ -77,3 +77,13 @@ describe("PR④ review S1, Nit2", () => {
     s.close();
   });
 });
+
+describe("PR④ re-review Nit-B", () => {
+  it("a version-4 database from the early build (phones without verified_by) is refused by name", async () => {
+    const path = join(dir, "kolbi.db");
+    const s = await openAccounts(path, clock);
+    s.db.exec("DROP TABLE phones; CREATE TABLE phones (user_id TEXT PRIMARY KEY, phone TEXT NOT NULL UNIQUE, verified_at INTEGER NOT NULL) STRICT;");
+    s.close();
+    await expect(openDatabase(path, { logger: quiet })).rejects.toThrow(/verified_by/);
+  });
+});

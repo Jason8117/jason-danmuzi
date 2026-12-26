@@ -412,11 +412,6 @@ export class CallService {
     };
     // SPEC-AUTH-001 REQ-016: before anything is stored, planned or counted (AC-016 a, b).
     this.assertPhone(userId, checked.callbackNumber);
-    // Owner decision 2026-12-26: a real-call server says the confirmed number when the app sent none (the app sends
-    // none there); a practice server says only what was typed (design.md §8).
-    if (this.options.requirePhone && checked.callbackNumber === undefined) {
-      checked.callbackNumber = this.options.phones?.verified(userId)?.number;
-    }
     // SPEC-INTG-001 REQ-019: clock-free shape check first; only this one may refuse the busy ranges.
     if (options.busyTimes && !busyTimesShapeOk(options.busyTimes)) {
       throw new ServiceError(400, "invalid_busy_times", INVALID_BUSY_TIMES_MESSAGE);
@@ -461,7 +456,7 @@ export class CallService {
     // REQ-021: the count only, never a time.
     if (options.busyTimes) this.log.info({ taskId: task.id, busyCount: busyTimes.length }, "Busy times received");
     this.persist(task);
-    if (!callAt) void this.plan(task.id, checked);
+    if (!callAt) void this.plan(task.id, this.withConfirmedCallback(userId, checked));
     return task;
   }
 
@@ -552,7 +547,7 @@ export class CallService {
     this.starting.set(id, task.userId);
     this.transition(task, "planning");
     // Sync audit 1 N5: whatever the plan step does, the seat is freed when it settles; a throw ends the schedule.
-    void this.plan(id, this.inputOf(task))
+    void this.plan(id, this.withConfirmedCallback(task.userId, this.inputOf(task)))
       .catch(() => {
         const current = this.store.get(id);
         if (current?.callAt && (current.status === "planning" || current.status === "awaiting_approval")) {
@@ -700,6 +695,9 @@ export class CallService {
     // Tasks loaded from the data file never went through create(), so the stored number is re-checked here.
     this.requireDialableNumber(task.phoneNumber);
     this.assertWithinLimits(task);
+    // Owner decision 2026-12-26 (PR④ re-review S-B): the number said is the one confirmed now, never a stored copy.
+    const confirmed = this.withConfirmedCallback(task.userId, task).callbackNumber;
+    if (confirmed !== undefined) task.callbackNumber = confirmed;
 
     task.plan = { ...task.plan, ...planOverride };
     // A user-edited plan is never replaced by a late AI plan (design.md §7).
@@ -1045,6 +1043,16 @@ export class CallService {
     if (!quota) return true;
     const phone = phones?.verified(userId);
     return quota.hasRoom(userId, "calls") && (!phone || quota.subjectHasRoom(phone.subject, "calls"));
+  }
+
+  // @MX:NOTE: [AUTO] Owner decision 2026-12-26: a real-call server says the account's confirmed number when the app sent
+  // none (it sends none there). Never stored before the dial, so a number changed meanwhile is not left behind
+  // (PR④ re-review S-B); only a number the user sent is compared (phoneProblem). Practice servers fill nothing (§8).
+  // @MX:SPEC: SPEC-AUTH-001 REQ-016
+  private withConfirmedCallback<T extends { callbackNumber?: string }>(userId: string, input: T): T {
+    if (!this.options.requirePhone || input.callbackNumber !== undefined) return input;
+    const number = this.options.phones?.verified(userId)?.number;
+    return number === undefined ? input : { ...input, callbackNumber: number };
   }
 
   private assertPhone(userId: string, callbackNumber: string | undefined): void {

@@ -16,13 +16,17 @@ import { callStarterFor } from "./runCallStarter.js";
 const PLAN: CallPlan = { openingLine: "안녕하세요", steps: [], questionsToAsk: [], approvalPoints: [], fallback: "" };
 const CALL = { targetName: "라 파스타", phoneNumber: "02-1234-5678", goal: "영업시간 문의", requesterName: "김민수" };
 const MINE = "+821012345678";
+const OTHER = "+821077776666";
 
 /** A pretend real-call provider: it records every dial and never ends a call by itself. */
 class Dialer implements CallProvider {
   readonly name = "simulated" as const;
   readonly dialed: string[] = [];
+  /** The callback number each dialed call's task carries when it dials (what the live agent is told). */
+  readonly said: (string | undefined)[] = [];
   async start(session: CallSession): Promise<void> {
     this.dialed.push(session.taskId);
+    this.said.push(session.task().callbackNumber);
   }
   async hangup(): Promise<void> {}
 }
@@ -59,7 +63,7 @@ function setup({ requirePhone = true, gate = true, perDayCalls = 10 }: { require
     ...(gate && { phones }),
     requirePhone,
   });
-  return { calls, phones, provider, clock, bus };
+  return { calls, phones, provider, clock, bus, brain };
 }
 
 const refused = (work: () => unknown) => {
@@ -104,19 +108,69 @@ describe("the callback number is the confirmed one (AC-016 b)", () => {
     expect(s.calls.create("a", { ...CALL, callbackNumber: "010-1234-5678" }).callbackNumber).toBe(MINE);
   });
 
-  it("owner decision 2026-12-26: without a callback number the confirmed number is said, also for a run's call", async () => {
+  it("owner decision 2026-12-26: without a callback number the plan and the call get the confirmed one; nothing stale is stored", async () => {
     const s = setup();
+    const createPlan = vi.spyOn(s.brain, "createPlan");
     s.phones.numbers.set("a", MINE);
-    expect(s.calls.create("a", CALL).callbackNumber).toBe(MINE);
-    const { id } = await callStarterFor(s.calls, s.bus).createTask("a", { ...CALL, language: "ko" });
-    expect(s.calls.get("a", id).callbackNumber).toBe(MINE);
+    const task = s.calls.create("a", CALL);
+    expect(task.callbackNumber).toBeUndefined();
+    await vi.waitFor(() => expect(s.calls.get("a", task.id).status).toBe("awaiting_approval"));
+    expect(createPlan.mock.calls[0]![0].callbackNumber).toBe(MINE);
+    await s.calls.approvePlan("a", task.id);
+    expect(s.provider.said).toEqual([MINE]);
   });
 
-  it("a practice accounts server takes a number nobody confirmed, and fills in none", () => {
+  it("PR④ re-review S-B: a plan waiting for approval calls with the number confirmed when it is approved", async () => {
+    const s = setup();
+    s.phones.numbers.set("a", MINE);
+    const task = s.calls.create("a", CALL);
+    await vi.waitFor(() => expect(s.calls.get("a", task.id).status).toBe("awaiting_approval"));
+    s.phones.numbers.set("a", OTHER);
+    await expect(s.calls.approvePlan("a", task.id)).resolves.toBeDefined();
+    expect(s.provider.said).toEqual([OTHER]);
+  });
+
+  it("PR④ re-review S-B: a schedule calls at its time with the number confirmed then", async () => {
+    const s = setup();
+    const createPlan = vi.spyOn(s.brain, "createPlan");
+    s.phones.numbers.set("a", MINE);
+    const task = s.calls.create("a", { ...CALL, language: "ko" }, { callAt: "2026-12-02T03:30:00.000Z" });
+    expect(task.callbackNumber).toBeUndefined();
+    s.phones.numbers.set("a", OTHER);
+    s.clock.now = new Date("2026-12-02T03:30:00.000Z");
+    expect(s.calls.fireScheduled(task.id)).toMatchObject({ event: "fire" });
+    await vi.waitFor(() => expect(s.provider.dialed).toEqual([task.id]));
+    expect(createPlan.mock.calls.at(-1)![0].callbackNumber).toBe(OTHER);
+    expect(s.provider.said).toEqual([OTHER]);
+  });
+
+  it("a run's call says the confirmed number", async () => {
+    const s = setup();
+    s.phones.numbers.set("a", MINE);
+    const { id } = await callStarterFor(s.calls, s.bus).createTask("a", { ...CALL, language: "ko" });
+    await vi.waitFor(() => expect(s.provider.dialed).toEqual([id]));
+    expect(s.provider.said).toEqual([MINE]);
+  });
+
+  it("a number the user sent is still compared after a change: the old one is callback_not_verified", async () => {
+    const s = setup();
+    s.phones.numbers.set("a", MINE);
+    const task = s.calls.create("a", { ...CALL, callbackNumber: "010-1234-5678" });
+    await vi.waitFor(() => expect(s.calls.get("a", task.id).status).toBe("awaiting_approval"));
+    s.phones.numbers.set("a", OTHER);
+    await expect(s.calls.approvePlan("a", task.id)).rejects.toMatchObject({ code: "callback_not_verified" });
+    expect(s.provider.dialed).toEqual([]);
+  });
+
+  it("a practice accounts server takes a number nobody confirmed, and fills in none", async () => {
     const s = setup({ requirePhone: false });
     s.phones.numbers.set("a", MINE);
     expect(s.calls.create("a", { ...CALL, callbackNumber: "010-9999-0000" }).callbackNumber).toBe("+821099990000");
-    expect(s.calls.create("a", CALL).callbackNumber).toBeUndefined();
+    const task = s.calls.create("a", CALL);
+    expect(task.callbackNumber).toBeUndefined();
+    await vi.waitFor(() => expect(s.calls.get("a", task.id).status).toBe("awaiting_approval"));
+    await s.calls.approvePlan("a", task.id);
+    expect(s.provider.said).toEqual([undefined]);
   });
 });
 

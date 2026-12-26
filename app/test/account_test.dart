@@ -1201,7 +1201,14 @@ void main() {
             'trustNoticeAcknowledged': true,
           },
           setup: (h) => h.server.phoneVerification = true,
-          repository: (r) => repo = r,
+          // PR④ re-review S-A: only a real-call server leaves the typed number out.
+          repository: (r) {
+            repo = r;
+            r.serverInfoValue = const ServerInfo(
+              realCalls: true,
+              brain: 'openai',
+            );
+          },
         );
         await h.start();
         await laterReady(h);
@@ -1261,10 +1268,11 @@ void main() {
         'callAtRequested': true,
       });
 
-      /// Logged in with the typed callback number 010-9999-0000; [verifying] is a server that confirms numbers.
+      /// Logged in with the typed callback number 010-9999-0000 on a server that confirms numbers; [realCalls] is
+      /// what its `/v1/config` says (a practice server with FAKE_SMS also confirms numbers).
       Future<(Harness, CountingCallsRepository)> loggedIn(
         WidgetTester tester, {
-        required bool verifying,
+        bool realCalls = true,
         String mode = 'confirm',
         IntakeResult? result,
         bool scheduling = false,
@@ -1279,22 +1287,24 @@ void main() {
             'androidSpeechServiceNoticeAcknowledged': true,
             'callStartMode': mode,
           },
-          setup: (h) => h.server.phoneVerification = verifying,
+          setup: (h) => h.server.phoneVerification = true,
           repository: (r) {
             repo = r;
-            if (scheduling) {
-              r.serverInfoValue = const ServerInfo(
-                provider: 'simulated',
-                realCalls: false,
-                brain: 'openai',
-                mode: 'practice',
-                features: {'idempotency', 'intake_target', 'scheduled_calls'},
-              );
-            }
+            r.serverInfoValue = ServerInfo(
+              realCalls: realCalls,
+              brain: 'openai',
+              features: {
+                if (scheduling) ...{
+                  'idempotency',
+                  'intake_target',
+                  'scheduled_calls',
+                },
+              },
+            );
           },
         );
         await h.start();
-        verifying ? await laterReady(h) : await h.ready('A');
+        await laterReady(h);
         await h.prefs.setString('callbackNumber', '010-9999-0000');
         h.container.invalidate(settingsProvider);
         repo.intakeResult = result ?? intake;
@@ -1319,8 +1329,8 @@ void main() {
             String,
             Future<CountingCallsRepository> Function(WidgetTester, bool)
           >{
-            'the chat confirm card [지금 걸기]': (tester, verifying) async {
-              final (_, repo) = await loggedIn(tester, verifying: verifying);
+            'the chat confirm card [지금 걸기]': (tester, realCalls) async {
+              final (_, repo) = await loggedIn(tester, realCalls: realCalls);
               await ask(tester);
               await tapAndSettle(
                 tester,
@@ -1328,10 +1338,10 @@ void main() {
               );
               return repo;
             },
-            'the chat confirm card [예약하기]': (tester, verifying) async {
+            'the chat confirm card [예약하기]': (tester, realCalls) async {
               final (_, repo) = await loggedIn(
                 tester,
-                verifying: verifying,
+                realCalls: realCalls,
                 result: scheduled,
                 scheduling: true,
               );
@@ -1345,10 +1355,10 @@ void main() {
               );
               return repo;
             },
-            'the chat countdown': (tester, verifying) async {
+            'the chat countdown': (tester, realCalls) async {
               final (_, repo) = await loggedIn(
                 tester,
-                verifying: verifying,
+                realCalls: realCalls,
                 mode: 'auto',
               );
               await ask(tester);
@@ -1359,8 +1369,8 @@ void main() {
               await settle(tester);
               return repo;
             },
-            'the new call screen': (tester, verifying) async {
-              final (_, repo) = await loggedIn(tester, verifying: verifying);
+            'the new call screen': (tester, realCalls) async {
+              final (_, repo) = await loggedIn(tester, realCalls: realCalls);
               await pushLocation(tester, '/calls/new');
               await tester.enterText(
                 find.widgetWithText(TextFormField, '어디에 전화할까요?'),
@@ -1377,8 +1387,8 @@ void main() {
               await tapAndSettle(tester, find.text('통화 계획 만들기'));
               return repo;
             },
-            'the plan card': (tester, verifying) async {
-              final (_, repo) = await loggedIn(tester, verifying: verifying);
+            'the plan card': (tester, realCalls) async {
+              final (_, repo) = await loggedIn(tester, realCalls: realCalls);
               appRouter(tester).go('/plan', extra: intake.draft);
               await settle(tester);
               await tapAndSettle(tester, find.byKey(const Key('plan-start')));
@@ -1388,7 +1398,7 @@ void main() {
 
       for (final MapEntry(key: name, value: run) in paths.entries) {
         testWidgets(
-          '$name: no typed callback number to a number-confirming server',
+          '$name: no typed callback number to a real-call server that confirms numbers',
           (tester) async {
             final repo = await run(tester, true);
             expect(repo.createRequests, hasLength(1));
@@ -1399,22 +1409,23 @@ void main() {
           },
         );
 
-        testWidgets('$name: the typed one to any other server (design §8)', (
-          tester,
-        ) async {
-          final repo = await run(tester, false);
-          expect(repo.createRequests, hasLength(1));
-          expect(
-            repo.createRequests.single.toJson()['callbackNumber'],
-            '010-9999-0000',
-          );
-        });
+        testWidgets(
+          '$name: the typed one to a practice server, also when it confirms numbers (design §8)',
+          (tester) async {
+            final repo = await run(tester, false);
+            expect(repo.createRequests, hasLength(1));
+            expect(
+              repo.createRequests.single.toJson()['callbackNumber'],
+              '010-9999-0000',
+            );
+          },
+        );
       }
 
       testWidgets(
         'a chat start refused with phone_verification_required offers [번호 확인하기]',
         (tester) async {
-          final (_, repo) = await loggedIn(tester, verifying: true);
+          final (_, repo) = await loggedIn(tester);
           repo.createError = const ApiException(
             'phone_verification_required',
             'Phone verification required',
@@ -1529,22 +1540,33 @@ void main() {
       });
     });
 
-    testWidgets(
-      'owner decision 2026-12-26: the settings say the confirmed number is the callback number',
-      (tester) async {
+    for (final realCalls in [true, false]) {
+      testWidgets('owner decision 2026-12-26: the settings say the confirmed number is the callback number only with real calls '
+          '(realCalls: $realCalls)', (tester) async {
         const line = '확인한 휴대폰 번호를 회신 번호로 써요';
         final h = await pumpAccounts(
           tester,
           prefs: const {'auth.installed': true, 'auth.introSeen': true},
           setup: (h) => h.server.phoneVerification = true,
+          repository: (r) => r.serverInfoValue = ServerInfo(
+            realCalls: realCalls,
+            brain: 'openai',
+          ),
         );
         await h.start();
         await laterReady(h);
         appRouter(tester).go('/settings');
         await settle(tester);
-        expect(find.textContaining(line), findsOneWidget);
-      },
-    );
+        expect(
+          find.textContaining(line),
+          realCalls ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.text('상대가 다시 연락할 번호를 물으면 알려줘요.'),
+          realCalls ? findsNothing : findsOneWidget,
+        );
+      });
+    }
 
     testWidgets(
       'a server that confirms no numbers keeps the settings line about the typed callback number',
