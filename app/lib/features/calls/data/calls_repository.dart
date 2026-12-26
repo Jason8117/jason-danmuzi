@@ -8,6 +8,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import '../../../core/chat/device_conversation_store.dart'
     show accountDataOwnerProvider, accountsModeProvider;
 import '../../../core/config/app_settings.dart';
+import '../../../core/config/build_mode.dart';
 
 export 'package:kolbi_core/kolbi_core.dart'
     show
@@ -22,6 +23,10 @@ export 'package:kolbi_core/kolbi_core.dart'
 
 final apiClientProvider = Provider<ApiClient>((ref) {
   final settings = ref.watch(settingsProvider);
+  // SPEC-AUTH-001 AC-023 b: a release build with no usable address calls nothing.
+  if (ref.watch(appUpdateRequiredProvider)) {
+    return ApiClient(baseUrl: settings.serverUrl, client: NoServerClient());
+  }
   // SPEC-AUTH-001 REQ-019: a logged-in server gets the login's tokens; the development server its one token.
   // Third review M-A: the mode only. Watching the login controller here made a cycle (login controller →
   // call list → this client → login controller) that stops a debug build on "your login ended".

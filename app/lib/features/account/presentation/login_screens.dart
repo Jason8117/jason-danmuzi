@@ -4,6 +4,7 @@ import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/auth/login_port.dart';
+import '../../../core/config/build_mode.dart';
 import '../../../shell/account_session.dart';
 
 // SPEC-AUTH-001 REQ-021 (design.md §9.3): intro, promise, login, consent and name. Every screen scrolls and no
@@ -12,6 +13,10 @@ import '../../../shell/account_session.dart';
 
 /// `KOLBI_FAKE_LOGIN=true` in a development build; tests override it.
 final fakeLoginEnabledProvider = Provider<bool>((ref) => fakeLoginDefine);
+
+/// design.md §7.1: after a withdrawal Apple could not be told about, how to unlink by hand.
+const appleUnlinkLine =
+    'Apple 계정 설정에서 콜비 로그인을 직접 끊어 주세요. 설정 > 내 이름 > 로그인 및 보안 > Apple로 로그인에서 콜비를 골라 [Apple로 로그인 사용 중단]을 눌러요.';
 
 class _Title extends StatelessWidget {
   const _Title(this.text);
@@ -164,10 +169,7 @@ class LoginScreen extends ConsumerWidget {
         if (auth.appleUnlink)
           const Padding(
             padding: EdgeInsets.only(bottom: AppSpace.sm),
-            child: Text(
-              'Apple 연결은 직접 끊어 주세요: 설정 > 내 이름 > 로그인 및 보안 > Apple로 로그인에서 콜비를 골라 [Apple로 로그인 사용 중단]을 눌러요.',
-              key: Key('apple-unlink'),
-            ),
+            child: Text(appleUnlinkLine, key: Key('apple-unlink')),
           ),
         if (auth.callContinues)
           const Padding(
@@ -188,10 +190,11 @@ class LoginScreen extends ConsumerWidget {
               child: Text('${method.label}로 계속하기'),
             ),
           ),
-        // design.md §11: the practice users. The kReleaseMode constant removes them from a release build.
+        // design.md §11: the practice users. The kReleaseMode constant removes them from a release build;
+        // KOLBI_DEV_SETTINGS does not bring them back (AC-023 e).
         if (!kReleaseMode)
           if (showFakeLogin(
-            releaseMode: kReleaseMode,
+            releaseMode: ref.watch(buildModeProvider).release,
             fakeLogin: ref.watch(fakeLoginEnabledProvider),
           ))
             for (final user in const ['A', 'B'])

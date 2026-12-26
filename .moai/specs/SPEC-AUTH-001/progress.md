@@ -703,6 +703,87 @@ RED 출력: `/private/tmp/claude-501/s/646338418165/scratchpad/p3a/consent/red.t
 - `dart analyze`(kolbi_core): `No issues found!`
 - kolbi_core, kolbi_ui는 이번에 바뀌지 않았다.
 
+### PR③b 출시 빌드와 문구(M6, AC-023)
+
+브랜치 `feat/SPEC-AUTH-001-release`(origin/main `c5b8e1b`에서 시작). spec·plan·acceptance 본문은 고치지 않았다.
+
+바뀐 동작:
+
+- 빌드 판단을 값으로 받는 `BuildMode`(`app/lib/core/config/build_mode.dart`)를 두었다. `showsDevSettings`는 `!release || devSettings`(design §9.5)이고, 기본값은 `kReleaseMode`와 `KOLBI_DEV_SETTINGS`다. 시험은 provider를 바꿔 출시 조건을 만든다.
+- 가짜 로그인 버튼은 지금처럼 `if (!kReleaseMode)`로 직접 감싸고, 그 안의 판단 `showFakeLogin`에는 `BuildMode.release`를 넘긴다. `KOLBI_DEV_SETTINGS`는 이 판단에 들어가지 않아 켜도 버튼이 생기지 않는다. 컨트롤러도 출시 조건에서 `LoginMethod.fake` 로그인을 요청 없이 돌려보낸다.
+- 출시 조건(개발 설정 꺼짐)에서는 `CALLMATE_SERVER_URL`만 쓴다. 저장돼 있던 `serverUrl`·`apiToken`은 읽지 않고 지우며, [저장]도 이 둘을 쓰지 않는다. `CALLMATE_API_TOKEN`은 읽지 않는다. 시작할 때 `/v1/auth/config`를 묻지 않고 로그인 서버로 본다.
+- 주소가 비었거나 `https`가 아니면 화면 전체에 "앱을 최신 버전으로 업데이트해 주세요"만 보인다. 로그인 시작을 하지 않고, API·로그인 클라이언트는 요청을 휴대폰 밖으로 내보내지 않는 `NoServerClient`를 쓴다.
+- 출시 조건에서 설정 화면의 서버 카드(서버 주소, API 토큰, 연결 테스트), 내 정보의 "서버 연결(개발용)" 행, 업무·기록 오류 화면의 [서버 설정] 버튼을 뺐다.
+- 오류 문구: `apiErrorText(code, message, release:)`(kolbi_core)를 두었다. 출시 빌드(`dart.vm.product`)는 design §9.5 표의 문구를 쓰고, 표에 없는 코드는 서버 문장이 영문·주소·"토큰"·"서버 주소"가 없는 한국어일 때만 그대로, 아니면 "문제가 생겼어요. 잠시 후 다시 시도해 주세요."를 보인다. 개발 빌드는 지금 문구 그대로다(AC-023 d).
+- 문구 맞추기: 탈퇴 뒤 Apple 안내를 design §7.1의 "Apple 계정 설정에서 콜비 로그인을 직접 끊어 주세요"로 시작하게 바꿨다(`appleUnlinkLine`). 나머지 로그인·계정·탈퇴 문구는 design §7, §9.2, §9.3, acceptance와 이미 같아 시험으로 고정했다. 앱 이름은 모두 "콜비"다.
+- Android `compileSdk`를 37로 올렸다(`app/android/app/build.gradle.kts`). permission_handler_android 14.1.1이 37을 요구한다. API 37 플랫폼(`~/Library/Android/sdk/platforms/android-37.0`, `AndroidVersion.ApiLevel=37.0`)은 이미 설치돼 있어 아무것도 내려받지 않았다.
+
+§D grep(`grep -rn "서버 주소\|API 토큰" app/lib packages/*/lib`) 결과: 개발 설정 화면 두 줄(`settings_screen.dart`의 `labelText`)과 개발 빌드 문구 두 줄(`api_client.dart`의 `_devText`)만 나온다.
+
+결과물 검사(plan §D). 결과물 안의 위치는 실제 빌드로 다시 확인했다. release apk에는 `kernel_blob.bin`이 없고 ABI마다 `lib/<abi>/libapp.so`가 있다. debug apk에는 `libapp.so`가 없고 `assets/flutter_assets/kernel_blob.bin`이 있다.
+
+| 빌드 | 명령 | 결과 |
+|---|---|---|
+| `flutter build apk --release --dart-define=KOLBI_FAKE_LOGIN=true` | `unzip -p app-release.apk lib/<abi>/libapp.so \| grep -a -c kolbi-fake-login` | arm64-v8a·armeabi-v7a·x86_64 모두 `0` |
+| 같은 release, 대조 | `... \| grep -a -c wipe-kept`(출시 빌드에 남는 키) | `2` |
+| `flutter build apk --debug --dart-define=KOLBI_FAKE_LOGIN=true` | `unzip -p app-debug.apk assets/flutter_assets/kernel_blob.bin \| grep -a -c kolbi-fake-login` | `2` |
+| 일부러 깸: 두 판단을 모두 뺀 release | `... lib/arm64-v8a/libapp.so \| grep -a -c kolbi-fake-login` | `1` |
+
+- `if (!kReleaseMode)` 하나만 뺀 release에서는 여전히 `0`이었다. `BuildMode.release`가 출시 빌드에서 상수로 풀려 안쪽 판단도 그 길을 지운다. 두 판단을 모두 빼야 문자열이 남는다.
+- release 바이너리에서 "시험 사용자"는 UTF-16으로 1개 있다. 버튼 문구가 아니라 `LoginMethod.fake`의 이름(`login_port.dart:11`)이다. 버튼 문구 "시험 사용자 A/B"와 버튼 키는 없다.
+- 출력: `/private/tmp/claude-501/s/646338418165/scratchpad/p3b/artifact-release.txt`, `/private/tmp/claude-501/s/646338418165/scratchpad/p3b/artifact-debug.txt`, `/private/tmp/claude-501/s/646338418165/scratchpad/p3b/artifact-release-mut.txt`, 빌드 기록 `/private/tmp/claude-501/s/646338418165/scratchpad/p3b/build-*.txt`. 마지막에 원래 코드로 release를 다시 만들어 `0`을 확인했다.
+
+RED 출력(고치기 전):
+
+- `/private/tmp/claude-501/s/646338418165/scratchpad/p3b/red-core.txt`: kolbi_core 시험 3개 중 2개 실패. 출시 문구가 "서버에 연결할 수 없어요. 설정에서 서버 주소를 확인해 주세요."였다.
+- `/private/tmp/claude-501/s/646338418165/scratchpad/p3b/red-app.txt`: 앱 구현을 HEAD로 되돌리고 이름만 있는 `BuildMode`를 둔 상태에서 AC-023 시험 8개 중 7개 실패(`/v1/auth/config` 요청, 업데이트 안내 0, [서버 설정] 1, 시험 버튼 1 등). 통과한 1개는 `KOLBI_DEV_SETTINGS`일 때 개발 설정이 보이는 시험이다.
+- `/private/tmp/claude-501/s/646338418165/scratchpad/p3b/red-wording.txt`: Apple 안내가 "Apple 연결은 직접 끊어 주세요"로 시작했다.
+
+새 시험:
+
+- `packages/kolbi_core/test/api_error_text_test.dart`(3개): 출시 문구에 "서버 주소"·"API"·"토큰"·주소·영문 0(코드 16개), design §9.5 표 문구, 개발 문구 그대로.
+- `app/test/account_test.dart` 그룹 'AC-023: the release build'(9개): a(서버 카드·내 정보 행 0, 저장값 무시·삭제, [저장]이 다시 쓰지 않음, config 요청 0), b(주소 없음·`http`·잘못된 주소 세 경우에 서버 요청 0, 업데이트 안내, 로그인 시작 안 함), c(업무·기록 오류 화면에 [서버 설정] 0, 화면 글자에 금지 문구 0, `realCalls: true`), e(`KOLBI_FAKE_LOGIN`+`KOLBI_DEV_SETTINGS`에도 시험 버튼 0, 가짜 로그인 요청 0), `KOLBI_DEV_SETTINGS`일 때 개발 설정이 보임, 판단 함수, 문구.
+
+바뀐 기존 시험의 기대: 없다.
+
+일부러 고장 내 본 것(출력 `/private/tmp/claude-501/s/646338418165/scratchpad/p3b/mut.txt`, 모두 되돌림):
+
+| 고장 | 실패한 시험 |
+|---|---|
+| `showsDevSettings`가 늘 참 | a, b 3개, c, 판단 함수 |
+| `http` 주소도 받음 | b(`http`), 판단 함수 |
+| 저장된 서버 값을 지우지 않음 | a |
+| 출시 조건의 [저장]이 서버 값을 씀 | a |
+| API 클라이언트를 막지 않음 | b 3개 |
+| 로그인 시작을 막지 않음 | b 3개(처음에는 통과해 b에 "시작하지 않음" 확인을 더한 뒤 다시 돌림) |
+| 출시 조건에서도 config를 물음 | a |
+| 가짜 로그인 요청을 막지 않음 | e |
+| 시험 버튼 판단에 `kReleaseMode`만 씀 | e |
+| 업데이트 화면을 끔 | b 3개 |
+| 업무·기록의 [서버 설정]을 늘 보임 | c(각각) |
+| 설정의 서버 카드를 늘 보임 | a |
+| 내 정보의 서버 행을 늘 보임 | a |
+| 앱이 출시 문구를 쓰지 않음 | c |
+| 출시 `network` 문구를 예전 것으로 | kolbi_core c 2개 |
+| 서버 문장 거르기를 뺌 | kolbi_core c 2개 |
+| 개발 빌드도 출시 문구를 씀 | kolbi_core d |
+| Apple 안내를 예전 문구로 | 문구 시험 |
+
+화면 사진(plan §E): 시뮬레이터에서 로그인 뒤 계정·탈퇴 화면까지 누르며 가려면 연습 서버와 화면 조작 도구(`integration_test` 등 새 의존성)가 필요해 찍지 않았다. 대신 시험 환경에서 앱의 실제 글꼴(Pretendard, MaterialIcons)을 불러 390×844 화면을 그렸다. 시험 파일 `/private/tmp/claude-501/s/646338418165/scratchpad/p3b/shots/shots_test.dart`(저장소에 넣지 않음), 사진 `/private/tmp/claude-501/s/646338418165/scratchpad/p3b/shots/login-1x.png`, `login-2x.png`, `account-1x.png`, `account-2x.png`, `withdraw-1x.png`, `withdraw-2x.png`. 사진은 개발 조건이라 로그인 화면에 시험 사용자 버튼이 보이고, 탈퇴 사진은 첫 화면만 담았다. 기기 사진이 필요하면: 연습 서버(plan §A.1, 8787이 아닌 포트)를 띄우고 `flutter run -d <시뮬레이터> --dart-define=CALLMATE_SERVER_URL=http://127.0.0.1:<포트> --dart-define=KOLBI_FAKE_LOGIN=true`로 연 뒤, [시험 사용자 A] → 동의 → 이름 → 내 정보 → 계정 → 탈퇴하기 순서로 누르며 `xcrun simctl io <기기> screenshot <파일>`로 찍고, 글자 2배는 `xcrun simctl ui <기기> content_size accessibility-extra-extra-extra-large`로 바꿔 다시 찍는다.
+
+남는 위험:
+
+- 출시 빌드에도 개발 문구(`_devText`)는 바이너리에 남는다. `ApiException.releaseText`가 시험에서 바꿀 수 있는 값이라 상수로 지워지지 않는다. 보이는 길은 출시 문구뿐이다.
+- 업데이트 안내 화면은 `CALLMATE_SERVER_URL` 하나로만 정한다. 서버가 오래된 앱을 거부하는 길(최소 판)은 이 PR에 없다.
+- 시뮬레이터·실기기에서 출시 빌드를 직접 열어 본 확인은 하지 않았다.
+
+확인 명령과 결과:
+
+- `flutter test`(app): `+1049: All tests passed!`
+- `flutter analyze`(app): `1 issue found`(원래 있던 `test/support/fakes.dart:74`)
+- `dart test`(kolbi_core): `+681: All tests passed!`, `dart analyze`: `No issues found!`
+- `flutter test`(kolbi_ui): `+131: All tests passed!`, `flutter analyze`: `No issues found!`
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 - PR①(M1): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적한 빈틈을 메움.
@@ -710,7 +791,8 @@ RED 출력: `/private/tmp/claude-501/s/646338418165/scratchpad/p3a/consent/red.t
 - PR②b(M3): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적을 반영함.
 - PR②c(M4): 구현과 시험을 마침. 독립 검토(Must 0)의 Should·Nit을 반영함. S-3은 소유자 결정과 SPEC 0.2.2대로 반영함.
 - PR③a(M5, M6 화면): 구현과 시험을 마침. 독립 검토 네 차례(Must 3 → 1 → 1 → 0)의 지적을 모두 반영함. 마지막 재검토에서 병합해도 됨(Must 0, Should 0). 첨부 읽기 동의는 소유자 결정(2026-12-26)으로 계정별로 바꿈.
-- PR③b(M6 출시 빌드·문구)~④(M7): 시작하지 않음.
+- PR③b(M6 출시 빌드·문구): 구현과 시험을 마침. 독립 검토 전.
+- PR④(M7): 시작하지 않음.
 
 ## §E.4 Sync-phase Audit-Ready Signal
 

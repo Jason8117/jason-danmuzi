@@ -14,6 +14,7 @@ import '../core/chat/conversation_store.dart';
 import '../core/chat/device_conversation_store.dart';
 import '../core/clock.dart';
 import '../core/config/app_settings.dart';
+import '../core/config/build_mode.dart';
 import '../features/account/data/device_secret_store.dart';
 import '../features/account/data/login_methods.dart';
 import '../features/calls/application/calls_controller.dart';
@@ -132,6 +133,8 @@ final secretStoreProvider = Provider<SecretStore>(
 
 /// The HTTP client of the login routes and of a logged-in [ApiClient]. Tests override it with a fake server.
 final authHttpClientProvider = Provider<http.Client>((ref) {
+  // SPEC-AUTH-001 AC-023 b: nothing leaves an app that must be updated.
+  if (ref.watch(appUpdateRequiredProvider)) return NoServerClient();
   final client = http.Client();
   ref.onDispose(client.close);
   return client;
@@ -221,13 +224,16 @@ class AuthController extends Notifier<AuthState> {
     stage: AuthStage.loggedOut,
   );
 
-  /// Once per app start. [accountsOnly] is the release build's answer (SPEC-AUTH-001 ③b decides the rest).
+  /// Once per app start. [accountsOnly], by default the release build, skips asking which kind of server this
+  /// is: a release build needs a logged-in one (AC-023).
   /// Whatever fails, the app leaves the loading screen (review S2): the login screen, with the stored login
   /// kept for the next try.
-  Future<void> start({bool accountsOnly = kReleaseMode}) async {
+  Future<void> start({bool? accountsOnly}) async {
     if (state.mode != AuthMode.starting) begin();
+    // AC-023 b: the app shows only the update notice; nothing is asked of a server.
+    if (ref.read(appUpdateRequiredProvider)) return;
     try {
-      await _start(accountsOnly);
+      await _start(accountsOnly ?? ref.read(buildModeProvider).release);
     } catch (_) {
       // Review N-1: a stored login stands, as when the server is out of reach (_resume).
       final login = _tokens.login;
@@ -350,6 +356,11 @@ class AuthController extends Notifier<AuthState> {
   /// with a new challenge (a failed login or a 503 cannot reuse one).
   Future<void> login(LoginMethod method, {String? practiceUser}) async {
     if (state.busy) return;
+    // SPEC-AUTH-001 AC-023 e: a release build never asks for a practice login.
+    if (method == LoginMethod.fake &&
+        (kReleaseMode || ref.read(buildModeProvider).release)) {
+      return;
+    }
     state = state.copyWith(busy: true, clearNotice: true, callContinues: false);
     try {
       final challenge = await _auth.challenge(

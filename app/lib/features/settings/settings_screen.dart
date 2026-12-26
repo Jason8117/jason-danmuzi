@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/chat/chat_delete_dialog.dart';
 import '../../core/chat/conversation_store.dart';
 import '../../core/config/app_settings.dart';
+import '../../core/config/build_mode.dart';
 import '../../core/widgets/trust_notice.dart';
 
 /// SPEC-AUTOPILOT-001 plan.md §A.6: the two call start modes, in display order.
@@ -133,54 +134,57 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              SectionCard(
-                title: '서버',
-                icon: Icons.dns_outlined,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TextFormField(
-                      controller: _server,
-                      keyboardType: TextInputType.url,
-                      decoration: const InputDecoration(labelText: '서버 주소', hintText: 'https://callmate.example.com'),
-                      validator: (v) {
-                        final uri = Uri.tryParse(v?.trim() ?? '');
-                        return (uri == null || !uri.hasScheme || uri.host.isEmpty) ? 'http(s)://로 시작하는 주소를 입력해 주세요.' : null;
-                      },
-                    ),
-                    const SizedBox(height: 14),
-                    TextFormField(
-                      controller: _token,
-                      obscureText: _obscureToken,
-                      decoration: InputDecoration(
-                        labelText: 'API 토큰',
-                        helperText: '서버의 API_TOKEN 값. 로컬 시뮬레이션 서버는 비워둬도 돼요.',
-                        suffixIcon: IconButton(
-                          tooltip: _obscureToken ? '토큰 보기' : '토큰 숨기기',
-                          icon: Icon(_obscureToken ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                          onPressed: () => setState(() => _obscureToken = !_obscureToken),
+              // SPEC-AUTH-001 AC-023 a: the server address, token and connection test are development settings only.
+              if (ref.watch(buildModeProvider).showsDevSettings) ...[
+                SectionCard(
+                  title: '서버',
+                  icon: Icons.dns_outlined,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextFormField(
+                        controller: _server,
+                        keyboardType: TextInputType.url,
+                        decoration: const InputDecoration(labelText: '서버 주소', hintText: 'https://callmate.example.com'),
+                        validator: (v) {
+                          final uri = Uri.tryParse(v?.trim() ?? '');
+                          return (uri == null || !uri.hasScheme || uri.host.isEmpty) ? 'http(s)://로 시작하는 주소를 입력해 주세요.' : null;
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _token,
+                        obscureText: _obscureToken,
+                        decoration: InputDecoration(
+                          labelText: 'API 토큰',
+                          helperText: '서버의 API_TOKEN 값. 로컬 시뮬레이션 서버는 비워둬도 돼요.',
+                          suffixIcon: IconButton(
+                            tooltip: _obscureToken ? '토큰 보기' : '토큰 숨기기',
+                            icon: Icon(_obscureToken ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                            onPressed: () => setState(() => _obscureToken = !_obscureToken),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 14),
-                    OutlinedButton.icon(
-                      onPressed: _testing ? null : _testConnection,
-                      icon: _testing
-                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Icon(Icons.wifi_tethering),
-                      label: const Text('연결 테스트'),
-                    ),
-                    if (_testResult != null) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        _testResult!,
-                        style: theme.textTheme.bodyMedium?.copyWith(color: _testOk ? theme.colorScheme.primary : theme.colorScheme.error),
+                      const SizedBox(height: 14),
+                      OutlinedButton.icon(
+                        onPressed: _testing ? null : _testConnection,
+                        icon: _testing
+                            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.wifi_tethering),
+                        label: const Text('연결 테스트'),
                       ),
+                      if (_testResult != null) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          _testResult!,
+                          style: theme.textTheme.bodyMedium?.copyWith(color: _testOk ? theme.colorScheme.primary : theme.colorScheme.error),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 16),
+                const SizedBox(height: 16),
+              ],
               // SPEC-AUTOPILOT-001 REQ-002: one choice for both steps, stored at once (not by [저장]).
               SectionCard(
                 title: '전화 거는 방식',

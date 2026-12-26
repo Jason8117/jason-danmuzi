@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "com.callmate.callmate"
-    compileSdk = flutter.compileSdkVersion
+    // permission_handler_android 14.1.1 compiles against API 37; Flutter's default is 36 (SPEC-AUTH-001 PR③b).
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

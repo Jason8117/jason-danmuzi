@@ -11,6 +11,7 @@ import 'package:callmate/core/chat/attachment_read_consent.dart';
 import 'package:callmate/core/chat/conversation_store.dart';
 import 'package:callmate/core/chat/device_conversation_store.dart';
 import 'package:callmate/core/config/app_settings.dart';
+import 'package:callmate/core/config/build_mode.dart';
 import 'package:callmate/core/widgets/common.dart' show describeError;
 import 'package:callmate/features/account/presentation/login_screens.dart';
 import 'package:callmate/features/connections/calendar/calendar_port.dart';
@@ -2168,6 +2169,210 @@ void main() {
       await h.start();
       expect(h.auth.mode, AuthMode.static_);
       expect(consent(h), AttachmentReadConsent.deviceOnly);
+    });
+  });
+
+  // PR③b, AC-023 (design.md §9.5, §11): the release build, chosen as values (kReleaseMode is false in a test;
+  // that the practice buttons are compiled out is checked in the build output, plan §D).
+  group('AC-023: the release build', () {
+    const loggedIn = {'auth.installed': true, 'auth.introSeen': true};
+    const releaseUrl = 'https://api.kolbi.example';
+    const updateLine = '앱을 최신 버전으로 업데이트해 주세요';
+    final forbidden = RegExp(r'서버 주소|API|토큰|https?:|[A-Za-z]');
+
+    Future<Harness> pumpRelease(
+      WidgetTester tester, {
+      String url = releaseUrl,
+      bool devSettings = false,
+      Map<String, Object> prefs = loggedIn,
+      bool realCalls = false,
+      void Function(Harness h)? setup,
+    }) {
+      ApiException.releaseText = true;
+      addTearDown(() => ApiException.releaseText = false);
+      return pumpAccounts(
+        tester,
+        prefs: prefs,
+        realCalls: realCalls,
+        setup: setup,
+        extra: [
+          buildModeProvider.overrideWithValue(
+            BuildMode(release: true, devSettings: devSettings),
+          ),
+          buildServerUrlProvider.overrideWithValue(url),
+        ],
+      );
+    }
+
+    testWidgets(
+      'a: no server address, token, connection test or server row; the stored ones are ignored and removed',
+      (tester) async {
+        final h = await pumpRelease(
+          tester,
+          prefs: {
+            ...loggedIn,
+            'serverUrl': 'http://10.0.0.5:8787',
+            'apiToken': 'dev-secret',
+          },
+        );
+        await h.start();
+        // The release build needs an accounts server: it does not ask which kind this is.
+        expect([
+          for (final r in h.server.requests) r.url.path,
+        ], isNot(contains('/v1/auth/config')));
+        expect(h.auth.mode, AuthMode.accounts);
+        final settings = h.container.read(settingsProvider);
+        expect(settings.serverUrl, releaseUrl);
+        expect(settings.apiToken, isEmpty);
+        expect(h.prefs.containsKey('serverUrl'), isFalse);
+        expect(h.prefs.containsKey('apiToken'), isFalse);
+        await h.ready('A');
+        expect(h.server.requests.last.url.host, 'api.kolbi.example');
+
+        appRouter(tester).go('/me');
+        await settle(tester);
+        expect(find.byKey(const Key('me-item-서버 연결(개발용)')), findsNothing);
+        appRouter(tester).go('/settings');
+        await settle(tester);
+        for (final text in ['서버', '서버 주소', 'API 토큰', '연결 테스트']) {
+          expect(find.text(text), findsNothing, reason: text);
+        }
+        expect(find.text('저장'), findsOneWidget);
+        await tester.enterText(find.byType(TextFormField).first, '이름A2');
+        await tapAndSettle(tester, find.text('저장'));
+        expect(h.prefs.containsKey('serverUrl'), isFalse);
+        expect(h.prefs.containsKey('apiToken'), isFalse);
+        expect(h.prefs.getString('requesterName'), '이름A2');
+      },
+    );
+
+    for (final url in ['', 'http://api.kolbi.example', 'not a url']) {
+      testWidgets(
+        'b: CALLMATE_SERVER_URL "$url" → no server call, an update notice',
+        (tester) async {
+          final h = await pumpRelease(tester, url: url, realCalls: true);
+          await h.start();
+          appRouter(tester).go('/history');
+          await settle(tester);
+          expect(find.text(updateLine), findsOneWidget);
+          expect(find.byKey(const Key('login-screen')), findsNothing);
+          // The login is not even started: no account step can follow.
+          expect(h.auth.mode, AuthMode.starting);
+          await expectLater(
+            h.container.read(apiClientProvider).get('/v1/tasks'),
+            throwsA(
+              isA<ApiException>().having((e) => e.code, 'code', 'network'),
+            ),
+          );
+          expect(h.server.requests, isEmpty);
+        },
+      );
+    }
+
+    testWidgets(
+      'c: an error on a release screen names no address, token or code and offers no server settings',
+      (tester) async {
+        final h = await pumpRelease(
+          tester,
+          realCalls: true,
+          setup: (h) => h.server.answer = (r) => r.url.path == '/v1/tasks'
+              ? http.Response(
+                  jsonEncode({
+                    'error': 'internal_error',
+                    'message': 'Database is locked',
+                  }),
+                  500,
+                  headers: {'content-type': 'application/json'},
+                )
+              : null,
+        );
+        await h.start();
+        await h.ready('A');
+        for (final page in ['/inbox', '/history']) {
+          appRouter(tester).go(page);
+          await settle(tester);
+          expect(find.text('서버 설정'), findsNothing, reason: page);
+          expect(find.text('다시 시도'), findsOneWidget, reason: page);
+          final shown = [
+            for (final w in tester.widgetList<Text>(find.byType(Text)))
+              w.data ?? '',
+          ];
+          for (final text in shown) {
+            expect(text, isNot(matches(forbidden)), reason: '$page: $text');
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'e: KOLBI_FAKE_LOGIN and KOLBI_DEV_SETTINGS on: no practice buttons, no request to the fake provider',
+      (tester) async {
+        final h = await pumpRelease(tester, devSettings: true);
+        await h.start();
+        expect(find.byKey(const Key('login-screen')), findsOneWidget);
+        expect(find.byKey(const Key('kolbi-fake-login-A')), findsNothing);
+        expect(find.byKey(const Key('kolbi-fake-login-B')), findsNothing);
+        expect(find.textContaining('시험 사용자'), findsNothing);
+        await h.controller.login(LoginMethod.fake, practiceUser: 'A');
+        await settle(tester);
+        expect(
+          [for (final r in h.server.requests) r.url.path],
+          isNot(
+            anyOf(contains('/v1/auth/challenge'), contains('/v1/auth/login')),
+          ),
+        );
+        expect(h.auth.account, isNull);
+      },
+    );
+
+    testWidgets(
+      'KOLBI_DEV_SETTINGS in a release build: the development settings show',
+      (tester) async {
+        final h = await pumpRelease(tester, devSettings: true);
+        await h.start();
+        await h.ready('A');
+        appRouter(tester).go('/settings');
+        await settle(tester);
+        expect(find.text('서버 주소'), findsOneWidget);
+        expect(find.text('API 토큰'), findsOneWidget);
+      },
+    );
+
+    test('the login, account and withdrawal lines are the SPEC\'s (design.md §7.1, §9.2, §9.3)', () {
+      expect(AuthNotice.expired.text, '다시 로그인해 주세요. 기록은 그대로 있어요.');
+      expect(AuthNotice.failed.text, '로그인하지 못했어요. 다른 방법으로 해 주세요');
+      expect(AuthNotice.withdrewHere.text, '탈퇴했어요. 서버의 기록은 곧 지워져요');
+      expect(AuthNotice.withdrawing.text, '탈퇴를 마무리하고 있어요. 잠시 뒤 다시 로그인해 주세요');
+      expect(callContinuesLine, startsWith('전화는 계속되고 있어요'));
+      expect(appleUnlinkLine, startsWith('Apple 계정 설정에서 콜비 로그인을 직접 끊어 주세요'));
+      for (final line in [
+        for (final n in AuthNotice.values) n.text,
+        appleUnlinkLine,
+      ]) {
+        expect(line, isNot(contains('CallMate')), reason: line);
+      }
+    });
+
+    test('the settings and the practice buttons as functions of the build', () {
+      expect(const BuildMode(release: false).showsDevSettings, isTrue);
+      expect(const BuildMode(release: true).showsDevSettings, isFalse);
+      expect(
+        const BuildMode(release: true, devSettings: true).showsDevSettings,
+        isTrue,
+      );
+      expect(
+        releaseServerUrl('https://api.kolbi.example/'),
+        'https://api.kolbi.example',
+      );
+      for (final bad in [
+        '',
+        'http://api.kolbi.example',
+        'https://',
+        'api.kolbi.example',
+        'ftp://x',
+      ]) {
+        expect(releaseServerUrl(bad), isNull, reason: bad);
+      }
     });
   });
 
