@@ -1083,6 +1083,22 @@ RED 출력(고치기 전):
 8. Google 로그인 코드는 `features/account`가 아니라 `features/connections/calendar/google_calendar_adapter.dart`의 `PlatformGoogleSignIn`에 있다(`google_sign_in`을 한 곳에서만 쓰는 규칙).
 9. 출시 빌드는 `/v1/auth/config`를 묻지 않고 서버를 늘 `accounts`로 본다.
 
+### SPEC 본문 0.2.3 반영(2026-12-26, manager-spec)
+
+위 1~9를 spec·design·plan·acceptance 본문에 반영했다(spec HISTORY 0.2.3). 사실은 `1d29e70`의 코드(`server/src/services/callService.ts`, `server/src/config.ts`, `server/src/auth/phone/`, `app/lib/shell/phone_check.dart`, `app/lib/shell/account_session.dart`)에서 다시 확인했다. 시험은 다시 돌리지 않았고, 근거 시험은 §E.2의 PR④·③a 절에 있다.
+
+수락 기준의 뜻을 바꾼 곳:
+
+- AC-002 e(새로, 넓힘): PR④의 시작 거절(솔라피 설정 없음·일부만 있음, `FAKE_SMS`와 솔라피·운영·루프백이 아닌 `HOST`·`PUBLIC_BASE_URL`)을 기준에 올렸다. 구현에 있던 거절이 기준에 없었기 때문이다. 근거 `config.phone.test.ts`.
+- AC-015 e(새로, 넓힘): PR④에서 정한 오류 코드를 기준에 올렸다. design §8 표와 맞춘다. 근거 `accountsPhone.test.ts`.
+- AC-015 f(새로, 넓힘): 가짜 발송기로 확인한 번호를 실제 서버가 인정하지 않는 것(PR④ 검토 S1)을 기준에 올렸다. 근거 `accountsPhone.test.ts` 'PR④ review', `phones.test.ts`.
+- AC-016 b(좁힘): 400에 코드 `callback_not_verified`를 적었다. 구현의 응답 그대로다.
+- AC-016 e·f(새로, 넓힘): 회신 번호 자동(소유자 결정 2026-12-26)을 서버와 앱 쪽 기준으로 올렸다. 근거 `phoneGate.test.ts`, `app/test/account_test.dart` 그룹 'PR④'의 M1 그룹과 설정 안내 시험.
+- AC-021 i(새로, 넓힘): [나중에 할게요] 계정별 기억(소유자 결정 2026-12-26). h는 그대로 두었다. 근거 `account_test.dart` 그룹 'PR④'의 [나중에] 그룹과 실행 카드 시험.
+- AC-022 n(새로, 넓힘): 첨부 읽기 동의 계정별(소유자 결정 2026-12-26). 근거 `account_test.dart` 그룹 'attachment-read consent per account'.
+
+본문만 바꾼 곳(수락 기준의 뜻은 그대로): spec §1.1·§1.3·REQ-002·015·016·021·022·§4 병합 시점·I-5, design §6 표·§7 표·§8·§9.3·§9.4·§12 표·§13(새 구현 메모), plan §A.0 ④ 행과 병합 문단·§A.3 설정 이름·§A.4 문자 업체 행. `server/.env.example`의 주석은 오케스트레이터가 따로 고친다.
+
 ### 확인
 
 - 문서에 개인 정보(이메일, 사용자 폴더 경로)가 없는지 `git diff`를 grep으로 확인했다.
@@ -1094,7 +1110,7 @@ RED 출력(고치기 전):
 sync_complete_at: 2026-12-26
 sync_commit_sha: pending-backfill   # 문서 sync 커밋. 다음 커밋에서 채움
 sync_status: awaiting-audit   # completed로 올리는 일은 sync 감사 뒤 오케스트레이터가 정함
-spec_version: "0.2.2"   # sync 제안 HISTORY 0.2.3은 오케스트레이터 몫
+spec_version: "0.2.3"   # 2026-12-26 SPEC 본문 반영(§G)
 run_start_sha: 31fcc50   # PR #27 직전 main
 run_commit_sha: 1d29e70   # PR #35 병합, 이 sync의 바탕
 merged_prs: "#27 be59d91, #28 6ee07f2, #30 aad9bd2, #31 9d65eed, #32 ffe8cd2, #33 c5b8e1b, #34 ac263a3, #35 1d29e70"

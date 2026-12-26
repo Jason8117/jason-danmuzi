@@ -14,9 +14,9 @@
 | ②b 로그인·토큰 | 제공자 검증, 토큰, 공개 경로, 계정 조회·동의, 로그아웃, 가짜 로그인 | 기본이 `static`이라 지금과 같음. `accounts`는 **연습 통화에서만** 켜짐. 탈퇴가 아직 없어 실제 사용자를 받지 않음 |
 | ②c 탈퇴·제공자 알림 | 탈퇴 단계, 저장 계층의 거부, 폐기와 재시도, Apple·카카오 알림, 끊기 실패 처리, 동의 없는 계정 지우기, 탈퇴를 다른 휴대폰에 알리는 응답 | `accounts` 연습 서버에 탈퇴가 더해짐. `static`은 그대로 |
 | ③ 앱 | `AuthTokenProvider`, 보안 저장소, 소개·로그인·계정 화면, 기기 자료 정리, 출시 빌드 숨기기, 문구 | 개발 빌드는 `static` 서버에 지금처럼 붙음. 출시 빌드는 `accounts` 서버가 있어야 함. 서버가 번호 확인 기능을 알리지 않으므로 그 단계는 건너뜀 |
-| ④ 휴대폰 번호 | 문자 포트·업체 어댑터, 번호 확인 화면, 실제 전화 막기 | 서버가 번호 확인 기능을 알리고 앱에 그 단계가 보임. `accounts`의 실제 전화에 번호 확인이 필요해짐. `static`은 그대로 |
+| ④ 휴대폰 번호 | 문자 포트·업체 어댑터, 번호 확인 화면, 실제 전화 막기 | 서버가 번호 확인 기능을 알리고 앱에 그 단계가 보임. `accounts`의 실제 전화에 번호 확인이 필요해지고, `accounts` + 실제 통화는 문자 업체 설정이 있어야 시작함. `static`은 그대로 |
 
-⓪ → ① → ②a → ②b → ②c → ③ → ④로 병합한다. 앞에서부터 어디까지 병합해도 깨지지 않는다(design §12). ④ 전에는 실제 통화 제공자와 `accounts`를 함께 켜면 시작을 거부한다(번호 확인이 없기 때문). ④가 이 거부를 걷어 내고, `config.ts`의 "`kat`이면 `API_TOKEN` 필수"를 `static`에만 남긴다. 두 조건이 함께 남으면 `accounts` + `kat`은 켤 수 없다.
+⓪ → ① → ②a → ②b → ②c → ③ → ④로 병합한다. 앞에서부터 어디까지 병합해도 깨지지 않는다(design §12). ④ 전에는 실제 통화 제공자와 `accounts`를 함께 켜면 시작을 거부한다(번호 확인이 없기 때문). ④가 이 거부를 걷어 내고 대신 `accounts` + 실제 통화인데 문자 업체 설정이 없으면 시작을 거부한다(번호를 확인할 길이 없음). 또 `config.ts`의 "`kat`이면 `API_TOKEN` 필수"를 `static`에만 남긴다. 두 조건이 함께 남으면 `accounts` + `kat`은 켤 수 없다.
 
 ③이 커서 검토가 어려우면 ③a(토큰·화면)와 ③b(출시 빌드·문구)로 나눈다.
 
@@ -32,7 +32,7 @@ spec §5의 권장값으로 썼다. 소유자가 다른 값을 고르면 "바뀌
 
 ### §A.3 새 설정 이름(값은 저장소에 넣지 않음)
 
-- 서버: `AUTH_MODE`, `DATABASE_FILE`, `AUTH_SECRET`(HMAC·Apple 갱신 토큰 암호화. base64로 적은 32바이트 이상의 무작위 값, `accounts`에서 없거나 짧으면 시작 거부), `KAKAO_NATIVE_APP_KEY`, `KAKAO_REST_API_KEY`(알림의 `aud` 확인), `KAKAO_ADMIN_KEY`, `KAKAO_APP_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_CLIENT_ID`, `GOOGLE_CLIENT_IDS`, 문자 업체 키, `TRUST_PROXY`, `FAKE_LOGIN`, `TERMS_VERSION`·`PRIVACY_VERSION`(동의 판), design §5의 `USER_*`(`USER_TASK_CREATE_PER_DAY`, `USER_RUN_CREATE_PER_DAY` 포함).
+- 서버: `AUTH_MODE`, `DATABASE_FILE`, `AUTH_SECRET`(HMAC·Apple 갱신 토큰 암호화. base64로 적은 32바이트 이상의 무작위 값, `accounts`에서 없거나 짧으면 시작 거부), `KAKAO_NATIVE_APP_KEY`, `KAKAO_REST_API_KEY`(알림의 `aud` 확인), `KAKAO_ADMIN_KEY`, `KAKAO_APP_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_CLIENT_ID`, `GOOGLE_CLIENT_IDS`, 문자 업체 키(솔라피: `SOLAPI_API_KEY`, `SOLAPI_API_SECRET`, `SMS_FROM_NUMBER`), `TRUST_PROXY`, `FAKE_LOGIN`, `FAKE_SMS`, `TERMS_VERSION`·`PRIVACY_VERSION`(동의 판), design §5의 `USER_*`(`USER_TASK_CREATE_PER_DAY`, `USER_RUN_CREATE_PER_DAY` 포함).
 - 앱 빌드 값: `CALLMATE_SERVER_URL`(있음), `KOLBI_KAKAO_NATIVE_APP_KEY`, `KOLBI_GOOGLE_*`(있음), `KOLBI_FAKE_LOGIN`, `KOLBI_DEV_SETTINGS`.
 
 ### §A.4 소유자가 할 외부 등록
@@ -44,7 +44,7 @@ spec §5의 권장값으로 썼다. 소유자가 다른 값을 고르면 "바뀌
 | 1 | Apple Developer | App ID `com.callmate.callmate`에 Sign in with Apple 켜기, 키(.p8) 만들기, 서버 알림 주소 넣기 | iPhone 로그인, 탈퇴 때 폐기 |
 | 2 | 카카오 디벨로퍼스 | 앱 만들기, iOS 번들 ID·Android 패키지와 키 해시, 카카오 로그인·OpenID Connect 켜기, **계정 상태 변경 웹훅** 주소 넣기(연결 해제 웹훅은 비워 둠). 보낸 알림이 계속 실패하면 카카오가 웹훅을 끌 수 있어 상태를 가끔 확인 | 카카오 로그인 |
 | 3 | Google Cloud(INTG-001 프로젝트) | 로그인은 기본 범위(`openid`)만. 동의 화면 이름 "콜비"·로고·도메인, 게시 상태 "프로덕션", 출시 서명의 SHA-1 등록 | Google 로그인 |
-| 4 | 문자 업체 | 계약, 발신번호 등록, API 키 | PR④의 실제 문자 |
+| 4 | 문자 업체 | 계약, 발신번호 등록, API 키. 어댑터는 솔라피로 만들었고 계약 전이라 실제 문자는 미확인 | PR④의 실제 문자 |
 | 5 | 출시 서버 | Node 24.15 이상, HTTPS 주소, 사라지지 않는 디스크와 백업, 옛 서버를 끈 뒤 새 서버를 켜는 배포 | `accounts` 운영(REL-001과 함께) |
 | 6 | Google Play Console | 탈퇴 안내 웹 주소와 데이터 보안 양식의 삭제 항목 | Android 출시(REL-001) |
 | 7 | Google 앱 검증, Microsoft 게시자 확인 | INTG-002 OD-4에서 넘어온 신청. 메일·캘린더 연결을 켤 때 필요. 로그인과는 별개 | 메일·캘린더 공개 |
