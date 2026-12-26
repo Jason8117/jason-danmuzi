@@ -2,10 +2,18 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- SPEC-INTG-002 OD-5: MSAL keeps the Microsoft sign-in cache in this keychain group (msal_auth iOS setup). -->
+	<!-- SPEC-INTG-002 OD-5: MSAL keeps the Microsoft sign-in cache in its own keychain group (msal_auth iOS setup).
+	     SPEC-AUTH-001 plan §C 4: the first group is the default one, where flutter_secure_storage keeps the login's
+	     refresh token; it is the app's own group, so the token never lands in MSAL's shared group. -->
 	<key>keychain-access-groups</key>
 	<array>
+		<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 		<string>$(AppIdentifierPrefix)com.microsoft.adalcache</string>
+	</array>
+	<!-- SPEC-AUTH-001 REQ-019: Sign in with Apple. -->
+	<key>com.apple.developer.applesignin</key>
+	<array>
+		<string>Default</string>
 	</array>
 </dict>
 </plist>
