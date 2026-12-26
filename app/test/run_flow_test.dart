@@ -786,6 +786,24 @@ void main() {
         },
       );
 
+      testWidgets(
+        '[기록 보기]: [닫기] closes the sheet, and the sheet leaves room above it',
+        (tester) async {
+          await start(tester, created: finished());
+          await ask(tester);
+          await tapAndSettle(tester, find.text('기록 보기'));
+          expect(find.text('행동 기록'), findsOneWidget);
+          final screen = tester.getSize(find.byType(MaterialApp));
+          final sheet = tester.getRect(find.byType(BottomSheet));
+          expect(sheet.top, greaterThan(screen.height * 0.05));
+          await tapAndSettle(
+            tester,
+            find.byKey(const Key('run-records-close')),
+          );
+          expect(find.text('행동 기록'), findsNothing);
+        },
+      );
+
       testWidgets('run.updated from the live channel redraws the card', (
         tester,
       ) async {
