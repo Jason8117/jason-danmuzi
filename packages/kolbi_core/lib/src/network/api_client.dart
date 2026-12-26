@@ -85,6 +85,9 @@ String _devText(String code, String message) => switch (code) {
   'plan_changed' => '계획이 바뀌었어요. 새 계획을 확인해 주세요',
   'confirm_closed' => '이미 처리되었거나 시간이 지난 확인이에요.',
   'button_required' => '돈이 걸린 단계는 버튼으로 확정해 주세요',
+  // SPEC-AUTH-001 REQ-016 (design.md §9.5): the same line in both builds; the screens add [번호 확인하기].
+  'phone_verification_required' => '전화를 걸려면 휴대폰 번호를 먼저 확인해 주세요.',
+  'callback_not_verified' => '회신 번호는 확인한 휴대폰 번호만 쓸 수 있어요.',
   // SPEC-AUTH-001 N-2: the request belonged to a login that has since changed; the screens read the new
   // account again, so there is nothing to tell the person.
   ApiException.loginChangedCode => '',

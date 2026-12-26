@@ -20,7 +20,7 @@ const accounts =
   config.AUTH_MODE === "accounts"
     ? await (await import("./store/sqlite/storage.js")).openAccountsStorage(config, { logger })
     : undefined;
-const auth = accounts && (await createAccountsAuth(config, accounts.accounts, { logger }));
+const auth = accounts && (await createAccountsAuth(config, accounts.accounts, { logger, phoneStore: { phones: accounts.phones, usage: accounts.usage } }));
 const store = accounts?.tasks ?? (await JsonFileTaskStore.open(config.DATA_FILE, { logger }));
 // Written through on every change, so shutdown needs no extra flush (SPEC-ROUTINE-001 design.md D2).
 const routineStore = accounts?.routines ?? (await JsonFileRoutineStore.open(config.routinesFile, { logger }));
@@ -59,6 +59,8 @@ logger.info(
     provider: config.provider,
     // SPEC-AUTH-001: the login providers that are on, by name; static servers log what they always did.
     ...(auth && { loginProviders: auth.accounts.providerNames }),
+    // SPEC-AUTH-001 design.md §8: who sends phone codes ("fake" or the vendor), never a key.
+    ...(auth && { phoneCodes: config.accounts?.sms ? ("fake" in config.accounts.sms ? "fake" : "solapi") : "off" }),
     brain: config.llm,
     // provider:model per task, never keys (SPEC-SRV-001 REQ-001, plan R3).
     aiRoutes,

@@ -70,6 +70,15 @@ class AccountsServer {
   List<String> extraNext = const [];
   List<String> manualRevoke = const [];
 
+  /// PR④: a server that confirms numbers; [phones] holds each account's masked number, [phoneCode] the code.
+  bool phoneVerification = false;
+  final phones = <String, String>{};
+  String phoneCode = '123456';
+  Duration phoneTtl = const Duration(minutes: 3);
+
+  /// The next `/phone/start` answers with this error code.
+  String? phoneStartError;
+
   /// Forces the next refreshes to answer with this error code.
   String? refreshError;
 
@@ -111,12 +120,14 @@ class AccountsServer {
   Map<String, dynamic> _view(String account) => {
     'id': account,
     'provider': 'kakao',
-    'phoneVerification': false,
+    'phoneVerification': phoneVerification,
+    'phone': ?phones[account],
     'consent': {'termsVersion': 't1', 'privacyVersion': 'p1'},
   };
 
   List<String> _next(String account) => [
     if (!consented.contains(account)) 'consent',
+    if (phoneVerification && !phones.containsKey(account)) 'phone',
     ...extraNext,
     'name',
   ];
@@ -193,6 +204,18 @@ class AccountsServer {
       onWithdraw?.call();
       await holdWithdraw?.future;
       return _json({'manualRevoke': manualRevoke});
+    }
+    if (r.url.path == '/v1/account/phone/start') {
+      if (phoneStartError case final code?) {
+        phoneStartError = null;
+        return _error(code, code == 'too_many_requests' ? 429 : 400);
+      }
+      return _json({'expiresAt': shellNow.add(phoneTtl).toIso8601String()});
+    }
+    if (r.url.path == '/v1/account/phone/verify') {
+      if (body['code'] != phoneCode) return _error('code_mismatch', 400);
+      phones[account] = '010-****-5678';
+      return _json({..._view(account), 'next': _next(account)});
     }
     return switch (r.url.path) {
       '/v1/account' => _json({..._view(account), 'next': _next(account)}),
@@ -950,6 +973,294 @@ void main() {
         expect(bFiles.files.keys, ['b1-0.jpg']);
       },
     );
+  });
+
+  group('PR④: the phone number check (AC-021 g, h, AC-022)', () {
+    Future<Harness> consented(
+      WidgetTester tester, {
+      Size? size,
+      double textScale = 1,
+    }) async {
+      final h = await pumpAccounts(
+        tester,
+        size: size ?? const Size(800, 2400),
+        textScale: textScale,
+        prefs: const {'auth.installed': true, 'auth.introSeen': true},
+        setup: (h) => h.server.phoneVerification = true,
+      );
+      await h.start();
+      await h.loginAs('A');
+      await tapAndSettle(tester, find.byKey(const Key('consent-terms')));
+      await tapAndSettle(tester, find.byKey(const Key('consent-over14')));
+      await tapAndSettle(tester, find.byKey(const Key('consent-continue')));
+      return h;
+    }
+
+    /// Consent and a name done, the number left for later: home.
+    Future<void> laterReady(Harness h) async {
+      h.server.consented.add('acct-a');
+      await h.prefs.setString('requesterName', '이름A');
+      h.container.invalidate(settingsProvider);
+      await h.loginAs('A');
+      expect(h.auth.stage, AuthStage.phone);
+      await tapAndSettle(h.tester, find.byKey(const Key('phone-later')));
+      expect(h.auth.stage, AuthStage.ready);
+    }
+
+    Future<void> sendAndType(WidgetTester tester, String code) async {
+      Future<void> show(String key) => tester.scrollUntilVisible(
+        find.byKey(Key(key)),
+        100,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const Key('phone-screen')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await show('phone-number-field');
+      await tester.enterText(
+        find.byKey(const Key('phone-number-field')),
+        '010-1234-5678',
+      );
+      await tester.pump();
+      await show('phone-send');
+      await tapAndSettle(tester, find.byKey(const Key('phone-send')));
+      await show('phone-code-field');
+      await tester.enterText(find.byKey(const Key('phone-code-field')), code);
+      await tester.pump();
+    }
+
+    testWidgets(
+      'h: after consent the number step; [나중에 할게요] goes on to the name',
+      (tester) async {
+        final h = await consented(tester);
+        expect(h.auth.stage, AuthStage.phone);
+        expect(path(tester), '/phone');
+        expect(find.byKey(const Key('phone-screen')), findsOneWidget);
+        // No code field before a code was sent; [확인] needs six digits.
+        expect(find.byKey(const Key('phone-code-field')), findsNothing);
+        await tapAndSettle(tester, find.byKey(const Key('phone-later')));
+        expect(h.auth.stage, AuthStage.name);
+        expect(find.byKey(const Key('name-screen')), findsOneWidget);
+        expect(
+          h.server.requests.where(
+            (r) => r.url.path.startsWith('/v1/account/phone'),
+          ),
+          isEmpty,
+        );
+      },
+    );
+
+    testWidgets(
+      'h: a sent code, a wrong one, then the right one goes on and the account shows the masked number',
+      (tester) async {
+        final h = await consented(tester);
+        await sendAndType(tester, '12345');
+        final verify = find.byKey(const Key('phone-verify'));
+        expect(tester.widget<FilledButton>(verify).onPressed, isNull);
+        final start = h.server.requests.lastWhere(
+          (r) => r.url.path == '/v1/account/phone/start',
+        );
+        expect(jsonDecode(start.body), {'phoneNumber': '010-1234-5678'});
+        final field = tester.widget<TextField>(
+          find.byKey(const Key('phone-code-field')),
+        );
+        expect(field.autofillHints, [AutofillHints.oneTimeCode]);
+
+        await tester.enterText(
+          find.byKey(const Key('phone-code-field')),
+          '000000',
+        );
+        await tapAndSettle(tester, verify);
+        expect(find.text('인증번호가 맞지 않아요. 다시 확인해 주세요.'), findsOneWidget);
+        expect(h.auth.stage, AuthStage.phone);
+
+        await tester.enterText(
+          find.byKey(const Key('phone-code-field')),
+          '123456',
+        );
+        await tapAndSettle(tester, verify);
+        expect(h.auth.stage, AuthStage.name);
+        expect(h.auth.account?.phone, '010-****-5678');
+        await tester.enterText(find.byKey(const Key('name-field')), '김민수');
+        await tapAndSettle(tester, find.byKey(const Key('name-save')));
+        appRouter(tester).go('/account');
+        await settle(tester);
+        expect(find.text('010-****-5678'), findsOneWidget);
+        expect(find.text('번호 바꾸기'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'the screen reader hears the time left in steps of 30 seconds, not every second',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        final h = await consented(tester);
+        h.server.phoneTtl = const Duration(minutes: 2, seconds: 47);
+        await sendAndType(tester, '');
+        expect(find.text('남은 시간 2:47'), findsOneWidget);
+        expect(
+          tester.getSemantics(find.byKey(const Key('phone-time-left'))),
+          isSemantics(label: '남은 시간 3분', isLiveRegion: true),
+        );
+        semantics.dispose();
+      },
+    );
+
+    testWidgets(
+      'an error of the number routes says what to do, without the code',
+      (tester) async {
+        final h = await consented(tester);
+        h.server.phoneStartError = 'invalid_phone';
+        await tester.enterText(
+          find.byKey(const Key('phone-number-field')),
+          '02-123-4567',
+        );
+        await tapAndSettle(tester, find.byKey(const Key('phone-send')));
+        expect(find.text('010으로 시작하는 휴대폰 번호를 넣어 주세요.'), findsOneWidget);
+        h.server.phoneStartError = 'too_many_requests';
+        await tapAndSettle(tester, find.byKey(const Key('phone-send')));
+        expect(find.text('문자를 너무 자주 받았어요. 잠시 뒤 다시 해 주세요.'), findsOneWidget);
+        expect(find.byKey(const Key('phone-code-field')), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'AC-022: [번호 확인하기] on the account screen checks it later and comes back',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: const {'auth.installed': true, 'auth.introSeen': true},
+          setup: (h) => h.server.phoneVerification = true,
+        );
+        await h.start();
+        await laterReady(h);
+        appRouter(tester).go('/account');
+        await settle(tester);
+        expect(find.text('확인하지 않았어요'), findsOneWidget);
+        await tapAndSettle(
+          tester,
+          find.byKey(const Key('account-phone-change')),
+        );
+        expect(find.byKey(const Key('phone-screen')), findsOneWidget);
+        expect(find.byKey(const Key('phone-later')), findsNothing);
+        await sendAndType(tester, '123456');
+        await tapAndSettle(tester, find.byKey(const Key('phone-verify')));
+        expect(find.byKey(const Key('account-screen')), findsOneWidget);
+        expect(find.text('010-****-5678'), findsOneWidget);
+        expect(h.auth.stage, AuthStage.ready);
+      },
+    );
+
+    testWidgets(
+      'g: a server that confirms no numbers: no step and no number line',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: const {'auth.installed': true, 'auth.introSeen': true},
+        );
+        await h.start();
+        await h.ready('A');
+        appRouter(tester).go('/account');
+        await settle(tester);
+        expect(find.byKey(const Key('account-phone')), findsNothing);
+        expect(find.text('번호 바꾸기'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'design §9.5: the number line in the conversation carries [번호 확인하기]',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: const {'auth.installed': true, 'auth.introSeen': true},
+          setup: (h) => h.server.phoneVerification = true,
+        );
+        await h.start();
+        await laterReady(h);
+        final conversation = h.container.read(conversationProvider.notifier);
+        conversation.say('전화를 걸려면 휴대폰 번호를 먼저 확인해 주세요.');
+        conversation.say('다른 말');
+        await settle(tester);
+        expect(find.byKey(const Key('phone-check-open')), findsOneWidget);
+        await tapAndSettle(tester, find.byKey(const Key('phone-check-open')));
+        expect(find.byKey(const Key('phone-screen')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'AC-016 b, design §9.5: the plan card sends no typed callback number and offers [번호 확인하기]',
+      (tester) async {
+        late CountingCallsRepository repo;
+        final h = await pumpAccounts(
+          tester,
+          prefs: const {
+            'auth.installed': true,
+            'auth.introSeen': true,
+            'trustNoticeAcknowledged': true,
+          },
+          setup: (h) => h.server.phoneVerification = true,
+          repository: (r) => repo = r,
+        );
+        await h.start();
+        await laterReady(h);
+        await h.prefs.setString('callbackNumber', '010-9999-0000');
+        h.container.invalidate(settingsProvider);
+        repo.createError = const ApiException(
+          'phone_verification_required',
+          'Phone verification required',
+          statusCode: 403,
+        );
+        final draft = IntakeResult.fromJson({
+          'draft': {
+            'targetName': '라 파스타',
+            'phoneNumber': '+8221234567',
+            'goal': '영업시간 문의',
+            'conditions': <String>[],
+            'language': 'ko',
+          },
+          'missing': <String>[],
+          'phoneSource': 'history',
+          'source': 'heuristic',
+        }).draft;
+        appRouter(tester).go('/plan', extra: draft);
+        await settle(tester);
+        await tapAndSettle(tester, find.byKey(const Key('plan-start')));
+        expect(
+          repo.createRequests.single.toJson(),
+          isNot(contains('callbackNumber')),
+        );
+        expect(find.text('전화를 걸려면 휴대폰 번호를 먼저 확인해 주세요.'), findsOneWidget);
+        await tester.tap(find.widgetWithText(SnackBarAction, '번호 확인하기'));
+        await settle(tester);
+        expect(find.byKey(const Key('phone-screen')), findsOneWidget);
+      },
+    );
+
+    testWidgets('c, d: the number step at 320×568 with 2× text', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await consented(tester, size: const Size(320, 568), textScale: 2);
+      expect(
+        tester.getSemantics(find.text('휴대폰 번호를 확인해 주세요')),
+        isSemantics(isHeader: true),
+      );
+      await sendAndType(tester, '123456');
+      expect(tester.takeException(), isNull);
+      for (final key in ['phone-send', 'phone-verify', 'phone-later']) {
+        await tester.scrollUntilVisible(
+          find.byKey(Key(key)),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(tester.takeException(), isNull, reason: key);
+      }
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      semantics.dispose();
+    });
   });
 
   group('AC-024: Google connections keep their own account', () {

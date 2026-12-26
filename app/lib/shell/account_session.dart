@@ -59,7 +59,7 @@ enum AuthMode {
   accounts,
 }
 
-enum AuthStage { loggedOut, consent, name, ready }
+enum AuthStage { loggedOut, consent, phone, name, ready }
 
 /// The one line the login screen shows (design.md §9.2, §9.3).
 enum AuthNotice {
@@ -324,12 +324,18 @@ class AuthController extends Notifier<AuthState> {
   }
 
   /// The next stage from the server's `next` (AC-021 g: unknown steps are skipped; `name` only when this phone
-  /// has none; `phone` is PR④).
+  /// has none; `phone` unless [phoneLater] was pressed for this account since the app started).
   void _apply(LoginResult result) {
     var stage = AuthStage.ready;
     for (final step in result.next) {
       if (step == 'consent') {
         stage = AuthStage.consent;
+        break;
+      }
+      if (step == 'phone' &&
+          result.account.phoneVerification &&
+          !_phoneLater.contains(result.account.id)) {
+        stage = AuthStage.phone;
         break;
       }
       if (step == 'name' && ref.read(settingsProvider).requesterName.isEmpty) {
@@ -427,6 +433,37 @@ class AuthController extends Notifier<AuthState> {
         notice: e.isNetwork ? AuthNotice.offline : AuthNotice.failed,
       );
     }
+  }
+
+  /// Accounts that pressed [나중에 할게요] on the number step; asked again at the next app start (design.md §9.3).
+  final _phoneLater = <String>{};
+
+  /// SPEC-AUTH-001 REQ-015: sends a code; returns when it stops working. Errors go to the screen.
+  Future<DateTime> startPhone(String phoneNumber) =>
+      _auth.startPhone(phoneNumber);
+
+  /// The code typed in; [phoneConfirmed] then takes the answer. Apart, so a pushed screen can close first.
+  Future<LoginResult> verifyPhone(String code) => _auth.verifyPhone(code);
+
+  /// On the number step the next step follows; later (the account screen, [번호 확인하기]) only the account
+  /// changes, so the confirmed number shows.
+  void phoneConfirmed(LoginResult result) {
+    if (state.stage == AuthStage.phone) {
+      _apply(result);
+    } else {
+      state = state.copyWith(account: result.account);
+    }
+  }
+
+  /// [나중에 할게요]: on to the name or home; calls on a real-call server ask for the number again (REQ-016).
+  void phoneLater() {
+    final account = state.account;
+    if (account == null || state.stage != AuthStage.phone) return;
+    _phoneLater.add(account.id);
+    final stage = ref.read(settingsProvider).requesterName.isEmpty
+        ? AuthStage.name
+        : AuthStage.ready;
+    state = state.copyWith(stage: stage);
   }
 
   /// [그만두기] on the consent screen: the account just made goes the way a withdrawal does (design.md §9.3).
@@ -579,7 +616,9 @@ class AuthController extends Notifier<AuthState> {
     }
     if (current != null && current != ended) return;
     final consented =
-        state.stage == AuthStage.ready || state.stage == AuthStage.name;
+        state.stage == AuthStage.ready ||
+        state.stage == AuthStage.phone ||
+        state.stage == AuthStage.name;
     ref.read(activeAccountProvider.notifier).set(null);
     state = AuthState(
       mode: AuthMode.accounts,
@@ -784,7 +823,10 @@ abstract final class AuthPaths {
   static const consent = '/consent';
   static const name = '/name';
 
-  static const all = {start, welcome, login, consent, name};
+  /// The number step after consent (PR④); later checks use [RouteNames.phone] instead.
+  static const phone = '/phone';
+
+  static const all = {start, welcome, login, consent, phone, name};
 }
 
 // @MX:NOTE: [AUTO] The one router gate (design.md §9.3): before login every address goes to the intro or the
@@ -820,6 +862,8 @@ class AuthGate {
         return introSeen ? AuthPaths.login : AuthPaths.welcome;
       case AuthStage.consent:
         return path == AuthPaths.consent ? null : AuthPaths.consent;
+      case AuthStage.phone:
+        return path == AuthPaths.phone ? null : AuthPaths.phone;
       case AuthStage.name:
         return path == AuthPaths.name ? null : AuthPaths.name;
       case AuthStage.ready:

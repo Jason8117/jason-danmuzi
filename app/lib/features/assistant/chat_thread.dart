@@ -10,6 +10,7 @@ import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/chat/attachment_files.dart';
+import '../../shell/phone_check.dart';
 import 'chat_menus.dart';
 import 'conversation.dart';
 
@@ -419,6 +420,19 @@ class _ChatThreadState extends State<ChatThread> {
         time: item.time,
         entities: widget.entitiesFor?.call(text) ?? const [],
         onEntity: widget.onEntity,
+      ),
+      // SPEC-AUTH-001 design.md §9.5: the number line carries [번호 확인하기].
+      AssistantSaid(text: phoneVerificationLine) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          KolbiChatBubble.assistant(
+            phoneVerificationLine,
+            group: item.group,
+            time: item.time,
+          ),
+          const PhoneCheckButton(),
+        ],
       ),
       AssistantSaid(:final text) => KolbiChatBubble.assistant(
         text,

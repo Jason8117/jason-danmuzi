@@ -119,6 +119,21 @@ const MIGRATIONS = [
      started_at INTEGER NOT NULL,
      ended_at INTEGER
    ) STRICT;`,
+  // Version 4, phone numbers (design.md §8). A number has one owner; codes are HMACs and last 3 minutes. Both go with the
+  // account (ON DELETE CASCADE), so a withdrawal leaves no number behind.
+  `CREATE TABLE phones (
+     user_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+     phone TEXT NOT NULL UNIQUE,
+     verified_at INTEGER NOT NULL
+   ) STRICT;
+   CREATE TABLE phone_codes (
+     user_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+     phone TEXT NOT NULL,
+     code_hash TEXT NOT NULL,
+     expires_at INTEGER NOT NULL,
+     tries INTEGER NOT NULL DEFAULT 0
+   ) STRICT;
+   CREATE INDEX phone_codes_by_expiry ON phone_codes(expires_at);`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

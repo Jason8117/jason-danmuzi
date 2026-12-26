@@ -829,6 +829,95 @@ RED 출력(고치기 전):
   - 잡아낸 것: Nit4 되돌리기, Nit5 되돌리기, Nit2 분기 없애기, Nit1 패턴 전부 빼기, 전화번호 패턴만 빼기, `AI` 허용 목록 비우기
   - 살아남은 것: 허용 목록에서 단어 경계(`\b`)만 빼기. 긴 영문 단어 안에서 `AI`만 지워도 남은 영문 글자 때문에 결국 걸러져요. 그래서 결과가 달라지지 않는 같은 꼴 변형으로 보고 그대로 뒀어요.
 
+### PR④ 휴대폰 번호(M7)
+
+브랜치 `feat/SPEC-AUTH-001-phone`(origin/main `ac263a3`에서 시작). spec·plan·acceptance 본문은 고치지 않았다. 새 의존성은 없다.
+
+#### 만든 것
+
+서버:
+
+- 문자 포트 `PhoneCodeSender`(`server/src/auth/phone/phoneCodeSender.ts`)와 어댑터 두 개. `FakePhoneCodeSender`는 아무것도 보내지 않고 인증번호가 늘 `000000`이다. `SolapiCodeSender`는 업체 계약 전이라 실제 업체에 대 본 적이 없다(`@MX:NOTE`). 세 설정(`SOLAPI_API_KEY`, `SOLAPI_API_SECRET`, `SMS_FROM_NUMBER`)이 다 있을 때만 켜진다.
+- 설정(`config.ts`): `FAKE_SMS`는 연습 전화에서만, 업체 설정과 함께는 거절한다. 업체 설정이 일부만 있으면 빠진 이름을 대고 시작하지 않는다. "`accounts`에서는 실제 전화를 못 쓴다"는 거절을 없애고, 대신 `accounts` + 실제 전화인데 문자 업체가 없으면 시작하지 않는다(번호를 확인할 길이 없어 전화를 걸 수 없기 때문). "`kat`이면 `API_TOKEN` 필수"는 `static`에만 남겼다(design §11 표 ④).
+- 번호 확인(`phoneVerification.ts`): 010만, E.164로 저장, `010-****-1234`로 보임. 6자리 `randomInt`, 서버 비밀을 넣은 HMAC으로 저장, 3분, 5회. 한도는 번호당 하루 5통·1분 1통, 계정당 하루 5통, IP당 하루 100통, 전체 하루 500통이고 넘으면 429와 `Retry-After`, 발송 0. 횟수는 `usage` 표의 `sms` 종류로 세고(번호·IP는 익명 값), 전체의 80%에서 로그 경고를 한 번 남긴다. 보내지 못하면 인증번호를 지우고 502 `sms_failed`. 로그에는 번호·인증번호를 남기지 않는다.
+- 저장(`phones`, `phone_codes` 표, 스키마 4). 확인은 한 트랜잭션에서 같은 번호를 가진 다른 계정의 줄을 지우고 이 계정의 줄을 쓴다(앞 계정만 미확인, 기록은 옮기지 않음). 계정이 지워지면 두 표의 줄도 지워진다.
+- 경로 `POST /v1/account/phone/start`, `/phone/verify`: 문자 발송기가 있을 때만 생긴다. 동의가 필요하고, IP 분당 한도와 `no-store`를 둔다. 계정 응답에 `phoneVerification`, 가린 `phone`, `next`의 `phone`(동의 다음, 확인된 번호가 없을 때만)이 들어간다.
+- 전화 막기(`CallService`): `accounts` + 실제 전화에서만(`requirePhone`) 확인된 번호가 없으면 바로 걸기·자동 시작·예약·실행의 통화가 모두 403 `phone_verification_required`이고 전화사 호출 0이다. 판단은 다른 한도와 같이 동기다. 회신 번호가 확인된 번호와 다르면 400 `callback_not_verified`. 예약 시각에 번호 확인이 풀려 있으면 걸지 않고 "휴대폰 번호 확인이 풀려 정한 시각에 걸지 못했어요. 번호를 다시 확인해 주세요"로 실패시킨다. 확인된 번호의 통화는 번호의 익명 값에도 세어 같은 번호를 여러 계정이 차례로 확인해도 하루 10통이다(AC-012 h).
+- `server/.env.example`에 네 설정을 적었다.
+
+앱:
+
+- `AuthStage.phone`과 `/phone` 화면(`app/lib/features/account/presentation/phone_screen.dart`). `next`에 `phone`이 있고 계정의 `phoneVerification`이 참일 때만 동의 다음에 나온다. [나중에 할게요]는 이번 실행 동안 그 계정의 번호 단계를 건너뛴다.
+- 번호 칸, [인증번호 받기], 한 칸짜리 인증번호 칸(`AutofillHints.oneTimeCode`, 숫자 6자리), 남은 시간. 화면 읽기에는 남은 시간을 30초 단위로만 알린다. 제목은 머리글이다.
+- 계정 화면: `phoneVerification`이 참일 때만 번호 줄(가린 번호 또는 "확인하지 않았어요")과 [번호 바꾸기]/[번호 확인하기]. 나중 확인은 탭 위에 열리는 `/verify-phone`(`RouteNames.phone`)이고, 확인하면 닫히고 가린 번호가 보인다.
+- ③b Nit6: `phone_verification_required`의 문구("전화를 걸려면 휴대폰 번호를 먼저 확인해 주세요.")는 두 빌드에서 같다. 대화에서 이 문구 아래에 [번호 확인하기]가 붙고(`app/lib/shell/phone_check.dart`), 계획 카드의 알림 줄에도 [번호 확인하기]가 붙는다.
+- 회신 번호: `phoneVerification`이 참인 서버에는 설정에 적어 둔 회신 번호를 보내지 않는다(확인된 번호와 다르면 400이 되기 때문).
+- kolbi_core: `AccountView.phone`, `AuthClient.startPhone`, `verifyPhone`, `callback_not_verified` 문구.
+
+#### 내가 정한 것(SPEC에 이름이 없음)
+
+- 오류 코드: `phone_verification_required`(403), `callback_not_verified`(400), `invalid_phone`·`code_expired`·`code_mismatch`(400), `sms_failed`(502), `too_many_requests`(429). 시도 5회를 넘긴 인증번호와 없는 인증번호도 `code_expired`로 답한다.
+- 시작 거절 하나를 더했다: `accounts` + 실제 전화인데 문자 업체 설정이 없음.
+- 문자 업체 어댑터는 spec OD-2가 단가를 든 솔라피(Solapi)로 만들었다. 업체는 아직 계약 전(plan 47행)이라, 다른 업체로 정하면 어댑터 하나만 바꾸면 된다.
+
+#### 수락 기준
+
+| 기준 | 상태 | 근거 |
+|---|---|---|
+| AC-012 h | 통과 | `server/src/services/phoneGate.test.ts`: A와 B가 차례로 같은 번호를 확인해도 둘이 합쳐 10통, 11번째는 누구든 429, 지워도 그대로. 다른 번호는 따로 셈 |
+| AC-015 a~d | 통과 | `server/src/accountsPhone.test.ts`: 3분 1초 뒤 실패, 5번 틀린 뒤 맞는 번호 실패(4번은 통과), 새 인증번호면 앞 것은 안 됨, B가 A의 번호를 확인하면 A 미확인·A의 기록 그대로·B에게 0, 1분 1통·하루 5통 넘으면 429와 발송 0 |
+| AC-016 a~d | 통과 | `phoneGate.test.ts`: 네 경로 모두 `phone_verification_required`와 전화사 호출 0, 승인 때 다시 확인, 회신 번호 400과 연습 서버는 받음, 예약 뒤 확인이 풀리면 이유와 함께 실패, 연습·`static`은 막지 않음 |
+| AC-021 g, h(번호) | 통과 | `app/test/account_test.dart` 그룹 'PR④': 번호 확인이 없는 서버는 단계·번호 줄 0, 있는 서버는 동의 다음에 번호 확인과 [나중에 할게요] |
+| AC-021 c, d(번호 화면) | 통과 | 같은 그룹: 320×568·글자 2배에서 넘침 0, 머리글, 48 누름 크기, 버튼 이름 |
+| AC-022(번호 줄) | 통과 | 같은 그룹: 계정 화면에서 나중에 확인하고 돌아오면 가린 번호 |
+| AC-025 a(번호) | 통과 | `accountsPhone.test.ts`: 보내기·틀림·실패·확인·80% 경고를 돌린 로그에 번호(여러 꼴)와 인증번호 0 |
+| AC-025 d | 통과 | `accountsPhone.test.ts`: 계정당 5통, IP당 100통(다른 IP는 됨), 전체 500통, 탈퇴하고 다시 가입해도 그 번호와 계정의 오늘 횟수가 이어짐 |
+
+#### 새 시험
+
+- 서버: `src/accountsPhone.test.ts`(17개), `src/services/phoneGate.test.ts`(9개), `src/store/sqlite/phones.test.ts`(3개, 스키마 4와 저장), `src/auth/phone/phoneCodeSender.test.ts`(3개, 가짜 fetch로 서명·본문), `src/config.phone.test.ts`(8개).
+- kolbi_core: `auth_session_test.dart` 그룹 'PR④'(2개), `api_error_text_test.dart`(1개).
+- 앱: `account_test.dart` 그룹 'PR④'(9개).
+
+#### 바뀐 기존 시험의 기대
+
+- `server/src/config.test.ts`: `["real calls", …, "AUTH_MODE"]` 줄을 `["real calls without a text-message sender", …, "SOLAPI_API_KEY"]`로 바꿨다. plan §A.0 ④에서 그 거절을 없애기 때문이다.
+- `server/src/store/sqlite/withdrawal.test.ts`: "스키마 버전은 3" 시험을 지우고(버전 4 시험은 `phones.test.ts`로 옮김), v2 이전 시험이 새 표도 지우고 `SCHEMA_VERSION`을 기대하게 했다.
+- `server/src/store/sqlite/database.test.ts`: v1 이전 시험이 새 표도 지우게 했다.
+
+#### 일부러 고장 내 본 것(모두 되돌림)
+
+결과는 터미널에서 확인했고 파일로 남기지 않았다. 고장 낸 뒤 해당 시험 묶음이 실패했는지를 봤다.
+
+- 서버(23개, 모두 잡음): 번호당·계정당·IP당·전체 한도 각각, 1분 한도, 보내지 못한 인증번호를 남김, 3분 확인 빼기, 5회 확인 빼기, 새 인증번호가 앞 것을 덮지 않음, 80% 경고에 번호 넣기, 같은 번호의 앞 계정 줄을 지우지 않음, 번호로 통화 세기 빼기, 전화 막기 빼기, 회신 번호 확인 빼기, 연습 서버도 막기, `next`에 늘 `phone`, `FAKE_SMS`+실제 전화 거절 빼기, 실제 전화의 문자 업체 필수 빼기, 업체 서명에서 salt 빼기, 번호 경로를 동의 전에 열기. 처음에는 `FAKE_SMS`+실제 전화와 문자 업체 필수의 두 고장이 살아남아 `config.phone.test.ts`의 거절 줄을 문구까지 보게 고친 뒤 다시 잡았다.
+- kolbi_core(4개, 모두 잡음): `phone` 안 읽기, 번호·인증번호 필드 이름, `callback_not_verified` 문구.
+- 앱(12개, 모두 잡음): 번호 단계 빼기, [나중에 할게요]가 아무것도 안 함, 남은 시간을 매초 읽기, 자동 채우기 빼기, 확인 뒤 닫지 않음, 오류 문구, 번호 줄을 늘 보임, 대화의 [번호 확인하기] 빼기, 회신 번호를 보냄, 알림 줄의 [번호 확인하기] 빼기, 번호 단계 주소 막기 빼기, 머리글 빼기.
+
+#### 연습 서버로 돌려 본 것
+
+`env -i … CALL_PROVIDER=simulated PORT=18793 HOST=127.0.0.1 DATA_FILE=<scratchpad>/tasks.json AUTH_MODE=accounts FAKE_LOGIN=true FAKE_SMS=true`로 띄우고 `curl`로 확인했다(8787과 `server/data`는 건드리지 않음).
+
+- 로그인 응답: `next` `["consent","phone","name"]`, `phoneVerification` 참.
+- 동의 200 → 보내기 200(`expiresAt`) → `111111` 400 `code_mismatch` → `000000` 확인, `phone` `010-****-5678`, `next` `["name"]` → 1분 안에 다시 보내기 429.
+- 시작 로그에 `FAKE_SMS` 경고와 `phoneCodes: "fake"`. 로그에 번호 0(경고 문장의 `000000`만 있음).
+
+#### 확인 명령과 결과
+
+| 명령 | 결과 |
+|---|---|
+| `server`: `npx tsc --noEmit -p .` | 종료 0 |
+| `server`: `npx vitest run` | 151 파일, 2907개 통과 |
+| `packages/kolbi_core`: `dart test` / `dart analyze` | 686개 통과 / 문제 없음 |
+| `packages/kolbi_ui`: `flutter test` / `flutter analyze` | 131개 통과 / 문제 없음 |
+| `app`: `flutter test` / `flutter analyze` | 1061개 통과 / 1개(전부터 있던 `test/support/fakes.dart:74` info) |
+
+#### 남은 위험
+
+- Solapi 어댑터는 실제 업체에 대 보지 않았다. 요청 꼴과 서명은 업체 문서를 보고 짠 것이라, 계약 뒤 소유자가 실제 문자 한 통으로 확인해야 한다.
+- [나중에 할게요]는 앱을 다시 켜면 다시 묻는다(기기에 남기지 않음).
+- 번호를 확인한 계정이라도 회신 번호를 따로 넣는 길이 없다. 확인된 번호를 회신 번호로 자동으로 쓰지는 않는다(설정의 회신 번호는 그런 서버에 보내지 않음).
+- 설정 화면의 회신 번호 칸은 그대로 있다. 번호 확인 서버에서는 그 값을 쓰지 않는다는 안내가 아직 없다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 - PR①(M1): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적한 빈틈을 메움.
@@ -837,7 +926,7 @@ RED 출력(고치기 전):
 - PR②c(M4): 구현과 시험을 마침. 독립 검토(Must 0)의 Should·Nit을 반영함. S-3은 소유자 결정과 SPEC 0.2.2대로 반영함.
 - PR③a(M5, M6 화면): 구현과 시험을 마침. 독립 검토 네 차례(Must 3 → 1 → 1 → 0)의 지적을 모두 반영함. 마지막 재검토에서 병합해도 됨(Must 0, Should 0). 첨부 읽기 동의는 소유자 결정(2026-12-26)으로 계정별로 바꿈.
 - PR③b(M6 출시 빌드·문구): 구현과 시험을 마침. 독립 검토(Must 0, Should 1, Nit 6)를 반영함. Nit6은 PR④로 넘김.
-- PR④(M7): 시작하지 않음.
+- PR④(M7 휴대폰 번호): 구현과 시험을 마침. 독립 검토 전. ③b Nit6([번호 확인하기])을 반영함.
 
 ## §E.4 Sync-phase Audit-Ready Signal
 

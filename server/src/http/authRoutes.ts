@@ -30,16 +30,19 @@ const Version = z.string().min(1).max(40);
 const ConsentBody = z.object({ termsVersion: Version, privacyVersion: Version, over14: z.literal(true) });
 /** design.md §3.3: the app asks once more; `hangUp` says whether a live call may be hung up. */
 const WithdrawBody = z.object({ confirm: z.literal(true), hangUp: z.boolean() });
+/** design.md §8: the number as typed (checked by the service), and the 6 digits. */
+const PhoneStartBody = z.object({ phoneNumber: z.string().min(1).max(30) });
+const PhoneVerifyBody = z.object({ code: z.string().regex(/^\d{6}$/) });
 
 /** The static mode has this one route; a development app asks it which way to log in. */
 export function registerStaticAuthConfig(app: FastifyInstance): void {
   app.get("/v1/auth/config", { config: { public: true } }, async () => ({ mode: "static" }));
 }
 
-/** SPEC-AUTH-001 design.md §3.3. Phone numbers (PR④) are not here yet, so they answer 404. */
+/** SPEC-AUTH-001 design.md §3.3. The phone routes exist only on a server that can send codes; elsewhere they answer 404. */
 export function registerAuthRoutes(
   app: FastifyInstance,
-  { accounts, sessions, attempt }: AccountsAuth,
+  { accounts, sessions, attempt, phones }: AccountsAuth,
   userOf: (request: FastifyRequest) => string,
   withdrawals?: WithdrawalService,
 ): void {
@@ -78,6 +81,22 @@ export function registerAuthRoutes(
     const { termsVersion, privacyVersion } = ConsentBody.parse(request.body);
     return accounts.consent(userOf(request), { termsVersion, privacyVersion });
   });
+
+  if (phones) {
+    // REQ-025: per address before the body is read; the service adds the number, account and day limits.
+    const phoneLimited: onRequestHookHandler = async (request, reply) => {
+      reply.header("cache-control", "no-store");
+      const wait = attempt("phone", request.ip);
+      if (wait) throw tooManyRequests(wait);
+    };
+    app.post("/v1/account/phone/start", { onRequest: phoneLimited }, async (request) =>
+      phones.start(userOf(request), PhoneStartBody.parse(request.body).phoneNumber, request.ip),
+    );
+    app.post("/v1/account/phone/verify", { onRequest: phoneLimited }, async (request) => {
+      phones.verify(userOf(request), PhoneVerifyBody.parse(request.body).code);
+      return accounts.view(userOf(request));
+    });
+  }
 
   // Before consent too: leaving the consent screen removes the account just made (AC-021 f).
   if (withdrawals) {

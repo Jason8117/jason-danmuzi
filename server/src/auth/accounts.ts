@@ -12,14 +12,16 @@ export interface AccountView {
   id: string;
   /** How this account logs in; one way per account (OD-8). */
   provider: string;
-  /** False until the server can confirm phone numbers (PR④). */
+  /** True when this server can confirm phone numbers (a text-message sender is set, design.md §8). */
   phoneVerification: boolean;
+  /** The confirmed number, masked as 010-****-1234; absent while none is confirmed. */
+  phone?: string;
   /** The versions POST /v1/account/consents must name. */
   consent: ConsentVersions;
 }
 
 /** Steps left; the app skips names it does not know, and "name" when the phone already has one. */
-export type NextStep = "consent" | "name";
+export type NextStep = "consent" | "phone" | "name";
 
 export interface LoginRequest {
   provider: string;
@@ -37,6 +39,8 @@ export interface AccountsOptions extends SessionOptions {
   subjectKey: Uint8Array;
   /** Revocations on their way to a provider (design.md §7.2). */
   revoking?: ReadonlySet<string>;
+  /** SPEC-AUTH-001 REQ-015: present when the server can confirm numbers; the view asks it for the masked one. */
+  phones?: { maskedNumber(userId: string): string | undefined };
 }
 
 /** A login on a phone that still held a token of a withdrawn account (design.md §3.1, §9.4). */
@@ -176,9 +180,12 @@ export class AccountService {
   }
 
   private viewOf(account: Account, consented: boolean): { account: AccountView; next: NextStep[] } {
+    const { phones } = this.options;
+    const phone = phones?.maskedNumber(account.id);
     return {
-      account: { id: account.id, provider: account.provider, phoneVerification: false, consent: this.options.versions },
-      next: [...(consented ? [] : (["consent"] as const)), "name"],
+      account: { id: account.id, provider: account.provider, phoneVerification: phones !== undefined, ...(phone && { phone }), consent: this.options.versions },
+      // design.md §3.1: "phone" only from a server that can confirm numbers, and only while none is confirmed.
+      next: [...(consented ? [] : (["consent"] as const)), ...(phones && !phone ? (["phone"] as const) : []), "name"],
     };
   }
 
