@@ -662,6 +662,46 @@ RED 출력(`/private/tmp/claude-501/s/646338418165/scratchpad/p3a/review3/`):
 - 첨부를 버리면 A의 첨부 폴더에 파일이 남을 수 있다. 다음 정리(sweep)에서 지워진다.
 - 실제 그래프 시험은 개발(debug) 모드 순환 검사를 거친다. 출시 빌드에는 이 검사가 없어서 원래 영향이 없었다.
 
+### 첨부 읽기 동의를 계정별로(소유자 결정 2026-12-26)
+
+소유자가 2026-12-26에 첨부 읽기 동의를 "계정마다 따로" 두기로 결정했다. SPEC-SRV-002 REQ-017(OD-8 (A))에서는 이 동의를 기기 설정으로 정했는데, 이 SPEC에서 그 결정을 바꾼다. spec·plan·acceptance 본문은 고치지 않았다.
+
+바뀐 동작(`app/lib/core/chat/attachment_read_consent.dart`, `app/lib/shell/account_session.dart`):
+
+- 동의는 지금 대화 주인(`activeAccountProvider`) 기준으로 저장하고 읽는다. 로그인한 계정은 `attachmentReadConsent.<계정 ID>`, 기기 프로필(개발 서버, 로그인 전)은 예전 키 `attachmentReadConsent`를 그대로 쓴다. 계정 ID는 다른 계정별 키(`auth.retention.<계정 ID>`, `chatHistory.<계정 ID>`)와 같은 평문 식별자로 다룬다.
+- 주인이 바뀌면 다시 읽는다. B는 A의 동의를 물려받지 않고, 처음 읽을 수 있는 첨부를 보낼 때 다시 묻는다. A로 돌아오면 A의 선택이 그대로다.
+- 예전 기기 단위 값은 static 개발 빌드(기기 프로필)에서 그대로 이어 쓰고, 로그인한 계정에는 물려주지 않는다. 기기 프로필 기록을 처음 계정이 물려받을 때(`inheritDeviceProfile`)도 동의는 넘어가지 않는다.
+- 탈퇴(`wipe`), 기록을 지우는 로그아웃(`leave(wipeRecords: true)`), 로그인 화면의 [이 휴대폰에 보관된 기록 지우기](`wipeAllKept`) 때 그 계정의 동의 값도 지운다. 기록을 남기는 로그아웃은 동의 값을 남긴다.
+
+RED 출력: `/private/tmp/claude-501/s/646338418165/scratchpad/p3a/consent/red.txt`. 두 시험이 실패했다. B가 로그인했는데 A의 동의(`agreed`)를 받았고, 계정 키에 값이 없었다(`null`).
+
+새 시험(`app/test/account_test.dart`, 그룹 'attachment-read consent per account', 실제 provider 그래프 `realCalls: true`, 3개):
+
+- A 동의 → B 로그인 시 다시 물음(`unasked`) → A로 돌아오면 `agreed`. 예전 기기 값은 계정에 넘어가지 않고 그대로 남는다.
+- 기록을 지우는 로그아웃, 탈퇴, 보관된 기록 지우기에서 그 계정의 값이 지워지고, 다른 계정의 값은 탈퇴 때 남는다.
+- 개발 서버(static)는 예전 기기 값을 그대로 읽는다.
+
+순환 확인: 세 시험 모두 실제 provider 그래프에서 돌았고 순환 오류 없이 통과했다. 동의 provider는 `activeAccountProvider`(단순 Notifier)만 지켜본다.
+
+바뀐 기존 시험의 기대: 없다. `attachment_read_test.dart`(14개)는 기기 프로필 키를 그대로 써서 바꾸지 않고 통과한다.
+
+일부러 고장 내 본 것(출력 `/private/tmp/claude-501/s/646338418165/scratchpad/p3a/consent/mut.txt`, 모두 되돌림):
+
+| 고장 | 실패한 시험 |
+|---|---|
+| 모든 주인이 한 키를 씀(예전 기기 설정) | 계정별 시험 2개 |
+| 주인을 `read`로 한 번만 읽음 | 계정별 시험 2개 |
+| 계정 기록을 지울 때 동의를 남김 | 지우기 시험 |
+| 보관된 기록 지우기가 동의를 남김 | 지우기 시험 |
+| 기기 프로필도 새 키를 씀(예전 값 잃음) | `attachment_read_test.dart` 11개 |
+
+확인 명령과 결과:
+
+- `flutter test`(app): `+1040: All tests passed!`
+- `flutter analyze`(app): `1 issue found`(원래 있던 `test/support/fakes.dart:74`)
+- `dart analyze`(kolbi_core): `No issues found!`
+- kolbi_core, kolbi_ui는 이번에 바뀌지 않았다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 - PR①(M1): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적한 빈틈을 메움.

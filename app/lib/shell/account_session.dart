@@ -8,6 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/auth/login_port.dart';
 import '../core/chat/attachment_files.dart';
+import '../core/chat/attachment_read_consent.dart'
+    show AttachmentReadConsentController;
 import '../core/chat/conversation_store.dart';
 import '../core/chat/device_conversation_store.dart';
 import '../core/clock.dart';
@@ -677,12 +679,18 @@ class DeviceAccounts {
 
   Future<void> _wipeRecords(String account) async {
     await _prefs.remove(_record(account));
+    // Owner decision 2026-12-26: the consent to read attachments is the account's own and goes with it.
+    await _prefs.remove(AttachmentReadConsentController.keyFor(account));
     await _ref.read(attachmentStoreForProvider(account)).clearAll();
   }
 
   /// Every kept record on this phone (only shown when nobody is logged in).
   Future<void> wipeAllKept() async {
     for (final key in _prefs.getKeys().toList()) {
+      if (key.startsWith('${AttachmentReadConsentController.deviceKey}.')) {
+        await _prefs.remove(key);
+        continue;
+      }
       if (!key.startsWith(chatHistoryKeyPrefix)) continue;
       final profile = key.substring(chatHistoryKeyPrefix.length);
       await _prefs.remove(key);

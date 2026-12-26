@@ -7,6 +7,7 @@ import 'dart:io' show File;
 import 'package:callmate/app.dart';
 import 'package:callmate/core/auth/login_port.dart';
 import 'package:callmate/core/chat/attachment_files.dart';
+import 'package:callmate/core/chat/attachment_read_consent.dart';
 import 'package:callmate/core/chat/conversation_store.dart';
 import 'package:callmate/core/chat/device_conversation_store.dart';
 import 'package:callmate/core/config/app_settings.dart';
@@ -2078,6 +2079,95 @@ void main() {
         await settle(tester);
         expect(find.textContaining('A피자집'), findsNothing, reason: page);
       }
+    });
+  });
+
+  // Owner decision 2026-12-26: the attachment-read consent is each account's own (it was one per device in
+  // SPEC-SRV-002). The real provider graph, so a cycle through it would show.
+  group('attachment-read consent per account', () {
+    const loggedIn = {'auth.installed': true, 'auth.introSeen': true};
+    AttachmentReadConsent consent(Harness h) =>
+        h.container.read(attachmentReadConsentProvider);
+
+    testWidgets(
+      'A agrees → B logs in and is asked again; A back keeps A\'s; the device\'s old value goes to no account',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: {...loggedIn, 'attachmentReadConsent': true},
+          realCalls: true,
+        );
+        await h.start();
+        await h.ready('A');
+        expect(consent(h), AttachmentReadConsent.unasked);
+        await h.container
+            .read(attachmentReadConsentProvider.notifier)
+            .set(true);
+        expect(consent(h), AttachmentReadConsent.agreed);
+        expect(h.prefs.getBool('attachmentReadConsent.acct-a'), isTrue);
+
+        await h.controller.logout(wipeRecords: false);
+        await settle(tester);
+        await h.ready('B');
+        expect(consent(h), AttachmentReadConsent.unasked);
+        await h.container
+            .read(attachmentReadConsentProvider.notifier)
+            .set(false);
+        expect(consent(h), AttachmentReadConsent.deviceOnly);
+
+        await h.controller.logout(wipeRecords: false);
+        await settle(tester);
+        await h.ready('A');
+        expect(consent(h), AttachmentReadConsent.agreed);
+        expect(h.prefs.getBool('attachmentReadConsent'), isTrue);
+      },
+    );
+
+    testWidgets(
+      'withdrawal and a logout that wipes the records take the account\'s consent too',
+      (tester) async {
+        final h = await pumpAccounts(tester, prefs: loggedIn, realCalls: true);
+        await h.start();
+        await h.ready('A');
+        await h.container
+            .read(attachmentReadConsentProvider.notifier)
+            .set(true);
+        await h.controller.logout(wipeRecords: true);
+        await settle(tester);
+        expect(h.prefs.containsKey('attachmentReadConsent.acct-a'), isFalse);
+
+        await h.ready('B');
+        await h.container
+            .read(attachmentReadConsentProvider.notifier)
+            .set(true);
+        await h.controller.logout(wipeRecords: false);
+        await settle(tester);
+        await h.ready('A');
+        await h.container
+            .read(attachmentReadConsentProvider.notifier)
+            .set(true);
+        await h.controller.withdraw();
+        await settle(tester);
+        expect(h.prefs.containsKey('attachmentReadConsent.acct-a'), isFalse);
+        expect(h.prefs.getBool('attachmentReadConsent.acct-b'), isTrue);
+
+        await h.controller.wipeKeptRecords();
+        expect(h.prefs.containsKey('attachmentReadConsent.acct-b'), isFalse);
+      },
+    );
+
+    testWidgets('the development server keeps the device\'s old value', (
+      tester,
+    ) async {
+      final h = await pumpAccounts(
+        tester,
+        prefs: {...loggedIn, 'attachmentReadConsent': false},
+        setup: (h) => h.server.accountsMode = false,
+        realCalls: true,
+      );
+      await h.start();
+      expect(h.auth.mode, AuthMode.static_);
+      expect(consent(h), AttachmentReadConsent.deviceOnly);
     });
   });
 
