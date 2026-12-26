@@ -85,6 +85,27 @@ void main() {
     );
   });
 
+  test('design §9.5: the number lines are the same in both builds', () {
+    for (final release in [true, false]) {
+      expect(
+        apiErrorText(
+          'phone_verification_required',
+          'Phone verification required',
+          release: release,
+        ),
+        '전화를 걸려면 휴대폰 번호를 먼저 확인해 주세요.',
+      );
+      expect(
+        apiErrorText(
+          'callback_not_verified',
+          'Callback number not verified',
+          release: release,
+        ),
+        '회신 번호는 확인한 휴대폰 번호만 쓸 수 있어요.',
+      );
+    }
+  });
+
   test('d: the development build keeps today\'s texts', () {
     String dev(String code, [String message = 'm']) =>
         apiErrorText(code, message, release: false);

@@ -7,6 +7,7 @@ import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shell/phone_check.dart' show PhoneCheckButton;
 import '../../../shell/routine_feed.dart' show urlOpenerProvider;
 import '../../../shell/run_feed.dart';
 import '../contacts/contacts_port.dart';
@@ -496,7 +497,7 @@ class _ChatRunEntryCardState extends ConsumerState<ChatRunEntryCard> {
       }
     }
     if (confirm == null) _setFocus(null);
-    return RunCard(
+    final card = RunCard(
       key: Key('chat-run-${entry.runId}'),
       run: run,
       busy: _busy,
@@ -510,6 +511,13 @@ class _ChatRunEntryCardState extends ConsumerState<ChatRunEntryCard> {
       confirm: confirm,
       handoff: handoff,
       onOpenLink: _openLink,
+    );
+    // SPEC-AUTH-001 design.md §9.5 (PR④ review S5): a run stopped for an unconfirmed number offers the check.
+    if (run.failureCode != 'phone_verification_required') return card;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [card, const PhoneCheckButton()],
     );
   }
 

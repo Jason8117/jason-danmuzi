@@ -100,8 +100,8 @@ describe("opening the database", () => {
 
   it("a database of version 1 gets the login tables and keeps its rows", async () => {
     const old = await open();
-    // A file of version 1 has neither the tables of version 2 nor those of version 3.
-    for (const table of ["token_pairs", "sessions", "identities", "challenges", "used_id_tokens", "withdrawals", "withdrawn_tokens", "provider_events", "provider_revocations"]) {
+    // A file of version 1 has none of the tables of versions 2, 3 and 4.
+    for (const table of ["token_pairs", "sessions", "identities", "challenges", "used_id_tokens", "withdrawals", "withdrawn_tokens", "provider_events", "provider_revocations", "phone_codes", "phones"]) {
       old.exec(`DROP TABLE ${table}`);
     }
     old.exec("PRAGMA user_version = 1; INSERT INTO accounts VALUES ('a', 'then'); INSERT INTO consents VALUES ('a', '1', '1', 1, 'then')");

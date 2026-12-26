@@ -1,4 +1,4 @@
-import { type DailyUsage, type DayUsage, type QuotaKind, seoulDay } from "../../domain/userQuota.js";
+import { type DailyUsage, type DayUsage, type UsageKind, seoulDay } from "../../domain/userQuota.js";
 import { type FinalFlushResult, WriteQueue } from "../writeQueue.js";
 import { type AppDatabase, transaction } from "./database.js";
 import type { SqliteStoreOptions } from "./recordStores.js";
@@ -138,7 +138,7 @@ export class SqliteDailyUsage implements DailyUsage {
     for (const row of this.changed) if (row.day === day) rows.set(key(row.subject, row.kind), row);
     this.rowsOf.set(day, rows);
     return {
-      used: (subject: string, kind: QuotaKind) => rows.get(key(subject, kind))?.count ?? 0,
+      used: (subject: string, kind: UsageKind) => rows.get(key(subject, kind))?.count ?? 0,
       add: (subject, kind, count) => {
         // A late count of an erased user would put the user id back (design.md §7.1).
         if (this.erased?.hasUser(subject)) return;

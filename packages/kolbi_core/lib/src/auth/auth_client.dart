@@ -45,6 +45,7 @@ class AccountView {
     required this.id,
     required this.provider,
     this.phoneVerification = false,
+    this.phone,
     this.termsVersion,
     this.privacyVersion,
   });
@@ -55,6 +56,7 @@ class AccountView {
       id: json['id'] as String,
       provider: json['provider'] is String ? json['provider'] as String : '',
       phoneVerification: json['phoneVerification'] == true,
+      phone: json['phone'] is String ? json['phone'] as String : null,
       termsVersion: consent is Map && consent['termsVersion'] is String
           ? consent['termsVersion'] as String
           : null,
@@ -67,6 +69,9 @@ class AccountView {
   final String id;
   final String provider;
   final bool phoneVerification;
+
+  /// The confirmed number, masked by the server (`010-****-1234`); null while none is confirmed.
+  final String? phone;
 
   /// The versions to agree to (design.md §3.1: the server names the current ones).
   final String? termsVersion;
@@ -187,6 +192,26 @@ class AuthClient {
     'privacyVersion': privacyVersion,
     'over14': true,
   });
+
+  /// SPEC-AUTH-001 REQ-015: sends a code to [phoneNumber]; returns when it stops working (3 minutes).
+  Future<DateTime> startPhone(String phoneNumber) async {
+    final body = await _api.post('/v1/account/phone/start', {
+      'phoneNumber': phoneNumber,
+    });
+    final at = body is Map ? DateTime.tryParse('${body['expiresAt']}') : null;
+    return at ?? DateTime.now().add(const Duration(minutes: 3));
+  }
+
+  /// The code typed in; the answer is the account with its masked number.
+  Future<LoginResult> verifyPhone(String code) async {
+    final body = await _api.post('/v1/account/phone/verify', {
+      'code': code,
+    }) as Map<String, dynamic>;
+    return LoginResult(
+      account: AccountView.fromJson(body),
+      next: _next(body['next']),
+    );
+  }
 
   /// Returns the providers whose link the user removes by hand (`manualRevoke`, design.md §7).
   Future<List<String>> withdraw({required bool hangUp}) async {

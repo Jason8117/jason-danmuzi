@@ -119,6 +119,23 @@ const MIGRATIONS = [
      started_at INTEGER NOT NULL,
      ended_at INTEGER
    ) STRICT;`,
+  // Version 4, phone numbers (design.md §8). A number has one owner; codes are HMACs and last 3 minutes. Both go with the
+  // account (ON DELETE CASCADE), so a withdrawal leaves no number behind. verified_by is "fake" for the practice codes
+  // or the vendor's name: a server that sends real codes trusts only the vendor's (PR④ review S1).
+  `CREATE TABLE phones (
+     user_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+     phone TEXT NOT NULL UNIQUE,
+     verified_at INTEGER NOT NULL,
+     verified_by TEXT NOT NULL
+   ) STRICT;
+   CREATE TABLE phone_codes (
+     user_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+     phone TEXT NOT NULL,
+     code_hash TEXT NOT NULL,
+     expires_at INTEGER NOT NULL,
+     tries INTEGER NOT NULL DEFAULT 0
+   ) STRICT;
+   CREATE INDEX phone_codes_by_expiry ON phone_codes(expires_at);`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
@@ -250,6 +267,11 @@ function pragma(db: AppDatabase, name: string): unknown {
 function migrateSchema(db: AppDatabase): void {
   const version = Number(pragma(db, "user_version"));
   if (version < SCHEMA_VERSION) applySchema(db, MIGRATIONS.slice(version), SCHEMA_VERSION);
+  // PR④ re-review Nit-B: an early build of version 4 made `phones` without verified_by; refuse it by name.
+  const phones = db.prepare("PRAGMA table_info(phones)").all().map((row) => row.name);
+  if (phones.length > 0 && !phones.includes("verified_by")) {
+    throw new Error("its phones table is from an early test build (no verified_by); delete this practice database and start again");
+  }
 }
 
 /** All steps and the version number, or nothing. */

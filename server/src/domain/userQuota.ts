@@ -6,6 +6,9 @@ import { seoulIso } from "./seoulTime.js";
 /** What is counted per user and Seoul day. */
 export type QuotaKind = "calls" | "task_create" | "run_create" | "lookup" | "attachment" | "mail" | "web" | "intake" | "place_search";
 
+/** What the `usage` table counts: the quota kinds and the phone codes sent (SPEC-AUTH-001 design.md §5, §8). */
+export type UsageKind = QuotaKind | "sms";
+
 /** Kinds with a server-wide daily limit too. Web work is counted for the server by its own DailyCounter. */
 export type ServerQuotaKind = "calls" | "lookup" | "attachment" | "mail";
 const SERVER_KINDS: ReadonlySet<QuotaKind> = new Set<ServerQuotaKind>(["calls", "lookup", "attachment", "mail"]);
@@ -28,8 +31,8 @@ export const DEFAULT_USER_LIMITS: UserLimits = {
 
 /** One Seoul day's counts. An object kept past midnight still counts for its own day. */
 export interface DayUsage {
-  used(subject: string, kind: QuotaKind): number;
-  add(subject: string, kind: QuotaKind, count: number): void;
+  used(subject: string, kind: UsageKind): number;
+  add(subject: string, kind: UsageKind, count: number): void;
 }
 
 /** SPEC-AUTH-001 design.md §5 `usage(subject, day, kind, count)`. Synchronous: limits are checked inside sync steps. */
@@ -58,7 +61,7 @@ export class MemoryDailyUsage implements DailyUsage {
 
   private emptyDay(): DayUsage {
     const counts = new Map<string, number>();
-    const used = (subject: string, kind: QuotaKind) => counts.get(`${kind} ${subject}`) ?? 0;
+    const used = (subject: string, kind: UsageKind) => counts.get(`${kind} ${subject}`) ?? 0;
     return { used, add: (subject, kind, count) => void counts.set(`${kind} ${subject}`, used(subject, kind) + count) };
   }
 }
@@ -81,6 +84,12 @@ export interface UserQuota {
   take(userId: string, kind: QuotaKind, count?: number): QuotaHold | undefined;
   /** Every user's units today, for the server-wide limit; deleting records never lowers it. */
   usedByServer(kind: ServerQuotaKind): number;
+  /**
+   * SPEC-AUTH-001 design.md §5 "번호로도 센다": `subject` is not a user (a confirmed number's anonymous value); it has the
+   * per-user daily limit of `kind` and is never counted for the server, which `take` already did.
+   */
+  subjectHasRoom(subject: string, kind: QuotaKind): boolean;
+  addToSubject(subject: string, kind: QuotaKind): void;
 }
 
 export class DailyUserQuota implements UserQuota {
@@ -123,6 +132,15 @@ export class DailyUserQuota implements UserQuota {
 
   usedByServer(kind: ServerQuotaKind): number {
     return this.usage.today().used(SERVER_SUBJECT, kind);
+  }
+
+  subjectHasRoom(subject: string, kind: QuotaKind): boolean {
+    return this.hasRoom(subject, kind);
+  }
+
+  addToSubject(subject: string, kind: QuotaKind): void {
+    if (subject === SERVER_SUBJECT) throw new Error("The server subject is counted by take");
+    this.usage.today().add(subject, kind, 1);
   }
 }
 

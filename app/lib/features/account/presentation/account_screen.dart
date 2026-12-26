@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:kolbi_core/kolbi_core.dart' show ApiException;
+import 'package:kolbi_core/kolbi_core.dart' show AccountView, ApiException;
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -45,6 +45,21 @@ class AccountScreen extends ConsumerWidget {
               title: const Text('로그인 방법'),
               subtitle: Text(method?.label ?? '알 수 없음'),
             ),
+            // design.md §9.3: only on a server that confirms numbers (AC-021 g).
+            if (auth.account case AccountView(
+              phoneVerification: true,
+              :final phone,
+            ))
+              ListTile(
+                key: const Key('account-phone'),
+                title: const Text('휴대폰 번호'),
+                subtitle: Text(phone ?? '확인하지 않았어요'),
+                trailing: TextButton(
+                  key: const Key('account-phone-change'),
+                  onPressed: () => context.pushNamed(RouteNames.phone),
+                  child: Text(phone == null ? '번호 확인하기' : '번호 바꾸기'),
+                ),
+              ),
             const SizedBox(height: AppSpace.md),
             OutlinedButton(
               key: const Key('account-logout'),

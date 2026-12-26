@@ -8,6 +8,7 @@ import { type AppDatabase, openDatabase, rewriteFile } from "./database.js";
 import { checkNodeVersion } from "./nodeVersion.js";
 import { eraseUserRecords, RewriteFailedError, SqliteRoutineStore, SqliteRunStore, SqliteTaskStore } from "./recordStores.js";
 import { SqliteDailyUsage } from "./usage.js";
+import { SqlitePhoneStore } from "./phoneStore.js";
 
 /** Everything accounts mode keeps, in one database this process alone has open. */
 export interface AccountsStorage {
@@ -23,6 +24,8 @@ export interface AccountsStorage {
   quota: DailyUserQuota;
   /** Accounts, logins and consents; every change is written before it is answered, so there is nothing to flush. */
   accounts: SqliteAccountStore;
+  /** Confirmed numbers and waiting codes (design.md §8); they go with the account. */
+  phones: SqlitePhoneStore;
   eraseUserRecords(userId: string): void;
   /**
    * design.md §7.1 step 5: marks the user and their runs erased (later saves are refused), then removes their records,
@@ -71,6 +74,7 @@ export async function openAccountsStorage(
       usage,
       quota: new DailyUserQuota(config.userLimits, usage),
       accounts: new SqliteAccountStore(db, usage),
+      phones: new SqlitePhoneStore(db),
       eraseUserRecords: (userId) => eraseUserRecords(db, userId, { tasks, runs, routines }, { rewrite: rewriteDb }),
       eraseUser(userId, withdrawalId, subjectKey) {
         erased.markUser(userId);

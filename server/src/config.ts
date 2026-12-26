@@ -56,6 +56,15 @@ const EnvSchema = z.object({
     .enum(["true", "false", ""])
     .default("false")
     .transform((v) => v === "true"),
+  /** SPEC-AUTH-001 design.md §8: the practice text-message sender (every code is 000000). Never with real calls. */
+  FAKE_SMS: z
+    .enum(["true", "false", ""])
+    .default("false")
+    .transform((v) => v === "true"),
+  /** SPEC-AUTH-001 OD-2 (A): the text-message vendor (Solapi). All three or none; never logged. */
+  SOLAPI_API_KEY: optional,
+  SOLAPI_API_SECRET: optional,
+  SMS_FROM_NUMBER: optional,
   NODE_ENV: optional,
   /** Comma-separated origins allowed to call the API from a browser (Flutter web). Mobile apps need none. */
   CORS_ORIGINS: optional,
@@ -195,6 +204,8 @@ export interface AccountsConfig {
   trustProxy: string[] | undefined;
   /** Kakao's server-side keys: the unlink at a withdrawal and the account notices (design.md §7.1, §7.2). */
   kakaoServer?: { restApiKey: string; adminKey: string; appId: string };
+  /** design.md §8: who sends the phone codes; absent means the server cannot confirm numbers (phoneVerification false). */
+  sms?: { fake: true } | { solapi: { apiKey: string; apiSecret: string; from: string } };
 }
 
 const listOf = (value: string | undefined): string[] => (value ?? "").split(",").map((item) => item.trim()).filter(Boolean);
@@ -213,10 +224,15 @@ function isProxyAddress(value: string): boolean {
 }
 
 /** The settings of one provider: all of them, or undefined when none is set. */
-function complete<K extends string>(env: Partial<Record<K, string | undefined>>, names: readonly K[], turnedOnBy: readonly K[]): Record<K, string> | undefined {
+function complete<K extends string>(
+  env: Partial<Record<K, string | undefined>>,
+  names: readonly K[],
+  turnedOnBy: readonly K[],
+  what = "This login provider",
+): Record<K, string> | undefined {
   if (turnedOnBy.every((name) => !env[name])) return undefined;
   const missing = names.filter((name) => !env[name]);
-  if (missing.length > 0) throw new Error(`This login provider also needs ${missing.join(", ")}`);
+  if (missing.length > 0) throw new Error(`${what} also needs ${missing.join(", ")}`);
   return Object.fromEntries(names.map((name) => [name, env[name]])) as Record<K, string>;
 }
 
@@ -234,8 +250,19 @@ function accountsConfig(env: Env, realCalls: boolean): AccountsConfig | undefine
     if (!isLoopback(env.HOST)) throw new Error("FAKE_LOGIN is only allowed when HOST is a loopback address such as localhost");
     if (env.PUBLIC_BASE_URL) throw new Error("FAKE_LOGIN is not allowed together with PUBLIC_BASE_URL");
   }
-  // Until PR④ confirms phone numbers and PR②c lets users withdraw.
-  if (realCalls) throw new Error("AUTH_MODE: user logins cannot be used with real phone calls yet");
+  // SPEC-AUTH-001 REQ-002: the fake codes would let anyone confirm any number and so dial for real.
+  if (env.FAKE_SMS) {
+    if (realCalls) throw new Error("FAKE_SMS is only allowed with simulated calls");
+    // PR④ review S1: the same fences as FAKE_LOGIN; a number confirmed with 000000 is nobody's proof.
+    if (env.NODE_ENV?.toLowerCase() === "production") throw new Error("FAKE_SMS is only allowed outside production");
+    if (!isLoopback(env.HOST)) throw new Error("FAKE_SMS is only allowed when HOST is a loopback address such as localhost");
+    if (env.PUBLIC_BASE_URL) throw new Error("FAKE_SMS is not allowed together with PUBLIC_BASE_URL");
+  }
+  const solapiNames = ["SOLAPI_API_KEY", "SOLAPI_API_SECRET", "SMS_FROM_NUMBER"] as const;
+  const solapi = complete(env, solapiNames, solapiNames, "The text-message sender");
+  if (env.FAKE_SMS && solapi) throw new Error("FAKE_SMS is not allowed together with SOLAPI_API_KEY");
+  // REQ-016: a real call needs a confirmed number, so a real-call server that cannot send codes could never call.
+  if (realCalls && !solapi) throw new Error("Real phone calls with user logins need a text-message sender: SOLAPI_API_KEY, SOLAPI_API_SECRET and SMS_FROM_NUMBER");
   if (env.API_TOKEN) throw new Error("API_TOKEN must not be set together with user logins (AUTH_MODE)");
   const secret = env.AUTH_SECRET && decodeAuthSecret(env.AUTH_SECRET);
   if (!secret) throw new Error("AUTH_SECRET must be base64 of at least 32 random bytes");
@@ -267,6 +294,8 @@ function accountsConfig(env: Env, realCalls: boolean): AccountsConfig | undefine
     attemptsPerIp: env.AUTH_IP_PER_MINUTE,
     refreshesPerMinute: env.AUTH_REFRESH_PER_MINUTE,
     trustProxy: proxies.length > 0 ? proxies : undefined,
+    ...(env.FAKE_SMS && { sms: { fake: true as const } }),
+    ...(solapi && { sms: { solapi: { apiKey: solapi.SOLAPI_API_KEY, apiSecret: solapi.SOLAPI_API_SECRET, from: solapi.SMS_FROM_NUMBER } } }),
     ...(kakao && !env.FAKE_LOGIN && { kakaoServer: { restApiKey: kakao.KAKAO_REST_API_KEY, adminKey: kakao.KAKAO_ADMIN_KEY, appId: kakao.KAKAO_APP_ID } }),
   };
 }
@@ -329,8 +358,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   const accounts = accountsConfig(parsed, provider === "kat");
 
-  // Real calls cost money and reach real people, so the API must never be open.
-  if (provider === "kat" && !parsed.API_TOKEN) {
+  // Real calls cost money and reach real people, so the API must never be open. Accounts mode has its own logins
+  // and refuses API_TOKEN (SPEC-AUTH-001 plan §A: PR④ keeps this rule for static only).
+  if (provider === "kat" && !accounts && !parsed.API_TOKEN) {
     throw new Error("API_TOKEN is required when real phone calls are enabled");
   }
 

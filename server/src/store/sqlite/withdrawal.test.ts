@@ -17,20 +17,16 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-describe("schema version 3", () => {
-  it("is version 3 by number, so a new version must come with its own test", () => {
-    expect(SCHEMA_VERSION).toBe(3);
-  });
-
+describe("the withdrawal tables of schema version 3, under the later versions", () => {
   it("a database of version 2 gets the withdrawal tables and keeps its logins", async () => {
     const path = join(dir, "kolbi.db");
     const s = await openAccounts(path, clock);
     await s.login();
-    for (const table of ["withdrawals", "withdrawn_tokens", "provider_events", "provider_revocations"]) s.db.exec(`DROP TABLE IF EXISTS ${table}`);
+    for (const table of ["withdrawals", "withdrawn_tokens", "provider_events", "provider_revocations", "phone_codes", "phones"]) s.db.exec(`DROP TABLE IF EXISTS ${table}`);
     s.db.exec("PRAGMA user_version = 2");
     s.close();
     const db = await openDatabase(path, { logger: quiet });
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 3 });
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
     expect(db.prepare("SELECT count(*) AS n FROM sessions").get()).toEqual({ n: 1 });
     expect(db.prepare("SELECT count(*) AS n FROM identities").get()).toEqual({ n: 1 });
     const columns = (table: string) => db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name);

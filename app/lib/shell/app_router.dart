@@ -5,6 +5,7 @@ import 'package:kolbi_core/kolbi_core.dart';
 import '../core/config/app_settings.dart';
 import '../features/account/presentation/account_screen.dart';
 import '../features/account/presentation/login_screens.dart';
+import '../features/account/presentation/phone_screen.dart';
 import '../features/connections/connections_screen.dart';
 import '../features/assistant/assistant_screen.dart';
 import '../features/calls/presentation/call_templates.dart';
@@ -76,8 +77,18 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const ConsentScreen(),
       ),
       GoRoute(
+        path: AuthPaths.phone,
+        builder: (context, state) => const PhoneScreen(onboarding: true),
+      ),
+      GoRoute(
         path: AuthPaths.name,
         builder: (context, state) => const NameScreen(),
+      ),
+      // SPEC-AUTH-001 REQ-015: over every tab, like the live call screen, so [번호 확인하기] opens it anywhere.
+      GoRoute(
+        path: '/verify-phone',
+        name: RouteNames.phone,
+        builder: (context, state) => const PhoneScreen(),
       ),
       StatefulShellRoute(
         builder: (context, state, navigationShell) =>

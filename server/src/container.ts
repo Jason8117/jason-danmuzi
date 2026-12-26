@@ -200,6 +200,9 @@ export function createContainer(
     quota,
     // design.md §7.1 step 1: no new call for a user being withdrawn.
     ...(auth && { closing: auth.state.closing }),
+    // SPEC-AUTH-001 REQ-016: calls count on the confirmed number too; a real-call server needs one before it dials.
+    ...(auth?.phoneGate && { phones: auth.phoneGate }),
+    ...(auth && { requirePhone: realCalls }),
   });
 
   // Judged on the assembled provider, not CALL_PROVIDER: "auto" without full KAT settings is simulated.

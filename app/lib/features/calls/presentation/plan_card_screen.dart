@@ -10,6 +10,8 @@ import '../../../shell/connections.dart' show busyTimesSourceProvider;
 import '../../../shell/chat_tab.dart' show recordTaskInChat;
 import '../../../shell/navigation.dart';
 import 'chat/confirm_card.dart' show attachmentDraftLine;
+import '../../../shell/phone_check.dart' show callbackNumberToSend;
+import '../../../shell/routes.dart';
 import '../../../shell/server_info.dart';
 import '../application/calls_controller.dart';
 import 'chat/chat_call_start.dart'
@@ -96,6 +98,7 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
     if (!await ensureTrustAcknowledged(context, ref) || !mounted) return;
     final settings = ref.read(settingsProvider);
     final messenger = ScaffoldMessenger.of(context);
+    final router = GoRouter.of(context);
     setState(() {
       _submitting = true;
       _phoneError = null;
@@ -112,7 +115,8 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
           context: _context.text.trim(),
           language: _language,
           requesterName: settings.requesterName,
-          callbackNumber: settings.callbackNumber,
+          // SPEC-AUTH-001 REQ-016: the one callback rule (shell/phone_check.dart).
+          callbackNumber: callbackNumberToSend(ref, settings),
           autoStart: true,
           conditions: List.unmodifiable(_conditions),
           // SPEC-INTG-001 sync audit 1 S1: person instructions and no busy ranges for a person.
@@ -142,7 +146,18 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
         final text = error.code == 'idempotency_key_reused'
             ? idempotencyReusedLine
             : describeError(error);
-        messenger.showSnackBar(SnackBar(content: Text(text)));
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(text),
+            // SPEC-AUTH-001 design.md §9.5: [번호 확인하기] beside the number line.
+            action: error.code == 'phone_verification_required'
+                ? SnackBarAction(
+                    label: '번호 확인하기',
+                    onPressed: () => router.pushNamed(RouteNames.phone),
+                  )
+                : null,
+          ),
+        );
       }
     } catch (error) {
       if (!mounted) return;

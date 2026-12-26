@@ -42,6 +42,7 @@ import {
   isActiveCall,
   isTerminal,
 } from "../domain/types.js";
+import type { PhoneGate } from "../auth/phone/phoneVerification.js";
 import type { UserQuota } from "../domain/userQuota.js";
 import type { EventBus } from "../events/eventBus.js";
 import { logger as defaultLogger, type Logger } from "../logger.js";
@@ -84,6 +85,12 @@ export interface CallServiceOptions {
   quota?: UserQuota;
   /** SPEC-AUTH-001 design.md §7.1: users being withdrawn; nothing new starts for them. */
   closing?: ReadonlySet<string>;
+  /**
+   * SPEC-AUTH-001 REQ-016, design.md §5: users' confirmed numbers (accounts mode). Calls are also counted on the number;
+   * with `requirePhone` (a real-call server) nothing dials or is scheduled without one, and the callback number must be it.
+   */
+  phones?: PhoneGate;
+  requirePhone?: boolean;
 }
 
 interface PendingApproval {
@@ -134,10 +141,16 @@ const SCHEDULE_BLOCKED_MESSAGES: Record<string, string> = {
   daily_limit: "오늘 걸 수 있는 통화 수를 넘어 걸지 못했어요",
   service_busy: "지금 전화가 몰려 정한 시각에 걸지 못했어요",
   invalid_phone: "걸 수 없는 번호라 걸지 못했어요",
+  // SPEC-AUTH-001 AC-016 c: the number was confirmed by another account meanwhile (REQ-015).
+  phone_verification_required: "휴대폰 번호 확인이 풀려 정한 시각에 걸지 못했어요. 번호를 다시 확인해 주세요",
+  callback_not_verified: "회신 번호가 확인한 번호와 달라 정한 시각에 걸지 못했어요",
   blocked_number: "걸 수 없는 번호라 걸지 못했어요",
 };
 const IDEMPOTENCY_REUSED_MESSAGE = "같은 Idempotency-Key로 다른 요청이 이미 처리되었습니다.";
 const dailyLimit = (message: string) => new ServiceError(429, "daily_limit", message);
+/** SPEC-AUTH-001 design.md §9.5: the app answers it with [번호 확인하기]. */
+const phoneVerificationRequired = () => new ServiceError(403, "phone_verification_required", "Confirm your phone number before calling");
+const callbackNotVerified = () => new ServiceError(400, "callback_not_verified", "The callback number must be your confirmed number");
 /** SPEC-AUTH-001 design.md §5: the server is full, not the user; only with user limits. */
 const serviceBusy = () => new ServiceError(429, "service_busy", "The service is busy. Try again later.");
 /** Upper bound on how long startup waits for restart-recovery hang-ups. */
@@ -397,6 +410,8 @@ export class CallService {
       callbackNumber: this.allowedCallbackNumber(input.callbackNumber),
       ...(conditions.length > 0 && { conditions }),
     };
+    // SPEC-AUTH-001 REQ-016: before anything is stored, planned or counted (AC-016 a, b).
+    this.assertPhone(userId, checked.callbackNumber);
     // SPEC-INTG-001 REQ-019: clock-free shape check first; only this one may refuse the busy ranges.
     if (options.busyTimes && !busyTimesShapeOk(options.busyTimes)) {
       throw new ServiceError(400, "invalid_busy_times", INVALID_BUSY_TIMES_MESSAGE);
@@ -441,7 +456,7 @@ export class CallService {
     // REQ-021: the count only, never a time.
     if (options.busyTimes) this.log.info({ taskId: task.id, busyCount: busyTimes.length }, "Busy times received");
     this.persist(task);
-    if (!callAt) void this.plan(task.id, checked);
+    if (!callAt) void this.plan(task.id, this.withConfirmedCallback(userId, checked));
     return task;
   }
 
@@ -506,11 +521,17 @@ export class CallService {
       this.finishWithoutCall(task, "failed");
       return { event: "missed", lateMs };
     }
+    // SPEC-AUTH-001 AC-016 c: the number was unconfirmed since the schedule was made; the reason shows on the task.
+    const phoneProblem = this.phoneProblem(task.userId, task.callbackNumber);
+    if (phoneProblem) {
+      this.failSchedule(task, phoneProblem, false);
+      return { event: "blocked", lateMs, code: phoneProblem };
+    }
     // SPEC-AUTH-001 design.md §5: the user's limits first; the call itself is counted when it dials (startCall).
     const { quota } = this.options;
     if (quota) {
       if (this.seatsOf(task.userId) >= quota.concurrentCalls) return { event: "deferred_concurrency", lateMs };
-      if (!quota.hasRoom(task.userId, "calls")) {
+      if (!this.callsHaveRoom(task.userId)) {
         this.failSchedule(task, "daily_limit", false);
         return { event: "blocked", lateMs, code: "daily_limit" };
       }
@@ -526,7 +547,7 @@ export class CallService {
     this.starting.set(id, task.userId);
     this.transition(task, "planning");
     // Sync audit 1 N5: whatever the plan step does, the seat is freed when it settles; a throw ends the schedule.
-    void this.plan(id, this.inputOf(task))
+    void this.plan(id, this.withConfirmedCallback(task.userId, this.inputOf(task)))
       .catch(() => {
         const current = this.store.get(id);
         if (current?.callAt && (current.status === "planning" || current.status === "awaiting_approval")) {
@@ -674,6 +695,9 @@ export class CallService {
     // Tasks loaded from the data file never went through create(), so the stored number is re-checked here.
     this.requireDialableNumber(task.phoneNumber);
     this.assertWithinLimits(task);
+    // Owner decision 2026-12-26 (PR④ re-review S-B): the number said is the one confirmed now, never a stored copy.
+    const confirmed = this.withConfirmedCallback(task.userId, task).callbackNumber;
+    if (confirmed !== undefined) task.callbackNumber = confirmed;
 
     task.plan = { ...task.plan, ...planOverride };
     // A user-edited plan is never replaced by a late AI plan (design.md §7).
@@ -990,12 +1014,13 @@ export class CallService {
   // @MX:REASON: An await in between would let two approvals share the last seat or the last call of the day (AC-012 e).
   // @MX:SPEC: SPEC-AUTH-001 REQ-012
   private assertWithinLimits(task: CallTask): void {
+    this.assertPhone(task.userId, task.callbackNumber);
     const { quota } = this.options;
     if (quota) {
       if (this.seatsOf(task.userId, task.id) >= quota.concurrentCalls) {
         throw new ServiceError(429, "too_many_active_calls", "Too many calls are in progress");
       }
-      if (!quota.hasRoom(task.userId, "calls")) throw dailyLimit("Daily call limit reached");
+      if (!this.callsHaveRoom(task.userId)) throw dailyLimit("Daily call limit reached");
     }
     const tasks = this.store.listAll();
     if (tasks.filter((t) => isActiveCall(t.status)).length >= this.options.maxConcurrentCalls) {
@@ -1006,7 +1031,47 @@ export class CallService {
       throw quota ? serviceBusy() : dailyLimit("Daily call limit reached");
     }
     // Counted only once nothing else can refuse the call.
-    quota?.take(task.userId, "calls");
+    if (quota?.take(task.userId, "calls")) {
+      const phone = this.options.phones?.verified(task.userId);
+      if (phone) quota.addToSubject(phone.subject, "calls");
+    }
+  }
+
+  /** AC-012 h: the user's calls and, once a number is confirmed, that number's calls by any account. */
+  private callsHaveRoom(userId: string): boolean {
+    const { quota, phones } = this.options;
+    if (!quota) return true;
+    const phone = phones?.verified(userId);
+    return quota.hasRoom(userId, "calls") && (!phone || quota.subjectHasRoom(phone.subject, "calls"));
+  }
+
+  // @MX:NOTE: [AUTO] Owner decision 2026-12-26: a real-call server says the account's confirmed number when the app sent
+  // none (it sends none there). Never stored before the dial, so a number changed meanwhile is not left behind
+  // (PR④ re-review S-B); only a number the user sent is compared (phoneProblem). Practice servers fill nothing (§8).
+  // @MX:SPEC: SPEC-AUTH-001 REQ-016
+  private withConfirmedCallback<T extends { callbackNumber?: string }>(userId: string, input: T): T {
+    if (!this.options.requirePhone || input.callbackNumber !== undefined) return input;
+    const number = this.options.phones?.verified(userId)?.number;
+    return number === undefined ? input : { ...input, callbackNumber: number };
+  }
+
+  private assertPhone(userId: string, callbackNumber: string | undefined): void {
+    const problem = this.phoneProblem(userId, callbackNumber);
+    if (problem === "phone_verification_required") throw phoneVerificationRequired();
+    if (problem === "callback_not_verified") throw callbackNotVerified();
+  }
+
+  // @MX:WARN: [AUTO] Synchronous like the limit checks: a number unconfirmed between the check and the dial would let an
+  // account call without one (REQ-016).
+  // @MX:REASON: create, startCall and fireScheduled all decide in one step; an await here would open that gap.
+  // @MX:SPEC: SPEC-AUTH-001 REQ-016
+  private phoneProblem(userId: string, callbackNumber: string | undefined): "phone_verification_required" | "callback_not_verified" | undefined {
+    const { phones, requirePhone } = this.options;
+    if (!requirePhone) return undefined;
+    const phone = phones?.verified(userId);
+    if (!phone) return "phone_verification_required";
+    if (callbackNumber !== undefined && callbackNumber !== phone.number) return "callback_not_verified";
+    return undefined;
   }
 
   /** The user's live calls and fired schedules that have not dialed yet, without `exceptId` (its own seat). */

@@ -538,6 +538,53 @@ void main() {
     });
   });
 
+  group('PR④: the phone number routes', () {
+    test('start sends the number and reads when the code stops; verify reads the masked number', () async {
+      final h = Harness(login: loginA);
+      await h.tokens.load();
+      h.server.route = (r) => switch (r.url.path) {
+        '/v1/account/phone/start' => json({
+          'expiresAt': '2026-12-26T00:03:00.000Z',
+        }, 200),
+        _ => json({
+          'id': 'acct-a',
+          'provider': 'kakao',
+          'phoneVerification': true,
+          'phone': '010-****-5678',
+          'next': ['name'],
+        }, 200),
+      };
+      final auth = AuthClient(
+        baseUri: Uri.parse(base),
+        tokens: h.tokens,
+        client: h.server.client,
+      );
+      expect(
+        await auth.startPhone('010-1234-5678'),
+        DateTime.utc(2026, 12, 26, 0, 3),
+      );
+      final start = h.server.calls.last;
+      expect(start.url.path, '/v1/account/phone/start');
+      expect(jsonDecode(start.body), {'phoneNumber': '010-1234-5678'});
+      final result = await auth.verifyPhone('123456');
+      expect(jsonDecode(h.server.calls.last.body), {'code': '123456'});
+      expect(result.account.phone, '010-****-5678');
+      expect(result.account.phoneVerification, isTrue);
+      expect(result.next, ['name']);
+    });
+
+    test('an account without a number has none', () {
+      expect(
+        AccountView.fromJson({
+          'id': 'a',
+          'provider': 'kakao',
+          'phoneVerification': true,
+        }).phone,
+        isNull,
+      );
+    });
+  });
+
   group('the secret store', () {
     test(
       'a store that cannot be read → no login, nothing kept (backup restore)',

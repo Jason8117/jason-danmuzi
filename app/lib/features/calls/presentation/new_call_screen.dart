@@ -9,6 +9,7 @@ import '../../../core/config/app_settings.dart';
 import '../../../shell/connections.dart' show busyTimesSourceProvider;
 import '../../../shell/chat_tab.dart' show recordTaskInChat;
 import '../../../shell/navigation.dart';
+import '../../../shell/phone_check.dart' show callbackNumberToSend;
 import '../../../shell/server_info.dart';
 import '../application/calls_controller.dart';
 import 'call_templates.dart';
@@ -77,7 +78,7 @@ class _NewCallScreenState extends ConsumerState<NewCallScreen> {
           context: _context.text.trim(),
           language: _language,
           requesterName: settings.requesterName,
-          callbackNumber: settings.callbackNumber,
+          callbackNumber: callbackNumberToSend(ref, settings),
         ),
         await serverInfoWithin(ref, const Duration(seconds: 2)),
         busy: busy,

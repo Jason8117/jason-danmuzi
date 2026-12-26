@@ -29,6 +29,9 @@ abstract final class RouteNames {
   static const account = 'account';
   static const withdraw = 'withdraw';
 
+  /// SPEC-AUTH-001 REQ-015: the phone number check pushed from the account screen and from [번호 확인하기].
+  static const phone = 'phone';
+
   /// SPEC-ASSIST-001 REQ-011: the live call screen, outside the tab shell.
   static const liveCall = 'live-call';
 }
