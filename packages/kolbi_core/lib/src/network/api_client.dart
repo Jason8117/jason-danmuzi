@@ -18,6 +18,11 @@ class ApiException implements Exception {
 
   bool get isNetwork => code == 'network';
 
+  /// The code of a token refresh that ended after another account logged in (SPEC-AUTH-001 design.md §9.4).
+  static const loginChangedCode = 'login_changed';
+
+  bool get isLoginChanged => code == loginChangedCode;
+
   /// Korean, user-facing text for the error codes the server defines.
   String get userMessage => switch (code) {
     'network' => '서버에 연결할 수 없어요. 설정에서 서버 주소를 확인해 주세요.',
@@ -170,7 +175,9 @@ class ApiClient {
     Future<http.Response> Function(Map<String, String> headers) request,
     Duration? timeout,
   ) async {
+    final session = tokens is SessionTokens ? tokens as SessionTokens : null;
     final sent = await tokens.token();
+    final owner = session?.accountId;
     var response = await _once(request, sent, timeout);
     if (response.statusCode != 401) return response;
     var next = await tokens.token();
@@ -179,6 +186,8 @@ class ApiClient {
       next = await tokens.token();
     }
     if (next == null || next == sent) return response;
+    // Another account logged in meanwhile: this request was the old account's, so it is not sent again.
+    if (session != null && session.accountId != owner) return response;
     response = await _once(request, next, timeout);
     return response;
   }
@@ -209,13 +218,38 @@ class ApiClient {
   Future<dynamic> _send(
     Future<http.Response> Function(Map<String, String> headers) request, {
     Duration? timeout,
+  }) async => (await _sendWithResponse(request, timeout: timeout)).$1;
+
+  /// SPEC-AUTH-001: the decoded body and the response it came in (the login reads the server's `Date`).
+  Future<(dynamic, http.Response)> postWithResponse(
+    String path, [
+    Object? body,
+  ]) => _sendWithResponse(
+    (auth) => _client.post(
+      _uri(path),
+      headers: auth,
+      body: jsonEncode(body ?? const {}),
+    ),
+  );
+
+  Future<(dynamic, http.Response)> _sendWithResponse(
+    Future<http.Response> Function(Map<String, String> headers) request, {
+    Duration? timeout,
   }) async {
     final response = await _exchange(request, timeout);
-    final body = response.body.isEmpty
-        ? null
-        : jsonDecode(utf8.decode(response.bodyBytes));
-    if (response.statusCode >= 200 && response.statusCode < 300) return body;
-    throw apiErrorOf(response, body);
+    final ok = response.statusCode >= 200 && response.statusCode < 300;
+    if (!ok) throw apiErrorOf(response);
+    if (response.body.isEmpty) return (null, response);
+    try {
+      return (jsonDecode(utf8.decode(response.bodyBytes)), response);
+    } on FormatException {
+      // SPEC-AUTH-001: a page that is not the server's (a Wi-Fi login page) is "not reached".
+      throw ApiException(
+        'network',
+        'The answer was not JSON',
+        statusCode: response.statusCode,
+      );
+    }
   }
 
   void close() => _client.close();

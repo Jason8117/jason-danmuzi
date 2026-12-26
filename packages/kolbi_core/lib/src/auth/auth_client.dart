@@ -5,13 +5,23 @@ import 'session.dart';
 
 /// `GET /v1/auth/config`: which server this is (design.md §3.1). [providers] is empty for the static server.
 class AuthConfig {
-  const AuthConfig({required this.accounts, this.providers = const []});
+  const AuthConfig({
+    required this.accounts,
+    this.providers = const [],
+    this.reachable = true,
+  });
 
   /// The development server's one token (`mode: "static"`), or an old server without the route.
   static const static_ = AuthConfig(accounts: false);
 
+  /// The server did not answer: the caller decides from what this phone holds (a stored login).
+  static const unreachable = AuthConfig(accounts: false, reachable: false);
+
   final bool accounts;
   final List<String> providers;
+
+  /// False when the server could not be reached; [accounts] then says nothing.
+  final bool reachable;
 }
 
 /// `POST /v1/auth/challenge`. [idToken] comes back only for the practice provider (design.md §11).
@@ -93,15 +103,16 @@ class AuthClient {
   final ApiClient _public;
   final ApiClient _api;
 
-  /// An old server without the route, or any failure to read it, is the static server (acceptance edge case).
+  /// An old server without the route, or any other answer, is the static server (acceptance edge case). No
+  /// answer at all is [AuthConfig.unreachable].
   Future<AuthConfig> config() async {
     try {
       final body = await _public.get('/v1/auth/config');
       if (body is Map && body['mode'] == 'accounts') {
         return AuthConfig(accounts: true, providers: _next(body['providers']));
       }
-    } on ApiException {
-      // Static below.
+    } on ApiException catch (e) {
+      if (e.isNetwork) return AuthConfig.unreachable;
     }
     return AuthConfig.static_;
   }
@@ -130,20 +141,22 @@ class AuthClient {
     String? authorizationCode,
   }) async {
     final previous = tokens.previousRefreshToken;
-    final body = await _public.post('/v1/auth/login', {
-      'provider': provider,
-      'challengeId': challengeId,
-      'idToken': idToken,
-      'authorizationCode': ?authorizationCode,
-      'previousRefreshToken': ?previous,
-    }) as Map<String, dynamic>;
+    final (decoded, response) = await _public.postWithResponse(
+      '/v1/auth/login',
+      {
+        'provider': provider,
+        'challengeId': challengeId,
+        'idToken': idToken,
+        'authorizationCode': ?authorizationCode,
+        'previousRefreshToken': ?previous,
+      },
+    );
+    final body = decoded as Map<String, dynamic>;
     final account = AccountView.fromJson(
       body['account'] as Map<String, dynamic>,
     );
-    final pair = LoginPair(
-      accessToken: body['accessToken'] as String,
-      accessExpiresAt: DateTime.parse(body['accessExpiresAt'] as String),
-    );
+    // The server's Date, so a wrong phone clock does not matter (as for a refresh).
+    final pair = pairOf(body, response);
     if (body['previousLogin'] == 'withdrawn') await tokens.endPrevious();
     await tokens.begin(
       StoredLogin(

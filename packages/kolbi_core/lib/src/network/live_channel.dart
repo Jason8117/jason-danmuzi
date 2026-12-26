@@ -47,6 +47,9 @@ class LiveChannel implements LiveConnection {
   final WebSocketChannel Function(Uri, Map<String, String>) _connector;
   Timer? _graceTimer;
   bool _renewing = false;
+
+  /// 4401s in a row with no message between them: the second and later renewals wait (N5).
+  int _renewals = 0;
   final _messages = StreamController<Map<String, dynamic>>.broadcast();
   final _status = StreamController<LiveStatus>.broadcast();
 
@@ -73,7 +76,8 @@ class LiveChannel implements LiveConnection {
     try {
       target = await _target();
     } on ApiException catch (e) {
-      if (e.isNetwork) {
+      // A login that changed during the refresh: the next connect reads the new one.
+      if (e.isNetwork || e.isLoginChanged) {
         _scheduleReconnect();
       } else {
         _stop();
@@ -83,9 +87,11 @@ class LiveChannel implements LiveConnection {
     if (_closed) return;
     final channel = _connector(target.uri, target.headers);
     _channel = channel;
+    var opened = false;
 
     channel.ready
         .then((_) {
+          opened = true;
           _attempt = 0;
           _renewing = false;
           _graceTimer?.cancel();
@@ -95,22 +101,33 @@ class LiveChannel implements LiveConnection {
 
     _subscription = channel.stream.listen(
       (raw) {
+        _renewals = 0;
         final decoded = jsonDecode(raw as String);
         if (decoded is Map<String, dynamic>) _messages.add(decoded);
       },
-      onError: (_) => _scheduleReconnect(),
+      onError: (_) => _failed(opened),
       onDone: () {
         if (channel.closeCode == authCloseCode && _invalidate != null) {
           _renew();
         } else {
-          _scheduleReconnect();
+          _failed(opened);
         }
       },
       cancelOnError: true,
     );
   }
 
-  /// 4401: a new token and a new connection now; "disconnected" only if that takes longer than the grace.
+  /// SPEC-AUTH-001 S1: a connection refused before it opened (an HTTP 401 to the upgrade carries no close code)
+  /// may be the token's fault, so the token is renewed once per failure; the next try still waits (backoff).
+  void _failed(bool opened) {
+    if (!opened && _invalidate != null && !_closed) {
+      unawaited(_invalidate().catchError((Object _) {}));
+    }
+    _scheduleReconnect();
+  }
+
+  /// 4401: a new token and a new connection now; "disconnected" only if that takes longer than the grace. A
+  /// server that keeps answering 4401 is asked again after 1, 2, 4 … 30 seconds (N5).
   void _renew() {
     if (_closed) return;
     _subscription?.cancel();
@@ -119,7 +136,19 @@ class LiveChannel implements LiveConnection {
     _graceTimer = Timer(_graceForRenewal, () {
       if (!_closed && _renewing) _status.add(LiveStatus.disconnected);
     });
-    _invalidate!().whenComplete(connect);
+    final wait = _renewals == 0
+        ? Duration.zero
+        : Duration(seconds: min(30, pow(2, _renewals - 1).toInt()));
+    _renewals++;
+    _invalidate!().whenComplete(() {
+      if (_closed) return;
+      if (wait == Duration.zero) {
+        connect();
+      } else {
+        _retryTimer?.cancel();
+        _retryTimer = Timer(wait, connect);
+      }
+    });
   }
 
   void _stop() {

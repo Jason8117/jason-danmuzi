@@ -557,4 +557,151 @@ void main() {
       expect(h.store.values.values.join(), isNot(contains('a2')));
     });
   });
+
+  group('PR③a review', () {
+    test(
+      'S1: the login pair counts from the server\'s Date, not the phone clock',
+      () async {
+        final h = Harness();
+        h.now = DateTime.utc(
+          2026,
+          12,
+          20,
+          11,
+        ); // the phone clock is two hours ahead
+        h.server.route = (r) => r.url.path == '/v1/auth/login'
+            ? json({
+                ...pair('a1', 'r1'),
+                'account': {'id': 'acct-a', 'provider': 'kakao'},
+                'next': <String>[],
+              }, 200)
+            : json({'ok': true}, 200);
+        final auth = AuthClient(
+          baseUri: Uri.parse(base),
+          tokens: h.tokens,
+          client: h.server.client,
+        );
+        await auth.login(provider: 'kakao', challengeId: 'c1', idToken: 'x');
+        expect(await h.tokens.token(), 'a1');
+        expect(h.server.refreshes, 0);
+      },
+    );
+
+    test(
+      'S2: a 200 that is not JSON (a Wi-Fi login page) is a network failure',
+      () async {
+        final h = Harness();
+        await h.signIn();
+        h.server.route = (_) => http.Response('<html>login</html>', 200);
+        await expectLater(
+          h.api.get('/v1/tasks'),
+          throwsA(isA<ApiException>().having((e) => e.code, 'code', 'network')),
+        );
+      },
+    );
+
+    test('S2: a refresh answered with a page is a network failure; the login stays', () async {
+      final h = Harness(login: loginA);
+      await h.tokens.load();
+      h.server.refresh = (_) async => http.Response('<html>login</html>', 200);
+      await expectLater(
+        h.tokens.token(),
+        throwsA(isA<ApiException>().having((e) => e.code, 'code', 'network')),
+      );
+      expect(h.tokens.login, loginA);
+    });
+
+    test(
+      'S3: an unreachable server is told apart from one that says "static"',
+      () async {
+        final h = Harness();
+        final auth = AuthClient(
+          baseUri: Uri.parse(base),
+          tokens: h.tokens,
+          client: MockClient(
+            (r) async => throw http.ClientException('offline'),
+          ),
+        );
+        expect((await auth.config()).reachable, isFalse);
+        final answered = AuthClient(
+          baseUri: Uri.parse(base),
+          tokens: h.tokens,
+          client: MockClient((r) async => json({'mode': 'static'}, 200)),
+        );
+        final config = await answered.config();
+        expect(config.reachable, isTrue);
+        expect(config.accounts, isFalse);
+      },
+    );
+
+    test(
+      'N8: a 401 is not sent again when the next token is another account\'s',
+      () async {
+        final tokens = _SwitchingTokens();
+        final server = Server();
+        server.route = (r) => bearer(r) == 'Bearer a1'
+            ? error('token_expired', 401)
+            : json({'ok': true}, 200);
+        final api = ApiClient(
+          baseUrl: base,
+          tokens: tokens,
+          client: server.client,
+        );
+        await expectLater(
+          api.get('/v1/tasks'),
+          throwsA(
+            isA<ApiException>().having((e) => e.statusCode, 'status', 401),
+          ),
+        );
+        expect(server.calls.map(bearer), ['Bearer a1']);
+      },
+    );
+
+    test('N8: a refresh that ends after another account logged in is not resent with that account\'s token', () async {
+      final h = Harness();
+      await h.signIn();
+      final hold = Completer<void>();
+      h.server.refresh = (_) async {
+        await hold.future;
+        return json(pair('a2', 'r2'), 200);
+      };
+      h.server.route = (r) => bearer(r) == 'Bearer a1'
+          ? error('token_expired', 401)
+          : json({'ok': true}, 200);
+      final request = h.api.get('/v1/tasks');
+      await pumpEventQueue();
+      await h.tokens.begin(
+        loginB,
+        LoginPair(
+          accessToken: 'b1',
+          accessExpiresAt: h.now.add(const Duration(minutes: 30)),
+          serverDate: h.now,
+        ),
+      );
+      hold.complete();
+      await expectLater(request, throwsA(isA<ApiException>()));
+      expect(h.server.calls.map(bearer), isNot(contains('Bearer b1')));
+      expect(h.tokens.login, loginB);
+    });
+  });
+}
+
+/// A's token, then (after the refusal) B's: another account logged in between the two.
+class _SwitchingTokens implements SessionTokens {
+  var _switched = false;
+
+  @override
+  Future<String?> token() async => _switched ? 'b1' : 'a1';
+
+  @override
+  Future<void> invalidate() async => _switched = true;
+
+  @override
+  String? get accountId => _switched ? 'acct-b' : 'acct-a';
+
+  @override
+  void reached(String token) {}
+
+  @override
+  void unreached(String token) {}
 }

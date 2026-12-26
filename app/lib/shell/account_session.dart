@@ -110,6 +110,7 @@ class AuthState {
     bool clearNotice = false,
     bool? callContinues,
     bool? busy,
+    bool? appleUnlink,
   }) => AuthState(
     mode: mode ?? this.mode,
     stage: stage ?? this.stage,
@@ -117,6 +118,8 @@ class AuthState {
     notice: clearNotice ? null : (notice ?? this.notice),
     callContinues: callContinues ?? this.callContinues,
     busy: busy ?? this.busy,
+    // The Apple line goes with the notice it belongs to (design.md §7).
+    appleUnlink: clearNotice ? false : (appleUnlink ?? this.appleUnlink),
   );
 }
 
@@ -177,7 +180,26 @@ List<LoginMethod> loginMethodsFor(Map<LoginMethod, ProviderSignIn> signIns) => [
 // @MX:SPEC: SPEC-AUTH-001 REQ-019, REQ-020, REQ-021, REQ-022
 class AuthController extends Notifier<AuthState> {
   @override
-  AuthState build() => const AuthState();
+  AuthState build() {
+    // AC-022 h: the logged-in account's retention is written as it changes, so its record keeps the same
+    // choice once it is hidden (logout) or the app stops.
+    ref.listen(settingsProvider.select((s) => s.chatRetention), (_, next) {
+      final account = ref.read(activeAccountProvider);
+      if (account == null ||
+          _prefs.getString(AuthKeys.settingsOwner) != account) {
+        return;
+      }
+      unawaited(_prefs.setString(AuthKeys.retention(account), next.key));
+    });
+    return const AuthState();
+  }
+
+  /// Accounts this phone is withdrawing or has withdrawn in this run: the server's later "account_withdrawn"
+  /// for them (a refresh already on its way) changes nothing (design.md §7, review M3).
+  final _withdrawnHere = <String>{};
+
+  /// Accounts the server said were withdrawn in this run: a logout racing that answer leaves them alone (N9).
+  final _gone = <String>{};
 
   SharedPreferences get _prefs => ref.read(sharedPreferencesProvider);
   SessionTokenProvider get _tokens => ref.read(sessionTokensProvider);
@@ -191,8 +213,22 @@ class AuthController extends Notifier<AuthState> {
   );
 
   /// Once per app start. [accountsOnly] is the release build's answer (SPEC-AUTH-001 ③b decides the rest).
+  /// Whatever fails, the app leaves the loading screen (review S2): the login screen, with the stored login
+  /// kept for the next try.
   Future<void> start({bool accountsOnly = kReleaseMode}) async {
     if (state.mode != AuthMode.starting) begin();
+    try {
+      await _start(accountsOnly);
+    } catch (_) {
+      state = const AuthState(
+        mode: AuthMode.accounts,
+        stage: AuthStage.loggedOut,
+        notice: AuthNotice.offline,
+      );
+    }
+  }
+
+  Future<void> _start(bool accountsOnly) async {
     // A new install: an old Keychain login must not come back (AC-019 e).
     if (_prefs.getBool(AuthKeys.installed) != true) {
       try {
@@ -200,17 +236,21 @@ class AuthController extends Notifier<AuthState> {
       } catch (_) {}
       await _prefs.setBool(AuthKeys.installed, true);
     }
-    final config = accountsOnly
-        ? const AuthConfig(accounts: true)
-        : await _auth.config();
-    if (!config.accounts) {
-      state = const AuthState();
-      return;
+    if (!accountsOnly) {
+      final config = await _auth.config();
+      // Review S3: a server that did not answer is not the development server; a stored login decides.
+      final accounts = config.reachable
+          ? config.accounts
+          : await _hasStoredLogin();
+      if (!accounts) {
+        state = const AuthState();
+        return;
+      }
     }
     await _device.resumeWipes();
     await _tokens.load();
     if (_tokens.login == null) await _tokens.checkPrevious();
-    await _device.purgeKept();
+    await _device.purgeKept(current: _tokens.login?.accountId);
     if (_tokens.login == null) {
       state = state.copyWith(
         mode: AuthMode.accounts,
@@ -219,6 +259,11 @@ class AuthController extends Notifier<AuthState> {
       return;
     }
     await _resume();
+  }
+
+  Future<bool> _hasStoredLogin() async {
+    await _tokens.load();
+    return _tokens.login != null || _tokens.previousRefreshToken != null;
   }
 
   Future<void> _resume() async {
@@ -243,7 +288,7 @@ class AuthController extends Notifier<AuthState> {
         mode: AuthMode.accounts,
         stage: AuthStage.ready,
         account: AccountView(id: id, provider: login.provider),
-        notice: e.isNetwork ? null : AuthNotice.offline,
+        notice: e.isNetwork ? AuthNotice.offline : null,
       );
     }
   }
@@ -377,6 +422,8 @@ class AuthController extends Notifier<AuthState> {
   Future<void> logout({required bool wipeRecords}) async {
     final account = state.account;
     final reached = await _tokens.logout();
+    // The server said meanwhile that the account was withdrawn: ended() wiped it and said so (N9).
+    if (account != null && _gone.contains(account.id)) return;
     if (account != null) {
       await _device.leave(account.id, wipeRecords: wipeRecords);
     }
@@ -392,18 +439,38 @@ class AuthController extends Notifier<AuthState> {
   Future<List<String>> withdraw() async {
     final account = state.account;
     if (account == null) return const [];
+    // From here the server's own "account_withdrawn" for this account (the stream it closes, a refresh on
+    // its way) is this withdrawal's, and only this method moves the screen (review M3).
+    _withdrawnHere.add(account.id);
     List<String> manual;
     try {
       manual = await _auth.withdraw(hangUp: true);
     } on ApiException catch (e) {
-      if (!e.isNetwork) rethrow;
+      if (!e.isNetwork) {
+        _withdrawnHere.remove(account.id);
+        rethrow;
+      }
       try {
         await _auth.account();
       } on ApiException catch (check) {
-        if (check.code == 'account_withdrawn') return const [];
+        if (check.code == 'account_withdrawn') {
+          // The lost answer was a yes (AC-022 k).
+          await _device.wipe(account.id);
+          await _tokens.forgetAll();
+          state = AuthState(
+            mode: AuthMode.accounts,
+            stage: AuthStage.loggedOut,
+            notice: AuthNotice.withdrawn,
+            callContinues: _callLive(),
+          );
+          return const [];
+        }
+        _withdrawnHere.remove(account.id);
         // Neither answered: nothing is wiped; the next request finds out (design.md §7).
         if (check.isNetwork) throw withdrawUnconfirmed;
+        rethrow;
       }
+      _withdrawnHere.remove(account.id);
       rethrow;
     }
     await _device.wipe(account.id);
@@ -435,7 +502,10 @@ class AuthController extends Notifier<AuthState> {
   Future<void> ended(LoginEnd end) async {
     final current = state.account?.id;
     final ended = end.accountId;
+    // This phone's own withdrawal of [ended] is under way or done: withdraw() owns the screen and the wipe.
+    if (ended != null && _withdrawnHere.contains(ended)) return;
     if (end.kind == LoginEndKind.withdrawn) {
+      if (ended != null) _gone.add(ended);
       if (ended != null) await _device.wipe(ended);
       if (current == null || current == ended) {
         state = AuthState(
@@ -570,13 +640,14 @@ class DeviceAccounts {
     _changed();
   }
 
-  /// App start: each kept account's own retention applies to its hidden record too (AC-022 h).
-  Future<void> purgeKept() async {
+  /// App start: each kept account's own retention applies to its hidden record too (AC-022 h). [current], the
+  /// stored login's account, is not a kept record: the settings' retention applies to it when it shows.
+  Future<void> purgeKept({String? current}) async {
     final device = _prefs.getString(localProfileIdKey);
     for (final key in _prefs.getKeys().toList()) {
       if (!key.startsWith(chatHistoryKeyPrefix)) continue;
       final profile = key.substring(chatHistoryKeyPrefix.length);
-      if (profile == device) continue;
+      if (profile == device || profile == current) continue;
       final retention = ChatRetention.parse(
         _prefs.getString(AuthKeys.retention(profile)),
       );
@@ -652,10 +723,22 @@ class AuthGate {
   /// The address asked for before login, restored after it.
   String? returnTo;
 
+  /// The account that was looking at [returnTo]: another account's login goes home instead (design.md §9.2).
+  String? _returnOwner;
+  String? _viewer;
+
   String? redirect(AuthState auth, Uri uri, {required bool introSeen}) {
-    if (auth.mode == AuthMode.static_) return null;
     final path = uri.path;
-    if (!AuthPaths.all.contains(path)) returnTo = uri.toString();
+    if (auth.account?.id case final id?) _viewer = id;
+    if (!AuthPaths.all.contains(path)) {
+      returnTo = uri.toString();
+      _returnOwner = _viewer;
+    }
+    // Review M1: main()'s begin() sent the app to /start before start() learned this is the development
+    // server; that is left for the address asked for.
+    if (auth.mode == AuthMode.static_) {
+      return AuthPaths.all.contains(path) ? _back(null) : null;
+    }
     if (auth.mode == AuthMode.starting) {
       return path == AuthPaths.start ? null : AuthPaths.start;
     }
@@ -670,10 +753,18 @@ class AuthGate {
         return path == AuthPaths.name ? null : AuthPaths.name;
       case AuthStage.ready:
         if (!AuthPaths.all.contains(path)) return null;
-        final back = returnTo;
-        returnTo = null;
-        return back ?? '/';
+        return _back(auth.account?.id);
     }
+  }
+
+  String _back(String? account) {
+    final back = returnTo;
+    final owner = _returnOwner;
+    returnTo = null;
+    _returnOwner = null;
+    if (back == null) return '/';
+    if (owner != null && account != null && owner != account) return '/';
+    return back;
   }
 }
 

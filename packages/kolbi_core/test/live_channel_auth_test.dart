@@ -17,11 +17,19 @@ class StreamServer {
   int closeFirst = 0;
   String reason = 'token_expired';
 
+  /// The first connections answered with HTTP 401 instead of an upgrade.
+  int rejectFirst = 0;
+
   Future<Uri> start() async {
     _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     _server.listen((request) async {
       headers.add(request.headers.value('authorization'));
       queries.add(request.uri.queryParameters);
+      if (headers.length <= rejectFirst) {
+        request.response.statusCode = 401;
+        await request.response.close();
+        return;
+      }
       final socket = await WebSocketTransformer.upgrade(request);
       if (headers.length <= closeFirst) {
         await socket.close(4401, reason);
@@ -60,6 +68,9 @@ class CountingTokens implements SessionTokens {
 
   @override
   void unreached(String token) {}
+
+  @override
+  String? get accountId => 'acct-a';
 }
 
 void main() {
@@ -144,5 +155,54 @@ void main() {
     await first.timeout(const Duration(seconds: 5));
     await channel.close();
     expect(server.queries.single, {'token': 'dev'});
+  });
+
+  test('S1: an HTTP 401 on connect renews the token once, then connects with the new one', () async {
+    server.rejectFirst = 1;
+    final tokens = CountingTokens(['a1', 'a2']);
+    final channel = LiveChannel.withTarget(
+      () => api(tokens).liveTarget('/v1/stream'),
+      invalidate: tokens.invalidate,
+    );
+    final first = channel.messages.first;
+    channel.connect();
+    await first.timeout(
+      const Duration(seconds: 5),
+      onTimeout: () => fail('not connected with the new token'),
+    );
+    await channel.close();
+    expect(server.headers, ['Bearer a1', 'Bearer a2']);
+    expect(tokens.invalidations, 1);
+  });
+
+  test(
+    'S1: a server that keeps refusing is asked again only after a wait',
+    () async {
+      server.rejectFirst = 1000;
+      final tokens = CountingTokens(['a1', 'a2', 'a3', 'a4', 'a5', 'a6']);
+      final channel = LiveChannel.withTarget(
+        () => api(tokens).liveTarget('/v1/stream'),
+        invalidate: tokens.invalidate,
+      );
+      channel.connect();
+      await Future<void>.delayed(const Duration(milliseconds: 3500));
+      await channel.close();
+      expect(server.headers.length, lessThanOrEqualTo(3));
+      expect(tokens.invalidations, server.headers.length);
+    },
+  );
+
+  test('N5: a server that keeps closing with 4401 is asked again only after a wait', () async {
+    server.closeFirst = 1000;
+    final tokens = CountingTokens(['a1', 'a2']);
+    final channel = LiveChannel.withTarget(
+      () => api(tokens).liveTarget('/v1/stream'),
+      invalidate: tokens.invalidate,
+    );
+    channel.connect();
+    await Future<void>.delayed(const Duration(milliseconds: 3500));
+    await channel.close();
+    expect(server.headers.length, lessThanOrEqualTo(5));
+    expect(server.headers.length, greaterThanOrEqualTo(2));
   });
 }

@@ -15,6 +15,10 @@ abstract interface class SessionTokens implements AuthTokenProvider {
 
   /// A request that carried [token] did not reach the server, or was abandoned.
   void unreached(String token);
+
+  /// The account the current token belongs to: a request is never sent again under another account's token
+  /// (SPEC-AUTH-001 design.md §9.4).
+  String? get accountId;
 }
 
 /// The development server's one shared token (`API_TOKEN`): the same header and live address as before.

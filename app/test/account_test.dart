@@ -58,6 +58,12 @@ class AccountsServer {
   /// Forces the next refreshes to answer with this error code.
   String? refreshError;
 
+  /// Runs once the withdrawal is recorded, before its answer goes back.
+  void Function()? onWithdraw;
+
+  /// When it returns an answer, that answer replaces the route's own (a Wi-Fi login page, a broken body).
+  http.Response? Function(http.Request r)? answer;
+
   http.Response _json(Object body, [int status = 200]) => http.Response(
     jsonEncode(body),
     status,
@@ -114,6 +120,7 @@ class AccountsServer {
 
   Future<http.Response> _handle(http.Request r) async {
     requests.add(r);
+    if (answer?.call(r) case final replaced?) return replaced;
     final body = r.body.isEmpty
         ? const <String, dynamic>{}
         : jsonDecode(r.body) as Map<String, dynamic>;
@@ -167,6 +174,7 @@ class AccountsServer {
       }(),
       '/v1/account/withdraw' => () {
         withdrawn.add(account);
+        onWithdraw?.call();
         return _json({'manualRevoke': manualRevoke});
       }(),
       _ => _json(<String, dynamic>{}),
@@ -1239,6 +1247,300 @@ void main() {
     );
   });
 
+  group('PR③a review', () {
+    const loggedIn = {'auth.installed': true, 'auth.introSeen': true};
+
+    testWidgets(
+      'M1: a static server after begin() leaves /start for the page asked for',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          setup: (h) => h.server.accountsMode = false,
+        );
+        final home = path(tester);
+        h.controller.begin(); // main() before the first frame
+        await settle(tester);
+        expect(path(tester), AuthPaths.start);
+        await h.start();
+        expect(h.auth.mode, AuthMode.static_);
+        expect(path(tester), home);
+      },
+    );
+
+    for (final retention in [ChatRetention.forever, ChatRetention.days90]) {
+      testWidgets(
+        'M2: the logged-in account keeps its own retention (${retention.key}) at the next start',
+        (tester) async {
+          final h = await pumpAccounts(tester, prefs: loggedIn);
+          await h.start();
+          await h.ready('A');
+          await h.container
+              .read(settingsProvider.notifier)
+              .setChatRetention(retention);
+          await settle(tester);
+          h.store.add(
+            UserSaid(
+              id: 'a1',
+              createdAt: shellNow.subtract(const Duration(days: 41)),
+              text: 'A',
+              spoken: false,
+            ),
+          );
+          await settle(tester);
+          expect(
+            DeviceConversationStore(h.prefs, 'acct-a').entries,
+            hasLength(1),
+          );
+          await h.start(); // the next app start
+          expect(
+            DeviceConversationStore(h.prefs, 'acct-a').entries,
+            hasLength(1),
+          );
+          expect(h.auth.account?.id, 'acct-a');
+          // Written now too, so a later logout or crash keeps the same choice.
+          expect(
+            h.prefs.getString(AuthKeys.retention('acct-a')),
+            retention.key,
+          );
+        },
+      );
+    }
+
+    testWidgets(
+      'M2: a login whose retention was never written (an earlier build) is not purged as a kept record',
+      (tester) async {
+        final h = await pumpAccounts(tester, prefs: loggedIn);
+        await h.start();
+        await h.ready('A');
+        await h.container
+            .read(settingsProvider.notifier)
+            .setChatRetention(ChatRetention.forever);
+        await settle(tester);
+        await h.prefs.remove(AuthKeys.retention('acct-a'));
+        h.store.add(
+          UserSaid(
+            id: 'a1',
+            createdAt: shellNow.subtract(const Duration(days: 41)),
+            text: 'A',
+            spoken: false,
+          ),
+        );
+        await settle(tester);
+        await h.start();
+        expect(
+          DeviceConversationStore(h.prefs, 'acct-a').entries,
+          hasLength(1),
+        );
+      },
+    );
+
+    testWidgets(
+      'M3: a late account_withdrawn after this phone\'s withdrawal keeps the completion and Apple lines',
+      (tester) async {
+        final h = await pumpAccounts(tester, prefs: loggedIn);
+        h.server.manualRevoke = ['apple'];
+        await h.start();
+        await h.ready('A');
+        Future<void>? late;
+        // The server closes the stream with 4401 account_withdrawn right after its second step: the live
+        // channel's refresh goes out before the withdrawal's answer and comes back after it.
+        h.server.onWithdraw = () {
+          h.server.holdRefresh = Completer<void>();
+          final tokens = h.container.read(sessionTokensProvider);
+          late = tokens
+              .invalidate()
+              .then((_) => tokens.token())
+              .then((_) {}, onError: (Object _) {});
+        };
+        appRouter(tester).go('/account/withdraw');
+        await settle(tester);
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('withdraw-confirm')),
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tapAndSettle(
+          tester,
+          find.byKey(const Key('withdraw-understood')),
+        );
+        await tapAndSettle(tester, find.byKey(const Key('withdraw-confirm')));
+        expect(find.text('탈퇴했어요. 서버의 기록은 곧 지워져요'), findsOneWidget);
+        expect(late, isNotNull);
+        h.server.holdRefresh!.complete();
+        await late;
+        await settle(tester);
+        expect(h.auth.notice, AuthNotice.withdrewHere);
+        expect(h.auth.appleUnlink, isTrue);
+        expect(find.text('탈퇴했어요. 서버의 기록은 곧 지워져요'), findsOneWidget);
+        expect(find.byKey(const Key('apple-unlink')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'M3: the Apple line survives a state change on the login screen',
+      (tester) async {
+        final h = await pumpAccounts(tester, prefs: loggedIn);
+        h.server.manualRevoke = ['apple'];
+        await h.start();
+        await h.ready('A');
+        await h.controller.withdraw();
+        await settle(tester);
+        await h.controller.introSeen(); // any copyWith
+        await settle(tester);
+        expect(h.auth.appleUnlink, isTrue);
+        expect(find.byKey(const Key('apple-unlink')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'S2: a Wi-Fi login page instead of the refresh answer does not leave the app loading',
+      (tester) async {
+        final h = await pumpAccounts(tester, prefs: loggedIn);
+        await h.start();
+        await h.ready('A');
+        h.server.answer = (r) => r.url.path == '/v1/auth/config'
+            ? null
+            : http.Response(
+                '<html>login</html>',
+                200,
+                headers: {'content-type': 'text/html'},
+              );
+        h.controller.begin();
+        await h.start();
+        expect(h.auth.mode, AuthMode.accounts);
+        expect(path(tester), isNot(AuthPaths.start));
+      },
+    );
+
+    testWidgets(
+      'S2: any other failure at start still leaves the loading screen',
+      (tester) async {
+        final h = await pumpAccounts(tester, prefs: loggedIn);
+        await h.start();
+        await h.ready('A');
+        // A refresh answer without its fields: not an ApiException.
+        h.server.answer = (r) => r.url.path == '/v1/auth/refresh'
+            ? http.Response(
+                '{}',
+                200,
+                headers: {'content-type': 'application/json'},
+              )
+            : null;
+        h.controller.begin();
+        await h.start();
+        expect(h.auth.mode, AuthMode.accounts);
+        expect(path(tester), isNot(AuthPaths.start));
+      },
+    );
+
+    testWidgets(
+      'S3: a development build that cannot reach the server keeps a stored login',
+      (tester) async {
+        final h = await pumpAccounts(tester, prefs: loggedIn);
+        await h.start();
+        await h.ready('A');
+        h.server.offline = true;
+        h.controller.begin();
+        await h.start();
+        expect(h.auth.mode, AuthMode.accounts);
+        expect(h.auth.stage, AuthStage.ready);
+        expect(h.auth.account?.id, 'acct-a');
+      },
+    );
+
+    testWidgets(
+      'S3: without a stored login, an unreachable server is the development server',
+      (tester) async {
+        final h = await pumpAccounts(tester, prefs: loggedIn);
+        h.server.offline = true;
+        await h.start();
+        expect(h.auth.mode, AuthMode.static_);
+      },
+    );
+
+    testWidgets(
+      'N4: a stored login started offline says it could not connect',
+      (tester) async {
+        final h = await pumpAccounts(tester, prefs: loggedIn);
+        await h.start();
+        await h.ready('A');
+        h.server.unreachable.addAll(['/v1/account', '/v1/auth/refresh']);
+        await h.start();
+        expect(h.auth.stage, AuthStage.ready);
+        expect(h.auth.notice, AuthNotice.offline);
+      },
+    );
+
+    testWidgets(
+      'S4: another account logging in does not return to the page the last one was on',
+      (tester) async {
+        final h = await pumpAccounts(tester, prefs: loggedIn);
+        await h.start();
+        await h.ready('A');
+        appRouter(tester).go('/history');
+        await settle(tester);
+        expect(path(tester), '/history');
+        h.server.refreshError = 'session_expired';
+        await h.container.read(sessionTokensProvider).invalidate();
+        await expectLater(
+          h.container.read(authClientProvider).account(),
+          throwsA(isA<ApiException>()),
+        );
+        await settle(tester);
+        expect(find.byKey(const Key('login-screen')), findsOneWidget);
+        h.server.refreshError = null;
+        h.server.consented.add('acct-b');
+        await h.loginAs('B');
+        if (h.auth.stage == AuthStage.name) {
+          await h.controller.saveName('이름B');
+          await settle(tester);
+        }
+        expect(h.auth.account?.id, 'acct-b');
+        expect(path(tester), '/');
+      },
+    );
+
+    testWidgets('S4: the same account still comes back to its page', (
+      tester,
+    ) async {
+      final h = await pumpAccounts(tester, prefs: loggedIn);
+      await h.start();
+      await h.ready('A');
+      appRouter(tester).go('/history');
+      await settle(tester);
+      h.server.refreshError = 'session_expired';
+      await h.container.read(sessionTokensProvider).invalidate();
+      await expectLater(
+        h.container.read(authClientProvider).account(),
+        throwsA(isA<ApiException>()),
+      );
+      await settle(tester);
+      h.server.refreshError = null;
+      await h.loginAs('A');
+      expect(path(tester), '/history');
+    });
+
+    testWidgets(
+      'N9: logout while a refresh learns account_withdrawn keeps "탈퇴가 끝났어요" and writes no retention',
+      (tester) async {
+        final h = await pumpAccounts(tester, prefs: loggedIn);
+        await h.start();
+        await h.ready('A');
+        h.server.withdrawn.add('acct-a');
+        h.server.holdRefresh = Completer<void>();
+        await h.container.read(sessionTokensProvider).invalidate();
+        final logout = h.controller.logout(wipeRecords: false);
+        await tester.pump();
+        h.server.holdRefresh!.complete();
+        await logout;
+        await settle(tester);
+        expect(h.prefs.containsKey(AuthKeys.retention('acct-a')), isFalse);
+        expect(h.auth.notice, AuthNotice.withdrawn);
+        expect(find.text('탈퇴가 끝났어요. 이 휴대폰에 있던 기록도 지웠어요.'), findsOneWidget);
+      },
+    );
+  });
+
   // SPEC-AUTH-001 plan §C 3, 4 and design.md §9.1: the platform files the login needs.
   test(
     'platform files: Kakao return address, Keychain group, Apple, backups',
@@ -1282,8 +1584,20 @@ void main() {
       for (final rules in ['backup_rules', 'data_extraction_rules']) {
         final text = File('android/app/src/main/res/xml/$rules.xml')
             .readAsStringSync();
-        expect(text, contains('path="FlutterSecureStorage.xml"'));
-        expect(text, contains('path="FlutterSharedPreferences.xml"'));
+        // flutter_secure_storage 11 keeps its wrapped key and its settings in files of their own (review N1).
+        for (final file in [
+          'FlutterSecureStorage.xml',
+          'FlutterSecureKeyStorage.xml',
+          'FlutterSecureStorageConfiguration.xml',
+          'FlutterSecureStorageConfiguration:FlutterSecureStorage.xml',
+          'FlutterSharedPreferences.xml',
+        ]) {
+          expect(
+            RegExp('path="${RegExp.escape(file)}"').allMatches(text).length,
+            rules == 'backup_rules' ? 1 : 2,
+            reason: '$rules: $file',
+          );
+        }
       }
     },
   );

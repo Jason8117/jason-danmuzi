@@ -138,6 +138,9 @@ class SessionTokenProvider implements SessionTokens {
   /// The login now, or null (logged out, or not loaded yet).
   StoredLogin? get login => _login;
 
+  @override
+  String? get accountId => _login?.accountId;
+
   /// Emits the login after every change (login, refresh, end, logout).
   Stream<StoredLogin?> get changes => _changes.stream;
 
@@ -256,11 +259,27 @@ class SessionTokenProvider implements SessionTokens {
     }
     final status = response.statusCode;
     if (status >= 200 && status < 300) {
-      final body =
-          jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+      final Object? decoded;
+      try {
+        decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      } on FormatException {
+        // A page that is not the server's (a Wi-Fi login page): not reached, the login stays.
+        throw ApiException(
+          'network',
+          'The refresh answer was not JSON',
+          statusCode: status,
+        );
+      }
+      final body = decoded as Map<String, dynamic>;
       final renewed = login.withRefreshToken(body['refreshToken'] as String);
-      // Another account logged in meanwhile: this pair is not ours to keep (design.md §9.4).
-      if (!identical(_login, login)) return token();
+      // Another account logged in (or the login ended) meanwhile: this pair is not ours to keep, and the
+      // request that asked for it ends here instead of going out under another account (design.md §9.4).
+      if (!identical(_login, login)) {
+        throw const ApiException(
+          ApiException.loginChangedCode,
+          'The login changed during the refresh',
+        );
+      }
       await _store.write(loginKey, jsonEncode(renewed.toJson()));
       _login = renewed;
       _keep(pairOf(body, response));
