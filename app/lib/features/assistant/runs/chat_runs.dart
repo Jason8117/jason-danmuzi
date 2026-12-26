@@ -249,12 +249,17 @@ Future<void> confirmRunCancel(
 }
 
 /// design.md §7 [기록 보기]: a bottom sheet over the whole app; evidence is fetched only when asked (OD-4).
+/// Screen check: a long record must not cover the whole screen — the sheet stops at 90% height (the strip
+/// above it closes it) and carries its own [닫기].
 Future<void> showRunRecords(BuildContext context, AgentRun run) =>
     showModalBottomSheet<void>(
       context: context,
       useRootNavigator: true,
       isScrollControlled: true,
       showDragHandle: true,
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+      ),
       builder: (_) => _RecordsSheet(run: run),
     );
 
@@ -324,17 +329,34 @@ class _RecordsSheetState extends ConsumerState<_RecordsSheet> {
 
   @override
   Widget build(BuildContext context) => SafeArea(
-    child: SingleChildScrollView(
-      child: RunRecordSheet(
-        records: (_fresh ?? widget.run).records,
-        missingEvidence: _missing,
-        textEvidence: {
-          for (final step in (_fresh ?? widget.run).steps)
-            for (final e in step.evidence)
-              if (e.isText) e.id,
-        },
-        onEvidence: _evidence,
-      ),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Flexible(
+          child: SingleChildScrollView(
+            child: RunRecordSheet(
+              records: (_fresh ?? widget.run).records,
+              missingEvidence: _missing,
+              textEvidence: {
+                for (final step in (_fresh ?? widget.run).steps)
+                  for (final e in step.evidence)
+                    if (e.isText) e.id,
+              },
+              onEvidence: _evidence,
+            ),
+          ),
+        ),
+        // Always visible under the list, however long the record is.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+          child: OutlinedButton(
+            key: const Key('run-records-close'),
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('닫기'),
+          ),
+        ),
+      ],
     ),
   );
 }
