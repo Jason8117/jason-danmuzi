@@ -244,31 +244,44 @@ class GoogleSignInGate {
 /// SPEC-AUTH-001 REQ-024: Google as a Kolbi login. Only the ID token of `authenticate()` is used; no mail or
 /// calendar scope is asked for (AC-024 a).
 class PlatformGoogleSignIn implements ProviderSignIn {
-  PlatformGoogleSignIn() {
+  PlatformGoogleSignIn() : _idToken = _gateIdToken {
     forbidRealAdapterInTests('PlatformGoogleSignIn');
   }
 
-  final _gate = GoogleSignInGate.instance;
+  /// Tests: [idToken] stands in for google_sign_in and records the scope hint it was given.
+  @visibleForTesting
+  PlatformGoogleSignIn.withSignIn(this._idToken);
+
+  final Future<String?> Function(List<String> scopeHint) _idToken;
+
+  /// The login asks for no scope at all; mail and calendar ask on their own (AC-024 a).
+  static const loginScopes = <String>[];
 
   @override
-  bool get configured => _gate.configured;
+  bool get configured => GoogleSignInGate.instance.configured;
 
   /// google_sign_in takes a nonce only once per run, so the server does not require one for Google
   /// (design.md §3.1).
   @override
   Future<ProviderLogin> signIn(String nonce) async {
+    final idToken = await _idToken(loginScopes);
+    if (idToken == null) throw StateError('Google returned no ID token');
+    return ProviderLogin(idToken);
+  }
+
+  static Future<String?> _gateIdToken(List<String> scopeHint) async {
     final GoogleSignInAccount account;
     try {
-      account = await _gate.authenticate();
+      account = await GoogleSignInGate.instance.authenticate(
+        scopeHint: scopeHint,
+      );
     } on GoogleSignInException catch (e) {
       if (e.code == GoogleSignInExceptionCode.canceled) {
         throw const LoginCancelled();
       }
       rethrow;
     }
-    final idToken = account.authentication.idToken;
-    if (idToken == null) throw StateError('Google returned no ID token');
-    return ProviderLogin(idToken);
+    return account.authentication.idToken;
   }
 }
 

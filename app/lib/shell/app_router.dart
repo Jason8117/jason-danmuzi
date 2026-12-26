@@ -36,12 +36,24 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.listen(authControllerProvider, (_, _) => refresh.changed());
   // SPEC-CHAT-003 REQ-001 (g): sheets and dialogs on the root navigator cover the tabs (route_cover.dart).
   final cover = RootCoverObserver();
+  GoRouter? built;
+  // A refresh (the login ended) sees the stack's base address; the screen pushed on top of it is the one to
+  // come back to after login (SPEC-AUTH-001 AC-020 b, c).
+  Uri shown(GoRouterState state) {
+    final config = built?.routerDelegate.currentConfiguration;
+    if (config == null || config.isEmpty || config.uri != state.uri) {
+      return state.uri;
+    }
+    final top = config.last;
+    return top is ImperativeRouteMatch ? top.matches.uri : state.uri;
+  }
+
   router = GoRouter(
     observers: [cover],
     refreshListenable: refresh,
     redirect: (context, state) => gate.redirect(
       ref.read(authControllerProvider),
-      state.uri,
+      shown(state),
       introSeen:
           ref.read(sharedPreferencesProvider).getBool(AuthKeys.introSeen) ??
           false,
@@ -232,6 +244,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+  built = router;
   cover.rootKey = router.routerDelegate.navigatorKey;
   attachRootCover(router, cover);
   ref.onDispose(() {

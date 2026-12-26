@@ -346,18 +346,18 @@ design §10의 세 패키지를 판 고정(`^` 없음)으로 `app/pubspec.yaml`�
 | AC-019 e | 통과 | `app/test/account_test.dart` "e: a new install drops a login left in the Keychain" |
 | AC-020 a | 통과 | `auth_session_test.dart` |
 | AC-020 b | 통과 | `account_test.dart` "b: session_expired → login screen ..." |
-| AC-020 c | 구현만, 시험 없음 | 통화 중 만료 때 `callContinuesLine`을 띄우는 코드는 있으나 통화 중 상태를 만든 시험은 없다 |
-| AC-020 d | 일부 | `live_channel_auth_test.dart`가 4401 → 갱신 → 바로 다시 연결, 3초 안에는 끊김 알림 없음을 확인. 통화 화면 위젯 시험은 없다 |
+| AC-020 c | 통과 | `account_test.dart` "c: session_expired during a call → ..." (보충 시험에서 결함을 찾아 고침, 아래) |
+| AC-020 d | 통과 | `live_channel_auth_test.dart`, `account_test.dart` "d: 4401 token_expired on the live channel → ..."(실제 `LiveChannel`에 가짜 소켓) |
 | AC-021 a, b, e, f, g | 통과 | `account_test.dart` (세 버튼 순서는 `loginMethodsFor` 단위 시험) |
-| AC-021 c, d | 시험 없음 | 제목 `Semantics(header)`와 버튼 이름은 넣었다. 320×568·글자 2배 넘침과 누름 크기 48은 확인하지 않았다 |
+| AC-021 c, d | 통과 | `account_test.dart` "every login and account screen at 320×568 with 2× text" (`androidTapTargetGuideline`, `labeledTapTargetGuideline`, 머리글 semantics). 보충 시험에서 결함을 찾아 고침, 아래 |
 | AC-021 h | 대상 아님 | [④] |
 | AC-022 a, b, c, d, e, f, g, h, i, k, l | 통과 | `account_test.dart` |
 | AC-022 j | 서버 쪽 | 앱에서는 i와 같은 길(`account_withdrawn`)이다. 앱 시험은 i로 대신한다 |
-| AC-022 m | 일부 | 지우기를 마친 뒤에만 토큰을 지우므로, 중간에 꺼지면 다음 시작의 갱신이 다시 `account_withdrawn`을 받아 이어서 지운다. 이 길은 k의 둘째 시험("next start finishes it")이 보인다. 지우는 중간에 꺼지는 상황 자체를 만든 시험은 없다 |
+| AC-022 m | 통과 | `account_test.dart` "AC-022 m" 묶음 2개. 지우기 시작 때 `auth.wiping` 표시를 남기고 첨부까지 다 지워진 뒤에만 표시를 지운다. 앱 시작 때 남은 표시의 계정을 다시 지운다(보충 시험에서 결함을 찾아 고침, 아래) |
 | AC-022 l (토큰에 묶인 계정 ID가 없음 → 0) | 통과 | `auth_session_test.dart` l 시험 3개 |
 | AC-023 | ③b로 넘김 | 판단 함수 `showFakeLogin`의 단위 시험만 여기 있다 |
 | AC-024 b, c | 통과 | `account_test.dart` AC-024 묶음 |
-| AC-024 a, d | 시험 없음 | Google 로그인은 `authenticate()`만 부르고 범위를 요청하지 않는다. 실제 SDK 시험은 하지 않았다 |
+| AC-024 a, d | 통과 | `account_test.dart` AC-024 a·d 묶음. a는 `PlatformGoogleSignIn.withSignIn`으로 SDK 대신 받은 범위 힌트가 비어 있는지 본다(실제 SDK 시험은 아님) |
 
 #### 일부러 고장 내 본 것
 
@@ -382,7 +382,7 @@ design §10의 세 패키지를 판 고정(`^` 없음)으로 `app/pubspec.yaml`�
 
 #### 확인 명령과 결과
 
-- `flutter test`(app): `+1002: All tests passed!` (974 + 새 시험 28)
+- `flutter test`(app): `+1002: All tests passed!` (974 + 새 시험 28). 보충 뒤 `+1009: All tests passed!`(아래)
 - `dart test`(kolbi_core): `+666: All tests passed!` (640 + 26)
 - `flutter test`(kolbi_ui): `+131: All tests passed!`
 - `flutter analyze`(app): `1 issue found` — 원래 있던 `test/support/fakes.dart:74` 하나. `dart analyze`(kolbi_core): `No issues found!`
@@ -407,7 +407,47 @@ iOS 시뮬레이터(iPhone SE 3세대, 320×568에 가까운 작은 화면)에�
 - 로그아웃 때 Microsoft는 연결 표시만 지우고 MSAL 로그인 자체는 끊지 않는다.
 - 첫 로그인 응답에는 서버 시각이 없어 토큰 만료 시각을 휴대폰 시계로만 판단한다.
 - Android 빌드 실패(compileSdk 37)는 원인이 이번 변경 밖이라고 보지만 main에서 확인하지 않았다.
-- AC-020 c, AC-021 c·d, AC-024 a·d는 시험이 없다(위 표).
+
+#### 보충 시험(검토 전 요청)
+
+빠졌던 AC-020 c·d, AC-021 c·d, AC-022 m, AC-024 a·d에 시험 7개를 더했다. 시험을 쓰다가 찾은 결함 세 개는 고쳤다.
+
+| 결함 | 증상 | 고친 것 |
+|---|---|---|
+| 돌아갈 주소를 잃음 | 통화 화면처럼 위에 쌓은(push) 화면에서 로그인이 끝나면, 관문이 쌓인 화면 대신 바닥 주소(`/`)를 기억했다. 다시 로그인하면 통화 화면이 아니라 홈으로 갔다(AC-020 b·c) | `app_router.dart`: 새로고침 때는 맨 위 `ImperativeRouteMatch`의 주소를 관문에 넘긴다 |
+| 탭 막대가 버튼을 가림 | 계정·탈퇴 화면 목록이 아래 여백을 직접 정해, 탭 막대 자리(`MediaQuery` 아래 여백)를 비우지 않았다. 320×568·글자 2배에서 [탈퇴하고 모두 지우기]가 탭 막대 밑에 깔려 눌리지 않았다(AC-021 c) | `account_screen.dart`, `login_screens.dart`: 목록 아래 여백에 `MediaQuery.paddingOf(context).bottom`을 더한다 |
+| 반쯤 지운 채로 남음 | 첨부 지우기가 실패해도 오류를 삼켜 지우기가 끝난 것처럼 되고 토큰도 지워졌다. 그 계정의 첨부가 다시 지워질 길이 없었다(AC-022 m) | `account_session.dart`: `auth.wiping` 표시, 첨부가 비었을 때만 표시를 지움, 앱 시작 때 `resumeWipes()`. `AttachmentFileStore.isEmpty()` 추가 |
+
+시험을 위해 바꾼 곳:
+
+- `LiveChannel.withTarget`에 소켓을 여는 함수(`connector`)를 넘길 수 있게 했다. 기본값은 지금과 같다.
+- `PlatformGoogleSignIn.withSignIn`(시험 전용 생성자)과 `loginScopes` 상수를 두었다.
+- `MemoryAttachmentFileStore.failRemoves`를 두었다.
+- 시험 도우미: `CountingCallsRepository.openLive`를 더했다.
+
+일부러 고장 내 본 것(모두 해당 시험이 실패한 뒤 되돌림, 출력 `/private/tmp/claude-501/s/646338418165/scratchpad/p3a/mut2.txt`):
+
+| 고장 | 실패한 시험 |
+|---|---|
+| 만료 때 "전화는 계속되고 있어요"를 끔 | AC-020 c |
+| 관문에 다시 바닥 주소(`state.uri`)를 넘김 | AC-020 c |
+| 4401 갱신을 시작하자마자 "끊김"을 알림 | AC-020 d |
+| 로그인 화면 제목의 `header`를 끔 | AC-021 c·d |
+| 탈퇴 화면 아래 여백을 원래대로 되돌림 | AC-021 c·d |
+| 소개 화면 [다음] 버튼을 48보다 작게 | AC-021 c·d |
+| Google 로그인이 메일 범위를 요청 | AC-024 a |
+| Google 연결에 계정 ID를 묶지 않음 | AC-024 d, AC-024 b |
+| 앱 시작 때 남은 지우기를 이어 하지 않음 | AC-022 m 두 개 |
+
+확인 명령과 결과(보충 뒤):
+
+- `flutter test`(app): `+1009: All tests passed!`
+- `dart test`(kolbi_core): `+666: All tests passed!`
+- `flutter test`(kolbi_ui): `+131: All tests passed!`
+- `flutter analyze`(app): `1 issue found`(원래 있던 `test/support/fakes.dart:74`)
+- `dart analyze`(kolbi_core): `No issues found!`
+
+남은 한계: AC-024 a는 SDK 호출 자리를 가짜로 바꿔 범위 힌트만 본다. 실제 google_sign_in이 따로 범위를 더하는지는 확인하지 않았다. 화면 크기 시험은 위젯 시험의 글꼴로 그렸다. 실제 기기의 글꼴과 시스템 글자 크기에서는 확인하지 않았다.
 
 ## §E.3 Run-phase Audit-Ready Signal
 

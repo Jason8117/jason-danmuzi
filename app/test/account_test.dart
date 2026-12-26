@@ -12,20 +12,30 @@ import 'package:callmate/core/chat/device_conversation_store.dart';
 import 'package:callmate/core/config/app_settings.dart';
 import 'package:callmate/features/account/presentation/login_screens.dart';
 import 'package:callmate/features/connections/calendar/calendar_port.dart';
+import 'package:callmate/features/calls/application/calls_controller.dart'
+    show liveStatusProvider;
 import 'package:callmate/shell/account_session.dart';
 import 'package:callmate/shell/connections.dart';
+import 'package:callmate/features/connections/calendar/google_calendar_adapter.dart'
+    show PlatformGoogleSignIn;
+import 'package:callmate/features/connections/mail/fake_mail.dart';
+import 'package:callmate/shell/navigation.dart';
+import 'package:callmate/shell/server_info.dart';
 import 'package:callmate/shell/routine_feed.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'support/fake_connections.dart';
 import 'support/fake_notification_scheduler.dart';
+import 'support/fakes.dart' show approvalJson;
 import 'support/shell_support.dart';
 
 /// The accounts server: an ID token `<provider>-<user>` names the account `acct-<user>`.
@@ -231,12 +241,22 @@ Future<Harness> pumpAccounts(
   WidgetTester tester, {
   Map<String, Object> prefs = const {'auth.installed': true},
   void Function(Harness h)? setup,
+  List<CallTask> tasks = const [],
+  Size size = const Size(800, 2400),
+  double textScale = 1,
+  void Function(CountingCallsRepository repo)? repository,
+  List<Override> extra = const [],
+  GoogleAuth? googleAuth,
 }) async {
   final h = Harness(tester);
   setup?.call(h);
   await pumpShell(
     tester,
     prefs: prefs,
+    tasks: tasks,
+    size: size,
+    textScale: textScale,
+    setup: repository,
     overrides: [
       secretStoreProvider.overrideWithValue(h.secrets),
       authHttpClientProvider.overrideWithValue(h.server.client),
@@ -247,7 +267,8 @@ Future<Harness> pumpAccounts(
       }),
       fakeLoginEnabledProvider.overrideWithValue(true),
       notificationSchedulerProvider.overrideWithValue(h.scheduler),
-      ...connectionFakes(),
+      ...connectionFakes(auth: googleAuth),
+      ...extra,
     ],
   );
   return h;
@@ -923,6 +944,301 @@ void main() {
     });
   });
 
+  group(
+    'AC-020 c, d: a call that goes on through an ended or renewed login',
+    () {
+      // A live call with a pending approval (the live call screen shows its card).
+      List<CallTask> liveCall() => [
+        CallTask.fromJson(
+          shellTaskJson('p', '피자 하우스', approvals: [approvalJson()]),
+        ),
+      ];
+      const question = '예약금 1만 원 결제가 필요합니다. 진행할까요?';
+
+      testWidgets(
+        'c: session_expired during a call → "전화는 계속되고 있어요"; the same login returns to the call and its card',
+        (tester) async {
+          final h = await pumpAccounts(
+            tester,
+            prefs: const {'auth.installed': true, 'auth.introSeen': true},
+            tasks: liveCall(),
+          );
+          await h.start();
+          await h.ready('A');
+          openLiveCall(appRouter(tester), 'p');
+          await settle(tester);
+          expect(find.byKey(const Key('live-call-screen')), findsOneWidget);
+          expect(find.text(question), findsWidgets);
+
+          h.server.refreshError = 'session_expired';
+          await h.container.read(sessionTokensProvider).invalidate();
+          await expectLater(
+            h.container.read(authClientProvider).account(),
+            throwsA(isA<ApiException>()),
+          );
+          await settle(tester);
+          expect(find.byKey(const Key('login-screen')), findsOneWidget);
+          expect(find.byKey(const Key('call-continues')), findsOneWidget);
+          expect(find.textContaining('전화는 계속되고 있어요'), findsOneWidget);
+
+          h.server.refreshError = null;
+          await tapAndSettle(tester, find.byKey(const Key('login-kakao')));
+          expect(find.byKey(const Key('live-call-screen')), findsOneWidget);
+          expect(find.text(question), findsWidgets);
+        },
+      );
+
+      testWidgets(
+        'd: 4401 token_expired on the live channel → renewed at once; no disconnected state, the call and its card stay',
+        (tester) async {
+          final sockets = <FakeSocket>[];
+          var invalidations = 0;
+          final h = await pumpAccounts(
+            tester,
+            prefs: const {'auth.installed': true, 'auth.introSeen': true},
+            tasks: liveCall(),
+            repository: (repo) => repo.openLive = () => LiveChannel.withTarget(
+              () async => LiveTarget(Uri.parse('ws://fake.invalid/v1/live'), {
+                'Authorization': 'Bearer t${sockets.length}',
+              }),
+              invalidate: () async => invalidations++,
+              connector: (uri, headers) {
+                final socket = FakeSocket(headers);
+                sockets.add(socket);
+                return socket;
+              },
+            ),
+          );
+          await h.start();
+          await h.ready('A');
+          openLiveCall(appRouter(tester), 'p');
+          await settle(tester);
+          expect(find.byKey(const Key('live-call-screen')), findsOneWidget);
+          final opened = sockets.length;
+          expect(opened, greaterThan(0));
+          final statuses = <LiveStatus>[];
+          h.container.listen(
+            liveStatusProvider,
+            (_, next) => statuses.add(next),
+            fireImmediately: true,
+          );
+          expect(statuses.last, LiveStatus.connected);
+
+          sockets.last.serverClose(LiveChannel.authCloseCode);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(invalidations, 1);
+          expect(sockets.length, opened + 1);
+          expect(sockets.last.headers['Authorization'], 'Bearer t$opened');
+          await tester.pump(const Duration(seconds: 4));
+          await settle(tester);
+
+          expect(statuses, isNot(contains(LiveStatus.disconnected)));
+          expect(h.container.read(liveDisconnectedProvider), isFalse);
+          expect(find.byKey(const Key('live-call-screen')), findsOneWidget);
+          expect(find.text(question), findsWidgets);
+          expect(h.auth.stage, AuthStage.ready);
+        },
+      );
+    },
+  );
+
+  group('AC-021 c, d: small screen, text twice as large, screen reader', () {
+    Future<void> check(WidgetTester tester, String screen) async {
+      expect(tester.takeException(), isNull, reason: '$screen: overflow');
+      final headers = find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.header == true,
+      );
+      expect(headers, findsWidgets, reason: '$screen: a header');
+      expect(
+        tester.getSemantics(headers.first),
+        isSemantics(isHeader: true),
+        reason: '$screen: read as a header',
+      );
+      await expectLater(
+        tester,
+        meetsGuideline(androidTapTargetGuideline),
+        reason: '$screen: 48 tap targets',
+      );
+      await expectLater(
+        tester,
+        meetsGuideline(labeledTapTargetGuideline),
+        reason: '$screen: named buttons',
+      );
+    }
+
+    testWidgets('every login and account screen at 320×568 with 2× text', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final h = await pumpAccounts(
+        tester,
+        size: const Size(320, 568),
+        textScale: 2,
+        prefs: const {'auth.installed': true},
+      );
+      await h.start();
+      await check(tester, 'welcome 1');
+      await tapAndSettle(tester, find.byKey(const Key('welcome-next')));
+      await check(tester, 'welcome 2');
+      await tapAndSettle(tester, find.byKey(const Key('welcome-next')));
+      expect(find.byKey(const Key('login-screen')), findsOneWidget);
+      await check(tester, 'login');
+      await tapAndSettle(tester, find.byKey(const Key('login-kakao')));
+      expect(find.byKey(const Key('consent-screen')), findsOneWidget);
+      await check(tester, 'consent');
+      await tapAndSettle(tester, find.byKey(const Key('consent-terms')));
+      await tapAndSettle(tester, find.byKey(const Key('consent-over14')));
+      await tapAndSettle(tester, find.byKey(const Key('consent-continue')));
+      expect(find.byKey(const Key('name-screen')), findsOneWidget);
+      await check(tester, 'name');
+      await tester.enterText(find.byKey(const Key('name-field')), '김민수');
+      await tapAndSettle(tester, find.byKey(const Key('name-save')));
+      expect(h.auth.stage, AuthStage.ready);
+      appRouter(tester).go('/account');
+      await settle(tester);
+      expect(find.byKey(const Key('account-screen')), findsOneWidget);
+      await check(tester, 'account');
+      await tapAndSettle(tester, find.byKey(const Key('account-logout')));
+      expect(find.byKey(const Key('logout-confirm')), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'logout dialog');
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await tapAndSettle(tester, find.text('취소'));
+      appRouter(tester).go('/account/withdraw');
+      await settle(tester);
+      expect(find.byKey(const Key('withdraw-screen')), findsOneWidget);
+      await check(tester, 'withdraw');
+      for (final key in ['withdraw-understood', 'withdraw-confirm']) {
+        await tester.scrollUntilVisible(
+          find.byKey(Key(key)),
+          200,
+          scrollable: find
+              .descendant(
+                of: find.byKey(const Key('withdraw-screen')),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+      }
+      await tapAndSettle(tester, find.byKey(const Key('withdraw-understood')));
+      await tapAndSettle(tester, find.byKey(const Key('withdraw-confirm')));
+      expect(h.server.withdrawn, {'acct-a'});
+      await check(tester, 'login after withdrawal');
+      semantics.dispose();
+    });
+  });
+
+  group('AC-024 a, d: Google login and Google mail', () {
+    test('a: the Google login asks for no mail or calendar scope', () async {
+      final hints = <List<String>>[];
+      final signIn = PlatformGoogleSignIn.withSignIn((scopeHint) async {
+        hints.add(scopeHint);
+        return 'google-id-token';
+      });
+      final login = await signIn.signIn('nonce');
+      expect(login.idToken, 'google-id-token');
+      expect(hints, [isEmpty]);
+    });
+
+    testWidgets('d: someone logged in with Kakao connects Google mail', (
+      tester,
+    ) async {
+      final google = ScriptedGoogleAuth();
+      final h = await pumpAccounts(
+        tester,
+        prefs: const {
+          'auth.installed': true,
+          'auth.introSeen': true,
+          'trustNoticeAcknowledged': true,
+        },
+        googleAuth: google,
+        extra: [gmailMailPortProvider.overrideWithValue(FakeMailPort())],
+      );
+      await h.start();
+      await h.ready('A');
+      expect(h.auth.account?.provider, 'kakao');
+      await tapAndSettle(tester, find.byKey(tabMe));
+      await tapAndSettle(tester, find.byKey(const Key('me-item-연결 앱 · 스킬')));
+      await tapAndSettle(tester, find.byKey(const Key('connection-gmail')));
+      await tapAndSettle(tester, find.byKey(const Key('connection-connect')));
+      await tapAndSettle(tester, find.byKey(const Key('mail-consent-allow')));
+      expect(google.scopesAsked.single, [
+        'https://www.googleapis.com/auth/gmail.readonly',
+      ]);
+      expect(h.prefs.getBool('connections.gmail.linked'), isTrue);
+      expect(h.prefs.getString(googleAccountIdKey), 'google-b');
+      expect(h.auth.stage, AuthStage.ready);
+      expect(h.auth.account?.id, 'acct-a');
+    });
+  });
+
+  group('AC-022 m: the app stops in the middle of a wipe', () {
+    testWidgets(
+      'a file that would not go keeps the mark; the next start finishes it',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: const {'auth.installed': true, 'auth.introSeen': true},
+        );
+        await h.start();
+        await h.ready('A');
+        h.store.add(
+          UserSaid(id: 'a1', createdAt: shellNow, text: 'A', spoken: false),
+        );
+        final files = h.container.read(
+          attachmentStoreForProvider('acct-a'),
+        ) as MemoryAttachmentFileStore;
+        files.files['a1-0.jpg'] = Uint8List(1);
+        files.files['a1-1.jpg'] = Uint8List(1);
+        files.failRemoves = 1;
+        h.server.withdrawn.add('acct-a');
+        await h.container.read(sessionTokensProvider).invalidate();
+        await expectLater(
+          h.container.read(authClientProvider).account(),
+          throwsA(isA<ApiException>()),
+        );
+        await settle(tester);
+        expect(h.prefs.containsKey('chatHistory.acct-a'), isFalse);
+        expect(files.files, isNotEmpty, reason: 'the wipe stopped half way');
+        expect(h.prefs.getStringList(AuthKeys.wiping), ['acct-a']);
+
+        await h
+            .start(); // the next app start, logged out, no server answer needed
+        expect(files.files, isEmpty);
+        expect(h.prefs.getStringList(AuthKeys.wiping), isEmpty);
+      },
+    );
+
+    testWidgets(
+      'stopped before anything went (only the mark is on disk) → wiped at start',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: {
+            'auth.installed': true,
+            'auth.introSeen': true,
+            AuthKeys.wiping: ['acct-a'],
+            'chatHistory.acct-a': encodeChatRecord('acct-a', [
+              UserSaid(id: 'a1', createdAt: shellNow, text: 'A', spoken: false),
+            ]),
+            'chatHistory.acct-b': encodeChatRecord('acct-b', [
+              UserSaid(id: 'b1', createdAt: shellNow, text: 'B', spoken: false),
+            ]),
+          },
+        );
+        final files = h.container.read(
+          attachmentStoreForProvider('acct-a'),
+        ) as MemoryAttachmentFileStore;
+        files.files['a1-0.jpg'] = Uint8List(1);
+        await h.start();
+        expect(h.prefs.containsKey('chatHistory.acct-a'), isFalse);
+        expect(files.files, isEmpty);
+        expect(h.prefs.containsKey('chatHistory.acct-b'), isTrue);
+        expect(h.prefs.getStringList(AuthKeys.wiping), isEmpty);
+      },
+    );
+  });
+
   // SPEC-AUTH-001 plan §C 3, 4 and design.md §9.1: the platform files the login needs.
   test(
     'platform files: Kakao return address, Keychain group, Apple, backups',
@@ -971,4 +1287,50 @@ void main() {
       }
     },
   );
+}
+
+/// A WebSocket that never touches the network: the server side is [serverClose].
+class FakeSocket implements WebSocketChannel {
+  FakeSocket(this.headers);
+
+  final Map<String, String> headers;
+  final _incoming = StreamController<dynamic>();
+
+  @override
+  int? closeCode;
+  @override
+  String? closeReason;
+  @override
+  String? get protocol => null;
+  @override
+  Future<void> get ready => Future.value();
+  @override
+  Stream<dynamic> get stream => _incoming.stream;
+  @override
+  late final WebSocketSink sink = _FakeSink(_incoming);
+
+  void serverClose(int code) {
+    closeCode = code;
+    _incoming.close();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeSink implements WebSocketSink {
+  _FakeSink(this._incoming);
+
+  final StreamController<dynamic> _incoming;
+
+  @override
+  Future<void> close([int? closeCode, String? closeReason]) async {
+    if (!_incoming.isClosed) await _incoming.close();
+  }
+
+  @override
+  void add(dynamic data) {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -64,6 +64,9 @@ abstract class AttachmentFileStore {
   /// Finishes once every job queued so far has run.
   Future<void> whenIdle() => _tail;
 
+  /// No file is left (SPEC-AUTH-001 AC-022 m: a wipe that left one is tried again).
+  Future<bool> isEmpty() async => (await list()).isEmpty;
+
   /// Copies [picked] as `{entryId}-{n}.{ext}` and returns the names (in order).
   Future<List<String>> save(
     String entryId,
@@ -199,8 +202,17 @@ class MemoryAttachmentFileStore extends AttachmentFileStore {
     for (final MapEntry(:key, :value) in files.entries) key: value.length,
   };
 
+  /// This many next removes fail (an app stopped in the middle of a wipe, SPEC-AUTH-001 AC-022 m).
+  int failRemoves = 0;
+
   @override
-  Future<void> remove(String name) async => files.remove(name);
+  Future<void> remove(String name) async {
+    if (failRemoves > 0) {
+      failRemoves--;
+      throw StateError('remove failed');
+    }
+    files.remove(name);
+  }
 }
 
 /// iOS and Android: `getApplicationCacheDirectory()/chat_attachments/` (read by the app only, not backed up).

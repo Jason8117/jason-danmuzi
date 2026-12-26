@@ -33,7 +33,13 @@ class AccountScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('계정')),
       body: ResponsiveBody(
         child: ListView(
-          padding: const EdgeInsets.all(AppSpace.lg),
+          // The tab pill and the home indicator sit in the bottom padding (tab_scaffold.dart).
+          padding: EdgeInsets.fromLTRB(
+            AppSpace.lg,
+            AppSpace.lg,
+            AppSpace.lg,
+            AppSpace.lg + MediaQuery.paddingOf(context).bottom,
+          ),
           children: [
             ListTile(
               title: const Text('로그인 방법'),
@@ -189,7 +195,13 @@ class _WithdrawScreenState extends ConsumerState<WithdrawScreen> {
       appBar: AppBar(title: const Text('탈퇴하기')),
       body: ResponsiveBody(
         child: ListView(
-          padding: const EdgeInsets.all(AppSpace.lg),
+          // The tab pill and the home indicator sit in the bottom padding (tab_scaffold.dart).
+          padding: EdgeInsets.fromLTRB(
+            AppSpace.lg,
+            AppSpace.lg,
+            AppSpace.lg,
+            AppSpace.lg + MediaQuery.paddingOf(context).bottom,
+          ),
           children: [
             if (_openTasks(ref))
               const Padding(

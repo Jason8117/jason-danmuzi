@@ -38,7 +38,13 @@ class _Page extends StatelessWidget {
     body: SafeArea(
       child: ResponsiveBody(
         child: ListView(
-          padding: const EdgeInsets.all(AppSpace.lg),
+          // The tab pill and the home indicator sit in the bottom padding (tab_scaffold.dart).
+          padding: EdgeInsets.fromLTRB(
+            AppSpace.lg,
+            AppSpace.lg,
+            AppSpace.lg,
+            AppSpace.lg + MediaQuery.paddingOf(context).bottom,
+          ),
           children: children,
         ),
       ),

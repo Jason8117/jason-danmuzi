@@ -40,6 +40,9 @@ abstract final class AuthKeys {
   /// The device profile's records were taken over once by the first account to finish consent.
   static const inherited = 'auth.inheritedDeviceProfile';
 
+  /// Accounts whose wipe has started and not finished; the next start finishes them (AC-022 m).
+  static const wiping = 'auth.wiping';
+
   /// Each account's retention choice, applied at start to its kept (hidden) record too (AC-022 h).
   static String retention(String account) => 'auth.retention.$account';
 }
@@ -204,6 +207,7 @@ class AuthController extends Notifier<AuthState> {
       state = const AuthState();
       return;
     }
+    await _device.resumeWipes();
     await _tokens.load();
     if (_tokens.login == null) await _tokens.checkPrevious();
     await _device.purgeKept();
@@ -521,6 +525,8 @@ class DeviceAccounts {
   /// The server said [account] was withdrawn: its records, files and retention go; the unsplit settings go
   /// only when it owns them. Nothing of any other account is touched (AC-022 l).
   Future<void> wipe(String account) async {
+    final pending = {...?_prefs.getStringList(AuthKeys.wiping), account};
+    await _prefs.setStringList(AuthKeys.wiping, pending.toList());
     await _wipeRecords(account);
     await _prefs.remove(AuthKeys.retention(account));
     if (_prefs.getString(AuthKeys.settingsOwner) == account) {
@@ -530,7 +536,21 @@ class DeviceAccounts {
     if (_ref.read(activeAccountProvider) == account) {
       _ref.read(activeAccountProvider.notifier).set(null);
     }
+    // A file that would not go keeps the mark, so the next start tries again.
+    final files = _ref.read(attachmentStoreForProvider(account));
+    await files.whenIdle();
+    if (await files.isEmpty()) {
+      final left = [...?_prefs.getStringList(AuthKeys.wiping)]..remove(account);
+      await _prefs.setStringList(AuthKeys.wiping, left);
+    }
     _changed();
+  }
+
+  /// App start: finish the wipes an earlier run did not (AC-022 m).
+  Future<void> resumeWipes() async {
+    for (final account in [...?_prefs.getStringList(AuthKeys.wiping)]) {
+      await wipe(account);
+    }
   }
 
   Future<void> _wipeRecords(String account) async {

@@ -26,13 +26,17 @@ abstract interface class LiveConnection {
 class LiveChannel implements LiveConnection {
   LiveChannel(Uri uri)
     : _target = (() async => LiveTarget(uri)),
-      _invalidate = null;
+      _invalidate = null,
+      _connector = connectWebSocket;
 
+  /// [connector] opens the socket; tests pass a fake one (the default is the platform's WebSocket).
   LiveChannel.withTarget(
     Future<LiveTarget> Function() target, {
     Future<void> Function()? invalidate,
+    WebSocketChannel Function(Uri uri, Map<String, String> headers)? connector,
   }) : _target = target,
-       _invalidate = invalidate;
+       _invalidate = invalidate,
+       _connector = connector ?? connectWebSocket;
 
   /// The server's close code for a login token it no longer accepts (server/src/auth/sessionStreams.ts).
   static const authCloseCode = 4401;
@@ -40,6 +44,7 @@ class LiveChannel implements LiveConnection {
 
   final Future<LiveTarget> Function() _target;
   final Future<void> Function()? _invalidate;
+  final WebSocketChannel Function(Uri, Map<String, String>) _connector;
   Timer? _graceTimer;
   bool _renewing = false;
   final _messages = StreamController<Map<String, dynamic>>.broadcast();
@@ -76,7 +81,7 @@ class LiveChannel implements LiveConnection {
       return;
     }
     if (_closed) return;
-    final channel = connectWebSocket(target.uri, target.headers);
+    final channel = _connector(target.uri, target.headers);
     _channel = channel;
 
     channel.ready
