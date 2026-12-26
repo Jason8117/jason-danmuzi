@@ -17,6 +17,15 @@
 
 종료: `SIGINT`·`SIGTERM`을 한 번씩 받으면 `app.close()` → `store.flush()`(대기 중인 저장을 즉시 기록) → `process.exit(0)`. 진행 중인 통화를 끊거나 승인을 정리하는 단계는 없다. SPEC-SCHED-001부터 `shutdown.ts`의 첫 단계에서 예약 실행기를 멈춘다(`stop_scheduler`). 예약 업무는 `scheduled`로 남는다.
 
+### SPEC-AUTH-001 기동 추가분 (2026-12-26)
+
+- `loadConfig()`가 `AUTH_MODE`(`static` 기본 | `accounts`)를 읽는다. `accounts`에서는 다음 경우 기동을 멈춘다: `API_TOKEN`이 함께 있음, `AUTH_SECRET`이 없거나 32바이트보다 짧음, 로그인 제공자가 하나도 없음(연습 서버는 `FAKE_LOGIN`), 실제 제공자와 `FAKE_LOGIN`을 함께 켬, 실제 전화(`CALL_PROVIDER=kat`)인데 문자 발송 설정(`SOLAPI_API_KEY`·`SOLAPI_API_SECRET`·`SMS_FROM_NUMBER`)이 없음, `FAKE_SMS`와 `SOLAPI_API_KEY`를 함께 둠. `FAKE_LOGIN`·`FAKE_SMS`는 실제 전화, `NODE_ENV=production`, 루프백이 아닌 `HOST`, `PUBLIC_BASE_URL` 가운데 하나와 함께 켜면 멈춘다. "실제 전화에는 `API_TOKEN` 필수" 규칙은 `static`에만 남는다.
+- `accounts`이면 `openAccountsStorage(config)`(`store/sqlite/storage.ts`)가 SQLite 데이터베이스(`DATABASE_FILE`, 기본은 `DATA_FILE` 옆 `kolbi.db`, 파일 권한 0600)를 열고 이관(현재 4판)을 적용한다. 이때 작업·반복·실행의 JSON 파일은 열지 않고 데이터베이스 쪽 저장소를 쓴다. Node 판 검사는 `store/sqlite/nodeVersion.ts`가 한다(연습 서버 22.13 이상, 실제 전화 24.15 이상).
+- 이어서 `createAccountsAuth()`(`accountsAuth.ts`)가 제공자 확인기·로그인·토큰·번호 확인 서비스를 만들고, `createContainer`에는 사용량(`quota`)·지운 사용자 확인(`erased`)·지우기(`eraser`)가 넘어간다.
+- `listen()` 전에 `withdrawals.resume()`이 꺼지기 전에 멈춘 탈퇴를 이어 하고, 뒤에 `withdrawals.start()`가 제공자 폐기·연결 끊기 재시도와 동의하지 않은 계정의 24시간 청소를 돌린다. 종료할 때 `withdrawals.stop()`.
+- 시작 경고(`startWarnings`): `FAKE_LOGIN`·`FAKE_SMS`가 켜졌을 때, `PUBLIC_BASE_URL`이 있는데 `TRUST_PROXY`가 없을 때. API가 열려 있다는 경고(7단계)는 `static`에서만 낸다.
+- 시작 로그에 `loginProviders`(제공자 이름)와 `phoneCodes`(`fake` | `solapi` | `off`)가 붙는다.
+
 ## HTTP 미들웨어 (`server/src/http/app.ts` `buildApp`)
 
 등록 순서:
@@ -25,7 +34,7 @@
 2. `CORS_ORIGINS`가 있으면 `@fastify/cors`(메서드 GET, POST, DELETE). 그래서 반복 고치기·멈추기·다시 켜기도 `POST`다(SPEC-ROUTINE-001).
 3. `preParsing` 훅: 제공자가 `rawBody: true`로 선언한 HTTP 라우트(KAT는 `/kat/status`)의 원문 본문을 `rawBody`에 보관한다. 서명이 원문 바이트 기준이기 때문이다(`registerProviderRoutes`).
 4. 오류 처리기: `PlaceSearchError` → 502 `place_search_failed`(`request.log.error`보다 먼저 잡아 종류·상태 코드만 경고로 남기고 `Cache-Control: no-store`, SPEC-PLACE-001), `ZodError` → 400 `invalid_request`, `ServiceError` → 자체 코드, `RoutineError` → 자체 상태·코드(`request.log.error`보다 먼저, 고정 문구, SPEC-ROUTINE-001), `InvalidTransitionError` → 409 `invalid_state`, 그 밖의 4xx → `bad_request`, 나머지 → 500 `internal`.
-5. `onRequest` 훅: `/v1/`로 시작하고 `API_TOKEN`이 설정된 경우에만 토큰을 `timingSafeEqual`로 비교한다. `/v1/stream`만 `?token=`도 받는다. 요청 로그에서는 `token=` 값을 `***`로 가린다.
+5. `onRequest` 훅: `/v1/`로 시작하고 `API_TOKEN`이 설정된 경우에만 토큰을 `timingSafeEqual`로 비교한다. `/v1/stream`만 `?token=`도 받는다. 요청 로그에서는 `token=` 값을 `***`로 가린다. SPEC-AUTH-001부터 이 훅은 `Authenticator`를 부른다. `static`은 `StaticTokenAuthenticator`(위와 같은 비교, 주인은 고정 사용자 `owner`), `accounts`는 세션 확인기(접근 토큰 해시 조회)다. 결과 `Principal`(`tenantId`·`appId`·`userId`·`scopes`·`via`)이 `request.principal`에 붙는다. 라우터가 고른 경로에 `public` 표시가 있는 넷(`/v1/auth/config`·`challenge`·`login`·`refresh`)만 인증 없이 지나고, `accounts`에서는 `?token=`을 받지 않는다. 동의 전 계정은 `beforeConsent` 표시 경로(로그아웃·계정 보기·동의·탈퇴)만 쓸 수 있다.
 
 ## 라우트
 
@@ -55,6 +64,13 @@
 | `POST /v1/routines/:id/pause`·`/resume` | `routines.pause()`·`resume()`. 이미 그 상태면 판·이벤트 없이 그대로 돌려줌 |
 | `DELETE /v1/routines/:id` | `routines.delete()` → 204 |
 | `WS /v1/stream` | 연결 즉시 `snapshot` 전송(작업만, SPEC-ROUTINE-001에서도 불변) → `bus.subscribe`로 이후 이벤트 전달(`routine.updated`·`routine.deleted` 포함) → 25초마다 ping → 닫히면 구독·타이머 해제 |
+| `GET /v1/auth/config` | (SPEC-AUTH-001, 공개) `static`이면 `{ mode: "static" }`, `accounts`면 `{ mode: "accounts", providers }` |
+| `POST /v1/auth/challenge`·`/login`·`/refresh` | (공개, IP별·갱신별 한도를 넘으면 429) 로그인 일회 값 발급 → 제공자 ID 토큰 확인, (제공자, `sub`)로 계정 찾기·만들기, 토큰 쌍 발급 → 토큰 쌍 교체(버려진 갱신 토큰 재사용 감지) |
+| `POST /v1/auth/logout` | 그 로그인의 토큰 폐기, 열린 실시간 연결을 4401로 닫음 |
+| `GET /v1/account`, `POST /v1/account/consents` | 계정 보기, 동의 기록(`termsVersion`·`privacyVersion`·`over14: true`, 판이 지금과 다르면 409 `consent_outdated`) |
+| `POST /v1/account/phone/start`·`/verify` | 문자 발송기가 설정됐을 때만 등록. IP 한도를 먼저 보고 `phones.start`·`phones.verify` |
+| `POST /v1/account/withdraw` | `{ confirm: true, hangUp }` → `withdrawals.withdraw`. 통화 중인데 `hangUp`이 거짓이면 아무것도 바꾸지 않고 409 `call_in_progress` |
+| `POST /webhooks/apple`, `POST /webhooks/kakao/account` | (`/v1` 밖) 그 제공자가 켜졌을 때만 등록. 알림을 확인하고 저장한 뒤 응답(Apple 200, 카카오 202), 키를 읽지 못하면 503 |
 
 ### 제공자 선언 라우트 (`registerProviderRoutes`)
 
@@ -84,6 +100,7 @@
 4. `sharedPreferencesProvider`를 로드된 인스턴스로 덮어쓴 `ProviderContainer`를 만들고 `UncontrolledProviderScope`로 `CallMateApp`을 실행한다(SPEC-ROUTINE-001에서 `ProviderScope`를 바꿈: 아래 시작 작업이 위젯 트리 밖에서 같은 컨테이너를 쓰기 위함).
 5. 첫 프레임 뒤 `startRoutines(container)`(`shell/routine_feed.dart`): OS 알림 상태와 반복 목록을 읽어 예약을 맞추고(`alarmPlanFor` → `replaceAll`), 알림 누름 구독과 알림으로 켜진 경우의 누름 처리(`handleReminderTap`)를 시작한다. 위젯 시험은 `CallMateApp`만 띄우므로 이 길을 지나지 않는다.
 6. 같은 첫 프레임 뒤 콜백에서 `startChatHistory(container)`(`core/chat/device_conversation_store.dart`, SPEC-CHAT-004): 기기 사용자 ID(`localProfileId`)를 정하고, 다른 ID의 `chatHistory.*` 레코드와 보존 기간(`chatRetention`, 기본 30일)이 지난 대화를 지운다. 위젯 시험은 `main()`을 지나지 않으므로 시험은 이 함수를 직접 부른다.
+7. (SPEC-AUTH-001) 컨테이너를 만든 직후 `authControllerProvider.notifier.begin()`, 첫 프레임 뒤 `startChatHistory` 다음에 `startAuth(container)`(`shell/account_session.dart`): 업데이트가 필요한 출시 빌드면 아무것도 하지 않는다. 개발 빌드는 `/v1/auth/config`를 읽어 `static`이면 지금처럼 들어가고(서버가 답하지 않으면 저장된 로그인이 있는지로 정함), 출시 빌드는 늘 `accounts`로 다룬다. `accounts`면 새로 설치한 기기의 옛 보안 저장소 값을 지운 뒤 저장된 토큰으로 로그인을 되살리고, 통신 실패면 저장된 로그인으로 들어가 오프라인 안내를 띄운다.
 
 ### `app/lib/app.dart`
 
@@ -113,6 +130,7 @@
 - `/calls/:id`는 `TaskDetailRoute`가 작업의 `kind`로 표시자를 찾아 상세를 연다. `call`이면 `CallDetailScreen(taskId)`이고 맨 위에 6단계 타임라인이 있다.
 - `/calls/new`는 `state.extra`로 `CallTemplate`(템플릿에서 시작) 또는 `CallTask`(다시 걸기)를 받는다.
 - `/plan`은 `state.extra`가 `PlanDraft`일 때만 `PlanCardScreen(draft)`을 열고, 아니면 `/`로 돌려보낸다. SPEC-CHAT-003부터 비서 위의 계획 카드도 대화 갈래의 이 경로다(옛 `/assistant/plan`은 넘김).
+- (SPEC-AUTH-001) 셸 밖에 로그인 경로 `/start`·`/welcome`·`/login`·`/consent`·`/phone`·`/name`(`AuthPaths`)과 어느 탭에서나 여는 `/verify-phone`(`RouteNames.phone`)이 있고, 내 정보 갈래에 `/account`(`RouteNames.account`)와 `/account/withdraw`(`RouteNames.withdraw`)가 있다. 라우터의 `redirect`는 `AuthGate.redirect`다. `static` 서버면 로그인 경로를 쓰지 않고, `accounts`면 `AuthStage`(`loggedOut`·`consent`·`phone`·`name`·`ready`)에 맞는 경로로 보내며, 로그인 전에 열려던 주소는 같은 계정으로 돌아왔을 때만 되돌려 준다.
 - 라우터는 Riverpod `Provider`이며 dispose 시 함께 정리된다.
 
 ### 빌드 정의 (`--dart-define`)
@@ -122,8 +140,14 @@
 | `CALLMATE_SERVER_URL` | `AppSettings.defaultServerUrl` | 설정 화면 저장값 → 빌드 정의 → Android `http://10.0.2.2:8787` → 그 밖 `http://127.0.0.1:8787` |
 | `CALLMATE_API_TOKEN` | `SettingsController.build` | 설정 화면 저장값 → 빌드 정의 → 빈 문자열 |
 
+| `KOLBI_DEV_SETTINGS` | `core/config/build_mode.dart` | (SPEC-AUTH-001) 참이면 출시 빌드에서도 개발 설정을 보이고 저장값을 씀(소유자 기기용) |
+| `KOLBI_FAKE_LOGIN` | `core/auth/login_port.dart` | (SPEC-AUTH-001) 개발 빌드에서만 가짜 로그인 버튼 |
+| `KOLBI_KAKAO_NATIVE_APP_KEY` | `features/account/data/login_methods.dart` | (SPEC-AUTH-001) 카카오 로그인 키. iOS는 추적하지 않는 `ios/Flutter/Kakao.xcconfig`, Android는 `-PKOLBI_KAKAO_NATIVE_APP_KEY`로도 넣음 |
+
+SPEC-AUTH-001부터 출시 빌드(`kReleaseMode`이고 `KOLBI_DEV_SETTINGS`가 없음)는 `CALLMATE_SERVER_URL`만 쓰고, `CALLMATE_API_TOKEN`과 설정 화면에 저장된 주소·토큰은 무시한다. 주소가 없거나 `https`가 아니면 "앱을 최신 버전으로 업데이트해 주세요" 화면만 보이고 `NoServerClient`가 모든 요청을 기기 안에서 막는다.
+
 서버의 빌드 정의에 해당하는 것은 없다. 서버 설정은 모두 실행 시 환경 변수(`tech.md`)로 받는다.
 
 ---
 
-Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (/assistant/dial; state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (SCR-A02 removed, chat cards; state at 6edb151). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-004 (startChatHistory at app start; state at 1d0e01f). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-002 (approval banner and tasks tab open the chat approval card; state at 8026b9e). Updated by /moai sync on 2026-12-01 for SPEC-CHAT-005 (task card [자세히 보기] after the call; state at c56319d). Updated by /moai sync on 2026-12-02 for SPEC-SRV-001 (/v1/config mode and features, Idempotency-Key, intake fields, judgeFirst, aiRoutes startup log; state at 3d60b6c). Updated by /moai sync on 2026-12-02 for SPEC-SCHED-001 (schedule runner start and stop, reschedule route, ScheduledCallAlarms; state at d069bc2). Updated by /moai sync on 2026-12-03 for SPEC-INTG-001 (busyTimes on POST /v1/tasks, FakeConnectionsBanner; state at 70cee21). Updated by /moai sync on 2026-12-03 for SPEC-CHAT-003 (chat tab routes, old assistant redirects, features next_actions; state at 0be63fb). Updated by /moai sync on 2026-12-04 for SPEC-INTENT-001 (POST /v1/intake context and intent fields, POST /v1/lookup, features intent and lookup; state at 2b59266). Updated by /moai sync on 2026-12-05 for SPEC-SRV-002 (POST /v1/tasks/:id/guidance, POST /v1/attachments/read, intake in-call/approval/attachment fields, approval via, features call_guidance/approval_reply/attachment_read, vision wiring and start checks; state at f1347c3). Updated by /moai sync on 2026-12-05 for SPEC-PROMPT-001 (startPromptSet start step; state at 0da8322). Updated by /moai sync on 2026-12-16 for SPEC-INTG-002 (POST /v1/mail/read; state at f8b5894).
+Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-APPROVAL/INTAKE/FOLLOWUP-001 (state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-SHELL-001 (state at b67d452). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (/assistant/dial; state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (SCR-A02 removed, chat cards; state at 6edb151). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-004 (startChatHistory at app start; state at 1d0e01f). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-002 (approval banner and tasks tab open the chat approval card; state at 8026b9e). Updated by /moai sync on 2026-12-01 for SPEC-CHAT-005 (task card [자세히 보기] after the call; state at c56319d). Updated by /moai sync on 2026-12-02 for SPEC-SRV-001 (/v1/config mode and features, Idempotency-Key, intake fields, judgeFirst, aiRoutes startup log; state at 3d60b6c). Updated by /moai sync on 2026-12-02 for SPEC-SCHED-001 (schedule runner start and stop, reschedule route, ScheduledCallAlarms; state at d069bc2). Updated by /moai sync on 2026-12-03 for SPEC-INTG-001 (busyTimes on POST /v1/tasks, FakeConnectionsBanner; state at 70cee21). Updated by /moai sync on 2026-12-03 for SPEC-CHAT-003 (chat tab routes, old assistant redirects, features next_actions; state at 0be63fb). Updated by /moai sync on 2026-12-04 for SPEC-INTENT-001 (POST /v1/intake context and intent fields, POST /v1/lookup, features intent and lookup; state at 2b59266). Updated by /moai sync on 2026-12-05 for SPEC-SRV-002 (POST /v1/tasks/:id/guidance, POST /v1/attachments/read, intake in-call/approval/attachment fields, approval via, features call_guidance/approval_reply/attachment_read, vision wiring and start checks; state at f1347c3). Updated by /moai sync on 2026-12-05 for SPEC-PROMPT-001 (startPromptSet start step; state at 0da8322). Updated by /moai sync on 2026-12-16 for SPEC-INTG-002 (POST /v1/mail/read; state at f8b5894). Updated by /moai sync on 2026-12-26 for SPEC-AUTH-001 (AUTH_MODE start checks, accounts storage and withdrawal start, Authenticator hook, auth/account/notice routes, auth routes and AuthGate, release build defines; state at 1d29e70).

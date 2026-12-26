@@ -7,6 +7,7 @@
 - 개정 이력
   - 2026-12-10: SPEC-WEB-001 M7(PR②). §4.14(웹 읽기: 실행 수단, 모듈, 주소·출처·검색어 관문, robots와 막힌 읽기의 검색 대신, 비교표 대조, 설정, 입구 판 7, 앱 카드)을 더함.
   - 2026-12-13: SPEC-WEB-001 sync. §4.14를 화면 확인 1·2차 뒤 동작으로 고침(입구 판 9, agent-plan 판 9·agent-result 판 4, 출처 합치기, 최저가 줄의 가게 표시, 자리표시 되돌리기, 연습 검색, 이름 묻는 때, 행동 기록 같은 줄 한 번만).
+  - 2026-12-26: SPEC-AUTH-001 sync. §4.16(계정·로그인·탈퇴·번호 확인: 두 인증 방식, 모듈, 로그인 흐름, 토큰, 사용자별 기록, 저장소, 탈퇴, 번호 확인, 앱, 출시 빌드, 한계)을 더하고, §4.2의 `auth/` 줄, §6.1·§6.2를 구현에 맞게 고치고(로그인 토큰은 JWT가 아니라 무작위 토큰, `via`는 `static-token`·`user-session`), §8 S-1을 고치고 S-13을 더했다.
   - 2026-12-16: SPEC-INTG-002 sync. §4.15(연결 서비스 2단계: 기기 → Gmail·Graph 직접 호출과 `/v1/mail/read` 흐름 그림, 모듈, 권한과 끊기, 검색, 서버 계약, 데이터로만 다루기, 한계)를 더하고, §4.8에서 바뀐 곳(Gmail·Outlook 상태, 묶음)을 표시하고, §8 S-10을 고치고 S-12를 더함.
   - 2026-12-07: SPEC-AGENT-001 sync 감사 1차 반영. §4.13 재시작 설명을 코드(`planning`도 `interrupted`, `summarizing`은 `completed`)에 맞추고, 실제 통화 서버에서 켜면 `phone.call`만 계획된다는 점을 더함.
   - 2026-12-07: SPEC-AGENT-001 M7·sync. §4.13(작업 실행 계층: 실행 모델과 상태 전이, 도구 등록부와 어댑터, 등급과 확인, 금지 범주, 다시 계획 관문 차례, 번호 출처, API·이벤트·설정, 입구 `task`, 앱 카드, 지시문 두 파일, 평가)을 더함.
@@ -441,7 +442,7 @@ abstract interface class TaskKindPresenter {
 
 ```
 server/src/
-├── auth/        Authenticator 포트, Principal, StaticTokenAuthenticator(지금 API_TOKEN), 이후 JwtAuthenticator
+├── auth/        Authenticator 포트, Principal, StaticTokenAuthenticator(API_TOKEN), 계정·로그인·탈퇴·번호 확인(SPEC-AUTH-001, §4.16)
 ├── places/      PlaceSearchProvider 포트, SimulatedPlaceSearch, KakaoLocalPlaceSearch(어댑터), 응답 정규화
 ├── routines/    Routine 도메인, 다음 실행 시각 계산, RoutineService, 저장소 포트
 ├── channels/    TaskChannel 포트, PhoneChannel(기존 CallProvider 경로), A2AChannel, ChannelRouter
@@ -878,6 +879,58 @@ sequenceDiagram
 
 남은 위험(한국어 메일함의 `AND` 검색, Android 빌드, 메모리 한도, 같은 자료로 한 튜닝과 판정)과 소유자 몫은 `12_IMPLEMENTATION_PLAN.md` §2.12a에 있다.
 
+### 4.16 계정·로그인·탈퇴·번호 확인 — SPEC-AUTH-001
+
+**구현(SPEC-AUTH-001, 2026-12-26 implemented, sync 감사 대기. PR #27·#28·#30~#35).** 스토어 출시를 위해 사람마다 로그인하고 자기 기록만 보게 했다. 자세한 설계는 `.moai/specs/SPEC-AUTH-001/design.md`.
+
+**두 인증 방식**: 서버 설정 `AUTH_MODE`가 고른다.
+
+| | `static`(기본) | `accounts` |
+|---|---|---|
+| 인증 | `API_TOKEN` 하나(`StaticTokenAuthenticator`) | 사용자별 접근 토큰(세션 서비스) |
+| 사용자 | `owner` 하나 | 계정마다 UUID |
+| 저장소 | JSON 파일(지금과 같음) | SQLite 하나(`DATABASE_FILE`, Node 내장 `node:sqlite`, 서버 한 대) |
+| `Principal.via` | `static-token` | `user-session` |
+
+`accounts`는 `API_TOKEN`과 함께 두면 켜지지 않고, `AUTH_SECRET`(32바이트 이상)과 로그인 제공자 하나 이상이 있어야 한다.
+
+**모듈**(`server/src/auth/`): `authenticator.ts`·`staticToken.ts`·`principal.ts`, 계정 저장소(`accountStore.ts`), 로그인·토큰(`accounts.ts`·`session.ts`), 실시간 연결 끊기(`sessionStreams.ts`), 탈퇴(`withdrawal.ts`), 시도 횟수(`rateLimit.ts`), 비밀 값 다루기(`secrets.ts`), 제공자 ID 토큰과 알림(`identity/`), 번호 확인(`phone/`). `auth`는 `domain`과 `node:crypto`만, `auth/identity`는 그 밖에 `jose`만 가져온다(`architecture.test.ts`). 조립은 `accountsAuth.ts`·`withdrawalWiring.ts`, 길은 `http/authRoutes.ts`·`http/noticeRoutes.ts`.
+
+**로그인 흐름**:
+
+```mermaid
+sequenceDiagram
+  participant App as 앱
+  participant P as 제공자(카카오·Apple·Google)
+  participant S as 서버
+  App->>S: POST /v1/auth/challenge
+  S-->>App: 일회 값
+  App->>P: 기기 SDK 로그인(일회 값 포함)
+  P-->>App: ID 토큰
+  App->>S: POST /v1/auth/login(제공자, ID 토큰)
+  S->>P: 공개키(JWKS)로 서명 확인
+  S-->>App: 접근 토큰(30분) + 갱신 토큰(90일) + 계정 상태
+  App->>S: 동의(/v1/account/consents) → 번호 확인 → 이름
+```
+
+- 계정 열쇠는 (제공자, `sub`)이다. 다른 제공자로 들어오면 다른 계정이고 이메일·번호로 합치지 않는다.
+- 서버 토큰은 JWT가 아니라 무작위 값이고, 저장소에는 해시만 둔다. 갱신 토큰은 쓸 때마다 바뀐다.
+- 로그인 전에 열린 길은 `/v1/auth/config`·`challenge`·`login`·`refresh`뿐이다. 동의 전 계정은 로그아웃·계정 조회·동의·탈퇴만 쓸 수 있다.
+- 실시간 연결(`/v1/stream`)은 로그인 토큰을 헤더로만 받고 주소의 `?token=`은 받지 않는다. 토큰이 끝나거나 로그아웃·탈퇴하면 서버가 그 연결을 닫는다(`token_expired`·`session_revoked`·`account_withdrawn`).
+- 앱은 `kolbi_core`의 `SessionTokenProvider`(§6.1의 `AuthTokenProvider`)로 요청마다 토큰을 붙이고, 401이면 한 번 갱신해 다시 보낸다. 다른 계정의 토큰으로 요청을 다시 보내지 않는다.
+
+**사용자별 기록**: 작업·실행·반복·이벤트·멱등 키에 소유자가 있고, 서비스는 `Principal.userId`로 거른다. 남의 기록은 없는 기록과 같은 404다. 하루 한도와 동시 통화도 사용자별이다(`domain/userQuota.ts`, 기본 통화 10·동시 1·예약 5 등, `USER_*` 설정).
+
+**탈퇴**(`POST /v1/account/withdraw`): 통화 중이면 `hangUp` 없이 409 `call_in_progress`. 계정 잠금 → 예약 취소·통화 끊기 → 요약·실행이 끝나기를 잠시 기다림 → 서버 자료 삭제 → 카카오 연결 끊기·Apple 토큰 폐기. 제공자 호출이 실패하면 7일 동안 다시 시도하고, 서버가 중간에 꺼지면 켤 때 이어 끝낸다. 카카오 계정 상태 알림(`POST /webhooks/kakao/account`)과 Apple 서버 알림(`POST /webhooks/apple`)으로도 탈퇴가 시작되며, 이때는 그 제공자를 다시 부르지 않는다. 동의하지 않은 계정은 24시간 뒤 지운다.
+
+**번호 확인**(`/v1/account/phone/start`·`verify`, 문자 업체 설정이 있을 때만): 문자 6자리(솔라피, 연습 서버는 `FAKE_SMS`로 늘 000000). 실제 전화를 거는 `accounts` 서버는 업체 설정 없이 켜지지 않고, 확인된 번호가 없으면 통화를 시작·예약하지 않는다(403 `phone_verification_required`). 앱이 회신 번호를 보내지 않으면 확인된 번호로 채우고, 다른 번호면 400 `callback_not_verified`.
+
+**앱**: `features/account/`가 소개 두 장 → 로그인(iPhone 카카오·Apple·Google, Android 카카오·Google, 서버에 설정된 것만) → 만 14세 이상 확인과 동의 → 번호 확인([나중에 할게요]는 계정별로 기억) → 이름을 맡는다. `AuthGate`가 로그인 단계에 맞는 화면으로 보낸다. 토큰은 기기 보안 저장소(`flutter_secure_storage`)에 두고, 카카오 SDK가 남긴 카카오 토큰은 받자마자 지운다. 기기 대화 기록은 `chatHistory.<계정 ID>`로 계정별로 나눠, 로그아웃·전환에는 숨기고 탈퇴한 계정 것만 지운다. 로그인용 Google은 메일·캘린더 권한을 요청하지 않는다.
+
+**출시 빌드**: 서버를 늘 `accounts`로 보고, 빌드에 넣은 `https` 주소(`CALLMATE_SERVER_URL`)만 쓴다. 서버 주소·API 토큰·연결 시험·가짜 로그인은 보이지도 동작하지도 않고, 주소가 없으면 업데이트 안내만 보인다. 소유자 기기용 예외는 `KOLBI_DEV_SETTINGS`.
+
+**한계**: 저장소가 서버 한 대용이라 여러 대로 늘리려면 PostgreSQL로 옮겨야 한다. 실제 제공자 토큰·알림·연결 끊기·폐기와 솔라피는 가짜로만 확인했다.
+
 ## 5. 허브·A2A 연동
 
 ### 5.1 역할과 범위
@@ -1019,10 +1072,10 @@ abstract interface class AuthTokenProvider {
 | 단계 | 구현 | 토큰 | 이번 계획 |
 |---|---|---|---|
 | 지금 | `StaticTokenProvider` | 설정에 넣은 개발용 `API_TOKEN`(`app_settings.dart`) | SPEC-SDK-001에서 `ApiClient`가 이 인터페이스를 받게 바꾸고, 앱은 정적 구현을 넘긴다(요청 헤더는 지금과 같아야 함) |
-| Phase 0 | `OidcTokenProvider` | 사용자 로그인(OD-9)으로 받은 짧은 수명 JWT + 갱신 토큰(기기 보안 저장소) | 후속 |
+| Phase 0(SPEC-AUTH-001, 구현됨) | `SessionTokenProvider`(`kolbi_core`의 `SessionTokens`) | 제공자 로그인 뒤 서버가 준 무작위 접근 토큰(30분) + 갱신 토큰(90일), 기기 보안 저장소. JWT가 아니다 | `ApiClient`·`LiveChannel`이 이 인터페이스를 받는다(§4.16) |
 | SDK | `SdkSessionTokenProvider` | 호스트 앱이 파트너 BFF에서 받아 오는 짧은 수명 SDK 토큰(SDK 제안 §5) | sandbox용 가짜 BFF로 시험 |
 
-WebSocket은 지금 `?token=`을 받는다(`server/src/http/app.ts:38-40`). 공개 계약(`/platform/v1`)에서는 장기 토큰을 쿼리에 싣지 않고 일회용 스트림 티켓(`POST /platform/v1/event-tickets`)을 쓴다(SDK 제안 §5). `/v1/stream`의 쿼리 토큰은 내부 API 호환으로 남긴다.
+WebSocket은 `static` 서버에서 지금처럼 `?token=`을 받는다. `accounts` 서버의 로그인 토큰은 헤더로만 받고 주소로는 받지 않는다(SPEC-AUTH-001). 공개 계약(`/platform/v1`)에서는 장기 토큰을 쿼리에 싣지 않고 일회용 스트림 티켓(`POST /platform/v1/event-tickets`)을 쓴다(SDK 제안 §5). `/v1/stream`의 쿼리 토큰은 내부 API 호환으로 남긴다.
 
 ### 6.2 서버 — `Authenticator`와 `Principal`
 
@@ -1030,9 +1083,9 @@ WebSocket은 지금 `?token=`을 받는다(`server/src/http/app.ts:38-40`). 공�
 export interface Principal {
   tenantId: string;   // 지금: "first-party"
   appId: string;      // 지금: "kolbi-app"
-  userId: string;     // 지금: "owner" (계정 도입 전 1인)
+  userId: string;     // static: "owner", accounts: 계정 UUID
   scopes: readonly string[]; // 예: tasks:read tasks:write approvals:write places:search routines:write
-  via: "static-token" | "user-jwt" | "sdk-session" | "hub";
+  via: "static-token" | "user-session";   // SPEC-AUTH-001 구현. 이후 "sdk-session" | "hub"를 더함
 }
 export interface Authenticator {
   authenticate(request: { headers: Record<string, string | string[] | undefined>; url: string }): Promise<Principal | null>;
@@ -1040,8 +1093,8 @@ export interface Authenticator {
 ```
 
 - `http/app.ts`의 `onRequest` 훅(`:140`)이 `Authenticator`를 부르고 결과를 요청에 붙인다. 지금 구현(`StaticTokenAuthenticator`)은 `API_TOKEN`이 맞으면 위의 고정 principal을 돌려준다. 동작은 지금과 같다(토큰이 없으면 401, `API_TOKEN` 미설정이면 통과).
-- 서비스 메서드는 principal을 받는 모양으로 넓히되, 이번 계획에서는 필터링하지 않는다. **사용자별 분리(저장소가 `userId`로 거르기)는 다중 사용자 이전의 출시 차단 조건이며 Phase 0 SPEC의 일이다.** 이 경계가 있어야 그때 서비스 호출부를 다시 뜯지 않는다.
-- 이후 구현: `JwtAuthenticator`(사용자 로그인 토큰, JWKS 검증), `SdkSessionAuthenticator`(`/platform/v1/sdk-sessions`가 발급한 토큰), `HubAuthenticator`(허브 콜백). 모두 같은 `Principal`을 만든다.
+- 서비스 메서드는 principal을 받는다. **사용자별 분리(저장소가 `userId`로 거르기)는 SPEC-AUTH-001(2026-12-26)에서 구현했다**(§4.16).
+- 사용자 로그인(SPEC-AUTH-001): 제공자 ID 토큰은 JWKS로 확인하고, 그 뒤 요청은 서버의 무작위 접근 토큰을 세션 서비스가 확인한다(`JwtAuthenticator`는 만들지 않음). 이후 구현: `SdkSessionAuthenticator`(`/platform/v1/sdk-sessions`가 발급한 토큰), `HubAuthenticator`(허브 콜백). 모두 같은 `Principal`을 만든다.
 
 ---
 
@@ -1142,7 +1195,7 @@ KolbiApprovalCard(approval: a, now: clock, onDecide: (approve, comment) async =>
 
 | # | 규칙 | 근거 |
 |---|---|---|
-| S-1 | 사용자별 분리(`userId`로 거르기)가 끝나기 전에는 여러 사용자·파트너가 같은 서버를 쓰지 않는다. 지금의 JSON 파일 저장소는 1인 개발용이다 | SDK 제안 §4, 03 F-ACCT-02 |
+| S-1 | 여러 사용자가 같은 서버를 쓰려면 `AUTH_MODE=accounts`여야 한다(SPEC-AUTH-001, 사용자별 분리 구현됨). `static`의 JSON 파일 저장소는 1인 개발용이다. 파트너(SDK)는 여전히 같은 서버를 쓰지 않는다 | SDK 제안 §4, 03 F-ACCT-02 |
 | S-2 | 카카오 로컬 검색 결과를 저장·캐시·로그하지 않는다. 사용자가 고르고 통화한 상대만 작업 기록에 남는다. SPEC-PLACE-001이 `server/src/http/places.test.ts`의 증명 시험(저장소 바이트·이벤트 수·로그 스트림, 예상 못 한 예외·형식 오류 경로 포함)으로 지킨다. 작업 기록이 약관상 결과 저장에 해당하는지는 법무 해석을 계속 확인한다(SPEC-PLACE-001 OD-3) | 03 §8.1, OD-5 |
 | S-3 | KAT·OpenAI·허브 자격 증명, 파트너 비밀은 서버 환경 변수에만. SDK·앱 빌드에 넣지 않는다 | SDK 제안 §5 |
 | S-4 | 서버는 LLM에 전화번호를 보내지 않는다(지금 규칙 유지). A2A로 상대에게 넘기는 개인 정보는 계획 카드에 보인 것뿐이고, 추가 제공은 승인을 거친다(C-6) | EPIC D2, 03 §2.4 |
@@ -1154,6 +1207,7 @@ KolbiApprovalCard(approval: a, now: clock, onDecide: (approve, comment) async =>
 | S-10 | 기기·Google·Outlook 캘린더 일정은 기기 안에서만 읽는다. 밖으로 나가는 것은 새 업체 통화의 바쁜 구간 시작·끝뿐(제목·장소·참석자 없음)이고, 서버는 업무 파일에만 두었다가 끝나거나 지나면 지우며 로그에는 개수만 남긴다. Google·Microsoft 토큰은 기기에만 있고 서버로 보내지 않는다(SPEC-INTG-001 REQ-003·REQ-018·REQ-019·REQ-023, OD-2·OD-11, SPEC-INTG-002 REQ-003·REQ-010) | §4.8, §4.15 |
 | S-11 | 밖으로 나가는 공유 글(대화 [결과 공유], 상세 [공유]·[요약 복사])은 카드 번호를 늘 가리고, 상대가 업체(`targetKind == business`)일 때만 "전화 {상대 번호}" 줄과 글 속 그 번호를 남기며 다른 전화번호 꼴은 글 안에서 찾아 "[전화번호]"로 가린다. 사람·모름 상대는 번호 줄 없이 모두 가린다. 공유는 운영체제 공유 시트에서 사용자가 보내며 콜비가 직접 보내지 않는다. 대화 기록에는 결과 글·`nextActions`를 저장하지 않는다(SPEC-CHAT-003 REQ-016·REQ-024, OD-11 (B)) | §4.9 |
 | S-12 | 사용자의 메일은 대화에서 물을 때만 기기가 검색하고, 고른 메일 최대 5통의 보낸 사람·제목·날짜·본문 일부만 서버를 거쳐 AI 제공자로 간다. 서버는 저장·캐시하지 않고 로그에는 수치만 남기며, 기기에는 본문 없이 결과만 남는다. 메일 글은 데이터로만 다루고 그 안의 번호·링크·지시로 행동하지 않는다. 가리는 것은 13자리 이상 숫자라 메일 속 전화번호는 AI로 갈 수 있다. 이 점은 S-4의 예외다(SPEC-INTG-002 REQ-008·REQ-012~REQ-014·REQ-020·REQ-021, OD-2·OD-12·OD-13) | §4.15 |
+| S-13 | (SPEC-AUTH-001) 서버는 로그인·갱신 토큰을 해시로만 저장하고, 토큰·인증번호·제공자 ID·이메일·전체 전화번호를 로그에 남기지 않는다. Apple 갱신 토큰은 `AUTH_SECRET`으로 암호화해 둔다. 탈퇴하면 서버 자료를 바로 지우고 제공자 연결을 끊는다. 앱은 토큰을 기기 보안 저장소에만 두고, 탈퇴한 계정의 기기 기록을 지운다. 가짜 로그인·가짜 문자는 이 컴퓨터의 연습 서버에서만 켜진다 | §4.16 |
 
 ---
 

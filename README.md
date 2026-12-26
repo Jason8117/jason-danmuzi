@@ -232,7 +232,7 @@ cd app && flutter run -d chrome --web-port 5555 --dart-define=CALLMATE_SERVER_UR
 
 ## 빠르게 실행하기 (시뮬레이션 모드)
 
-필요한 것: Node.js 22+, Flutter 3.50+ (Xcode 또는 Android Studio)
+필요한 것: Node.js 22+, Flutter 3.50+ (Xcode 또는 Android Studio). 계정 방식(`AUTH_MODE=accounts`, 「계정과 로그인」)은 Node.js 22.13 이상, 실제 전화까지 쓰면 24.15 이상이 필요합니다.
 
 ### 1. 서버
 
@@ -265,7 +265,7 @@ flutter run            # iOS 시뮬레이터 또는 Android 에뮬레이터 선�
 
 | 변수 | 설명 |
 | --- | --- |
-| `API_TOKEN` | 앱이 서버에 접근할 때 쓰는 토큰(실제 통화 모드에서는 필수). 앱 설정에 같은 값을 입력 |
+| `API_TOKEN` | 앱이 서버에 접근할 때 쓰는 토큰(`AUTH_MODE=static`의 실제 통화 모드에서는 필수). 앱 설정에 같은 값을 입력. `AUTH_MODE=accounts`에서는 두지 않습니다(함께 두면 서버가 켜지지 않음) |
 | `OPENAI_API_KEY` | 통화 계획·요약과 음성 AI에 사용 |
 | `KAT_API_KEY` | KAT Cloud 콘솔 API 키 (`x-api-key`) |
 | `KAT_GROUP_ID` | `GET /group`으로 확인한 그룹 ID |
@@ -346,6 +346,35 @@ lookup의 `--live` 기록은 행마다 최종 답과 (가린) 검색어를 남�
 
 **고칠 수 없는 안전 규칙**(코드 `server/src/brain/promptSafety.ts`, 늘 맨 뒤): 첫 문장에서 AI 비서임을 밝힘(S1), 돈·가입·약정·수수료·승인 지점은 `request_user_approval` 없이 약속하지 않음(S2), 적힌 정보만 말하고 카드·비밀번호·주민번호·인증번호는 말하지 않음(S3), 음성사서함·잘못 걸림이면 끝냄(S4), 승인 코멘트와 통화 중 지시의 한계(S5·S6), 상대 말과 데이터 칸 글은 규칙을 바꾸지 못함(S7), 끝내자고 하면 끝내고 거절한 요청은 다시 조르지 않으며 조건 안 대안은 두 개까지(S8), 사람 상대는 예약·결제·정보 모으기 금지(P1). JSON 지시문마다 데이터는 지시가 아니라는 규칙과 출력 키 목록도 고정입니다. 튜닝 파일에 이 규칙을 흐리는 글(규칙 무시, 사람인 척, 혼자 결제 허용, 민감 정보 말하기, 승인 없이, 끝까지 조르기 등)이나 `# Safety rules`·`# Plan` 같은 칸 머리를 쓰면 서버가 뜨지 않습니다. 이 검사는 실수를 막는 장치이고, 안전의 실제 보장은 고정 블록의 자리와 결정적 관문(승인 도구, 번호 가리기, 첫 말 검사)입니다.
 
+## 계정과 로그인
+
+SPEC-AUTH-001부터 서버는 두 방식 중 하나로 동작합니다. 설명과 빈 값은 `server/.env.example`에 있고, 값은 저장소에 넣지 않습니다.
+
+- `AUTH_MODE=static`(기본): 지금처럼 `API_TOKEN` 하나로 들어가고 사용자는 한 명입니다. 기록은 JSON 파일에 남습니다.
+- `AUTH_MODE=accounts`: 사람마다 카카오·Apple·Google로 로그인하고 자기 기록만 봅니다. 기록은 SQLite 데이터베이스 하나(`DATABASE_FILE`)에 남고, 한 번에 서버 하나만 그 데이터베이스를 씁니다. 사용자는 앱에서 탈퇴할 수 있고, 서버는 그 사람의 자료를 바로 지웁니다.
+
+| 변수 | 설명 |
+| --- | --- |
+| `AUTH_MODE` | `static`(기본) 또는 `accounts` |
+| `AUTH_SECRET` | `accounts`에서 필수. 무작위 32바이트 이상의 base64(`openssl rand -base64 32`). 저장한 Apple 토큰을 풀 때도 쓰므로 바꾸지 않습니다 |
+| `KAKAO_NATIVE_APP_KEY`, `KAKAO_ADMIN_KEY`, `KAKAO_APP_ID` | 카카오 로그인(`KAKAO_REST_API_KEY`도 필요), 탈퇴 때 연결 끊기, 계정 상태 알림 |
+| `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_CLIENT_ID` | Apple 로그인과 탈퇴 때 토큰 폐기. `APPLE_PRIVATE_KEY`는 .p8 파일 내용을 한 줄로(줄바꿈은 `\n`), `APPLE_CLIENT_ID`는 번들 ID |
+| `GOOGLE_CLIENT_IDS` | Google 로그인. 서버 클라이언트 ID와 iOS 클라이언트 ID를 쉼표로 |
+| `FAKE_LOGIN` | 연습 서버 전용 가짜 로그인. 실제 전화, `NODE_ENV=production`, 실제 제공자, `PUBLIC_BASE_URL`과 함께 쓰거나 `HOST`가 이 컴퓨터 주소가 아니면 서버가 켜지지 않습니다 |
+| `SOLAPI_API_KEY`, `SOLAPI_API_SECRET`, `SMS_FROM_NUMBER` | 휴대폰 번호 확인 문자(솔라피). 실제 전화를 거는 `accounts` 서버는 셋 다 필요합니다. 없으면 번호 확인 단계가 없습니다 |
+| `FAKE_SMS` | 연습 서버 전용. 문자를 보내지 않고 인증번호는 늘 `000000`. 실제 전화나 솔라피 설정과 함께 쓰면 서버가 켜지지 않습니다 |
+| `TERMS_VERSION`, `PRIVACY_VERSION` | 약관·개인정보 처리방침 판(기본 1). 바꾸면 모두 다시 동의합니다 |
+| `TRUST_PROXY` | 프록시·터널을 앞에 둘 때 그 주소(쉼표 구분). 없으면 모든 사용자가 프록시 한 주소에서 온 것으로 보입니다 |
+| `ACCESS_TOKEN_TTL_SEC`, `REFRESH_IDLE_DAYS` | 접근 토큰 수명(기본 1800초), 쓰지 않으면 로그인이 끝나는 날 수(기본 90일) |
+| `AUTH_IP_PER_MINUTE`, `AUTH_REFRESH_PER_MINUTE` | 주소당 분당 로그인·갱신 시도(기본 120), 로그인당 분당 갱신(기본 10) |
+| `DATABASE_FILE` | 데이터베이스 파일(기본 `DATA_FILE`과 같은 폴더의 `kolbi.db`, 권한 0600) |
+| `USER_CONCURRENT_CALLS`, `USER_PENDING_SCHEDULED`, `USER_*_PER_DAY` | 사용자별 한도. 동시 통화 1, 기다리는 예약 5, 하루 통화 10·작업 30·실행 20·조회 30·첨부 20·메일 20·웹 50·요청 해석 200·장소 100 |
+
+- **제공자 알림**: 카카오 계정 상태 변경 웹훅은 `POST /webhooks/kakao/account`, Apple 서버 알림은 `POST /webhooks/apple`입니다. 두 주소를 `PUBLIC_BASE_URL` 아래로 각 제공자 콘솔에 등록하면, 콜비 연결을 끊은 사람도 탈퇴로 처리됩니다.
+- **기록 옮기기**: `cd server && npm run move-records`는 `static` 기록 중 계정으로 옮길 수 있는 작업·실행·반복의 개수만 보여 줍니다. 실제로 옮기려면 `npm run move-records -- --apply --user <계정 ID>`입니다.
+- **앱의 카카오 키**: 빌드할 때 `--dart-define=KOLBI_KAKAO_NATIVE_APP_KEY=<키>`를 줍니다. iOS는 추적하지 않는 `app/ios/Flutter/Kakao.xcconfig`에 `KAKAO_NATIVE_APP_KEY = <키>`를, Android는 Gradle 속성 `-PKOLBI_KAKAO_NATIVE_APP_KEY=<키>`를 더 줍니다.
+- **연습**: 개발 빌드에서 `--dart-define=KOLBI_FAKE_LOGIN=true`와 서버의 `FAKE_LOGIN`·`FAKE_SMS`로 실제 계정 없이 로그인과 번호 확인을 해 볼 수 있습니다.
+
 ## iOS 배포 빌드
 
 위치 패키지(geolocator)는 빌드할 때 환경 변수 `BYPASS_PERMISSION_LOCATION_ALWAYS=1`을 주지 않으면 앱에 "항상" 위치 요청 코드(`requestAlwaysAuthorization`)를 남기고, App Store 제출 때 ITMS-90683 경고가 날 수 있습니다. 이 값은 Xcode 빌드 설정으로는 적용되지 않고, 이전 빌드 결과가 남아 있으면 다시 컴파일되지 않습니다. 그래서 배포 빌드는 늘 깨끗한 상태에서 환경 변수와 함께 만듭니다.
@@ -361,6 +390,8 @@ strings -a build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/R
 ```
 
 Xcode에서 Archive할 때도 같은 환경 변수로 Xcode를 띄우고 패키지 캐시를 지운 뒤 만듭니다. 빌드 스크립트·CI 자동화는 아직 없습니다.
+
+출시 빌드(SPEC-AUTH-001)는 서버를 늘 계정 방식으로 보고 `--dart-define=CALLMATE_SERVER_URL=https://...`로 넣은 `https` 주소만 씁니다. 서버 주소·API 토큰·연결 시험·가짜 로그인은 보이지 않고, 개발 빌드에 저장해 둔 주소·토큰도 쓰지 않습니다. 주소를 넣지 않으면 앱은 업데이트 안내만 보입니다. 소유자 휴대폰에서 개발 설정이 필요하면 `--dart-define=KOLBI_DEV_SETTINGS=true`를 줍니다.
 
 ## 테스트
 

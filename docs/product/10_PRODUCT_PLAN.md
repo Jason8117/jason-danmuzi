@@ -6,6 +6,7 @@
 - UI 목업: `docs/mockups/`의 HTML 목업(별도 작성). 이 문서는 목업의 화면 ID(SCR-…)를 04와 같이 쓴다.
 - 표기: **가정**은 근거 자료 없이 기획 판단으로 둔 값이다. 기능 ID(`F-…`)는 03의 번호를 그대로 쓴다.
 - 개정 이력
+  - 2026-12-26: SPEC-AUTH-001 sync. §3의 F-ACCT-01·02·05·06 행에 구현 상태를 적고, §4.1 Phase 0 행에 이번에 만든 것을 더하고, §6 OD-9를 결정됨(카카오·Apple·Google)으로 고쳤다.
   - 2026-12-10: SPEC-WEB-001 M7(PR②). §6 OD-A1에 공개 페이지 수단 개정(서버 원격 브라우저 → 서버의 HTTPS 읽기)을 표시하고, OD-A5를 결정됨으로 고쳤다. §3 F-WEB-08과 §3.6 F-WEB-09 행, §3.7 F-WEB-08 행에 구현 상태를 적었다.
   - 2026-12-13: SPEC-WEB-001 sync. §3.6 F-WEB-09 행에 화면 확인 뒤 동작(최저가 줄의 가게, 작업 뒤 한 줄 질문, 이름 묻는 때)을 더했다.
   - 2026-12-16: SPEC-INTG-002 sync. §3.2의 F-INTG-06·08 상태와 §3.7의 같은 행에 구현 내용을 적고(implemented, 실제 계정 확인 전), F-INTG-07 행과 §6 OD-A4의 계획 SPEC을 맞췄다.
@@ -170,12 +171,12 @@
 | F-MEM-03 | 기억 사용 표시 | P1 | Ph2 | me | memory(후속) | 신규 |
 | F-MEM-04 | 기억 일시정지·끄기·전체 삭제 | P1 | Ph2 | me | memory(후속) | 신규 |
 | F-MEM-05 | 기본 프로필 | P0 | 보유(Ph1 서버 동기화) | me | memory(후속) | 부분 |
-| F-ACCT-01 | 계정과 로그인 | P0 | Ph0 | me · onboarding | auth | 신규 |
-| F-ACCT-02 | 사용자별 인증·데이터 분리 | P0 | Ph0 | me · onboarding | auth | 신규 |
+| F-ACCT-01 | 계정과 로그인 | P0 | Ph0 | me · onboarding | auth | 신규 → 구현됨(SPEC-AUTH-001, 2026-12-26: 카카오·Apple·Google 로그인, 소개·동의·이름, 로그아웃·계정 전환. 실제 제공자 확인 전) |
+| F-ACCT-02 | 사용자별 인증·데이터 분리 | P0 | Ph0 | me · onboarding | auth | 신규 → 구현됨(SPEC-AUTH-001, 2026-12-26: `AUTH_MODE=accounts`, 사용자별 기록·한도, SQLite 저장소. 다중 인스턴스는 미룸) |
 | F-ACCT-03 | 사용량과 한도 표시 | P0 | Ph1 | me · onboarding | auth | 신규 |
 | F-ACCT-04 | 구독·결제 | P1 | Ph2 | me · onboarding | auth | 신규 |
-| F-ACCT-05 | 탈퇴와 데이터 삭제 | P0 | Ph0 | me · onboarding | auth | 신규 |
-| F-ACCT-06 | 본인 확인(휴대폰 번호) | P0 | Ph0 | me · onboarding | auth | 신규 |
+| F-ACCT-05 | 탈퇴와 데이터 삭제 | P0 | Ph0 | me · onboarding | auth | 신규 → 구현됨(SPEC-AUTH-001, 2026-12-26: 바로 삭제, 카카오 연결 끊기·Apple 폐기, 제공자 알림으로 탈퇴) |
+| F-ACCT-06 | 본인 확인(휴대폰 번호) | P0 | Ph0 | me · onboarding | auth | 신규 → 구현됨(SPEC-AUTH-001, 2026-12-26: 문자 6자리, 실제 전화 서버는 확인 필수, 회신 번호 자동. 문자 업체 실제 확인 전) |
 | F-TRUST-01 | 통화 첫인사 AI 고지 | P0 | 보유 | me · onboarding | policy | 구현됨 |
 | F-TRUST-02 | 앱 내 AI 사전 고지 | P0 | Ph0 | me · onboarding | policy | 신규 |
 | F-TRUST-03 | 녹음·전사 처리 고지와 보관 정책 | P0 | Ph0 | me · onboarding | policy | 신규 |
@@ -294,7 +295,7 @@
 
 | 단계 | 목표(03 §11) | 이 저장소에서 이번에 만드는 것 | 뒤로 미루는 것 |
 |---|---|---|---|
-| Phase 0 상용 배포 선행 | 계정, 사용자별 인증·데이터 분리, 다중 인스턴스 저장소, 푸시 기반 | 인증 경계(`Principal`, `AuthTokenProvider`)만. 정적 토큰 하나를 principal 하나로 대응시킨다 | 계정·로그인(F-ACCT-01·06), 사용자별 저장소(F-ACCT-02, F-INBOX-05), 푸시(F-NOTI-01), 법률 고지(F-TRUST-02·03), 개발용 설정 숨김(F-SET-06) |
+| Phase 0 상용 배포 선행 | 계정, 사용자별 인증·데이터 분리, 다중 인스턴스 저장소, 푸시 기반 | 인증 경계(`Principal`, `AuthTokenProvider`)만. 정적 토큰 하나를 principal 하나로 대응시킨다. 2026-12-26 SPEC-AUTH-001로 계정·로그인(F-ACCT-01), 사용자별 저장소(F-ACCT-02, F-INBOX-05), 탈퇴(F-ACCT-05), 번호 확인(F-ACCT-06), 개발용 설정 숨김(F-SET-06)을 만들었다(서버 한 대용 SQLite) | 계정·로그인(F-ACCT-01·06), 사용자별 저장소(F-ACCT-02, F-INBOX-05), 푸시(F-NOTI-01), 법률 고지(F-TRUST-02·03), 개발용 설정 숨김(F-SET-06) |
 | Phase 1 완성된 전화 비서 | 한 줄 부탁 → 장소 → 계획 → 통화 → 앱 밖 승인 → 결과 | 5칸 탭과 업무·기록(F-INBOX-01·02, F-HIST-01), Midnight Indigo 토큰, 업무 실행 화면(F-TASK-01), AI 비서와 받아쓰기(F-ASST-01·02, F-REQ-02), 장소 찾기(F-PLACE-01·02·03), 계획 카드 다듬기 일부(F-CALL-01), 반복 알림(F-ROUT-01·02, 기기 로컬 알림). 2026-11-30 계획 추가: 예약 전화·연락처(F-CALL-08, F-INTG-05, SCHED-001), 기기 캘린더·지도(F-INTG-02·04, INTG-001) | 앱 밖 승인 알림(F-NOTI-02·03, 푸시 필요), 금액 상한(F-APPR-04), 수신 거부(F-CALL-09), AI 거절 대응(F-CALL-10) |
 | Phase 2 연결된 비서 | 웹 작업, 연동, 기억, 유료화 | 작업 종류 `web`·`integration_action`의 자리만 등록부에 예약. 2026-11-30 계획 추가: 작업 실행 기반(F-AGENT-01), 웹 알아보기(F-WEB-08·09), 문자·메일(F-MSG-01~03), 로그인한 웹 작업(F-WEB-01·04·07·10·11), Google·Outlook 연결(F-INTG-03·06·08), 자동 출석 파일럿(F-ROUT-X1), 문서(F-DOC-01·02) | 기억, 결제(사용자가 결제 버튼을 누르는 것까지만 계획), 구독·요금 정리(F-LIFE-03) |
 | Phase 3 확장 | 음성·메일·고객센터·제휴 | 허브 A2A 포트와 계약 테스트, SDK(헤드리스·임베디드 UI) sandbox | 실제 허브 연결, 호스티드 애드온, 네이티브 SDK |
@@ -359,7 +360,7 @@
 | OD-5 | 최근 장소와 카카오 로컬 약관 해석 | 사용자가 통화한 상대는 작업 기록으로 보관(지금과 같음), 검색 결과 자체는 저장하지 않음 | SPEC-PLACE-001 | 불가 판정 시 업체명만 보관하고 번호는 다시 조회 |
 | OD-2 | 출석 기능 범위 | 마감 알림과 바로 열기만(Phase 1). **2026-11-30 소유자 결정**: 자동 출석(F-ROUT-X1)을 G마켓 파일럿으로 연다(조건은 OD-A6) | SPEC-ROUTINE-001, SPEC-ROUTINE-002 | ROUTINE-002 추가 |
 | OD-6 | 승인 제한 시간 | 현재 90초 유지 | SPEC-HUB-001(A2A 입력 대기도 같은 값) | 값만 바뀜 |
-| OD-9 | 로그인 수단 | 이번 계획에서 정하지 않음. 인증 경계만 만든다 | 없음(경계는 수단과 무관) | Phase 0 SPEC |
+| OD-9 | 로그인 수단 | **결정됨(2026-12-16, SPEC-AUTH-001 OD-1 (A))**: 카카오·Apple·Google. iPhone은 셋, Android는 카카오·Google. 계정 하나에 로그인 방법 하나(OD-8). 2026-12-26 구현됨 | 없음(경계는 수단과 무관) | SPEC-AUTH-001 |
 | OD-K1 | 앱 패키지 이름 변경 시점 | 이번 계획 밖의 별도 SPEC으로, 저위험 기계적 변경 | 없음 | SPEC-MODULE-001 이후 언제든 |
 | OD-K2 | 탭 전환 때 홈에서 "지난 통화" 목록을 빼는가 | 뺀다. 끝난 작업은 **기록 탭**으로(06 DR-6, 2026-11-26 개정) | SPEC-SHELL-001 | 유지하면 홈 배치 기준만 바뀜 |
 | OD-K3 | 장소 검색 제공자 키가 없을 때 | 시뮬레이션 장소 검색으로 동작하고 화면에 "연습용 장소" 표시 | SPEC-PLACE-001 | — |

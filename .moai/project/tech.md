@@ -15,6 +15,7 @@
 | @fastify/websocket | ^11.3.7 | `/v1/stream`, `/kat/media` |
 | ws | ^8.23.0 | WebSocket 클라이언트(OpenAI Realtime) |
 | zod | ^4.6.7 | 환경 변수·요청 검증 |
+| jose | 6.3.1(정확히 고정) | (SPEC-AUTH-001) 카카오·Apple·Google ID 토큰과 제공자 알림의 서명 확인(JWKS), Apple 클라이언트 비밀 서명. MIT, 딸린 의존성 0. `auth/identity/`에서만 씀 |
 | typescript (dev) | ^7.0.2 | 타입 검사·빌드 |
 | tsx (dev) | ^4.23.15 | 개발 모드 실행 |
 | vitest (dev) | ^5.1.1 | 테스트 |
@@ -47,6 +48,9 @@ SPEC-SRV-001(2026-12-02)은 서버 패키지를 더하지 않았다. OpenAI·Ant
 | device_calendar_plus | 0.12.0(정확히 고정) | 기기 캘린더 권한·읽기·넣기(SPEC-INTG-001 OD-5). `features/connections/calendar/device_calendar_adapter.dart`에서만 씀(구조 시험). 판은 M3 첫 확인(plan §A.3)에서 정함. 요구: Android `minSdk` 24·`compileSdk` 35, iOS 13 이상(앱은 `minSdk` 24·`compileSdk` 36, iOS 15.0, SPEC-INTG-002부터 iOS 16.0) |
 | google_sign_in | 7.2.0(정확히 고정) | Google 로그인과 캘린더 권한(범위 `calendar.events.owned` 하나, SPEC-INTG-001 OD-2·OD-4), SPEC-INTG-002부터 Gmail 읽기 권한(`gmail.readonly`, 항목을 연결할 때만). 토큰은 이 패키지가 기기에서 관리하고 앱은 저장·로그·서버 전송을 하지 않음. `features/connections/calendar/google_calendar_adapter.dart`의 `PlatformGoogleAuth`에서만 씀(구조 시험). 두 패키지로 `pubspec.lock`에 새 항목 10개가 더해졌고 기존 항목의 판은 바뀌지 않음 |
 | msal_auth | 3.5.3(정확히 고정) | Microsoft 로그인(Outlook 메일·캘린더, SPEC-INTG-002 OD-5). 토큰은 이 패키지가 기기에서 관리하고 앱은 저장·로그·서버 전송을 하지 않음. `features/connections/microsoft_auth.dart`에서만 씀(구조 시험). 앱 iOS 최소판을 15.0에서 16.0으로 올림. iOS는 키체인 그룹 `com.microsoft.adalcache`와 URL 스킴 `msauth.<번들 ID>`, Android는 `BrowserTabActivity`와 `assets/msal_config.json`. `pubspec.lock`에 새 항목 1개. Android 빌드는 아직 돌리지 않음 |
+| flutter_secure_storage | 11.2.0(정확히 고정) | (SPEC-AUTH-001) 로그인 토큰을 Keychain·Keystore에(BSD-3). `features/account/data/device_secret_store.dart`에서만 씀 |
+| kakao_flutter_sdk_user | 2.1.0(정확히 고정) | (SPEC-AUTH-001) 카카오 로그인(Apache-2.0). `features/account/data/login_methods.dart`에서만 씀. 받은 뒤 SDK가 둔 카카오 토큰은 바로 지움 |
+| sign_in_with_apple | 8.2.0(정확히 고정) | (SPEC-AUTH-001) Apple 로그인, iPhone만(MIT). 같은 파일에서만 씀 |
 | intl | ^0.20.3 | 날짜·숫자 형식 |
 | material_ui | ^1.1.0 | UI 컴포넌트 (`material`이 아님) |
 | flutter_lints (dev) | ^6.0.0 | 린트 |
@@ -64,7 +68,7 @@ SPEC-SRV-001(2026-12-02)은 서버 패키지를 더하지 않았다. OpenAI·Ant
 
 ## 개발 환경 요구 사항
 
-- Node.js 22 이상
+- Node.js 22 이상. SPEC-AUTH-001의 `AUTH_MODE=accounts`는 내장 `node:sqlite` 때문에 연습 서버 22.13 이상, 실제 전화 24.15 이상(`store/sqlite/nodeVersion.ts`가 기동 때 확인)
 - Dart ^3.14.0을 지원하는 Flutter SDK
 
 ## 명령어
@@ -90,7 +94,7 @@ SPEC-SRV-001(2026-12-02)은 서버 패키지를 더하지 않았다. OpenAI·Ant
 |---|---|---|
 | `PORT` | 8787 | 포트 |
 | `HOST` | 127.0.0.1 | 바인드 주소 |
-| `API_TOKEN` | 없음 | `/v1/*` Bearer 토큰. 실제 통화 모드에서는 필수 |
+| `API_TOKEN` | 없음 | `/v1/*` Bearer 토큰. `AUTH_MODE=static`의 실제 통화 모드에서는 필수, `accounts`에서는 함께 두면 기동 거절(SPEC-AUTH-001) |
 | `CORS_ORIGINS` | 없음 | 허용 오리진(쉼표 구분, Flutter web용) |
 | `DATA_FILE` | `data/tasks.json` | 작업 저장 파일 |
 | `CALL_PROVIDER` | `auto` | `auto` / `simulated` / `kat` |
@@ -124,7 +128,31 @@ SPEC-SRV-001(2026-12-02)은 서버 패키지를 더하지 않았다. OpenAI·Ant
 | `SCHEDULER_ENABLED` | `true` | (SPEC-SCHED-001) `false`면 예약 실행기를 켜지 않는다. 예약은 받고 취소·시간 바꾸기도 되지만 정한 시각에 걸지 않으며, `/v1/config` `features`에 `scheduled_calls`가 빠진다. `true`·`false` 밖의 값은 기동 거절. `server/.env.example`에 주석으로 있다 |
 | `KAKAO_LOCAL_BASE_URL` | `https://dapi.kakao.com` | 카카오 로컬 API 주소(시험·대체용). `https`만 받고 `http`는 `127.0.0.1`·`localhost`일 때만 받는다. 어기면 기동 때 실패하며 오류 문구에 값을 싣지 않는다 |
 
+SPEC-AUTH-001의 계정 변수(값은 저장소에 넣지 않음, 설명과 빈 값은 `server/.env.example`):
+
+| 이름 | 기본값 | 설명 |
+|---|---|---|
+| `AUTH_MODE` | `static` | `static`: `API_TOKEN` 하나, 사용자 `owner` 하나(지금과 같음). `accounts`: 사용자별 로그인과 SQLite 저장소 |
+| `AUTH_SECRET` | 없음 | `accounts` 필수. 무작위 32바이트 이상의 base64. 저장된 Apple 토큰을 풀 때도 쓰므로 바꾸면 안 됨 |
+| `KAKAO_NATIVE_APP_KEY`, `KAKAO_ADMIN_KEY`, `KAKAO_APP_ID` | 없음 | 카카오 로그인(그 밖에 `KAKAO_REST_API_KEY`도 필요), 탈퇴 때 연결 끊기, 계정 상태 알림 |
+| `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_CLIENT_ID` | 없음 | Apple 로그인과 탈퇴 때 토큰 폐기, 서버 알림 |
+| `GOOGLE_CLIENT_IDS` | 없음 | Google 로그인의 `aud` 목록(쉼표 구분: 서버 클라이언트 ID와 iOS 클라이언트 ID) |
+| `FAKE_LOGIN` | 없음 | 연습 서버 전용 가짜 로그인 |
+| `SOLAPI_API_KEY`, `SOLAPI_API_SECRET`, `SMS_FROM_NUMBER` | 없음 | 번호 확인 문자(솔라피). 실제 전화 `accounts` 서버는 셋 다 필수. 없으면 번호 확인 경로가 없음 |
+| `FAKE_SMS` | 없음 | 연습 서버 전용. 문자를 보내지 않고 인증번호는 늘 000000 |
+| `TERMS_VERSION`, `PRIVACY_VERSION` | 1 | 약관·개인정보 판. 바꾸면 모두 다시 동의 |
+| `TRUST_PROXY` | 없음 | 요청 주소를 믿을 프록시의 IP·CIDR(쉼표 구분) |
+| `ACCESS_TOKEN_TTL_SEC`, `REFRESH_IDLE_DAYS` | 1800, 90 | 접근 토큰 수명(초), 쓰지 않으면 로그인이 끝나는 날 수 |
+| `AUTH_IP_PER_MINUTE`, `AUTH_REFRESH_PER_MINUTE` | 120, 10 | 주소당 분당 로그인·일회 값·갱신 시도(IPv6는 /64), 로그인당 분당 갱신 |
+| `DATABASE_FILE` | `DATA_FILE` 옆 `kolbi.db` | 사용자·기록·사용량 데이터베이스(0600, 한 번에 서버 하나) |
+| `USER_CONCURRENT_CALLS`, `USER_PENDING_SCHEDULED` | 1, 5 | 사용자별 동시 통화, 기다리는 예약 |
+| `USER_*_PER_DAY` | 통화 10, 작업 30, 실행 20, 조회 30, 첨부 20, 메일 20, 웹 50, 요청 해석 200, 장소 100 | 사용자별 하루(서울 날짜) 한도(`USER_CALLS_PER_DAY`, `USER_TASK_CREATE_PER_DAY`, `USER_RUN_CREATE_PER_DAY`, `USER_LOOKUP_PER_DAY`, `USER_ATTACHMENT_PER_DAY`, `USER_MAIL_READ_PER_DAY`, `USER_WEB_PER_DAY`, `USER_INTAKE_PER_DAY`, `USER_PLACE_SEARCH_PER_DAY`) |
+
+명령 `npm run move-records`(SPEC-AUTH-001): `static` 기록 파일에서 계정으로 옮길 수 있는 작업·실행·반복의 개수만 보여 준다. `-- --apply --user <계정 ID>`를 붙이면 옮기고 증거 파일도 복사한다.
+
 앱 빌드 정의: `CALLMATE_SERVER_URL`, `CALLMATE_API_TOKEN` (`--dart-define`, `app/lib/core/config/app_settings.dart`). `app_settings.dart`는 `prefs.getString(...) ?? <기본값>` 형태로 읽으므로 설정 화면에 저장한 값이 우선한다. 저장값이 없으면 `apiToken`은 `String.fromEnvironment('CALLMATE_API_TOKEN')`을, `serverUrl`은 `AppSettings.defaultServerUrl`을 쓴다.
+
+SPEC-AUTH-001의 `--dart-define`: `KOLBI_DEV_SETTINGS`(출시 빌드에서도 개발 설정), `KOLBI_FAKE_LOGIN`(개발 빌드의 가짜 로그인), `KOLBI_KAKAO_NATIVE_APP_KEY`(카카오 SDK 초기화. 돌아오는 주소 `kakao<키>://`용으로 iOS는 추적하지 않는 `ios/Flutter/Kakao.xcconfig`의 `KAKAO_NATIVE_APP_KEY`, Android는 Gradle 속성 `-PKOLBI_KAKAO_NATIVE_APP_KEY`도 필요). 출시 빌드는 `CALLMATE_SERVER_URL`(https만)만 쓰고 `CALLMATE_API_TOKEN`과 저장된 주소·토큰을 무시한다.
 
 SPEC-INTG-001의 `--dart-define` 이름(값은 저장소에 넣지 않음): `KOLBI_GOOGLE_IOS_CLIENT_ID`(iOS OAuth 클라이언트 ID), `KOLBI_GOOGLE_SERVER_CLIENT_ID`(웹 클라이언트 ID, Android `serverClientId`), 둘 다 `google_calendar_adapter.dart`에서만 읽음. 값이 없으면 구글 캘린더 줄은 "이 빌드에는 Google 연결 설정이 없어요". `KOLBI_FAKE_CONNECTIONS=true`는 검토용 가짜 연결(릴리스 빌드에서는 꺼짐, `shell/connections.dart`에서만 읽음). 서버 환경 변수는 새로 생기지 않았다.
 
@@ -159,8 +187,10 @@ CI: `.github/workflows/label-sync.yml`만 있으며 빌드·테스트를 실행�
 - LLM이 검증하지 않은 휴리스틱 요약은 `result: "unverified"`, `source: "heuristic"`으로 기록하며 성공을 주장하지 않는다(`brain/heuristicBrain.ts`, `domain/types.ts`)
 - KAT `timeLimit` = `MAX_CALL_DURATION_SEC`(기본 600) + 30, [10, 14400]으로 제한(`providers/kat/katProvider.ts`). 운영 주의 사항은 `docs/OPERATIONS.md`
 - 승인 코멘트 최대 500자, 작업 `context` 최대 1000자, `callbackNumber` 최대 32자(`http/schemas.ts`)
-- KAT 제공자 사용 시 `API_TOKEN` 필수, `CALL_PROVIDER=kat`이면 KAT·OpenAI 변수 6개 모두 필수(`config.ts`)
-- 저장소는 단일 JSON 파일이며 데이터베이스가 없다
+- KAT 제공자 사용 시 `API_TOKEN` 필수(`AUTH_MODE=static`만, SPEC-AUTH-001), `CALL_PROVIDER=kat`이면 KAT·OpenAI 변수 6개 모두 필수(`config.ts`)
+- `AUTH_MODE=static` 저장소는 단일 JSON 파일이다. SPEC-AUTH-001부터 `AUTH_MODE=accounts`는 SQLite 데이터베이스 하나(`DATABASE_FILE`)에 계정·로그인·사용량·기록을 둔다(서버 한 대 전용)
+- (SPEC-AUTH-001) `accounts` + 실제 전화는 확인된 번호가 있어야 통화를 시작·예약한다(403 `phone_verification_required`). 회신 번호는 확인된 번호만 쓴다(400 `callback_not_verified`)
+- (SPEC-AUTH-001) 서버는 토큰·인증번호·제공자 ID·이메일·전체 전화번호를 로그에 남기지 않는다
 - 푸시 알림이 없어 앱이 연결된 동안에만 승인 요청을 받는다
 - 받아쓰기는 기기 음성 인식만 쓰고 앱은 음성을 저장·업로드하지 않으며 서버로는 최종 문장만 `/v1/intake`로 보낸다(SPEC-ASSIST-001 REQ-004). 기기 안 인식을 쓸 수 없으면 OS 제공자(애플·구글)가 음성을 처리할 수 있고, Android에서는 speech_to_text가 알리지 않고 네트워크 인식기를 쓸 수 있어 첫 받아쓰기 전에 안내를 한 번 보인다(OD-2 Android 편차, 소유자 결정 2026-11-28). 권한 선언은 iOS `Info.plist`(`NSMicrophoneUsageDescription`, `NSSpeechRecognitionUsageDescription`), Android `AndroidManifest.xml`(`RECORD_AUDIO`, `android.speech.RecognitionService` 조회)
 - 장소 검색 결과(이름·주소·번호·장소 ID)는 서버 저장소·이벤트·로그 어디에도 남지 않으며, `server/src/http/places.test.ts`의 증명 시험이 저장소 바이트, 이벤트 수, Fastify 로그 스트림을 붙잡아 확인한다. 응답은 `Cache-Control: no-store`. 제공자 오류는 원인 없는 `PlaceSearchError`로 감싸 502로 바꾸고 종류·상태 코드만 경고로 남긴다. `/v1/intake` 응답의 `placeQuery`도 응답에만 실리고 로그·저장소에 남지 않는다(SPEC-PLACE-001 REQ-004·REQ-024)
@@ -214,8 +244,8 @@ CI: `.github/workflows/label-sync.yml`만 있으며 빌드·테스트를 실행�
 | JWT | JSON Web Token. 서명된 토큰 형식 |
 | Ory Hydra | OAuth 2.0 / OpenID Connect 서버 |
 
-현재 인증은 서버 전체가 공유하는 Bearer 토큰(`API_TOKEN`) 하나뿐이며, 계정이나 테넌트 개념이 없다. 이 표준들을 어떻게 조합할지는 미확인이다.
+SPEC-AUTH-001(2026-12-26)부터 콜비 앱 사용자의 계정은 있다: 카카오·Apple·Google ID 토큰(JWT)을 `jose`로 확인하고, 서버가 주는 토큰은 저장소에 해시만 두는 무작위 토큰이다. `Principal`에 `tenantId`·`appId`가 있으나 지금은 하나씩만 쓴다. 허브용 A2A·MCP·자체 OAuth 서버·Ory Hydra는 여전히 없고, 어떻게 조합할지는 미확인이다.
 
 ---
 
-Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-FOLLOWUP-001 (share_plus; state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (Pretendard font asset; state at 5ee6eef). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (speech_to_text, permission_handler; state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (geolocator, KAKAO_REST_API_KEY, iOS release build procedure; state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (flutter_local_notifications, timezone, url_launcher, ROUTINES_FILE, Android desugaring and boot receivers; state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (callStartMode key, countdown and practice-server rules, no new dependencies; state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (chat countdown rules, in-memory conversation store, no new dependencies; state at 6edb151). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-004 (chat history on device via shared_preferences, chatRetention key, masking and caps, no new dependencies; state at 1d0e01f). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-002 (in-chat approval rules, display masking, underscore separator, no new dependencies; state at 8026b9e). Updated by /moai sync on 2026-12-01 for SPEC-CHAT-005 (image_picker, file_picker, path_provider; attachment storage; state at c56319d). Updated by /moai sync on 2026-12-02 for SPEC-SRV-001 (no new packages; OpenAI, Anthropic and Gemini text models via fetch; AI_ROUTE_* and AI_TIMEOUT_* env names; eval script; state at 3d60b6c). Updated by /moai sync on 2026-12-02 for SPEC-SCHED-001 (flutter_contacts 2.6.0; SCHEDULER_ENABLED env name; scheduled calls run on the server, one server per DATA_FILE; contacts stay on the device; routine alarm cap 56; state at d069bc2). Updated by /moai sync on 2026-12-03 for SPEC-INTG-001 (device_calendar_plus 0.12.0, google_sign_in 7.2.0; KOLBI_GOOGLE_IOS_CLIENT_ID, KOLBI_GOOGLE_SERVER_CLIENT_ID, KOLBI_FAKE_CONNECTIONS dart-define names; features busy_times; calendar data stays on the device, tokens on the device only; state at 70cee21). Updated by /moai sync on 2026-12-03 for SPEC-CHAT-003 (features next_actions, no new dependency; state at 0be63fb). Updated by /moai sync on 2026-12-04 for SPEC-INTENT-001 (features intent and lookup, AI_ROUTE_LOOKUP, AI_TIMEOUT_LOOKUP_MS, LOOKUP_DAILY_LIMIT, LOOKUP_PRACTICE_FAKE, no new dependency; state at 2b59266). Updated by /moai sync on 2026-12-05 for SPEC-SRV-002 (features call_guidance, approval_reply, attachment_read; OPENAI_REASONING_EFFORT, AI_ROUTE_VISION, ATTACHMENT_DAILY_LIMIT, ATTACHMENT_PRACTICE_FAKE; default models gpt-6-luna and gpt-realtime-2.1; no new dependency; state at f1347c3). Updated by /moai sync on 2026-12-05 for SPEC-PROMPT-001 (server/prompts tuning files, fixed safety block, PROMPTS_DIR, plan.doneWhen, eval --prompts/--compare/--check-prompts/--offline --recorded and tasks plan and call; no new dependency; state at 0da8322). Updated by /moai sync on 2026-12-16 for SPEC-INTG-002 (msal_auth, iOS 16, AI_ROUTE_MAIL, MAIL_READ_DAILY_LIMIT, Gmail API and Microsoft Graph from the device; state at f8b5894).
+Generated by /moai project on 2026-11-20; based on repository state at commit c95953f. Updated by /moai sync on 2026-11-27 for SPEC-FOLLOWUP-001 (share_plus; state at 8ad8239). Updated by /moai sync on 2026-11-27 for SPEC-DESIGN-001 (Pretendard font asset; state at 5ee6eef). Updated by /moai sync on 2026-11-28 for SPEC-ASSIST-001 (speech_to_text, permission_handler; state at 477dac5). Updated by /moai sync on 2026-11-28 for SPEC-PLACE-001 (geolocator, KAKAO_REST_API_KEY, iOS release build procedure; state at 2d84a91). Updated by /moai sync on 2026-11-29 for SPEC-ROUTINE-001 (flutter_local_notifications, timezone, url_launcher, ROUTINES_FILE, Android desugaring and boot receivers; state at 36d8f33). Updated by /moai sync on 2026-11-29 for SPEC-AUTOPILOT-001 (callStartMode key, countdown and practice-server rules, no new dependencies; state at 6aa880d). Updated by /moai sync on 2026-11-29 for SPEC-CHAT-001 (chat countdown rules, in-memory conversation store, no new dependencies; state at 6edb151). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-004 (chat history on device via shared_preferences, chatRetention key, masking and caps, no new dependencies; state at 1d0e01f). Updated by /moai sync on 2026-11-30 for SPEC-CHAT-002 (in-chat approval rules, display masking, underscore separator, no new dependencies; state at 8026b9e). Updated by /moai sync on 2026-12-01 for SPEC-CHAT-005 (image_picker, file_picker, path_provider; attachment storage; state at c56319d). Updated by /moai sync on 2026-12-02 for SPEC-SRV-001 (no new packages; OpenAI, Anthropic and Gemini text models via fetch; AI_ROUTE_* and AI_TIMEOUT_* env names; eval script; state at 3d60b6c). Updated by /moai sync on 2026-12-02 for SPEC-SCHED-001 (flutter_contacts 2.6.0; SCHEDULER_ENABLED env name; scheduled calls run on the server, one server per DATA_FILE; contacts stay on the device; routine alarm cap 56; state at d069bc2). Updated by /moai sync on 2026-12-03 for SPEC-INTG-001 (device_calendar_plus 0.12.0, google_sign_in 7.2.0; KOLBI_GOOGLE_IOS_CLIENT_ID, KOLBI_GOOGLE_SERVER_CLIENT_ID, KOLBI_FAKE_CONNECTIONS dart-define names; features busy_times; calendar data stays on the device, tokens on the device only; state at 70cee21). Updated by /moai sync on 2026-12-03 for SPEC-CHAT-003 (features next_actions, no new dependency; state at 0be63fb). Updated by /moai sync on 2026-12-04 for SPEC-INTENT-001 (features intent and lookup, AI_ROUTE_LOOKUP, AI_TIMEOUT_LOOKUP_MS, LOOKUP_DAILY_LIMIT, LOOKUP_PRACTICE_FAKE, no new dependency; state at 2b59266). Updated by /moai sync on 2026-12-05 for SPEC-SRV-002 (features call_guidance, approval_reply, attachment_read; OPENAI_REASONING_EFFORT, AI_ROUTE_VISION, ATTACHMENT_DAILY_LIMIT, ATTACHMENT_PRACTICE_FAKE; default models gpt-6-luna and gpt-realtime-2.1; no new dependency; state at f1347c3). Updated by /moai sync on 2026-12-05 for SPEC-PROMPT-001 (server/prompts tuning files, fixed safety block, PROMPTS_DIR, plan.doneWhen, eval --prompts/--compare/--check-prompts/--offline --recorded and tasks plan and call; no new dependency; state at 0da8322). Updated by /moai sync on 2026-12-16 for SPEC-INTG-002 (msal_auth, iOS 16, AI_ROUTE_MAIL, MAIL_READ_DAILY_LIMIT, Gmail API and Microsoft Graph from the device; state at f8b5894). Updated by /moai sync on 2026-12-26 for SPEC-AUTH-001 (jose, node:sqlite and Node 22.13/24.15, flutter_secure_storage, kakao_flutter_sdk_user, sign_in_with_apple, AUTH_MODE and account variables, move-records, release build defines; state at 1d29e70).
