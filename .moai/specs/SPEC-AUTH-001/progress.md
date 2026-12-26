@@ -331,6 +331,84 @@ design §10의 세 패키지를 판 고정(`^` 없음)으로 `app/pubspec.yaml`�
 
 알아 둘 점: 카카오 SDK는 자기 토큰을 `shared_preferences`에 둔다. 앱은 카카오에서 ID 토큰을 받은 뒤 카카오 SDK의 토큰을 바로 지운다(아래 카카오 어댑터).
 
+#### 만든 것
+
+- `packages/kolbi_core`: 로그인 토큰 제공자(`SessionTokenProvider`), 보안 저장소 포트(`SecretStore`), 인증 API(`AuthClient`), `ApiClient`의 401 뒤 한 번 다시 보내기, 실시간 연결의 헤더 인증과 4401 처리(`LiveChannel.withTarget`).
+- `app`: 소개·로그인·동의·이름 화면(`features/account/presentation/login_screens.dart`), 계정·로그아웃·탈퇴 화면(`account_screen.dart`), 로그인 상태와 기기 자료 주인 관리(`shell/account_session.dart`), 카카오·Apple·Google 로그인 어댑터, 보안 저장소 어댑터(`device_secret_store.dart`), 라우터 관문.
+- 플랫폼 설정: iOS Info.plist에 카카오 주소 스킴(`kakao$(KAKAO_NATIVE_APP_KEY)`)과 카카오톡 조회 스킴, `Debug`·`Release.xcconfig`에 빈 `KAKAO_NATIVE_APP_KEY`와 추적하지 않는 `Kakao.xcconfig` 포함, `Runner.entitlements`에 앱 자체 Keychain 묶음(첫째)과 Sign in with Apple. Android 매니페스트에 백업 제외 규칙 두 개(`FlutterSecureStorage.xml`, `FlutterSharedPreferences.xml`)와 카카오 돌아오는 주소(값은 `-PKOLBI_KAKAO_NATIVE_APP_KEY`, 기본 빈 값). 실제 앱 키·서비스 ID는 넣지 않았다.
+- 개발 빌드는 서버 설정이 `static`이면 예전처럼 고정 토큰으로 붙는다(관문 없음, 시험 `the development server is unchanged`).
+
+#### 수락 기준
+
+| AC | 결과 | 시험 |
+|---|---|---|
+| AC-019 a, b, c, d, f, g | 통과 | `packages/kolbi_core/test/auth_session_test.dart` |
+| AC-019 e | 통과 | `app/test/account_test.dart` "e: a new install drops a login left in the Keychain" |
+| AC-020 a | 통과 | `auth_session_test.dart` |
+| AC-020 b | 통과 | `account_test.dart` "b: session_expired → login screen ..." |
+| AC-020 c | 구현만, 시험 없음 | 통화 중 만료 때 `callContinuesLine`을 띄우는 코드는 있으나 통화 중 상태를 만든 시험은 없다 |
+| AC-020 d | 일부 | `live_channel_auth_test.dart`가 4401 → 갱신 → 바로 다시 연결, 3초 안에는 끊김 알림 없음을 확인. 통화 화면 위젯 시험은 없다 |
+| AC-021 a, b, e, f, g | 통과 | `account_test.dart` (세 버튼 순서는 `loginMethodsFor` 단위 시험) |
+| AC-021 c, d | 시험 없음 | 제목 `Semantics(header)`와 버튼 이름은 넣었다. 320×568·글자 2배 넘침과 누름 크기 48은 확인하지 않았다 |
+| AC-021 h | 대상 아님 | [④] |
+| AC-022 a, b, c, d, e, f, g, h, i, k, l | 통과 | `account_test.dart` |
+| AC-022 j | 서버 쪽 | 앱에서는 i와 같은 길(`account_withdrawn`)이다. 앱 시험은 i로 대신한다 |
+| AC-022 m | 일부 | 지우기를 마친 뒤에만 토큰을 지우므로, 중간에 꺼지면 다음 시작의 갱신이 다시 `account_withdrawn`을 받아 이어서 지운다. 이 길은 k의 둘째 시험("next start finishes it")이 보인다. 지우는 중간에 꺼지는 상황 자체를 만든 시험은 없다 |
+| AC-022 l (토큰에 묶인 계정 ID가 없음 → 0) | 통과 | `auth_session_test.dart` l 시험 3개 |
+| AC-023 | ③b로 넘김 | 판단 함수 `showFakeLogin`의 단위 시험만 여기 있다 |
+| AC-024 b, c | 통과 | `account_test.dart` AC-024 묶음 |
+| AC-024 a, d | 시험 없음 | Google 로그인은 `authenticate()`만 부르고 범위를 요청하지 않는다. 실제 SDK 시험은 하지 않았다 |
+
+#### 일부러 고장 내 본 것
+
+각 변경을 넣고 시험을 돌린 뒤 바로 되돌렸다(스크립트 `/private/tmp/claude-501/s/646338418165/scratchpad/p3a/mut/mut.py`, 되돌린 뒤 `git status`로 원래대로임을 확인).
+
+| 고장 | 결과 |
+|---|---|
+| 앱 `ended()`가 지울 계정을 `state.account`(지금 로그인한 계정)로 바꿈 | `account_test.dart` "l: A's late account_withdrawn after B logged in wipes A only" 실패 |
+| 코어 `_withdrawn`이 지금 저장된 로그인의 계정을 알림 | `auth_session_test.dart` "l: a late answer for A after B logged in → only A ends; B stays logged in" 실패 |
+| 앱 시작 때 다른 프로필 기록 지우기를 되살림 | "c, f: B never sees A ..." 실패 |
+| [대화 모두 지우기]가 모든 기록을 지움 | "c, f: ..." 실패 |
+| 관문이 `starting` 밖에서는 아무 데로도 안 보냄 | 시험 8개 실패(그때 이 파일의 시험 23개 중) |
+| 설치 표시 검사를 끔 | "e: a new install drops a login ..." 실패 |
+| 다른 계정이 들어올 때 앞 계정 설정을 지우지 않음 | "c: A's login expires and B logs in → ..." 실패 |
+| 첨부 저장소를 계정마다 나누지 않음 | "c, f: ..."와 "l: A withdrawn while B's record is kept ..." 실패 |
+
+#### 바꾼 기존 시험
+
+- `app/test/chat_storage_test.dart` "AC-009": 앱 시작 때 다른 프로필의 기록을 지우던 동작을 design §9.4에 따라 "숨겨서 보관"으로 바꿨다. 기대값을 '지워짐'에서 '남아 있음'으로 바꾸고 이름도 "keeps other profiles' records hidden"으로 바꿨다(SPEC-CHAT-004 REQ-010 동작의 변경).
+- 같은 파일 "AC-010": [대화 모두 지우기]가 이 프로필의 기록만 지우도록 바꿨다(AC-022 f). 다른 프로필의 기록 두 개가 남는지 확인하게 바꿨다.
+- `app/test/support/fake_connections.dart`: `GoogleAuth`에 `accountId`가 생겨 시험용 가짜에 값을 더했다.
+
+#### 확인 명령과 결과
+
+- `flutter test`(app): `+1002: All tests passed!` (974 + 새 시험 28)
+- `dart test`(kolbi_core): `+666: All tests passed!` (640 + 26)
+- `flutter test`(kolbi_ui): `+131: All tests passed!`
+- `flutter analyze`(app): `1 issue found` — 원래 있던 `test/support/fakes.dart:74` 하나. `dart analyze`(kolbi_core): `No issues found!`
+- 서버는 건드리지 않았다.
+- `flutter build ios --no-codesign --debug`: `✓ Built build/ios/iphoneos/Runner.app`. 만든 앱의 Info.plist에 `msauth.com.callmate.callmate`와 `kakao` 스킴이 함께 있고, Google 주소 스킴은 원래 없어 겹치지 않는다(plan §C 3).
+- `Runner.entitlements`: `plutil -lint` OK, Keychain 묶음은 `$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)`가 첫째, MSAL 묶음이 둘째(plan §C 4). 서명하지 않은 빌드라 실제 Keychain 공유는 확인하지 못했다.
+- `flutter build apk --debug`: **실패.** `:permission_handler_android`가 compileSdk 37을 요구하는데 앱은 36이다. 이 패키지는 이번에 바뀌지 않았다(`pubspec.lock` 차이에 없음). 같은 오류가 main에서도 나는지는 직접 빌드해 보지 않았다. 대신 `./gradlew :app:processDebugMainManifest`(종료 0)와 `:app:mergeDebugResources`(종료 0)로 매니페스트 합치기와 백업 규칙 리소스를 확인했다. 합친 매니페스트에 `fullBackupContent`, `dataExtractionRules`, 카카오 `AuthCodeHandlerActivity`가 있다.
+- plan §D: `grep -rn "setString" app/lib | grep -i "token"` → `app/lib/core/config/app_settings.dart:145` 하나(개발용 API 토큰). 로그인 토큰은 보안 저장소에만 있다.
+- `grep -rn "서버 주소\|API 토큰" app/lib packages/*/lib` → 설정 화면 2줄과 `api_client.dart` 오류 문구 2줄. 출시 문구 정리는 ③b에서 한다.
+
+#### 화면 사진 찍는 법(찍지 않음)
+
+iOS 시뮬레이터(iPhone SE 3세대, 320×568에 가까운 작은 화면)에서 개발 빌드를 `--dart-define=KOLBI_FAKE_LOGIN=true`와 연습 서버(plan §A.1, 8787이 아닌 포트, `CALL_PROVIDER=simulated`)로 띄운다. 설정 → 손쉬운 사용 → 디스플레이 및 텍스트 크기 → 더 큰 텍스트에서 기본(1배)과 가장 큰 단계(약 2배)로 바꿔 가며 소개 2장, 로그인, 동의, 이름, 계정, 로그아웃 창, 탈퇴 화면을 `xcrun simctl io booted screenshot <파일>`로 찍는다.
+
+#### 남은 위험
+
+- `xml` 7.1.0 → 7.0.1로 내려감(위 패키지 확인).
+- 카카오 SDK는 자기 토큰을 `shared_preferences`에 둔다. 로그인 직후 `finally`에서 지우지만, 그 사이 앱이 꺼지면 남을 수 있다.
+- Keychain 묶음 순서를 바꿔 기본 묶음이 앱 자체 묶음이 됐다. MSAL은 자기 묶음을 이름으로 쓰지만, 예전 빌드에서 기본 묶음에 들어간 다른 Keychain 값(Google 로그인 등)은 묶음이 바뀌어 다시 로그인해야 할 수 있다.
+- Google로 콜비에 로그인한 뒤 메일·캘린더를 연결한 계정과 다르면 조용한 로그인이 거절되고 "다시 연결"이 필요하다(AC-024 b 의도대로).
+- 연결 어댑터의 서버 연결 확인 GET은 여전히 인증 없이 부른다.
+- 로그아웃 때 Microsoft는 연결 표시만 지우고 MSAL 로그인 자체는 끊지 않는다.
+- 첫 로그인 응답에는 서버 시각이 없어 토큰 만료 시각을 휴대폰 시계로만 판단한다.
+- Android 빌드 실패(compileSdk 37)는 원인이 이번 변경 밖이라고 보지만 main에서 확인하지 않았다.
+- AC-020 c, AC-021 c·d, AC-024 a·d는 시험이 없다(위 표).
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 - PR①(M1): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적한 빈틈을 메움.
