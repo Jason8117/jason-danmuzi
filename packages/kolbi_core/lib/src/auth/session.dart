@@ -325,9 +325,10 @@ class SessionTokenProvider implements SessionTokens {
   }
 
   /// The user logged out: the server is told when it can be reached, and nothing is kept (design.md §9.1).
-  Future<void> logout() async {
-    final login = _login;
-    if (login != null) {
+  /// Returns whether the server answered (AC-022 d: an offline logout still logs out this phone).
+  Future<bool> logout() async {
+    var reached = false;
+    if (_login != null) {
       try {
         final access = await token();
         if (access != null) {
@@ -337,12 +338,14 @@ class SessionTokenProvider implements SessionTokens {
                 headers: {'Authorization': 'Bearer $access'},
               )
               .timeout(timeout);
+          reached = true;
         }
       } catch (_) {
-        // Offline: the phone logs out anyway (AC-022 d).
+        // Offline: the phone logs out anyway.
       }
     }
     await forgetAll();
+    return reached;
   }
 
   /// Removes both tokens from this phone.

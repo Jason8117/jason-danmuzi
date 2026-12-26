@@ -1,0 +1,974 @@
+// SPEC-AUTH-001 AC-019 e, AC-020 b, AC-021 a/b/f/g, AC-022 a-c/f-i/l, AC-024 b/c: the app's login against a
+// scripted accounts server (never a real provider: every sign-in is a fake).
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io' show File;
+
+import 'package:callmate/app.dart';
+import 'package:callmate/core/auth/login_port.dart';
+import 'package:callmate/core/chat/attachment_files.dart';
+import 'package:callmate/core/chat/conversation_store.dart';
+import 'package:callmate/core/chat/device_conversation_store.dart';
+import 'package:callmate/core/config/app_settings.dart';
+import 'package:callmate/features/account/presentation/login_screens.dart';
+import 'package:callmate/features/connections/calendar/calendar_port.dart';
+import 'package:callmate/shell/account_session.dart';
+import 'package:callmate/shell/connections.dart';
+import 'package:callmate/shell/routine_feed.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:kolbi_core/kolbi_core.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/fake_connections.dart';
+import 'support/fake_notification_scheduler.dart';
+import 'support/shell_support.dart';
+
+/// The accounts server: an ID token `<provider>-<user>` names the account `acct-<user>`.
+class AccountsServer {
+  final consented = <String>{};
+  final withdrawn = <String>{};
+  final requests = <http.Request>[];
+
+  /// Account of each refresh token.
+  final _refresh = <String, String>{};
+  final _access = <String, String>{};
+  var _n = 0;
+
+  /// When set, the refresh waits for it.
+  Completer<void>? holdRefresh;
+  bool accountsMode = true;
+  List<String> extraNext = const [];
+  List<String> manualRevoke = const [];
+
+  /// Forces the next refreshes to answer with this error code.
+  String? refreshError;
+
+  http.Response _json(Object body, [int status = 200]) => http.Response(
+    jsonEncode(body),
+    status,
+    headers: {'content-type': 'application/json'},
+  );
+
+  http.Response _error(String code, int status) =>
+      _json({'error': code, 'message': code}, status);
+
+  Map<String, dynamic> _pair(String account) {
+    final n = ++_n;
+    _refresh['r$n'] = account;
+    _access['a$n'] = account;
+    return {
+      'accessToken': 'a$n',
+      'accessExpiresAt': shellNow
+          .add(const Duration(minutes: 30))
+          .toIso8601String(),
+      'refreshToken': 'r$n',
+    };
+  }
+
+  Map<String, dynamic> _view(String account) => {
+    'id': account,
+    'provider': 'kakao',
+    'phoneVerification': false,
+    'consent': {'termsVersion': 't1', 'privacyVersion': 'p1'},
+  };
+
+  List<String> _next(String account) => [
+    if (!consented.contains(account)) 'consent',
+    ...extraNext,
+    'name',
+  ];
+
+  String? _bearer(http.Request r) =>
+      _access[(r.headers['Authorization'] ?? '').replaceFirst('Bearer ', '')];
+
+  /// Paths that do not reach the server, and paths whose answer is lost on the way back.
+  final unreachable = <String>{};
+  final loseAnswer = <String>{};
+  bool offline = false;
+
+  late final client = MockClient((r) async {
+    if (offline || unreachable.contains(r.url.path)) {
+      throw http.ClientException('offline', r.url);
+    }
+    final answer = await _handle(r);
+    if (loseAnswer.remove(r.url.path)) {
+      throw http.ClientException('answer lost', r.url);
+    }
+    return answer;
+  });
+
+  Future<http.Response> _handle(http.Request r) async {
+    requests.add(r);
+    final body = r.body.isEmpty
+        ? const <String, dynamic>{}
+        : jsonDecode(r.body) as Map<String, dynamic>;
+    switch (r.url.path) {
+      case '/v1/auth/config':
+        return accountsMode
+            ? _json({
+                'mode': 'accounts',
+                'providers': ['kakao', 'google', 'fake'],
+              })
+            : _json({'mode': 'static'});
+      case '/v1/auth/challenge':
+        final user = body['practiceUser'];
+        return _json({
+          'challengeId': 'c${++_n}',
+          'nonce': 'n$_n',
+          if (user != null) 'idToken': 'fake-$user',
+        });
+      case '/v1/auth/login':
+        final user = (body['idToken'] as String).split('-').last;
+        if (user == 'bad') return _error('invalid_login', 401);
+        final account = 'acct-${user.toLowerCase()}';
+        final previous = body['previousRefreshToken'];
+        return _json({
+          ..._pair(account),
+          'account': _view(account),
+          'next': _next(account),
+          if (previous != null && withdrawn.contains(_refresh[previous]))
+            'previousLogin': 'withdrawn',
+        });
+      case '/v1/auth/refresh':
+        await holdRefresh?.future;
+        final account = _refresh.remove(body['refreshToken']);
+        if (account == null) return _error('session_expired', 401);
+        if (refreshError case final code?) return _error(code, 401);
+        if (withdrawn.contains(account)) {
+          return _error('account_withdrawn', 401);
+        }
+        return _json(_pair(account));
+      case '/v1/auth/logout':
+        return http.Response('', 204);
+    }
+    final account = _bearer(r);
+    if (account == null) return _error('token_expired', 401);
+    if (withdrawn.contains(account)) return _error('account_withdrawn', 401);
+    return switch (r.url.path) {
+      '/v1/account' => _json({..._view(account), 'next': _next(account)}),
+      '/v1/account/consents' => () {
+        consented.add(account);
+        return http.Response('', 204);
+      }(),
+      '/v1/account/withdraw' => () {
+        withdrawn.add(account);
+        return _json({'manualRevoke': manualRevoke});
+      }(),
+      _ => _json(<String, dynamic>{}),
+    };
+  }
+}
+
+class FakeSignIn implements ProviderSignIn {
+  FakeSignIn(this.method, {this.configured = true});
+
+  final String method;
+  @override
+  bool configured;
+
+  /// The user who signs in next; null cancels, `bad` fails at the server, `throw` fails at the provider.
+  String? user = 'A';
+  final nonces = <String>[];
+
+  @override
+  Future<ProviderLogin> signIn(String nonce) async {
+    nonces.add(nonce);
+    final who = user;
+    if (who == null) throw const LoginCancelled();
+    if (who == 'throw') throw StateError('provider failed');
+    return ProviderLogin('$method-$who');
+  }
+}
+
+class Harness {
+  Harness(this.tester);
+
+  final WidgetTester tester;
+  SharedPreferences get prefs => container.read(sharedPreferencesProvider);
+  final server = AccountsServer();
+  final secrets = MemorySecretStore();
+  final scheduler = FakeNotificationScheduler();
+  final kakao = FakeSignIn('kakao');
+  final apple = FakeSignIn('apple', configured: false);
+  final google = FakeSignIn('google');
+
+  ProviderContainer get container =>
+      ProviderScope.containerOf(tester.element(find.byType(CallMateApp)));
+  AuthState get auth => container.read(authControllerProvider);
+  AuthController get controller =>
+      container.read(authControllerProvider.notifier);
+
+  Future<void> start() async {
+    await startAuth(container);
+    await settle(tester);
+  }
+
+  Future<void> loginAs(String user, {FakeSignIn? via}) async {
+    (via ?? kakao).user = user;
+    await controller.login(LoginMethod.kakao);
+    await settle(tester);
+  }
+
+  /// Logged in as [user] with consent done and a name.
+  Future<void> ready(String user) async {
+    server.consented.add('acct-${user.toLowerCase()}');
+    await prefs.setString('requesterName', '이름$user');
+    container.invalidate(settingsProvider);
+    await loginAs(user);
+    expect(auth.stage, AuthStage.ready);
+  }
+
+  ConversationStore get store => container.read(conversationStoreProvider);
+  List<String> shown() => [for (final e in store.entries) e.id];
+}
+
+Future<Harness> pumpAccounts(
+  WidgetTester tester, {
+  Map<String, Object> prefs = const {'auth.installed': true},
+  void Function(Harness h)? setup,
+}) async {
+  final h = Harness(tester);
+  setup?.call(h);
+  await pumpShell(
+    tester,
+    prefs: prefs,
+    overrides: [
+      secretStoreProvider.overrideWithValue(h.secrets),
+      authHttpClientProvider.overrideWithValue(h.server.client),
+      providerSignInsProvider.overrideWithValue({
+        LoginMethod.kakao: h.kakao,
+        LoginMethod.apple: h.apple,
+        LoginMethod.google: h.google,
+      }),
+      fakeLoginEnabledProvider.overrideWithValue(true),
+      notificationSchedulerProvider.overrideWithValue(h.scheduler),
+      ...connectionFakes(),
+    ],
+  );
+  return h;
+}
+
+String path(WidgetTester tester) => appRouter(tester).state.uri.toString();
+
+void main() {
+  group('the development server is unchanged', () {
+    testWidgets('static mode: no gate, no login screen', (tester) async {
+      final h = await pumpAccounts(
+        tester,
+        setup: (h) => h.server.accountsMode = false,
+      );
+      await h.start();
+      expect(h.auth.mode, AuthMode.static_);
+      expect(find.byKey(const Key('login-screen')), findsNothing);
+      appRouter(tester).go('/history');
+      await settle(tester);
+      expect(path(tester), '/history');
+    });
+  });
+
+  group('AC-021: the login screens', () {
+    testWidgets(
+      'a: any address before login → intro, login, consent, name → that address',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        final h = await pumpAccounts(tester);
+        await h.start();
+        appRouter(tester).go('/history');
+        await settle(tester);
+        expect(find.byKey(const Key('welcome-screen')), findsOneWidget);
+        expect(find.bySemanticsLabel('2장 중 1장'), findsOneWidget);
+        await tapAndSettle(tester, find.byKey(const Key('welcome-next')));
+        expect(find.bySemanticsLabel('2장 중 2장'), findsOneWidget);
+        await tapAndSettle(tester, find.byKey(const Key('welcome-next')));
+        expect(find.byKey(const Key('login-screen')), findsOneWidget);
+
+        await tapAndSettle(tester, find.byKey(const Key('login-kakao')));
+        expect(
+          h.kakao.nonces,
+          hasLength(1),
+          reason: 'the raw challenge nonce goes to Kakao',
+        );
+        expect(find.byKey(const Key('consent-screen')), findsOneWidget);
+
+        // f: the over-14 box is apart, unticked, and [계속] waits for it.
+        final over14 = tester.widget<CheckboxListTile>(
+          find.byKey(const Key('consent-over14')),
+        );
+        expect(over14.value, isFalse);
+        await tapAndSettle(tester, find.byKey(const Key('consent-terms')));
+        expect(
+          tester
+              .widget<FilledButton>(find.byKey(const Key('consent-continue')))
+              .onPressed,
+          isNull,
+        );
+        expect(find.text('콜비는 만 14세부터 쓸 수 있어요'), findsOneWidget);
+        await tapAndSettle(tester, find.byKey(const Key('consent-over14')));
+        expect(find.byKey(const Key('over14-hint')), findsNothing);
+        await tapAndSettle(tester, find.byKey(const Key('consent-continue')));
+
+        // g: next names `name`; this phone has none.
+        expect(find.byKey(const Key('name-screen')), findsOneWidget);
+        await tester.enterText(find.byKey(const Key('name-field')), '김민수');
+        await tapAndSettle(tester, find.byKey(const Key('name-save')));
+        expect(path(tester), '/history');
+        expect(h.auth.stage, AuthStage.ready);
+        expect(
+          h.scheduler.requestCalls,
+          0,
+          reason: 'e: no permission is asked for',
+        );
+        semantics.dispose();
+      },
+    );
+
+    testWidgets(
+      'b: two buttons without Apple; cancel says nothing; a failure says the one line',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: const {'auth.installed': true, 'auth.introSeen': true},
+        );
+        await h.start();
+        expect(find.byKey(const Key('login-kakao')), findsOneWidget);
+        expect(find.byKey(const Key('login-google')), findsOneWidget);
+        expect(find.byKey(const Key('login-apple')), findsNothing);
+
+        h.kakao.user = null;
+        await tapAndSettle(tester, find.byKey(const Key('login-kakao')));
+        expect(find.byKey(const Key('login-notice')), findsNothing);
+        h.kakao.user = 'throw';
+        await tapAndSettle(tester, find.byKey(const Key('login-kakao')));
+        expect(find.text('로그인하지 못했어요. 다른 방법으로 해 주세요'), findsOneWidget);
+        h.kakao.user = 'bad';
+        await tapAndSettle(tester, find.byKey(const Key('login-kakao')));
+        expect(find.text('로그인하지 못했어요. 다른 방법으로 해 주세요'), findsOneWidget);
+      },
+    );
+
+    test(
+      'b: with Apple configured the three buttons go Kakao, Apple, Google',
+      () {
+        final signIns = {
+          LoginMethod.google: FakeSignIn('google'),
+          LoginMethod.apple: FakeSignIn('apple'),
+          LoginMethod.kakao: FakeSignIn('kakao'),
+        };
+        expect(loginMethodsFor(signIns), [
+          LoginMethod.kakao,
+          LoginMethod.apple,
+          LoginMethod.google,
+        ]);
+      },
+    );
+
+    testWidgets('f: quitting consent removes the account just made', (
+      tester,
+    ) async {
+      final h = await pumpAccounts(
+        tester,
+        prefs: const {'auth.installed': true, 'auth.introSeen': true},
+      );
+      await h.start();
+      await h.loginAs('A');
+      expect(h.auth.stage, AuthStage.consent);
+      await tapAndSettle(tester, find.byKey(const Key('consent-quit')));
+      expect(h.server.withdrawn, {'acct-a'});
+      expect(h.auth.stage, AuthStage.loggedOut);
+      expect(h.secrets.values, isEmpty);
+    });
+
+    testWidgets('g: unknown steps are skipped; a phone with a name goes home', (
+      tester,
+    ) async {
+      final h = await pumpAccounts(
+        tester,
+        prefs: const {'auth.installed': true, 'auth.introSeen': true},
+      );
+      h.server.extraNext = ['phone', 'something-new'];
+      await h.start();
+      await h.ready('A');
+      expect(path(tester), '/');
+    });
+
+    testWidgets('the practice users of a development build log in', (
+      tester,
+    ) async {
+      final h = await pumpAccounts(
+        tester,
+        prefs: const {'auth.installed': true, 'auth.introSeen': true},
+      );
+      await h.start();
+      expect(find.byKey(const Key('kolbi-fake-login-A')), findsOneWidget);
+      await tapAndSettle(tester, find.byKey(const Key('kolbi-fake-login-B')));
+      expect(h.auth.account?.id, 'acct-b');
+    });
+
+    test(
+      'design.md §11: the practice buttons show only outside a release build',
+      () {
+        expect(showFakeLogin(releaseMode: true, fakeLogin: true), isFalse);
+        expect(showFakeLogin(releaseMode: false, fakeLogin: false), isFalse);
+        expect(showFakeLogin(releaseMode: false, fakeLogin: true), isTrue);
+      },
+    );
+  });
+
+  group('AC-019 e, AC-020 b: start and an ended login', () {
+    testWidgets('e: a new install drops a login left in the Keychain', (
+      tester,
+    ) async {
+      final h = await pumpAccounts(
+        tester,
+        prefs: const {'auth.introSeen': true},
+      );
+      h.secrets.values[SessionTokenProvider.loginKey] = jsonEncode(
+        const StoredLogin(
+          accountId: 'acct-a',
+          provider: 'kakao',
+          refreshToken: 'r-old',
+        ).toJson(),
+      );
+      await h.start();
+      expect(h.secrets.values, isEmpty);
+      expect(h.auth.stage, AuthStage.loggedOut);
+      expect(h.prefs.getBool('auth.installed'), isTrue);
+    });
+
+    testWidgets('a stored login comes back at the next start', (tester) async {
+      final h = await pumpAccounts(
+        tester,
+        prefs: const {'auth.installed': true, 'auth.introSeen': true},
+      );
+      await h.start();
+      await h.ready('A');
+      await h.start();
+      expect(h.auth.stage, AuthStage.ready);
+      expect(h.auth.account?.id, 'acct-a');
+    });
+
+    testWidgets(
+      'b: session_expired → login screen, records kept, the same account sees them again',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: const {'auth.installed': true, 'auth.introSeen': true},
+        );
+        await h.start();
+        await h.ready('A');
+        h.store.add(
+          UserSaid(id: 'a1', createdAt: shellNow, text: '내 말', spoken: false),
+        );
+        h.server.refreshError = 'session_expired';
+        await h.container.read(sessionTokensProvider).invalidate();
+        await expectLater(
+          h.container.read(authClientProvider).account(),
+          throwsA(isA<ApiException>()),
+        );
+        await settle(tester);
+        expect(find.text('다시 로그인해 주세요. 기록은 그대로 있어요.'), findsOneWidget);
+        expect(h.prefs.containsKey('chatHistory.acct-a'), isTrue);
+        h.server.refreshError = null;
+        await h.loginAs('A');
+        expect(h.shown(), ['a1']);
+      },
+    );
+  });
+
+  group('AC-022: device data per account', () {
+    testWidgets(
+      'b: logout clears name, connections and notifications; the record stays unless chosen',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: const {'auth.installed': true, 'auth.introSeen': true},
+        );
+        await h.start();
+        await h.ready('A');
+        await h.prefs.setBool(googleLinkedKey, true);
+        h.store.add(
+          UserSaid(id: 'a1', createdAt: shellNow, text: '내 말', spoken: false),
+        );
+        appRouter(tester).go('/account');
+        await settle(tester);
+        await tapAndSettle(tester, find.byKey(const Key('account-logout')));
+        expect(
+          find.text('이 휴대폰의 대화 기록은 숨겨서 보관해요. 휴대폰을 다른 사람에게 줄 때는 지워 주세요.'),
+          findsOneWidget,
+        );
+        await tapAndSettle(tester, find.byKey(const Key('logout-confirm')));
+        expect(h.auth.stage, AuthStage.loggedOut);
+        expect(h.secrets.values, isEmpty);
+        expect(h.prefs.getString('requesterName'), isNull);
+        expect(
+          h.prefs.getKeys().where((k) => k.startsWith('connections.')),
+          isEmpty,
+        );
+        expect(h.scheduler.replaceAllCalls.last, isEmpty);
+        expect(h.prefs.containsKey('chatHistory.acct-a'), isTrue);
+
+        await h.ready('A');
+        appRouter(tester).go('/account');
+        await settle(tester);
+        await tapAndSettle(tester, find.byKey(const Key('account-logout')));
+        await tapAndSettle(tester, find.byKey(const Key('logout-wipe')));
+        await tapAndSettle(tester, find.byKey(const Key('logout-confirm')));
+        expect(h.prefs.containsKey('chatHistory.acct-a'), isFalse);
+      },
+    );
+
+    testWidgets(
+      'c, f: B never sees A; B clearing and restarting keeps A\'s hidden record and files',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: const {'auth.installed': true, 'auth.introSeen': true},
+        );
+        await h.start();
+        await h.ready('A');
+        h.store.add(
+          UserSaid(id: 'a1', createdAt: shellNow, text: 'A의 말', spoken: false),
+        );
+        final aFiles = h.container.read(
+          attachmentStoreForProvider('acct-a'),
+        ) as MemoryAttachmentFileStore;
+        aFiles.files['a1-0.jpg'] = Uint8List(3);
+        await h.controller.logout(wipeRecords: false);
+        await h.ready('B');
+        expect(h.shown(), isEmpty);
+        expect(h.prefs.getString('requesterName'), '이름B');
+        h.container.read(chatHistoryProvider).clearAll();
+        h.container.read(chatHistoryProvider).start();
+        await h.container.read(attachmentFileStoreProvider).whenIdle();
+        expect(h.prefs.containsKey('chatHistory.acct-a'), isTrue);
+        expect(aFiles.files.keys, ['a1-0.jpg']);
+        await h.controller.logout(wipeRecords: false);
+        await h.ready('A');
+        expect(h.shown(), ['a1']);
+      },
+    );
+
+    testWidgets(
+      'c: A\'s login expires and B logs in → A\'s name and connections are gone',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: const {'auth.installed': true, 'auth.introSeen': true},
+        );
+        await h.start();
+        await h.ready('A');
+        await h.prefs.setBool(googleLinkedKey, true);
+        h.server.refreshError = 'session_expired';
+        await h.container.read(sessionTokensProvider).invalidate();
+        await expectLater(
+          h.container.read(authClientProvider).account(),
+          throwsA(isA<ApiException>()),
+        );
+        await settle(tester);
+        expect(
+          h.prefs.getString('requesterName'),
+          '이름A',
+          reason: 'an expired login keeps its settings',
+        );
+        h.server.refreshError = null;
+        h.server.consented.add('acct-b');
+        await h.loginAs('B');
+        expect(h.prefs.getString('requesterName'), isNull);
+        expect(
+          h.prefs.getKeys().where((k) => k.startsWith('connections.')),
+          isEmpty,
+        );
+        expect(h.auth.stage, AuthStage.name);
+      },
+    );
+
+    testWidgets(
+      'e: the device profile\'s record goes to the first account at consent, once',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: {
+            'auth.installed': true,
+            'auth.introSeen': true,
+            'requesterName': '김민수',
+            localProfileIdKey: 'dev',
+            'chatHistory.dev': encodeChatRecord('dev', [
+              UserSaid(
+                id: 'd1',
+                createdAt: shellNow,
+                text: '옛 말',
+                spoken: false,
+              ),
+            ]),
+          },
+        );
+        await h.start();
+        await h.loginAs('A');
+        expect(
+          h.prefs.containsKey('chatHistory.dev'),
+          isTrue,
+          reason: 'not before consent',
+        );
+        await h.controller.consent();
+        await settle(tester);
+        expect(h.shown(), ['d1']);
+        expect(h.prefs.containsKey('chatHistory.dev'), isFalse);
+        await h.controller.logout(wipeRecords: false);
+        await h.ready('B');
+        expect(h.shown(), isEmpty);
+      },
+    );
+
+    testWidgets('g: the login screen\'s wipe asks first', (tester) async {
+      final h = await pumpAccounts(
+        tester,
+        prefs: {
+          'auth.installed': true,
+          'auth.introSeen': true,
+          'chatHistory.acct-a': encodeChatRecord('acct-a', [
+            UserSaid(id: 'a1', createdAt: shellNow, text: 'A', spoken: false),
+          ]),
+        },
+      );
+      await h.start();
+      await tapAndSettle(tester, find.byKey(const Key('wipe-kept')));
+      await tapAndSettle(tester, find.text('취소'));
+      expect(h.prefs.containsKey('chatHistory.acct-a'), isTrue);
+      await tapAndSettle(tester, find.byKey(const Key('wipe-kept')));
+      await tapAndSettle(tester, find.byKey(const Key('wipe-kept-confirm')));
+      expect(h.prefs.containsKey('chatHistory.acct-a'), isFalse);
+    });
+
+    testWidgets(
+      'h: a kept record past its account\'s retention goes at start; "지울 때까지" stays',
+      (tester) async {
+        final old = shellNow.subtract(const Duration(days: 31));
+        final h = await pumpAccounts(
+          tester,
+          prefs: {
+            'auth.installed': true,
+            'auth.introSeen': true,
+            'chatHistory.acct-a': encodeChatRecord('acct-a', [
+              UserSaid(id: 'a1', createdAt: old, text: 'A', spoken: false),
+            ]),
+            'chatHistory.acct-c': encodeChatRecord('acct-c', [
+              UserSaid(id: 'c1', createdAt: old, text: 'C', spoken: false),
+            ]),
+            'auth.retention.acct-c': 'forever',
+          },
+        );
+        await h.start();
+        expect(DeviceConversationStore(h.prefs, 'acct-a').entries, isEmpty);
+        expect(
+          DeviceConversationStore(h.prefs, 'acct-c').entries,
+          hasLength(1),
+        );
+      },
+    );
+
+    testWidgets(
+      'a: the withdrawal screen lists, asks for the box, and names Apple\'s unlink',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: const {'auth.installed': true, 'auth.introSeen': true},
+        );
+        h.server.manualRevoke = ['apple'];
+        await h.start();
+        await h.ready('A');
+        appRouter(tester).go('/account/withdraw');
+        await settle(tester);
+        expect(find.textContaining('90일'), findsWidgets);
+        expect(find.textContaining('그 휴대폰에서 콜비를 열 때 지워져요'), findsOneWidget);
+        expect(find.textContaining('그 휴대폰에서 지워야 해요'), findsOneWidget);
+        expect(
+          tester
+              .widget<FilledButton>(find.byKey(const Key('withdraw-confirm')))
+              .onPressed,
+          isNull,
+        );
+        await tapAndSettle(
+          tester,
+          find.byKey(const Key('withdraw-understood')),
+        );
+        await tapAndSettle(tester, find.byKey(const Key('withdraw-confirm')));
+        expect(h.server.withdrawn, {'acct-a'});
+        expect(find.text('탈퇴했어요. 서버의 기록은 곧 지워져요'), findsOneWidget);
+        expect(find.byKey(const Key('apple-unlink')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'd: logout without the server still logs out here and says so',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: const {'auth.installed': true, 'auth.introSeen': true},
+        );
+        await h.start();
+        await h.ready('A');
+        h.server.offline = true;
+        await h.controller.logout(wipeRecords: false);
+        await settle(tester);
+        expect(h.auth.stage, AuthStage.loggedOut);
+        expect(h.secrets.values, isEmpty);
+        expect(find.text('서버에 닿지 않아 이 휴대폰에서만 로그아웃했어요.'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'k: the withdrawal answer is lost → the check finds account_withdrawn → wiped',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: const {'auth.installed': true, 'auth.introSeen': true},
+        );
+        await h.start();
+        await h.ready('A');
+        h.store.add(
+          UserSaid(id: 'a1', createdAt: shellNow, text: 'A', spoken: false),
+        );
+        h.server.loseAnswer.add('/v1/account/withdraw');
+        await h.controller.withdraw();
+        await settle(tester);
+        expect(h.server.withdrawn, {'acct-a'});
+        expect(h.prefs.containsKey('chatHistory.acct-a'), isFalse);
+        expect(h.secrets.values, isEmpty);
+        expect(find.text('탈퇴가 끝났어요. 이 휴대폰에 있던 기록도 지웠어요.'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'k: answer and check both lost → nothing wiped; the next start finishes it',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: const {'auth.installed': true, 'auth.introSeen': true},
+        );
+        await h.start();
+        await h.ready('A');
+        h.store.add(
+          UserSaid(id: 'a1', createdAt: shellNow, text: 'A', spoken: false),
+        );
+        appRouter(tester).go('/account/withdraw');
+        await settle(tester);
+        await tapAndSettle(
+          tester,
+          find.byKey(const Key('withdraw-understood')),
+        );
+        h.server.loseAnswer.add('/v1/account/withdraw');
+        h.server.unreachable.addAll(['/v1/account', '/v1/auth/refresh']);
+        await tapAndSettle(tester, find.byKey(const Key('withdraw-confirm')));
+        expect(h.server.withdrawn, {'acct-a'});
+        expect(
+          find.text('탈퇴했는지 확인하지 못했어요. 인터넷에 연결되면 다시 확인할게요'),
+          findsOneWidget,
+        );
+        expect(h.prefs.containsKey('chatHistory.acct-a'), isTrue);
+        expect(h.secrets.values, isNotEmpty);
+        h.server.unreachable.clear();
+        await h.container.read(sessionTokensProvider).invalidate();
+        await h.start();
+        expect(h.prefs.containsKey('chatHistory.acct-a'), isFalse);
+        expect(h.auth.stage, AuthStage.loggedOut);
+      },
+    );
+
+    testWidgets(
+      'i: withdrawn on another phone → this phone wipes A at the next request',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: const {'auth.installed': true, 'auth.introSeen': true},
+        );
+        await h.start();
+        await h.ready('A');
+        h.store.add(
+          UserSaid(id: 'a1', createdAt: shellNow, text: 'A', spoken: false),
+        );
+        h.server.withdrawn.add('acct-a');
+        await h.container.read(sessionTokensProvider).invalidate();
+        await expectLater(
+          h.container.read(authClientProvider).account(),
+          throwsA(isA<ApiException>()),
+        );
+        await settle(tester);
+        expect(find.text('탈퇴가 끝났어요. 이 휴대폰에 있던 기록도 지웠어요.'), findsOneWidget);
+        expect(find.text('다시 로그인해 주세요. 기록은 그대로 있어요.'), findsNothing);
+        expect(h.prefs.containsKey('chatHistory.acct-a'), isFalse);
+        expect(h.prefs.getString('requesterName'), isNull);
+        expect(h.secrets.values, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'l: A\'s late account_withdrawn after B logged in wipes A only',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: const {'auth.installed': true, 'auth.introSeen': true},
+        );
+        await h.start();
+        await h.ready('A');
+        h.store.add(
+          UserSaid(id: 'a1', createdAt: shellNow, text: 'A', spoken: false),
+        );
+        // A's refresh goes out and its answer is late.
+        h.server.withdrawn.add('acct-a');
+        h.server.holdRefresh = Completer<void>();
+        await h.container.read(sessionTokensProvider).invalidate();
+        final late = h.container.read(authClientProvider).account();
+        await tester.pump();
+        // B logs in on this phone meanwhile.
+        h.server.consented.add('acct-b');
+        h.kakao.user = 'B';
+        final login = h.controller.login(LoginMethod.kakao);
+        await tester.pump();
+        h.server.holdRefresh!.complete();
+        await login;
+        await expectLater(late, throwsA(isA<ApiException>()));
+        await settle(tester);
+        h.store.add(
+          UserSaid(id: 'b1', createdAt: shellNow, text: 'B', spoken: false),
+        );
+        await h.prefs.setString('requesterName', '이름B');
+        expect(h.prefs.containsKey('chatHistory.acct-a'), isFalse);
+        expect(h.auth.account?.id, 'acct-b');
+        expect(h.prefs.getString(AuthKeys.settingsOwner), 'acct-b');
+        expect(h.shown(), ['b1']);
+        expect(
+          jsonDecode(
+            h.secrets.values[SessionTokenProvider.loginKey]!,
+          )['accountId'],
+          'acct-b',
+        );
+      },
+    );
+
+    testWidgets(
+      'l: A withdrawn while B\'s record is kept → B\'s record and files stay',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: {
+            'auth.installed': true,
+            'auth.introSeen': true,
+            'chatHistory.acct-b': encodeChatRecord('acct-b', [
+              UserSaid(id: 'b1', createdAt: shellNow, text: 'B', spoken: false),
+            ]),
+          },
+        );
+        await h.start();
+        await h.ready('A');
+        final bFiles = h.container.read(
+          attachmentStoreForProvider('acct-b'),
+        ) as MemoryAttachmentFileStore;
+        bFiles.files['b1-0.jpg'] = Uint8List(1);
+        h.server.withdrawn.add('acct-a');
+        await h.container.read(sessionTokensProvider).invalidate();
+        await expectLater(
+          h.container.read(authClientProvider).account(),
+          throwsA(isA<ApiException>()),
+        );
+        await settle(tester);
+        expect(
+          DeviceConversationStore(h.prefs, 'acct-b').entries,
+          hasLength(1),
+        );
+        expect(bFiles.files.keys, ['b1-0.jpg']);
+      },
+    );
+  });
+
+  group('AC-024: Google connections keep their own account', () {
+    test(
+      'b: a silent sign-in that gives another account is not used',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final inner = ScriptedGoogleAuth()..accountId = 'google-b';
+        final auth = AccountBoundGoogleAuth(inner, prefs);
+        await auth.authenticate(scopeHint: const ['mail']);
+        expect(prefs.getString(googleAccountIdKey), 'google-b');
+        expect(await auth.silentToken(const ['mail']), 'fake-token-123');
+        inner.accountId =
+            'google-a'; // the Google login switched the device's account
+        expect(await auth.silentToken(const ['mail']), isNull);
+      },
+    );
+
+    testWidgets('c: disconnecting Google keeps the Kolbi login', (
+      tester,
+    ) async {
+      final h = await pumpAccounts(
+        tester,
+        prefs: const {'auth.installed': true, 'auth.introSeen': true},
+      );
+      await h.start();
+      await h.ready('A');
+      await h.container.read(boundGoogleAuthProvider).disconnect();
+      await settle(tester);
+      expect(h.auth.stage, AuthStage.ready);
+      expect(h.secrets.values[SessionTokenProvider.loginKey], isNotNull);
+    });
+
+    test('GoogleAuth fakes name their account', () {
+      final GoogleAuth auth = ScriptedGoogleAuth();
+      expect(auth.accountId, isNotNull);
+    });
+  });
+
+  // SPEC-AUTH-001 plan §C 3, 4 and design.md §9.1: the platform files the login needs.
+  test(
+    'platform files: Kakao return address, Keychain group, Apple, backups',
+    () {
+      final plist = File('ios/Runner/Info.plist').readAsStringSync();
+      expect(plist, contains(r'<string>kakao$(KAKAO_NATIVE_APP_KEY)</string>'));
+      expect(
+        plist,
+        contains(r'<string>msauth.$(PRODUCT_BUNDLE_IDENTIFIER)</string>'),
+      );
+      expect(plist, contains('<string>kakaokompassauth</string>'));
+      final entitlements = File('ios/Runner/Runner.entitlements')
+          .readAsStringSync();
+      final groups = RegExp(r'<string>([^<]+)</string>').allMatches(
+        entitlements.substring(entitlements.indexOf('keychain-access-groups')),
+      );
+      expect(
+        groups.first[1],
+        r'$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)',
+      );
+      expect(entitlements, contains('com.apple.developer.applesignin'));
+      for (final config in ['Debug', 'Release']) {
+        final text = File('ios/Flutter/$config.xcconfig').readAsStringSync();
+        expect(
+          text,
+          contains('KAKAO_NATIVE_APP_KEY =\n'),
+          reason: 'no key in the repository',
+        );
+      }
+      final manifest = File('android/app/src/main/AndroidManifest.xml')
+          .readAsStringSync();
+      expect(
+        manifest,
+        contains('android:fullBackupContent="@xml/backup_rules"'),
+      );
+      expect(
+        manifest,
+        contains('android:dataExtractionRules="@xml/data_extraction_rules"'),
+      );
+      expect(manifest, contains(r'android:scheme="kakao${kakaoNativeAppKey}"'));
+      for (final rules in ['backup_rules', 'data_extraction_rules']) {
+        final text = File('android/app/src/main/res/xml/$rules.xml')
+            .readAsStringSync();
+        expect(text, contains('path="FlutterSecureStorage.xml"'));
+        expect(text, contains('path="FlutterSharedPreferences.xml"'));
+      }
+    },
+  );
+}

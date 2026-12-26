@@ -25,6 +25,10 @@ abstract final class RouteNames {
   /// SPEC-CHAT-003 design.md §2: settings over the conversation (`/settings` belongs to "내 정보").
   static const chatSettings = 'chat-settings';
 
+  /// SPEC-AUTH-001 REQ-022: the account screen and the withdrawal under "내 정보".
+  static const account = 'account';
+  static const withdraw = 'withdraw';
+
   /// SPEC-ASSIST-001 REQ-011: the live call screen, outside the tab shell.
   static const liveCall = 'live-call';
 }

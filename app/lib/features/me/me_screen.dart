@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/chat/attachment_read_consent.dart';
 import '../../core/config/app_settings.dart';
+import '../../shell/account_session.dart';
 import '../../shell/routes.dart';
 import '../../shell/tab_scaffold.dart';
 
@@ -33,6 +34,9 @@ class MeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
+    final accounts = ref.watch(
+      authControllerProvider.select((a) => a.accounts),
+    );
     void openSettings() => context.pushNamed(RouteNames.settings);
     return Scaffold(
       key: const Key('me-screen'),
@@ -59,6 +63,10 @@ class MeScreen extends ConsumerWidget {
                         label: item,
                         onTap: switch (item) {
                           _server => openSettings,
+                          // SPEC-AUTH-001 REQ-022: only a logged-in server has an account.
+                          '계정' when accounts => () => context.pushNamed(
+                            RouteNames.account,
+                          ),
                           _connections => () => context.pushNamed(
                             RouteNames.connections,
                           ),

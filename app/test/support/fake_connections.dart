@@ -106,6 +106,10 @@ class ScriptedGoogleAuth implements GoogleAuth {
   @override
   bool configured = true;
 
+  /// SPEC-AUTH-001 REQ-024: the Google account signed in on the device.
+  @override
+  String? accountId = 'google-b';
+
   /// What [silentToken] answers; null means the permission is gone.
   String? token;
 

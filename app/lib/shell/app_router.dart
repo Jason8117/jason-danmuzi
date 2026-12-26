@@ -2,6 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 
+import '../core/config/app_settings.dart';
+import '../features/account/presentation/account_screen.dart';
+import '../features/account/presentation/login_screens.dart';
 import '../features/connections/connections_screen.dart';
 import '../features/assistant/assistant_screen.dart';
 import '../features/calls/presentation/call_templates.dart';
@@ -14,6 +17,7 @@ import '../features/me/me_screen.dart';
 import '../features/places/place_search_screen.dart';
 import '../features/routines/routine_detail_screen.dart';
 import '../features/settings/settings_screen.dart';
+import 'account_session.dart';
 import 'kind_registration.dart';
 import 'navigation.dart';
 import 'route_cover.dart';
@@ -26,11 +30,43 @@ import 'tab_scaffold.dart';
 // @MX:SPEC: SPEC-SHELL-001 REQ-004, SPEC-CHAT-003 REQ-002
 final routerProvider = Provider<GoRouter>((ref) {
   late final GoRouter router;
+  // SPEC-AUTH-001 AC-021 a: one gate; inert on the development server.
+  final gate = AuthGate();
+  final refresh = AuthRefresh();
+  ref.listen(authControllerProvider, (_, _) => refresh.changed());
   // SPEC-CHAT-003 REQ-001 (g): sheets and dialogs on the root navigator cover the tabs (route_cover.dart).
   final cover = RootCoverObserver();
   router = GoRouter(
     observers: [cover],
+    refreshListenable: refresh,
+    redirect: (context, state) => gate.redirect(
+      ref.read(authControllerProvider),
+      state.uri,
+      introSeen:
+          ref.read(sharedPreferencesProvider).getBool(AuthKeys.introSeen) ??
+          false,
+    ),
     routes: [
+      GoRoute(
+        path: AuthPaths.start,
+        builder: (context, state) => const AuthStartScreen(),
+      ),
+      GoRoute(
+        path: AuthPaths.welcome,
+        builder: (context, state) => const WelcomeScreen(),
+      ),
+      GoRoute(
+        path: AuthPaths.login,
+        builder: (context, state) => const LoginScreen(),
+      ),
+      GoRoute(
+        path: AuthPaths.consent,
+        builder: (context, state) => const ConsentScreen(),
+      ),
+      GoRoute(
+        path: AuthPaths.name,
+        builder: (context, state) => const NameScreen(),
+      ),
       StatefulShellRoute(
         builder: (context, state, navigationShell) =>
             TabScaffold(navigationShell: navigationShell),
@@ -132,6 +168,19 @@ final routerProvider = Provider<GoRouter>((ref) {
                 name: RouteNames.connections,
                 builder: (context, state) => const ConnectionsScreen(),
               ),
+              // SPEC-AUTH-001 REQ-022: the account and the withdrawal, under "내 정보".
+              GoRoute(
+                path: '/account',
+                name: RouteNames.account,
+                builder: (context, state) => const AccountScreen(),
+                routes: [
+                  GoRoute(
+                    path: 'withdraw',
+                    name: RouteNames.withdraw,
+                    builder: (context, state) => const WithdrawScreen(),
+                  ),
+                ],
+              ),
             ],
           ),
         ],
@@ -187,6 +236,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   attachRootCover(router, cover);
   ref.onDispose(() {
     router.dispose();
+    refresh.dispose();
     cover.dispose();
   });
   return router;
