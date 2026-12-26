@@ -2,7 +2,7 @@
 id: SPEC-AUTH-001
 title: "출시용 계정·인증 (로그인, 사용자별 서버 토큰과 자료 분리, 탈퇴, 개발용 설정 숨기기)"
 version: "0.2.3"
-status: in-progress
+status: completed
 created: 2026-12-16
 updated: 2026-12-26
 author: jason
@@ -30,6 +30,7 @@ related_specs: [SPEC-INTG-002, SPEC-INTG-001, SPEC-CHAT-004, SPEC-SRV-001, SPEC-
 | 0.2.1 | 2026-12-17 | jason (manager-develop) | PR②b 독립 검토 반영: 시작 거부 조건을 `accounts`로 좁혀 적음(REQ-002, AC-002 b), 버려진 갱신 토큰을 design §3.2대로 적음(AC-006 b), 가짜 로그인은 이 컴퓨터에서만(design §11), ②c·③으로 넘기는 일(plan §F.3) |
 | 0.2.2 | 2026-12-17 | jason (manager-spec) | 소유자 결정 반영: 제공자 알림으로 시작한 탈퇴는 그 제공자에게 폐기·연결 끊기를 부르지 않고 그 제공자의 값을 바로 지움(REQ-018, design §7·§7.1·§7.2, AC-018 k). Apple 알림 이름을 account-delete로 통일 |
 | 0.2.3 | 2026-12-26 | jason (manager-spec) | sync: 구현 PR #27·#28·#30~#35 병합 반영, 2026-12-26 소유자 결정(첨부 동의 계정별, 회신 번호 자동, [나중에] 계정별 기억), PR④ 오류 코드·시작 거절 기록 |
+| 0.2.3 | 2026-12-26 | jason (manager-spec) | sync 감사 1차 PASS(87, Must 0) 지적 반영(AC-002 새 항목 기호를 g로, Node 판 문구, 제품 문서 정리), status completed |
 
 ## 1. 배경과 목적
 

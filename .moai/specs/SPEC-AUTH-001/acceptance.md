@@ -30,9 +30,9 @@
   - b. `accounts` + `API_TOKEN`, `accounts` + 제공자 설정 빠짐, `accounts` + `AUTH_SECRET` 없음, `accounts` + 31바이트 `AUTH_SECRET`, `accounts` + `kat` + `FAKE_LOGIN`, `accounts` + `kat` + 가짜 문자[④], `accounts` + `FAKE_LOGIN` + 루프백이 아닌 `HOST`·`PUBLIC_BASE_URL`·출시 설정(`NODE_ENV=production`)·실제 로그인 제공자 → 각각 시작 거부, 문구에 빠지거나 잘못된 설정 이름이 있고 값은 없음. 32바이트 `AUTH_SECRET`이면 켜짐. 쓰임마다 만든 열쇠가 서로 다름.
   - c. `accounts`에서 `?token=`과 예전 `API_TOKEN` → 401.
   - d. PR②b 전에는 `AUTH_MODE=accounts`, PR④ 전에는 `accounts` + `kat`이 시작 거부.
-  - e. [④] `accounts` + `kat`인데 솔라피 설정 없음, 솔라피 설정이 일부만 있음, `FAKE_SMS` + 솔라피 설정, `FAKE_SMS` + 운영(`NODE_ENV=production`)·루프백이 아닌 `HOST`·`PUBLIC_BASE_URL` → 각각 시작 거부, 문구에 설정 이름이 있고 값은 없음. `accounts` + `kat` + 솔라피 세 설정 → 켜짐.
   - e. PR④ 뒤 `accounts` + `kat`은 `API_TOKEN` 없이 켜지고, `static` + `kat`은 지금처럼 `API_TOKEN`이 없으면 시작 거부.
   - f. `accounts`에서 Node 판이 기준보다 낮음(판 값을 주입) → 시작 거부. `static`은 검사하지 않음.
+  - g. [④] `accounts` + `kat`인데 솔라피 설정 없음, 솔라피 설정이 일부만 있음, `FAKE_SMS` + 솔라피 설정, `FAKE_SMS` + 운영(`NODE_ENV=production`)·루프백이 아닌 `HOST`·`PUBLIC_BASE_URL` → 각각 시작 거부, 문구에 설정 이름이 있고 값은 없음. `accounts` + `kat` + 솔라피 세 설정 → 켜짐.
 - **AC-003** (REQ-003) [②b]
   - a. 제공자마다 올바른 토큰 → 성공.
   - b. 틀린 서명, 다른 `iss`, 다른 앱의 `aud`, 만료, 11분 전 발급, 다른 `nonce`, `alg: none`, HS256 → 모두 401 `invalid_login`이고 계정이 생기지 않음.

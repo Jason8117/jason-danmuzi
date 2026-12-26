@@ -881,7 +881,7 @@ sequenceDiagram
 
 ### 4.16 계정·로그인·탈퇴·번호 확인 — SPEC-AUTH-001
 
-**구현(SPEC-AUTH-001, 2026-12-26 implemented, sync 감사 대기. PR #27·#28·#30~#35).** 스토어 출시를 위해 사람마다 로그인하고 자기 기록만 보게 했다. 자세한 설계는 `.moai/specs/SPEC-AUTH-001/design.md`.
+**구현(SPEC-AUTH-001, 2026-12-26 completed 0.2.3, sync 감사 1차 PASS 87. PR #27·#28·#30~#35).** 스토어 출시를 위해 사람마다 로그인하고 자기 기록만 보게 했다. 자세한 설계는 `.moai/specs/SPEC-AUTH-001/design.md`.
 
 **두 인증 방식**: 서버 설정 `AUTH_MODE`가 고른다.
 
@@ -923,7 +923,7 @@ sequenceDiagram
 
 **탈퇴**(`POST /v1/account/withdraw`): 통화 중이면 `hangUp` 없이 409 `call_in_progress`. 계정 잠금 → 예약 취소·통화 끊기 → 요약·실행이 끝나기를 잠시 기다림 → 서버 자료 삭제 → 카카오 연결 끊기·Apple 토큰 폐기. 제공자 호출이 실패하면 7일 동안 다시 시도하고, 서버가 중간에 꺼지면 켤 때 이어 끝낸다. 카카오 계정 상태 알림(`POST /webhooks/kakao/account`)과 Apple 서버 알림(`POST /webhooks/apple`)으로도 탈퇴가 시작되며, 이때는 그 제공자를 다시 부르지 않는다. 동의하지 않은 계정은 24시간 뒤 지운다.
 
-**번호 확인**(`/v1/account/phone/start`·`verify`, 문자 업체 설정이 있을 때만): 문자 6자리(솔라피, 연습 서버는 `FAKE_SMS`로 늘 000000). 실제 전화를 거는 `accounts` 서버는 업체 설정 없이 켜지지 않고, 확인된 번호가 없으면 통화를 시작·예약하지 않는다(403 `phone_verification_required`). 앱이 회신 번호를 보내지 않으면 확인된 번호로 채우고, 다른 번호면 400 `callback_not_verified`.
+**번호 확인**(`/v1/account/phone/start`·`verify`, 문자 업체 설정이 있을 때만): 문자 6자리(솔라피, 연습 서버는 `FAKE_SMS`로 늘 000000). 실제 전화를 거는 `accounts` 서버는 업체 설정 없이 켜지지 않고, 확인된 번호가 없으면 통화를 시작·예약하지 않는다(403 `phone_verification_required`). 앱이 회신 번호를 보내지 않으면 거는 순간의 확인된 번호를 쓰고 작업에 미리 저장하지 않는다(승인 대기·예약 중에 번호를 바꾸면 새 번호로 걸림). 사용자가 다른 번호를 보내면 400 `callback_not_verified`. 연습 서버는 입력한 회신 번호를 그대로 받고 아무것도 채우지 않는다.
 
 **앱**: `features/account/`가 소개 두 장 → 로그인(iPhone 카카오·Apple·Google, Android 카카오·Google, 서버에 설정된 것만) → 만 14세 이상 확인과 동의 → 번호 확인([나중에 할게요]는 계정별로 기억) → 이름을 맡는다. `AuthGate`가 로그인 단계에 맞는 화면으로 보낸다. 토큰은 기기 보안 저장소(`flutter_secure_storage`)에 두고, 카카오 SDK가 남긴 카카오 토큰은 받자마자 지운다. 기기 대화 기록은 `chatHistory.<계정 ID>`로 계정별로 나눠, 로그아웃·전환에는 숨기고 탈퇴한 계정 것만 지운다. 로그인용 Google은 메일·캘린더 권한을 요청하지 않는다.
 
@@ -1092,7 +1092,7 @@ export interface Authenticator {
 }
 ```
 
-- `http/app.ts`의 `onRequest` 훅(`:140`)이 `Authenticator`를 부르고 결과를 요청에 붙인다. 지금 구현(`StaticTokenAuthenticator`)은 `API_TOKEN`이 맞으면 위의 고정 principal을 돌려준다. 동작은 지금과 같다(토큰이 없으면 401, `API_TOKEN` 미설정이면 통과).
+- `http/app.ts`의 `onRequest` 훅(`:328`)이 `Authenticator`를 부르고 결과를 요청에 붙인다. 지금 구현(`StaticTokenAuthenticator`)은 `API_TOKEN`이 맞으면 위의 고정 principal을 돌려준다. 동작은 지금과 같다(토큰이 없으면 401, `API_TOKEN` 미설정이면 통과).
 - 서비스 메서드는 principal을 받는다. **사용자별 분리(저장소가 `userId`로 거르기)는 SPEC-AUTH-001(2026-12-26)에서 구현했다**(§4.16).
 - 사용자 로그인(SPEC-AUTH-001): 제공자 ID 토큰은 JWKS로 확인하고, 그 뒤 요청은 서버의 무작위 접근 토큰을 세션 서비스가 확인한다(`JwtAuthenticator`는 만들지 않음). 이후 구현: `SdkSessionAuthenticator`(`/platform/v1/sdk-sessions`가 발급한 토큰), `HubAuthenticator`(허브 콜백). 모두 같은 `Principal`을 만든다.
 

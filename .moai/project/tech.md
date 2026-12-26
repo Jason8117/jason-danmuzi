@@ -68,7 +68,7 @@ SPEC-SRV-001(2026-12-02)은 서버 패키지를 더하지 않았다. OpenAI·Ant
 
 ## 개발 환경 요구 사항
 
-- Node.js 22 이상. SPEC-AUTH-001의 `AUTH_MODE=accounts`는 내장 `node:sqlite` 때문에 연습 서버 22.13 이상, 실제 전화 24.15 이상(`store/sqlite/nodeVersion.ts`가 기동 때 확인)
+- Node.js 22 이상. SPEC-AUTH-001의 `AUTH_MODE=accounts`는 내장 `node:sqlite` 때문에 연습 서버 22.13 이상(23 줄은 23.4 이상), 실제 전화 24.15 이상(`store/sqlite/nodeVersion.ts`가 기동 때 확인)
 - Dart ^3.14.0을 지원하는 Flutter SDK
 
 ## 명령어

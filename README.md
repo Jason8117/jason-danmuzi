@@ -232,7 +232,7 @@ cd app && flutter run -d chrome --web-port 5555 --dart-define=CALLMATE_SERVER_UR
 
 ## 빠르게 실행하기 (시뮬레이션 모드)
 
-필요한 것: Node.js 22+, Flutter 3.50+ (Xcode 또는 Android Studio). 계정 방식(`AUTH_MODE=accounts`, 「계정과 로그인」)은 Node.js 22.13 이상, 실제 전화까지 쓰면 24.15 이상이 필요합니다.
+필요한 것: Node.js 22+, Flutter 3.50+ (Xcode 또는 Android Studio). 계정 방식(`AUTH_MODE=accounts`, 「계정과 로그인」)은 Node.js 22.13 이상(23 줄은 23.4 이상), 실제 전화까지 쓰면 24.15 이상이 필요합니다.
 
 ### 1. 서버
 
@@ -362,7 +362,7 @@ SPEC-AUTH-001부터 서버는 두 방식 중 하나로 동작합니다. 설명�
 | `GOOGLE_CLIENT_IDS` | Google 로그인. 서버 클라이언트 ID와 iOS 클라이언트 ID를 쉼표로 |
 | `FAKE_LOGIN` | 연습 서버 전용 가짜 로그인. 실제 전화, `NODE_ENV=production`, 실제 제공자, `PUBLIC_BASE_URL`과 함께 쓰거나 `HOST`가 이 컴퓨터 주소가 아니면 서버가 켜지지 않습니다 |
 | `SOLAPI_API_KEY`, `SOLAPI_API_SECRET`, `SMS_FROM_NUMBER` | 휴대폰 번호 확인 문자(솔라피). 실제 전화를 거는 `accounts` 서버는 셋 다 필요합니다. 없으면 번호 확인 단계가 없습니다 |
-| `FAKE_SMS` | 연습 서버 전용. 문자를 보내지 않고 인증번호는 늘 `000000`. 실제 전화나 솔라피 설정과 함께 쓰면 서버가 켜지지 않습니다 |
+| `FAKE_SMS` | 연습 서버 전용. 문자를 보내지 않고 인증번호는 늘 `000000`. 실제 전화, 솔라피 설정, `NODE_ENV=production`, `PUBLIC_BASE_URL`과 함께 쓰거나 `HOST`가 이 컴퓨터 주소가 아니면 서버가 켜지지 않습니다 |
 | `TERMS_VERSION`, `PRIVACY_VERSION` | 약관·개인정보 처리방침 판(기본 1). 바꾸면 모두 다시 동의합니다 |
 | `TRUST_PROXY` | 프록시·터널을 앞에 둘 때 그 주소(쉼표 구분). 없으면 모든 사용자가 프록시 한 주소에서 온 것으로 보입니다 |
 | `ACCESS_TOKEN_TTL_SEC`, `REFRESH_IDLE_DAYS` | 접근 토큰 수명(기본 1800초), 쓰지 않으면 로그인이 끝나는 날 수(기본 90일) |

@@ -369,7 +369,7 @@ AI 비서 화면(SCR-A01)과 받아쓰기. `features/calls`를 가져오지 않�
 | 파일 | 공개 인터페이스 | 내용 |
 |---|---|---|
 | `shell/account_session.dart` | `AuthController`(`authControllerProvider`), `AuthState`, `AuthMode`, `AuthStage`(`loggedOut`·`consent`·`phone`·`name`·`ready`), `AuthNotice`, `AuthGate`, `AuthRefresh`, `DeviceAccounts`, `startAuth`, `loginMethodsFor`, `secretStoreProvider`, `sessionTokensProvider`, `authClientProvider` | 로그인 상태 한 곳. 라우터 문지기, 로그인·계정 화면이 읽는다. `DeviceAccounts`는 기기 자료를 계정별로 두어 다른 계정의 기록을 지우지 않고 숨기고, 탈퇴한 계정 것만 지운다. 첨부 읽기 동의(`attachmentReadConsent.<계정>`)와 [나중에 할게요](`auth.phoneLater.<계정>`)도 계정별이다 |
-| `shell/phone_check.dart` | `PhoneCheckButton`, `phoneVerificationLine` | 실제 전화 전에 번호 확인이 필요할 때 보이는 단추 |
+| `shell/phone_check.dart` | `PhoneCheckButton`, `phoneVerificationLine`, `callbackNumberToSend`, `confirmedNumberIsCallback` | 실제 전화 전에 번호 확인이 필요할 때 보이는 단추, 새 통화에 회신 번호를 보낼지 정하는 한 곳(실제 전화 서버이면서 번호를 확인하는 서버에는 보내지 않음) |
 | `core/auth/login_port.dart` | `LoginMethod`(`kakao`·`apple`·`google`·`fake`), `ProviderLogin`, `LoginCancelled`, `fakeLoginDefine` | 로그인 제공자 포트 |
 | `core/config/build_mode.dart` | `BuildMode`, `buildModeProvider`, `releaseServerUrl`, `appUpdateRequiredProvider`, `NoServerClient`, `appUpdateLine` | 출시 빌드와 개발 빌드의 구분 |
 | `features/account/data/login_methods.dart` | `KakaoSignIn`(`kakao_flutter_sdk_user`), `AppleSignIn`(`sign_in_with_apple`) | Google 로그인은 `google_sign_in` 한 곳 규칙에 따라 `features/connections/calendar/google_calendar_adapter.dart`의 `PlatformGoogleSignIn`(메일·캘린더 권한은 요청하지 않음) |
