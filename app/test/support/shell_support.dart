@@ -170,6 +170,10 @@ Future<CountingCallsRepository> pumpShell(
   void Function(CountingCallsRepository repo)? setup,
   List<Override> overrides = const [],
   Override? callsRepository,
+
+  /// SPEC-AUTH-001 third review M-A: the real calls repository over the app's API client (only the network is
+  /// faked by the caller's overrides), instead of a fake that ignores who is logged in.
+  bool realCalls = false,
 }) async {
   await tester.pumpWidget(const SizedBox());
   tester.view.physicalSize = size;
@@ -191,7 +195,8 @@ Future<CountingCallsRepository> pumpShell(
       retry: (retryCount, error) => null,
       overrides: [
         sharedPreferencesProvider.overrideWithValue(preferences),
-        callsRepository ?? callsRepositoryProvider.overrideWithValue(repo),
+        if (!realCalls)
+          callsRepository ?? callsRepositoryProvider.overrideWithValue(repo),
         clockProvider.overrideWithValue(() => fixed),
         ...overrides,
       ],

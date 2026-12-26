@@ -3,9 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shell/account_session.dart';
 
 import 'package:kolbi_core/kolbi_core.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../../../core/chat/device_conversation_store.dart'
-    show accountDataOwnerProvider;
+    show accountDataOwnerProvider, accountsModeProvider;
 import '../../../core/config/app_settings.dart';
 
 export 'package:kolbi_core/kolbi_core.dart'
@@ -22,7 +23,9 @@ export 'package:kolbi_core/kolbi_core.dart'
 final apiClientProvider = Provider<ApiClient>((ref) {
   final settings = ref.watch(settingsProvider);
   // SPEC-AUTH-001 REQ-019: a logged-in server gets the login's tokens; the development server its one token.
-  if (ref.watch(authControllerProvider.select((a) => a.accounts))) {
+  // Third review M-A: the mode only. Watching the login controller here made a cycle (login controller →
+  // call list → this client → login controller) that stops a debug build on "your login ended".
+  if (ref.watch(accountsModeProvider)) {
     // SPEC-AUTH-001 AC-022 c: a new client per account, so every repository and list built on it is new too.
     ref.watch(accountDataOwnerProvider);
     return ApiClient(
@@ -39,8 +42,18 @@ final apiClientProvider = Provider<ApiClient>((ref) {
   return client;
 });
 
+/// Opens the login live channel's socket; null is the platform's WebSocket. Tests put a fake socket here so the
+/// whole app runs with its real providers and only the network faked (SPEC-AUTH-001 third review M-A).
+final liveSocketConnectorProvider =
+    Provider<WebSocketChannel Function(Uri uri, Map<String, String> headers)?>(
+      (ref) => null,
+    );
+
 final callsRepositoryProvider = Provider<CallsRepository>(
-  (ref) => CallsRepository(ref.watch(apiClientProvider)),
+  (ref) => CallsRepository(
+    ref.watch(apiClientProvider),
+    connector: ref.watch(liveSocketConnectorProvider),
+  ),
 );
 
 final serverInfoProvider = FutureProvider<ServerInfo>(

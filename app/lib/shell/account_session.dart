@@ -181,6 +181,13 @@ List<LoginMethod> loginMethodsFor(Map<LoginMethod, ProviderSignIn> signIns) => [
 class AuthController extends Notifier<AuthState> {
   @override
   AuthState build() {
+    // Third review M-A: the providers below the login see only the mode, not this controller.
+    listenSelf((previous, next) {
+      // The first state (not accounts) is the mode's own start; it is not set during the build.
+      if (previous != null && previous.accounts != next.accounts) {
+        ref.read(accountsModeProvider.notifier).set(next.accounts);
+      }
+    });
     // AC-022 h: the logged-in account's retention is written as it changes, so its record keeps the same
     // choice once it is hidden (logout) or the app stops.
     ref.listen(settingsProvider.select((s) => s.chatRetention), (_, next) {
@@ -461,6 +468,8 @@ class AuthController extends Notifier<AuthState> {
     try {
       manual = await _auth.withdraw(hangUp: true);
     } on ApiException catch (e) {
+      // Third review S-A: the account was already withdrawn (on another phone): this withdrawal is done.
+      if (e.code == 'account_withdrawn') return _withdrawnElsewhere(account.id);
       if (!e.isNetwork) {
         _withdrawnHere.remove(account.id);
         await _loginLost(account.id);
@@ -469,18 +478,9 @@ class AuthController extends Notifier<AuthState> {
       try {
         await _auth.account();
       } on ApiException catch (check) {
+        // The lost answer was a yes (AC-022 k).
         if (check.code == 'account_withdrawn') {
-          // The lost answer was a yes (AC-022 k).
-          final live = _callLive();
-          await _device.wipe(account.id);
-          await _tokens.forgetAll();
-          state = AuthState(
-            mode: AuthMode.accounts,
-            stage: AuthStage.loggedOut,
-            notice: AuthNotice.withdrawn,
-            callContinues: live,
-          );
-          return const [];
+          return _withdrawnElsewhere(account.id);
         }
         _withdrawnHere.remove(account.id);
         await _loginLost(account.id);
@@ -501,6 +501,21 @@ class AuthController extends Notifier<AuthState> {
       appleUnlink: manual.contains('apple'),
     );
     return manual;
+  }
+
+  /// The server says [account] is withdrawn, but not by an answer to this phone's request (AC-022 i, k): its
+  /// device data goes and the screen says so, as for another phone's withdrawal.
+  Future<List<String>> _withdrawnElsewhere(String account) async {
+    final live = _callLive();
+    await _device.wipe(account);
+    await _tokens.forgetAll();
+    state = AuthState(
+      mode: AuthMode.accounts,
+      stage: AuthStage.loggedOut,
+      notice: AuthNotice.withdrawn,
+      callContinues: live,
+    );
+    return const [];
   }
 
   /// Review S-a: the withdrawal failed and the login is gone meanwhile (session_revoked, …): the login

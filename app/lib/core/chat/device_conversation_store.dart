@@ -34,6 +34,20 @@ final accountDataOwnerProvider = NotifierProvider<ActiveAccount, String?>(
   ActiveAccount.new,
 );
 
+/// SPEC-AUTH-001 third review M-A: the server is in accounts mode (the login's tokens are used). The login
+/// controller keeps it; the API client and everything below it watch this, never the login controller, so the
+/// controller can read the call list (is a call going?) without a provider cycle.
+class AccountsMode extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool accounts) => state = accounts;
+}
+
+final accountsModeProvider = NotifierProvider<AccountsMode, bool>(
+  AccountsMode.new,
+);
+
 /// This device's profile ID, created and stored on first use.
 String ensureLocalProfileId(SharedPreferences prefs) {
   final existing = prefs.get(localProfileIdKey);

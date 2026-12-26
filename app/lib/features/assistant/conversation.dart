@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/chat/attachment_files.dart';
 import '../../core/chat/conversation_store.dart';
+import '../../core/chat/device_conversation_store.dart'
+    show activeAccountProvider;
 import '../../core/clock.dart';
 import '../../core/config/app_settings.dart';
 import '../../shell/chat_cards.dart';
@@ -51,6 +53,10 @@ class ConversationState {
 // @MX:SPEC: SPEC-CHAT-001 REQ-001, REQ-003, REQ-010
 class ConversationController extends Notifier<ConversationState> {
   ConversationStore get _store => ref.read(conversationStoreProvider);
+
+  /// SPEC-AUTH-001 third review N2, N3: whose conversation is open (the logged-in account, null for this
+  /// device's profile). Work started for one is not written into another's.
+  String? get _profile => ref.read(activeAccountProvider);
 
   int _sequence = 0;
 
@@ -220,13 +226,14 @@ class ConversationController extends Notifier<ConversationState> {
     final files = ref.read(attachmentFileStoreProvider);
     final history = ref.read(chatHistoryProvider);
     final generation = history.clearGeneration;
+    final profile = _profile;
     final id = _newId();
     final at = _now;
     files.protect(id);
     final names = await files.save(id, picked);
     await files.discardPicked(picked);
     UserAttachment? stored;
-    if (history.clearGeneration == generation) {
+    if (history.clearGeneration == generation && _profile == profile) {
       stored = UserAttachment(
         id: id,
         createdAt: at,
@@ -460,18 +467,34 @@ class ConversationController extends Notifier<ConversationState> {
     required bool Function() inputBusy,
     required void Function(ChatCardHandle handle) attach,
     required void Function(ChatCardHandle handle) detach,
-  }) => ChatCardCallbacks(
-    beginStart: () => beginStart(promptId),
-    finishStart: (result) => finishStart(promptId, result),
-    cancelled: () => resolve(promptId, summary: SummaryKind.cancelled),
-    resolve: ({summary, next}) =>
-        resolve(promptId, summary: summary, next: next),
-    say: say,
-    claimFirstPresentation: () => claimFirstPresentation(promptId),
-    inputBusy: inputBusy,
-    attach: attach,
-    detach: detach,
-  );
+  }) {
+    // Third review N2: the conversation the start was sent from; a late answer for another stays out.
+    (String?,)? startedFor;
+    return ChatCardCallbacks(
+      beginStart: () {
+        final began = beginStart(promptId);
+        if (began) startedFor = (_profile,);
+        return began;
+      },
+      finishStart: (result) {
+        if (startedFor case (final profile,)? when profile != _profile) {
+          if (state.pending?.id == promptId && state.sending) {
+            _emit(sending: false);
+          }
+          return;
+        }
+        finishStart(promptId, result);
+      },
+      cancelled: () => resolve(promptId, summary: SummaryKind.cancelled),
+      resolve: ({summary, next}) =>
+          resolve(promptId, summary: summary, next: next),
+      say: say,
+      claimFirstPresentation: () => claimFirstPresentation(promptId),
+      inputBusy: inputBusy,
+      attach: attach,
+      detach: detach,
+    );
+  }
 }
 
 /// Never auto-disposed: the conversation outlives the assistant screen (REQ-001).

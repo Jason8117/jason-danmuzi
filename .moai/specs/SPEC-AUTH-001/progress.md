@@ -598,6 +598,70 @@ RED 출력(`/private/tmp/claude-501/s/646338418165/scratchpad/p3a/review2/`):
 - 화면을 직접 `go`로 통화 중 화면(`/calls/:id/live`)에 보내면 없는 통화일 때 GlobalKey 중복이 난다(이 브랜치 전부터). 앱은 늘 `push`로 열어 생기지 않고, 시험도 `push`로 바꿨다.
 - 실시간 연결이 열린 적 없이 토큰이 정말 만료되면, 첫 갱신 뒤로는 연결을 위한 갱신을 더 하지 않는다. HTTP 요청의 401 갱신과 토큰 제공자의 만료 전 갱신이 남는다.
 
+### PR③a 세 번째 검토 반영
+
+세 번째 검토 결과(Must 1, Should 1, Nit 3)를 같은 브랜치에 반영했다. 고치기 전에 실패하는 재현 시험을 먼저 쓰고 출력을 남겼다.
+
+RED 출력(`/private/tmp/claude-501/s/646338418165/scratchpad/p3a/review3/`):
+
+- `red-real-shell.txt`: 실제 provider 그래프 시험 3개 중 2개(만료, 다른 휴대폰 탈퇴)가 `CircularDependencyError`(`AsyncNotifierProvider<CallsController, …>`)로 실패. 로그아웃 → 다른 계정 흐름은 `_callLive()`를 거치지 않아 통과했다.
+- `red-n1-banner.txt`: M-A를 고친 뒤 만료 시험이 로그인 화면 위에 남은 승인 배너(`피자 하우스 통화:`)로 실패.
+- `red-sa.txt`: 탈퇴 요청이 `account_withdrawn`을 받으면 안내가 `expired`로 나와 실패.
+- `red-n2-n3.txt`: 늦은 통화 시작 답 2개(로그아웃 뒤, B 로그인 뒤)가 그 순간의 대화에 `ChatTaskStatus`를 남겨 실패. 첨부는 B 로그인 뒤에도 `UserAttachment`가 저장돼 실패.
+
+#### 고친 것
+
+- M-A(순환): `accountsModeProvider`(로그인 모드만 가진 provider)를 새로 두었다. `AuthController`가 `listenSelf`로 모드가 바뀔 때만 이 값을 바꾸고, 처음 상태는 기본값(false)과 같아 build 중에는 바꾸지 않는다. `apiClientProvider`는 `authControllerProvider` 대신 이 값과 `accountDataOwnerProvider`만 지켜본다. 이제 `authControllerProvider`를 지켜보는 하위 provider가 없어서(`grep`으로 남은 곳은 화면 위젯과 router의 `listen`뿐) `_callLive()`가 통화 목록을 읽어도 순환이 생기지 않는다.
+- 실제 그래프 시험 기반: `CallsRepository`가 실시간 연결용 socket connector를 받을 수 있게 했고(`liveSocketConnectorProvider`, 기본은 플랫폼 WebSocket), `pumpShell(realCalls: true)`은 통화 저장소를 바꿔 끼우지 않는다. 시험에서는 HTTP(`AccountsServer`의 `/v1/tasks`, `/v1/routines` 추가)와 socket만 가짜다.
+- S-A: `withdraw()`에서 오류 코드가 `account_withdrawn`이면 k 경로와 같은 `_withdrawnElsewhere()`(기록·토큰 지움, `AuthNotice.withdrawn`)로 끝낸다. 오류를 다시 던지지 않는다.
+- N1: 승인 배너가 `activeAccountProvider`도 듣는다. 만료로 null이 되면 배너를 닫고, 로그인이 끊긴 동안(accounts 모드이고 활성 계정 없음)에는 새 배너를 띄우지 않는다. 다시 로그인하면 재확인해서 카드·배너가 돌아온다.
+- N2: 대화 카드의 `beginStart`가 그때의 대화 주인(활성 계정, 없으면 기기 프로필)을 기억한다. 늦은 `finishStart`가 다른 주인 앞으로 오면 적지 않고, 보내는 중 표시만 푼다. 같은 로그인으로 돌아온 뒤의 답은 적는다.
+- N3: `addAttachments`도 시작 때 대화 주인을 기억해 바뀌었으면 항목을 적지 않는다(`clearGeneration` 확인과 함께).
+- 첨부 읽기 동의(`attachmentReadConsentProvider`)는 소유자 결정을 기다리는 중이라 건드리지 않았다.
+
+#### 다른 순환 찾기
+
+실제 그래프로 모든 탭과 화면(`/`, `/inbox`, `/history`, `/me`, `/settings`, `/connections`, `/chat/settings`, `/account`, `/calls/p`)을 열고, 기록을 지우는 로그아웃, 다시 로그인, 이 휴대폰의 탈퇴까지 돌리는 시험을 더했다. 매 화면에서 `takeException()`이 null이고 통과했다. 이 범위에서 다른 순환은 나오지 않았다.
+
+#### 새 시험(`app/test/account_test.dart`, 그룹 'PR③a third review: the real provider graph', 8개)
+
+- 로그인 → 통화 중 만료 → 로그인 화면(배너 없음, 통화 계속) → 같은 로그인으로 통화 화면과 질문 카드 복귀. 실시간 연결이 앱 것(가짜 socket, `Bearer` 헤더)인지도 확인한다.
+- 로그인 → 다른 휴대폰에서 탈퇴 → 기록·토큰 지움, "탈퇴가 끝났어요".
+- S-A: 탈퇴 화면에서 확인 → 서버가 이미 탈퇴됨 → "탈퇴가 끝났어요", "기록은 그대로" 없음, 로그인 화면.
+- 모든 화면 + 지우는 로그아웃 + 이 휴대폰 탈퇴(순환 찾기).
+- N2 두 개(로그아웃 뒤, B 뒤), N3 하나.
+- 로그인 A → 로그아웃 → B: B의 화면에 A의 통화 이름이 없다.
+
+바뀐 기존 시험의 기대: 없다.
+
+일부러 고장 내 본 것(출력 `/private/tmp/claude-501/s/646338418165/scratchpad/p3a/review3/mut.txt`, 모두 되돌림):
+
+| 고장 | 실패한 시험 |
+|---|---|
+| API 객체가 다시 로그인 컨트롤러를 지켜봄 | 실제 그래프 만료, 다른 휴대폰 탈퇴, S-A(순환 오류) |
+| 모드 값을 바꾸지 않음 | 실제 그래프 3개, M-new A, M-new B |
+| S-A 분기를 뺌 | S-A |
+| 만료 때 배너를 닫지 않음 | 실제 그래프 만료 |
+| 로그인이 끊긴 동안 배너를 막지 않음 | 실제 그래프 만료 |
+| 늦은 시작 답의 주인 확인을 뺌 | N2 두 개 |
+| 같은 로그인일 때도 답을 버림 | N2 두 개(같은 로그인 복귀 부분) |
+| 첨부의 주인 확인을 뺌 | N3 |
+| socket connector를 넘기지 않음 | 처음엔 통과(실제 WebSocket이 조용히 실패). 가짜 socket 확인을 더한 뒤 실제 그래프 만료 실패 |
+
+확인 명령과 결과:
+
+- `flutter test`(app): `+1037: All tests passed!`
+- `dart test`(kolbi_core): `+678: All tests passed!`
+- `flutter test`(kolbi_ui): `+131: All tests passed!`
+- `flutter analyze`(app): `1 issue found`(원래 있던 `test/support/fakes.dart:74`)
+- `dart analyze`(kolbi_core): `No issues found!`
+
+남은 한계:
+
+- 늦은 답을 버릴 때 A의 보관된 기록에 따로 적어 두지는 않는다. A가 같은 로그인으로 돌아오기 전에 답이 오면 대화에 상태 줄이 남지 않고, 통화 자체는 업무 목록에서 보인다.
+- 첨부를 버리면 A의 첨부 폴더에 파일이 남을 수 있다. 다음 정리(sweep)에서 지워진다.
+- 실제 그래프 시험은 개발(debug) 모드 순환 검사를 거친다. 출시 빌드에는 이 검사가 없어서 원래 영향이 없었다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 - PR①(M1): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적한 빈틈을 메움.

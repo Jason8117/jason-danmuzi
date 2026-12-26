@@ -18,7 +18,10 @@ import 'package:callmate/features/calls/application/calls_controller.dart'
 import 'package:callmate/features/assistant/conversation.dart'
     show conversationProvider;
 import 'package:callmate/features/calls/data/calls_repository.dart'
-    show apiClientProvider, callsRepositoryProvider;
+    show
+        apiClientProvider,
+        callsRepositoryProvider,
+        liveSocketConnectorProvider;
 import 'package:callmate/features/routines/routines_controller.dart'
     show routinesControllerProvider;
 import 'package:callmate/shell/run_feed.dart' show runsControllerProvider;
@@ -27,6 +30,7 @@ import 'package:callmate/shell/connections.dart';
 import 'package:callmate/features/connections/calendar/google_calendar_adapter.dart'
     show PlatformGoogleSignIn;
 import 'package:callmate/features/connections/mail/fake_mail.dart';
+import 'package:callmate/shell/chat_cards.dart' show ChatStarted;
 import 'package:callmate/shell/navigation.dart';
 import 'package:callmate/shell/server_info.dart';
 import 'package:callmate/shell/routine_feed.dart';
@@ -72,6 +76,10 @@ class AccountsServer {
 
   /// When set, the withdrawal's answer waits for it.
   Completer<void>? holdWithdraw;
+
+  /// Each account's tasks and routines, as `/v1/tasks` and `/v1/routines` list them (real-provider shell).
+  final tasks = <String, List<Map<String, dynamic>>>{};
+  final routines = <String, List<Map<String, dynamic>>>{};
 
   /// When it returns an answer, that answer replaces the route's own (a Wi-Fi login page, a broken body).
   http.Response? Function(http.Request r)? answer;
@@ -186,6 +194,8 @@ class AccountsServer {
     }
     return switch (r.url.path) {
       '/v1/account' => _json({..._view(account), 'next': _next(account)}),
+      '/v1/tasks' => _json({'tasks': tasks[account] ?? const []}),
+      '/v1/routines' => _json({'routines': routines[account] ?? const []}),
       '/v1/account/consents' => () {
         consented.add(account);
         return http.Response('', 204);
@@ -228,6 +238,9 @@ class Harness {
   final apple = FakeSignIn('apple', configured: false);
   final google = FakeSignIn('google');
 
+  /// The live channel's sockets in the real-provider shell, in the order they were opened.
+  final sockets = <FakeSocket>[];
+
   ProviderContainer get container =>
       ProviderScope.containerOf(tester.element(find.byType(CallMateApp)));
   AuthState get auth => container.read(authControllerProvider);
@@ -269,6 +282,7 @@ Future<Harness> pumpAccounts(
   List<Override> extra = const [],
   GoogleAuth? googleAuth,
   Override? callsRepository,
+  bool realCalls = false,
 }) async {
   final h = Harness(tester);
   setup?.call(h);
@@ -280,7 +294,14 @@ Future<Harness> pumpAccounts(
     textScale: textScale,
     setup: repository,
     callsRepository: callsRepository,
+    realCalls: realCalls,
     overrides: [
+      if (realCalls)
+        liveSocketConnectorProvider.overrideWithValue((uri, headers) {
+          final socket = FakeSocket(headers);
+          h.sockets.add(socket);
+          return socket;
+        }),
       secretStoreProvider.overrideWithValue(h.secrets),
       authHttpClientProvider.overrideWithValue(h.server.client),
       providerSignInsProvider.overrideWithValue({
@@ -1802,6 +1823,262 @@ void main() {
         expect(h.container.read(conversationProvider).entries.length, before);
       },
     );
+  });
+
+  // Third review M-A: the whole app with its real providers (the calls repository over the API client over the
+  // login); only HTTP and the live socket are fake.
+  group('PR③a third review: the real provider graph', () {
+    const loggedIn = {'auth.installed': true, 'auth.introSeen': true};
+    const question = '예약금 1만 원 결제가 필요합니다. 진행할까요?';
+    Map<String, dynamic> liveTask(String id, String name) =>
+        shellTaskJson(id, name, approvals: [approvalJson()]);
+
+    testWidgets(
+      'login → session_expired during a call → the login screen; the same login returns to the call',
+      (tester) async {
+        final h = await pumpAccounts(tester, prefs: loggedIn, realCalls: true);
+        h.server.tasks['acct-a'] = [liveTask('p', '피자 하우스')];
+        await h.start();
+        await h.ready('A');
+        await h.container.read(callsControllerProvider.future);
+        openLiveCall(appRouter(tester), 'p');
+        await settle(tester);
+        expect(find.byKey(const Key('live-call-screen')), findsOneWidget);
+        // The live channel is the app's own, over the login (only its socket is fake).
+        expect(h.sockets, isNotEmpty);
+        expect(h.sockets.last.headers['Authorization'], startsWith('Bearer a'));
+
+        h.server.refreshError = 'session_expired';
+        await h.container.read(sessionTokensProvider).invalidate();
+        await expectLater(
+          h.container.read(authClientProvider).account(),
+          throwsA(isA<ApiException>()),
+        );
+        await settle(tester);
+        expect(h.secrets.values[SessionTokenProvider.loginKey], isNull);
+        expect(h.auth.stage, AuthStage.loggedOut);
+        expect(find.byKey(const Key('login-screen')), findsOneWidget);
+        expect(find.byKey(const Key('call-continues')), findsOneWidget);
+        // N1: the approval banner does not stay over the login screen.
+        expect(find.textContaining('피자 하우스 통화:'), findsNothing);
+
+        h.server.refreshError = null;
+        await tapAndSettle(tester, find.byKey(const Key('login-kakao')));
+        expect(find.byKey(const Key('live-call-screen')), findsOneWidget);
+        expect(find.text(question), findsWidgets);
+      },
+    );
+
+    testWidgets(
+      'login → account_withdrawn from another phone → records and tokens gone, "탈퇴가 끝났어요"',
+      (tester) async {
+        final h = await pumpAccounts(tester, prefs: loggedIn, realCalls: true);
+        h.server.tasks['acct-a'] = [liveTask('p', '피자 하우스')];
+        await h.start();
+        await h.ready('A');
+        await h.container.read(callsControllerProvider.future);
+        h.store.add(
+          UserSaid(id: 'a1', createdAt: shellNow, text: 'A', spoken: false),
+        );
+        expect(h.prefs.containsKey('chatHistory.acct-a'), isTrue);
+
+        h.server.withdrawn.add('acct-a');
+        await h.container.read(sessionTokensProvider).invalidate();
+        await expectLater(
+          h.container.read(authClientProvider).account(),
+          throwsA(isA<ApiException>()),
+        );
+        await settle(tester);
+        expect(h.secrets.values[SessionTokenProvider.loginKey], isNull);
+        expect(h.prefs.containsKey('chatHistory.acct-a'), isFalse);
+        expect(h.auth.notice, AuthNotice.withdrawn);
+        expect(find.text('탈퇴가 끝났어요. 이 휴대폰에 있던 기록도 지웠어요.'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'S-A: the withdrawal itself gets account_withdrawn (another phone did it) → "탈퇴가 끝났어요", no error',
+      (tester) async {
+        final h = await pumpAccounts(tester, prefs: loggedIn, realCalls: true);
+        await h.start();
+        await h.ready('A');
+        h.store.add(
+          UserSaid(id: 'a1', createdAt: shellNow, text: 'A', spoken: false),
+        );
+        appRouter(tester).go('/account/withdraw');
+        await settle(tester);
+        await tapAndSettle(
+          tester,
+          find.byKey(const Key('withdraw-understood')),
+        );
+        h.server.withdrawn.add('acct-a');
+        await tapAndSettle(tester, find.byKey(const Key('withdraw-confirm')));
+        expect(h.auth.notice, AuthNotice.withdrawn);
+        expect(h.prefs.containsKey('chatHistory.acct-a'), isFalse);
+        expect(h.secrets.values[SessionTokenProvider.loginKey], isNull);
+        expect(find.text('탈퇴가 끝났어요. 이 휴대폰에 있던 기록도 지웠어요.'), findsOneWidget);
+        expect(find.text('다시 로그인해 주세요. 기록은 그대로 있어요.'), findsNothing);
+        expect(find.byKey(const Key('login-screen')), findsOneWidget);
+      },
+    );
+
+    // M-A, the search for more cycles: every tab and screen with the real graph, then this phone's withdrawal
+    // and a logout that wipes.
+    testWidgets(
+      'every screen, the withdrawal from this phone and a wiping logout: no provider cycle',
+      (tester) async {
+        final h = await pumpAccounts(tester, prefs: loggedIn, realCalls: true);
+        h.server.tasks['acct-a'] = [liveTask('p', '피자 하우스')];
+        await h.start();
+        await h.ready('A');
+        for (final page in [
+          '/',
+          '/inbox',
+          '/history',
+          '/me',
+          '/settings',
+          '/connections',
+          '/chat/settings',
+          '/account',
+          '/calls/p',
+        ]) {
+          appRouter(tester).go(page);
+          await settle(tester);
+          expect(tester.takeException(), isNull, reason: page);
+        }
+        await h.controller.logout(wipeRecords: true);
+        await settle(tester);
+        expect(h.auth.stage, AuthStage.loggedOut);
+        await h.ready('A');
+        appRouter(tester).go('/account/withdraw');
+        await settle(tester);
+        await tapAndSettle(
+          tester,
+          find.byKey(const Key('withdraw-understood')),
+        );
+        await tapAndSettle(tester, find.byKey(const Key('withdraw-confirm')));
+        expect(h.auth.notice, AuthNotice.withdrewHere);
+        expect(h.server.withdrawn, {'acct-a'});
+        expect(h.secrets.values[SessionTokenProvider.loginKey], isNull);
+      },
+    );
+
+    // N2: a call started from A's conversation whose answer comes after the login changed.
+    for (final next in ['logged out', 'B']) {
+      testWidgets(
+        'N2: a late start answer after A → $next is not written there',
+        (tester) async {
+          final h = await pumpAccounts(tester, prefs: loggedIn);
+          await h.start();
+          await h.ready('A');
+          final conversation = h.container.read(conversationProvider.notifier);
+          conversation.openConfirm(
+            const PlanDraft(goal: '예약', source: IntakeSource.llm),
+          );
+          final id = h.container.read(conversationProvider).pending!.id;
+          final callbacks = conversation.callbacksFor(
+            id,
+            inputBusy: () => false,
+            attach: (_) {},
+            detach: (_) {},
+          );
+          expect(callbacks.beginStart(), isTrue);
+          await h.controller.logout(wipeRecords: false);
+          await settle(tester);
+          if (next == 'B') await h.ready('B');
+          callbacks.finishStart(
+            const ChatStarted(taskId: 'ta', targetName: 'A피자집'),
+          );
+          await settle(tester);
+          expect(
+            h.store.entries.whereType<ChatTaskStatus>(),
+            isEmpty,
+            reason: 'the answer belongs to A',
+          );
+          expect(h.container.read(conversationProvider).sending, isFalse);
+          // The same login back: a late answer is written (it is A's).
+          await h.controller.logout(wipeRecords: false);
+          await h.ready('A');
+          conversation.openConfirm(
+            const PlanDraft(goal: '예약', source: IntakeSource.llm),
+          );
+          final again = conversation.callbacksFor(
+            h.container.read(conversationProvider).pending!.id,
+            inputBusy: () => false,
+            attach: (_) {},
+            detach: (_) {},
+          );
+          expect(again.beginStart(), isTrue);
+          again.finishStart(const ChatStarted(taskId: 'tb', targetName: 'B분식'));
+          expect(
+            [
+              for (final e in h.store.entries.whereType<ChatTaskStatus>())
+                e.taskId,
+            ],
+            ['tb'],
+          );
+        },
+      );
+    }
+
+    testWidgets('N3: attachments added for A while B logs in stay out of B', (
+      tester,
+    ) async {
+      final h = await pumpAccounts(tester, prefs: loggedIn);
+      await h.start();
+      await h.ready('A');
+      final aFiles = h.container.read(
+        attachmentStoreForProvider('acct-a'),
+      ) as MemoryAttachmentFileStore;
+      aFiles.holdCopies = Completer<void>();
+      final added = h.container
+          .read(conversationProvider.notifier)
+          .addAttachments([
+            PickedAttachment(
+              kind: AttachmentKind.image,
+              name: 'a.jpg',
+              size: 3,
+              mime: 'image/jpeg',
+              bytes: Uint8List(3),
+            ),
+          ]);
+      await tester.pump();
+      await h.controller.logout(wipeRecords: false);
+      await h.ready('B');
+      aFiles.holdCopies!.complete();
+      expect(await added, isNull);
+      await settle(tester);
+      expect(h.store.entries.whereType<UserAttachment>(), isEmpty);
+    });
+
+    testWidgets('login A → logout → login B: nothing of A on B\'s screens', (
+      tester,
+    ) async {
+      final h = await pumpAccounts(tester, prefs: loggedIn, realCalls: true);
+      h.server.tasks['acct-a'] = [liveTask('pa', 'A피자집')];
+      await h.start();
+      await h.ready('A');
+      await h.container.read(callsControllerProvider.future);
+      expect(h.container.read(callsControllerProvider).value, contains('pa'));
+
+      await h.controller.logout(wipeRecords: false);
+      await settle(tester);
+      h.server.consented.add('acct-b');
+      await h.loginAs('B');
+      if (h.auth.stage == AuthStage.name) {
+        await h.controller.saveName('이름B');
+        await settle(tester);
+      }
+      expect(h.auth.account?.id, 'acct-b');
+      await h.container.read(callsControllerProvider.future);
+      await settle(tester);
+      expect(h.container.read(callsControllerProvider).value, isEmpty);
+      for (final page in ['/', '/inbox', '/history', '/calls/pa']) {
+        appRouter(tester).go(page);
+        await settle(tester);
+        expect(find.textContaining('A피자집'), findsNothing, reason: page);
+      }
+    });
   });
 
   // SPEC-AUTH-001 plan §C 3, 4 and design.md §9.1: the platform files the login needs.
