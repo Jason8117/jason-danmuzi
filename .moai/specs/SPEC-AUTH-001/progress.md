@@ -517,6 +517,87 @@ RED 출력(`/private/tmp/claude-501/s/646338418165/scratchpad/p3a/review/`):
 - S2의 전체 잡기는 저장된 로그인이 멀쩡해도 로그인 화면을 보인다. 다시 로그인하면 새 로그인으로 바뀐다.
 - M3의 탈퇴 표시는 앱이 켜져 있는 동안만 기억한다. 앱을 다시 켜면 남은 일은 시작 때 다시 지우기(AC-022 m)와 갱신이 맡는다.
 
+### PR③a 재검토 반영
+
+재검토 결과(Must 1, Should 3, Nit 3)를 같은 브랜치에 반영했다. 고치기 전에 실패하는 재현 시험을 먼저 쓰고 출력을 남겼다.
+
+RED 출력(`/private/tmp/claude-501/s/646338418165/scratchpad/p3a/review2/`):
+
+- `red-app.txt`: 앱 재현 시험 5개(M-new A, S-a, S-b, N-1, N-2)가 모두 실패. M-new A는 로그아웃 직후 A의 통화 `pa`, `pb`가 목록에 남아 실패했다.
+- `red-core.txt`: 실시간 연결 S-c 두 개 실패(갱신 3번, 2번).
+- M-new B(데이터 주인만 바뀌는 경우)는 고친 뒤에 더한 시험이라 RED 출력이 따로 없다. 대신 아래 고장 실험에서 감시를 뺐을 때 실패하는 것을 확인했다.
+
+#### 사용자별 상태를 가진 provider 목록
+
+앱의 최상위 provider 84개를 훑어 사용자별 상태를 가진 것을 골랐다. 계정이 바뀌면 다시 만들어지는 기준은 새 `accountDataOwnerProvider`(메모리에 둔 서버 자료의 주인)다. 로그인·로그아웃·탈퇴·다른 계정에서 바뀌고, 로그인이 만료됐을 때는 그대로 둔다(같은 로그인이 통화로 돌아오는 AC-020 c 때문).
+
+| provider | 담는 것 | 처리 |
+|---|---|---|
+| `apiClientProvider` | 서버 연결(accounts일 때 토큰 묶음) | 주인을 감시. 계정마다 새 객체라 `callsRepositoryProvider`, `runsRepositoryProvider`, `routinesRepositoryProvider`, `serverInfoProvider`, `placesRepositoryProvider`도 새로 만들어진다 |
+| `callsControllerProvider` | 통화 목록, 실시간 연결 | 주인을 직접 감시. 주인이 바뀌면 이전 값을 비우고(이전 값과 합치지 않음) 다시 읽는다. 바뀌기 전에 보낸 요청의 답은 버린다 |
+| `liveStatusProvider`, `liveMessagesProvider` | 실시간 연결 상태, 메시지 | 통화 컨트롤러가 다시 만들어지며 새 연결을 연다 |
+| `pendingApprovalsProvider`, `taskProvider`, `sortedTasksProvider`, `chatTaskListProvider`, `historyDaysProvider`, `recentPlacesProvider`, `openTasksProvider`, `runTaskStatusProvider`, `chatPinnedStatusProvider`, `chatEntitySourceProvider` | 통화 목록에서 나온 값 | 통화 목록을 따라간다 |
+| `runsControllerProvider` | 실행 기록 | 주인을 감시해 빈 목록에서 다시 시작 |
+| `routinesControllerProvider` | 루틴 목록 | 주인을 감시. 이전 값을 비우고 다시 읽는다. 바뀌기 전 요청의 답은 버린다 |
+| 승인 배너(`ApprovalListener`, 화면 위젯 상태) | 떠 있는 승인 알림 | 주인이 바뀌면 떠 있는 배너를 닫고 알린 목록을 비운다. 재현 시험에서 B 화면에 A의 승인 배너가 남는 것을 찾았다 |
+| `chatApprovalFocusProvider`, `chatUnseenResultsProvider`, `chatResultDotProvider`, `chatScrollRequestProvider`, `chatIntakeEntitiesProvider` | 대화의 승인 초점, 안 본 결과, 스크롤 요청, 요청에서 나온 이름·번호 | 주인을 감시해 비운다 |
+| `contactsConsentDeclinedProvider`, `assistantMemoryProvider` | 연락처 거절 표시, 음성 인식 실패 횟수 | 주인을 감시해 비운다 |
+| `conversationProvider`, `conversationStoreProvider`, `attachmentFileStoreProvider` | 대화 기록, 첨부 파일 | 이미 계정별(`activeAccountProvider`)이고, 바뀌면 기록 변경 신호로 대기 카드까지 비운다(그대로) |
+| `connectionsProvider`, `connectedCalendarsProvider` | 메일·캘린더 연결 | 이미 `_forgetSettings`가 `connections.*`를 지우고 다시 읽게 한다(그대로) |
+| `settingsProvider` | 이름, 콜백 번호 등 | 이미 `_forgetSettings`가 지운다(그대로) |
+| `attachmentReadConsentProvider` | 첨부 읽기 동의 | SRV-002에서 기기 설정으로 정했다. 바꾸지 않았고 아래 "남은 한계"에 적었다 |
+| `notificationAskedProvider`, `notificationStatusProvider` | 알림 권한을 물었는지 | 기기의 OS 권한이라 그대로 |
+
+| 항목 | 고친 것 | 시험 |
+|---|---|---|
+| M-new | 위 표대로. `CallsController`, `RoutinesController`는 이전 값이 다시 만들어지는 동안 남는 Riverpod 동작 때문에 주인이 바뀌면 빈 값을 먼저 넣는다. `ended()`와 답을 잃은 탈퇴 확인은 통화 중인지(`_callLive`)를 지우기 전에 읽는다 | A: A로그아웃 → B로그인. 목록 응답을 잡아 둔 채 A의 통화·승인·실행·루틴이 0인지, B의 홈·업무함·기록·통화·통화 중·루틴 화면에 A 글자가 없는지. B: 설정·토큰 객체는 그대로 두고 주인만 바꿔 새 API 객체, 다시 읽기, 이전 값 없음 |
+| S-a | `ended()`의 탈퇴 표시 건너뛰기를 `LoginEndKind.withdrawn`에만 쓴다. `withdraw()`가 실패한 뒤 로그인이 없으면 `ended(expired)`와 같이 로그인 화면으로 간다 | `session_revoked` 뒤 탈퇴 → `loggedOut`, 로그인 화면 |
+| S-b | 서버가 이 휴대폰의 탈퇴를 `account_withdrawn`으로 알리면(토큰을 지우기 전에 `ended()`를 기다린다) 건너뛰기 전에 기기 지우기를 한다. `wipe()`는 시작할 때 `auth.wiping`을 적는다. 탈퇴 응답이 오면 다시 지우지만 같은 일이라 괜찮다 | 탈퇴 응답을 잡아 둔 채 갱신이 `account_withdrawn`을 받아 토큰이 지워진 순간 "기록이 남았는데 지우기 표시도 없음"이 아닌지 |
+| S-c | 연결이 열리기 전 실패로 토큰을 갱신하는 것은 연결이 한 번 열릴 때까지 한 번만 한다(`_renewedBeforeOpen`). 열리면 다시 한 번 할 수 있다. 4401 갱신(N5)은 그대로 | 502만 주는 서버에서 3.5초에 갱신 1번. 열린 뒤 끊기고 401 → 한 번 더 갱신하고 a3로 붙음. S1(401 → 한 번 갱신 → 붙음) 그대로 |
+| N-1 | `start()` 전체 잡기에서 저장된 로그인이 있으면 `_resume`의 오프라인 처리와 같이 `ready` + `offline`(기기 기록도 그 계정으로) | 갱신이 필드 없는 JSON을 주는 시작 → `ready`, `offline` |
+| N-2 | `login_changed`의 `userMessage`를 빈 문자열로 했다. 대화는 빈 줄을 남기지 않고, 계획 카드는 스낵바를 띄우지 않는다 | 대화에 `describeError(login_changed)`를 말해도 줄이 늘지 않음. 핵심 패키지 `userMessage` 시험 |
+| N-3 | 개발 빌드에서 static으로 바뀔 때 옛 로그인이 남는 것은 그대로 둔다. 개발 빌드에서만 생기고 다음 accounts 시작 때 다시 쓰인다 | — |
+
+바뀐 기존 시험의 기대:
+
+- `live_channel_auth_test.dart` "S1: a server that keeps refusing …": 갱신 횟수 기대를 "연결 시도 수와 같음"에서 1로 바꿨다. S-c가 요구한 동작이다.
+
+일부러 고장 내 본 것(출력 `/private/tmp/claude-501/s/646338418165/scratchpad/p3a/review2/mut.txt`, 모두 되돌림):
+
+| 고장 | 실패한 시험 |
+|---|---|
+| 통화 목록이 이전 값을 비우지 않음 | M-new A |
+| 통화 컨트롤러가 주인을 `read`로만 읽음 | 처음엔 통과(설정이 바뀌며 다시 만들어짐). M-new B를 더한 뒤 실패 |
+| API 객체가 주인을 감시하지 않음 | 처음엔 통과(컨트롤러가 직접 감시). M-new B를 더한 뒤 실패 |
+| 실행 기록이 주인을 감시하지 않음 | M-new A |
+| 루틴이 이전 값을 비우지 않음 | M-new A |
+| 승인 배너를 닫지 않음 | M-new A |
+| 로그아웃이 주인을 지우지 않음 | M-new A |
+| 만료 때도 주인을 지움 | AC-020 c(같은 로그인이 통화로 돌아옴) |
+| 건너뛰기를 모든 종류에 | S-b. S-a는 `withdraw()` 뒤처리가 막아 통과. 두 곳을 함께 빼면 S-a도 실패 |
+| 자기 탈퇴면 지우기도 건너뜀 | S-b |
+| 전체 잡기가 저장된 로그인을 보지 않음 | N-1 |
+| 빈 줄을 남김 | N-2(앱) |
+| `userMessage`가 원래 문구로 | N-2(핵심) |
+| 열리기 전 실패마다 갱신 | S-c 두 개, S1 계속 거절 |
+| 열린 뒤 표시를 풀지 않음 | 처음엔 통과. 둘째 S-c 시험을 "처음 거절 → 열림 → 다시 거절"로 바꾼 뒤 실패 |
+| 열리기 전 실패에 갱신하지 않음 | S-c 두 개, S1 두 개 |
+
+확인 명령과 결과:
+
+- `flutter test`(app): `+1029: All tests passed!`
+- `dart test`(kolbi_core): `+678: All tests passed!`
+- `flutter test`(kolbi_ui): `+131: All tests passed!`
+- `flutter analyze`(app): `1 issue found`(원래 있던 `test/support/fakes.dart:74`)
+- `dart analyze`(kolbi_core): `No issues found!`
+
+남은 한계:
+
+- 로그인이 만료된 동안에는 메모리의 A 자료가 로그인 화면 뒤에 남는다(화면에는 안 보임). 다른 계정이 로그인하는 순간 비운다.
+- `attachmentReadConsentProvider`(첨부 읽기 동의)는 기기 설정이라 B가 A의 동의를 물려받는다. SRV-002 결정이라 바꾸지 않았다. 계정별로 할지는 따로 정해야 한다.
+- 화면을 직접 `go`로 통화 중 화면(`/calls/:id/live`)에 보내면 없는 통화일 때 GlobalKey 중복이 난다(이 브랜치 전부터). 앱은 늘 `push`로 열어 생기지 않고, 시험도 `push`로 바꿨다.
+- 실시간 연결이 열린 적 없이 토큰이 정말 만료되면, 첫 갱신 뒤로는 연결을 위한 갱신을 더 하지 않는다. HTTP 요청의 401 갱신과 토큰 제공자의 만료 전 갱신이 남는다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 - PR①(M1): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적한 빈틈을 메움.

@@ -26,6 +26,14 @@ final activeAccountProvider = NotifierProvider<ActiveAccount, String?>(
   ActiveAccount.new,
 );
 
+/// SPEC-AUTH-001 AC-022 c (review M-new): whose server data the app holds in memory — the call list, runs,
+/// routines and the conversation's passing state. Every one of them starts again when this changes. Unlike
+/// [activeAccountProvider] it stays through a login that expired, so the same login comes back to its call
+/// (AC-020 c); a logout, a withdrawal or another account changes it.
+final accountDataOwnerProvider = NotifierProvider<ActiveAccount, String?>(
+  ActiveAccount.new,
+);
+
 /// This device's profile ID, created and stored on first use.
 String ensureLocalProfileId(SharedPreferences prefs) {
   final existing = prefs.get(localProfileIdKey);

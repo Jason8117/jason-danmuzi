@@ -169,6 +169,7 @@ Future<CountingCallsRepository> pumpShell(
   DateTime? now,
   void Function(CountingCallsRepository repo)? setup,
   List<Override> overrides = const [],
+  Override? callsRepository,
 }) async {
   await tester.pumpWidget(const SizedBox());
   tester.view.physicalSize = size;
@@ -190,7 +191,7 @@ Future<CountingCallsRepository> pumpShell(
       retry: (retryCount, error) => null,
       overrides: [
         sharedPreferencesProvider.overrideWithValue(preferences),
-        callsRepositoryProvider.overrideWithValue(repo),
+        callsRepository ?? callsRepositoryProvider.overrideWithValue(repo),
         clockProvider.overrideWithValue(() => fixed),
         ...overrides,
       ],

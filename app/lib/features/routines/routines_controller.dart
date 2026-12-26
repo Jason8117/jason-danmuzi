@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 
+import '../../core/chat/device_conversation_store.dart'
+    show accountDataOwnerProvider;
 import '../../core/clock.dart';
 import '../../core/config/app_settings.dart';
 import '../../shell/routine_feed.dart';
@@ -25,8 +27,21 @@ class RoutinesController extends AsyncNotifier<Map<String, Routine>?> {
   /// Set when the live channel dropped; the next `connected` reads the list again (design.md D8.2).
   bool _dropped = false;
 
+  /// Bumped on every build; an answer to a request made before it is not this list's (SPEC-AUTH-001 M-new).
+  int _scope = 0;
+  bool _built = false;
+  String? _account;
+
   @override
   Future<Map<String, Routine>?> build() async {
+    // SPEC-AUTH-001 AC-022 c: another account (or none) is a new list; the last one's routines never show
+    // while it loads, and nothing of them is merged in.
+    final account = ref.watch(accountDataOwnerProvider);
+    ref.watch(routinesRepositoryProvider);
+    _scope++;
+    if (_built && account != _account) state = const AsyncData(null);
+    _built = true;
+    _account = account;
     final events = ref.read(routineLiveEventsProvider).listen(apply);
     ref.onDispose(events.cancel);
     ref.listen(routineLiveStatusProvider, (previous, next) {
@@ -64,12 +79,14 @@ class RoutinesController extends AsyncNotifier<Map<String, Routine>?> {
 
   /// Reads the list again (reconnect, pull-to-refresh, opening a routine) and reconciles.
   Future<void> refresh() async {
+    final scope = _scope;
     try {
       final list = await _load();
+      if (scope != _scope) return;
       state = AsyncData(list);
       if (list != null) await _reconcileWith(list.values);
     } catch (error, stack) {
-      if (!state.hasValue) state = AsyncError(error, stack);
+      if (scope == _scope && !state.hasValue) state = AsyncError(error, stack);
     }
   }
 
@@ -101,8 +118,11 @@ class RoutinesController extends AsyncNotifier<Map<String, Routine>?> {
   }
 
   /// Saving a new routine does not reconcile here: the permission flow after the sheet does (design.md D9.3).
-  Future<Routine> create(RoutineDraft draft) async =>
-      _upsert(await _repo.create(draft));
+  Future<Routine> create(RoutineDraft draft) async {
+    final scope = _scope;
+    final routine = await _repo.create(draft);
+    return scope == _scope ? _upsert(routine) : routine;
+  }
 
   Future<Routine> edit(String id, RoutinePatch patch) =>
       _changed(_repo.update(id, patch));
@@ -112,7 +132,9 @@ class RoutinesController extends AsyncNotifier<Map<String, Routine>?> {
   Future<Routine> resume(String id) => _changed(_repo.resume(id));
 
   Future<void> delete(String id) async {
+    final scope = _scope;
     await _repo.delete(id);
+    if (scope != _scope) return;
     final current = state.value;
     if (current == null) return;
     final next = Map.of(current)..remove(id);
@@ -121,7 +143,10 @@ class RoutinesController extends AsyncNotifier<Map<String, Routine>?> {
   }
 
   Future<Routine> _changed(Future<Routine> request) async {
-    final routine = _upsert(await request);
+    final scope = _scope;
+    final answer = await request;
+    if (scope != _scope) return answer;
+    final routine = _upsert(answer);
     await reconcile();
     return routine;
   }

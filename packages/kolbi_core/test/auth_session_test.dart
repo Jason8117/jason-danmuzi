@@ -684,6 +684,14 @@ void main() {
       expect(h.tokens.login, loginB);
     });
   });
+
+  group('PR③a second review', () {
+    test('N-2: a request ended by another login has no text to show', () {
+      const changed = ApiException(ApiException.loginChangedCode, 'changed');
+      expect(changed.userMessage, isEmpty);
+      expect(const ApiException('network', 'x').userMessage, isNotEmpty);
+    });
+  });
 }
 
 /// A's token, then (after the refusal) B's: another account logged in between the two.

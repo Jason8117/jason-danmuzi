@@ -9,6 +9,8 @@ import 'chat_approvals.dart';
 import 'navigation.dart';
 import 'routine_feed.dart' show reminderListWait;
 import 'task_feed.dart';
+import '../core/chat/device_conversation_store.dart'
+    show accountDataOwnerProvider;
 
 // SPEC-CHAT-003 design.md §1: the chat tab's shell state — what the tab bar and the conversation share. In the
 // shell, so the assistant, calls and routines features never import each other (SHELL-001 REQ-018).
@@ -29,7 +31,11 @@ final chatTabReselectProvider = NotifierProvider<ChatTabReselect, int>(
 /// REQ-010: chat tasks that finished while the conversation was not on top, in memory only (never stored).
 class ChatUnseenResults extends Notifier<Set<String>> {
   @override
-  Set<String> build() => const {};
+  Set<String> build() {
+    // SPEC-AUTH-001 AC-022 c: per account.
+    ref.watch(accountDataOwnerProvider);
+    return const {};
+  }
 
   void add(String taskId) {
     if (!state.contains(taskId)) state = {...state, taskId};
@@ -52,7 +58,10 @@ final chatUnseenResultsProvider =
 /// "새 결과 N" button keeps counting [chatUnseenResultsProvider] until each card is seen.
 class ChatResultDot extends Notifier<bool> {
   @override
-  bool build() => false;
+  bool build() {
+    ref.watch(accountDataOwnerProvider);
+    return false;
+  }
 
   void show() => state = true;
 
@@ -67,7 +76,10 @@ final chatResultDotProvider = NotifierProvider<ChatResultDot, bool>(
 /// screen takes it and clears it.
 class ChatScrollRequest extends Notifier<String?> {
   @override
-  String? build() => null;
+  String? build() {
+    ref.watch(accountDataOwnerProvider);
+    return null;
+  }
 
   void request(String taskId) => state = taskId;
 

@@ -115,7 +115,11 @@ class ConversationController extends Notifier<ConversationState> {
     );
   }
 
-  void _add(StoredChatEntry entry) => _store.add(entry);
+  /// A blank assistant line is never kept: the text of an error that says nothing (SPEC-AUTH-001 N-2).
+  void _add(StoredChatEntry entry) {
+    if (entry is AssistantSaid && entry.text.trim().isEmpty) return;
+    _store.add(entry);
+  }
 
   /// What the user sent (REQ-004).
   void said(String text, {required bool spoken}) {

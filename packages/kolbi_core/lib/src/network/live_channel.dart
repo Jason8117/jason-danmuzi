@@ -59,6 +59,9 @@ class LiveChannel implements LiveConnection {
   int _attempt = 0;
   bool _closed = false;
 
+  /// Set once a failure before opening renewed the token; cleared when a connection opens (S-c).
+  bool _renewedBeforeOpen = false;
+
   @override
   Stream<Map<String, dynamic>> get messages => _messages.stream;
   @override
@@ -93,6 +96,7 @@ class LiveChannel implements LiveConnection {
         .then((_) {
           opened = true;
           _attempt = 0;
+          _renewedBeforeOpen = false;
           _renewing = false;
           _graceTimer?.cancel();
           if (!_closed) _status.add(LiveStatus.connected);
@@ -118,9 +122,11 @@ class LiveChannel implements LiveConnection {
   }
 
   /// SPEC-AUTH-001 S1: a connection refused before it opened (an HTTP 401 to the upgrade carries no close code)
-  /// may be the token's fault, so the token is renewed once per failure; the next try still waits (backoff).
+  /// may be the token's fault, so the token is renewed, but only once until a connection opens again (S-c): a
+  /// stream that is down (502) must not spend a refresh on every try. The next try still waits (backoff).
   void _failed(bool opened) {
-    if (!opened && _invalidate != null && !_closed) {
+    if (!opened && !_renewedBeforeOpen && _invalidate != null && !_closed) {
+      _renewedBeforeOpen = true;
       unawaited(_invalidate().catchError((Object _) {}));
     }
     _scheduleReconnect();

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/chat/device_conversation_store.dart' show accountDataOwnerProvider;
 import '../../../core/router/app_router.dart';
 import '../../../shell/chat_approvals.dart';
 import '../../../shell/navigation.dart';
@@ -109,10 +110,19 @@ class _ApprovalListenerState extends ConsumerState<ApprovalListener> {
     }
   }
 
+  void _closeAll() {
+    for (final banner in [..._banners.values]) {
+      banner.close();
+    }
+    _announced.clear();
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen(pendingApprovalsProvider, _onPendingChanged);
     ref.listen(chatApprovalQueueProvider, (_, _) => _scheduleRecheck());
+    // SPEC-AUTH-001 AC-022 c: another account (or none): the last one's banners go.
+    ref.listen(accountDataOwnerProvider, (_, _) => _closeAll());
     return widget.child;
   }
 }

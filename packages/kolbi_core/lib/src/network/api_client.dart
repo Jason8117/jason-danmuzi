@@ -37,6 +37,9 @@ class ApiException implements Exception {
     'plan_changed' => '계획이 바뀌었어요. 새 계획을 확인해 주세요',
     'confirm_closed' => '이미 처리되었거나 시간이 지난 확인이에요.',
     'button_required' => '돈이 걸린 단계는 버튼으로 확정해 주세요',
+    // SPEC-AUTH-001 N-2: the request belonged to a login that has since changed; the screens read the new
+    // account again, so there is nothing to tell the person.
+    loginChangedCode => '',
     _ => message,
   };
 

@@ -10,10 +10,18 @@ import 'package:callmate/core/chat/attachment_files.dart';
 import 'package:callmate/core/chat/conversation_store.dart';
 import 'package:callmate/core/chat/device_conversation_store.dart';
 import 'package:callmate/core/config/app_settings.dart';
+import 'package:callmate/core/widgets/common.dart' show describeError;
 import 'package:callmate/features/account/presentation/login_screens.dart';
 import 'package:callmate/features/connections/calendar/calendar_port.dart';
 import 'package:callmate/features/calls/application/calls_controller.dart'
-    show liveStatusProvider;
+    show callsControllerProvider, liveStatusProvider, pendingApprovalsProvider;
+import 'package:callmate/features/assistant/conversation.dart'
+    show conversationProvider;
+import 'package:callmate/features/calls/data/calls_repository.dart'
+    show apiClientProvider, callsRepositoryProvider;
+import 'package:callmate/features/routines/routines_controller.dart'
+    show routinesControllerProvider;
+import 'package:callmate/shell/run_feed.dart' show runsControllerProvider;
 import 'package:callmate/shell/account_session.dart';
 import 'package:callmate/shell/connections.dart';
 import 'package:callmate/features/connections/calendar/google_calendar_adapter.dart'
@@ -35,6 +43,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'support/fake_connections.dart';
 import 'support/fake_notification_scheduler.dart';
+import 'support/fake_routines_repository.dart';
 import 'support/fakes.dart' show approvalJson;
 import 'support/shell_support.dart';
 
@@ -60,6 +69,9 @@ class AccountsServer {
 
   /// Runs once the withdrawal is recorded, before its answer goes back.
   void Function()? onWithdraw;
+
+  /// When set, the withdrawal's answer waits for it.
+  Completer<void>? holdWithdraw;
 
   /// When it returns an answer, that answer replaces the route's own (a Wi-Fi login page, a broken body).
   http.Response? Function(http.Request r)? answer;
@@ -166,16 +178,17 @@ class AccountsServer {
     final account = _bearer(r);
     if (account == null) return _error('token_expired', 401);
     if (withdrawn.contains(account)) return _error('account_withdrawn', 401);
+    if (r.url.path == '/v1/account/withdraw') {
+      withdrawn.add(account);
+      onWithdraw?.call();
+      await holdWithdraw?.future;
+      return _json({'manualRevoke': manualRevoke});
+    }
     return switch (r.url.path) {
       '/v1/account' => _json({..._view(account), 'next': _next(account)}),
       '/v1/account/consents' => () {
         consented.add(account);
         return http.Response('', 204);
-      }(),
-      '/v1/account/withdraw' => () {
-        withdrawn.add(account);
-        onWithdraw?.call();
-        return _json({'manualRevoke': manualRevoke});
       }(),
       _ => _json(<String, dynamic>{}),
     };
@@ -255,6 +268,7 @@ Future<Harness> pumpAccounts(
   void Function(CountingCallsRepository repo)? repository,
   List<Override> extra = const [],
   GoogleAuth? googleAuth,
+  Override? callsRepository,
 }) async {
   final h = Harness(tester);
   setup?.call(h);
@@ -265,6 +279,7 @@ Future<Harness> pumpAccounts(
     size: size,
     textScale: textScale,
     setup: repository,
+    callsRepository: callsRepository,
     overrides: [
       secretStoreProvider.overrideWithValue(h.secrets),
       authHttpClientProvider.overrideWithValue(h.server.client),
@@ -1541,6 +1556,254 @@ void main() {
     );
   });
 
+  group('PR③a second review', () {
+    const loggedIn = {'auth.installed': true, 'auth.introSeen': true};
+
+    testWidgets(
+      'M-new A: after A logs out and B logs in, none of A\'s calls, approvals, runs or routines show',
+      (tester) async {
+        final calls = {
+          'acct-a': [
+            CallTask.fromJson(
+              shellTaskJson('pa', 'A피자집', approvals: [pendingApproval()]),
+            ),
+            CallTask.fromJson(shellTaskJson('pb', 'A세탁소', status: 'completed')),
+          ],
+        };
+        // Holds every list after A's first: what shows while the next account's lists load.
+        final gate = ListGate();
+        final routines = {
+          'acct-a': [
+            fakeRoutine(
+              'ra',
+              'A의 루틴',
+              RoutineSchedule(freq: RoutineFreq.daily, time: '21:00'),
+            ),
+          ],
+        };
+        final h = await pumpAccounts(
+          tester,
+          prefs: loggedIn,
+          callsRepository: callsRepositoryProvider.overrideWith(
+            (ref) => AccountCallsRepository(
+              ref.watch(apiClientProvider),
+              calls,
+              gate,
+            ),
+          ),
+          extra: [
+            routinesRepositoryProvider.overrideWith(
+              (ref) => AccountRoutinesRepository(
+                ref.watch(apiClientProvider),
+                routines,
+                gate,
+              ),
+            ),
+          ],
+        );
+        await h.start();
+        await h.ready('A');
+        appRouter(tester).go('/inbox');
+        await settle(tester);
+        await h.container.read(callsControllerProvider.future);
+        await h.container.read(routinesControllerProvider.future);
+        h.container.read(runsControllerProvider.notifier).upsert(aRun());
+        await settle(tester);
+        expect(h.container.read(callsControllerProvider).value, hasLength(2));
+        expect(h.container.read(pendingApprovalsProvider), isNotEmpty);
+        expect(h.container.read(runsControllerProvider), isNotEmpty);
+        expect(
+          h.container.read(routinesControllerProvider).value,
+          hasLength(1),
+        );
+        expect(find.textContaining('A피자집'), findsWidgets);
+
+        gate.hold = Completer<void>();
+        await h.controller.logout(wipeRecords: false);
+        await settle(tester);
+        // Logged out, the lists not answered yet: nothing of A is held for the next account.
+        expect(
+          h.container.read(callsControllerProvider).value?.keys ?? const [],
+          isNot(contains('pa')),
+        );
+        expect(h.container.read(pendingApprovalsProvider), isEmpty);
+        expect(h.container.read(runsControllerProvider), isEmpty);
+        expect(
+          h.container.read(routinesControllerProvider).value?.keys ?? const [],
+          isNot(contains('ra')),
+        );
+        h.server.consented.add('acct-b');
+        await h.loginAs('B');
+        if (h.auth.stage == AuthStage.name) {
+          await h.controller.saveName('이름B');
+          await settle(tester);
+        }
+        expect(h.auth.account?.id, 'acct-b');
+        gate.hold!.complete();
+        await settle(tester);
+        await h.container.read(callsControllerProvider.future);
+        await h.container.read(routinesControllerProvider.future);
+        await settle(tester);
+        expect(h.container.read(callsControllerProvider).value, isEmpty);
+        expect(h.container.read(pendingApprovalsProvider), isEmpty);
+        expect(h.container.read(runsControllerProvider), isEmpty);
+        expect(
+          h.container.read(routinesControllerProvider).value ?? {},
+          isEmpty,
+        );
+        // The live call screen is pushed over the task screen, as the app opens it.
+        for (final (page, push) in [
+          ('/', false),
+          ('/inbox', false),
+          ('/history', false),
+          ('/routines/ra', false),
+          ('/calls/pa', false),
+          ('/calls/pa/live', true),
+        ]) {
+          if (push) {
+            unawaited(appRouter(tester).push(page));
+          } else {
+            appRouter(tester).go(page);
+          }
+          await settle(tester);
+          for (final text in ['A피자집', 'A세탁소', 'A의 루틴', aRunRequest]) {
+            expect(
+              find.textContaining(text),
+              findsNothing,
+              reason: '$page: $text',
+            );
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'M-new B: another data owner gives a new API client and a list read again, the old one not kept',
+      (tester) async {
+        late CountingCallsRepository repo;
+        final h = await pumpAccounts(
+          tester,
+          prefs: loggedIn,
+          tasks: [CallTask.fromJson(shellTaskJson('pa', 'A피자집'))],
+          repository: (r) => repo = r,
+        );
+        await h.start();
+        await h.ready('A');
+        await h.container.read(callsControllerProvider.future);
+        expect(h.container.read(callsControllerProvider).value, contains('pa'));
+        final client = h.container.read(apiClientProvider);
+        final reads = repo.listCalls;
+        repo.tasks = const [];
+        repo.listGate = Completer<void>();
+        // Only the owner changes: the settings and the token provider stay the same objects.
+        h.container.read(accountDataOwnerProvider.notifier).set('acct-x');
+        await tester.pump();
+        expect(identical(h.container.read(apiClientProvider), client), isFalse);
+        expect(
+          h.container.read(callsControllerProvider).value ?? const {},
+          isEmpty,
+        );
+        repo.listGate!.complete();
+        await h.container.read(callsControllerProvider.future);
+        expect(repo.listCalls, greaterThan(reads));
+      },
+    );
+
+    testWidgets(
+      'S-a: withdrawing after the login already ended goes to the login screen',
+      (tester) async {
+        final h = await pumpAccounts(tester, prefs: loggedIn);
+        await h.start();
+        await h.ready('A');
+        h.server.refreshError = 'session_revoked';
+        await h.container.read(sessionTokensProvider).invalidate();
+        await expectLater(h.controller.withdraw(), throwsA(anything));
+        await settle(tester);
+        expect(h.container.read(sessionTokensProvider).login, isNull);
+        expect(h.auth.stage, AuthStage.loggedOut);
+        expect(find.byKey(const Key('login-screen')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'S-b: the server\'s account_withdrawn during this phone\'s withdrawal wipes before the tokens go',
+      (tester) async {
+        final h = await pumpAccounts(tester, prefs: loggedIn);
+        await h.start();
+        await h.ready('A');
+        h.store.add(
+          UserSaid(id: 'a1', createdAt: shellNow, text: 'A', spoken: false),
+        );
+        h.server.holdWithdraw = Completer<void>();
+        Future<void>? late;
+        final tokens = h.container.read(sessionTokensProvider);
+        h.server.onWithdraw = () {
+          late = tokens
+              .invalidate()
+              .then((_) => tokens.token())
+              .then((_) {}, onError: (Object _) {});
+        };
+        final withdrawal = h.controller.withdraw();
+        for (var i = 0; i < 20 && late == null; i++) {
+          await tester.pump();
+        }
+        expect(late, isNotNull);
+        await late;
+        // The tokens are gone and the withdrawal's answer has not come: the app stops here.
+        expect(h.secrets.values[SessionTokenProvider.loginKey], isNull);
+        expect(
+          h.prefs.containsKey('chatHistory.acct-a') &&
+              !(h.prefs.getStringList(AuthKeys.wiping) ?? const []).contains(
+                'acct-a',
+              ),
+          isFalse,
+          reason: 'the record is still there and nothing says to wipe it',
+        );
+        h.server.holdWithdraw!.complete();
+        await withdrawal;
+        await settle(tester);
+      },
+    );
+
+    testWidgets(
+      'N-1: any other failure at start with a stored login is the offline start',
+      (tester) async {
+        final h = await pumpAccounts(tester, prefs: loggedIn);
+        await h.start();
+        await h.ready('A');
+        h.server.answer = (r) => r.url.path == '/v1/auth/refresh'
+            ? http.Response(
+                '{}',
+                200,
+                headers: {'content-type': 'application/json'},
+              )
+            : null;
+        h.controller.begin();
+        await h.start();
+        expect(h.auth.stage, AuthStage.ready);
+        expect(h.auth.account?.id, 'acct-a');
+        expect(h.auth.notice, AuthNotice.offline);
+      },
+    );
+
+    testWidgets(
+      'N-2: a request ended by another login says nothing in the chat',
+      (tester) async {
+        final h = await pumpAccounts(tester, prefs: loggedIn);
+        await h.start();
+        await h.ready('A');
+        final chat = h.container.read(conversationProvider.notifier);
+        final before = h.container.read(conversationProvider).entries.length;
+        chat.say(
+          describeError(
+            const ApiException(ApiException.loginChangedCode, 'changed'),
+          ),
+        );
+        expect(h.container.read(conversationProvider).entries.length, before);
+      },
+    );
+  });
+
   // SPEC-AUTH-001 plan §C 3, 4 and design.md §9.1: the platform files the login needs.
   test(
     'platform files: Kakao return address, Keychain group, Apple, backups',
@@ -1647,4 +1910,67 @@ class _FakeSink implements WebSocketSink {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+const aRunRequest = 'A의 실행 요청';
+
+AgentRun aRun() => AgentRun.fromJson({
+  'id': 'run-a',
+  'version': 1,
+  'planVersion': 1,
+  'status': 'awaiting_plan_approval',
+  'request': aRunRequest,
+  'steps': [
+    {
+      'id': 's',
+      'index': 0,
+      'tool': 'web.read',
+      'purpose': 'A의 단계',
+      'risk': 'R0',
+      'status': 'pending',
+    },
+  ],
+  'records': <Object>[],
+  'createdAt': '2026-11-26T03:00:00Z',
+  'updatedAt': '2026-11-26T03:00:00Z',
+});
+
+String? _accountOf(ApiClient api) => api.tokens is SessionTokens
+    ? (api.tokens as SessionTokens).accountId
+    : null;
+
+class ListGate {
+  Completer<void>? hold;
+}
+
+/// Each account's calls, chosen by the login the given client carries at the time of the request.
+class AccountCallsRepository extends CountingCallsRepository {
+  AccountCallsRepository(this.api, this.byAccount, this.gate) : super(const []);
+
+  final ApiClient api;
+  final Map<String, List<CallTask>> byAccount;
+  final ListGate gate;
+
+  @override
+  Future<List<CallTask>> list() async {
+    listCalls++;
+    final account = _accountOf(api);
+    await gate.hold?.future;
+    return byAccount[account] ?? const [];
+  }
+}
+
+class AccountRoutinesRepository extends FakeRoutinesRepository {
+  AccountRoutinesRepository(this.api, this.byAccount, this.gate);
+
+  final ApiClient api;
+  final Map<String, List<Routine>> byAccount;
+  final ListGate gate;
+
+  @override
+  Future<List<Routine>> list() async {
+    final account = _accountOf(api);
+    await gate.hold?.future;
+    return byAccount[account] ?? const [];
+  }
 }

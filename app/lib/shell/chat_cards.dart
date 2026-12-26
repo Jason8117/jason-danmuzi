@@ -12,6 +12,8 @@ import '../features/calls/presentation/chat/task_status_card.dart';
 import '../features/places/chat/place_candidates_card.dart';
 import '../features/routines/chat_routine_cards.dart';
 import 'navigation.dart';
+import '../core/chat/device_conversation_store.dart'
+    show accountDataOwnerProvider;
 
 // SPEC-CHAT-001 design.md §2.2: the assistant draws chat cards owned by other features through this registry,
 // like the task kind registry (kind_registration.dart). Features never import each other (SHELL-001 REQ-018).
@@ -408,7 +410,11 @@ final chatEntitySourceProvider =
 /// (SPEC-CHAT-005 REQ-020, SPEC-SRV-001 design.md §6.3).
 class ChatIntakeEntities extends Notifier<Map<String, List<ChatEntity>>> {
   @override
-  Map<String, List<ChatEntity>> build() => const {};
+  Map<String, List<ChatEntity>> build() {
+    // SPEC-AUTH-001 AC-022 c: the names and numbers one account's requests carried stay with it.
+    ref.watch(accountDataOwnerProvider);
+    return const {};
+  }
 
   void remember(String text, List<ChatEntity> entities) {
     if (entities.isEmpty) return;

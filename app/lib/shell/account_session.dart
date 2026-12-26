@@ -220,6 +220,21 @@ class AuthController extends Notifier<AuthState> {
     try {
       await _start(accountsOnly);
     } catch (_) {
+      // Review N-1: a stored login stands, as when the server is out of reach (_resume).
+      final login = _tokens.login;
+      final id = login?.accountId;
+      if (login != null && id != null) {
+        try {
+          await _device.enter(id);
+        } catch (_) {}
+        state = AuthState(
+          mode: AuthMode.accounts,
+          stage: AuthStage.ready,
+          account: AccountView(id: id, provider: login.provider),
+          notice: AuthNotice.offline,
+        );
+        return;
+      }
       state = const AuthState(
         mode: AuthMode.accounts,
         stage: AuthStage.loggedOut,
@@ -448,6 +463,7 @@ class AuthController extends Notifier<AuthState> {
     } on ApiException catch (e) {
       if (!e.isNetwork) {
         _withdrawnHere.remove(account.id);
+        await _loginLost(account.id);
         rethrow;
       }
       try {
@@ -455,22 +471,25 @@ class AuthController extends Notifier<AuthState> {
       } on ApiException catch (check) {
         if (check.code == 'account_withdrawn') {
           // The lost answer was a yes (AC-022 k).
+          final live = _callLive();
           await _device.wipe(account.id);
           await _tokens.forgetAll();
           state = AuthState(
             mode: AuthMode.accounts,
             stage: AuthStage.loggedOut,
             notice: AuthNotice.withdrawn,
-            callContinues: _callLive(),
+            callContinues: live,
           );
           return const [];
         }
         _withdrawnHere.remove(account.id);
+        await _loginLost(account.id);
         // Neither answered: nothing is wiped; the next request finds out (design.md §7).
         if (check.isNetwork) throw withdrawUnconfirmed;
         rethrow;
       }
       _withdrawnHere.remove(account.id);
+      await _loginLost(account.id);
       rethrow;
     }
     await _device.wipe(account.id);
@@ -482,6 +501,14 @@ class AuthController extends Notifier<AuthState> {
       appleUnlink: manual.contains('apple'),
     );
     return manual;
+  }
+
+  /// Review S-a: the withdrawal failed and the login is gone meanwhile (session_revoked, …): the login
+  /// screen, as [ended] shows it.
+  Future<void> _loginLost(String account) async {
+    if (_tokens.login != null || state.account?.id != account) return;
+    if (state.stage == AuthStage.loggedOut) return;
+    await ended(LoginEnd(LoginEndKind.expired, account));
   }
 
   /// [이 휴대폰에 보관된 기록 지우기] on the login screen, after its confirmation (AC-022 g).
@@ -502,17 +529,22 @@ class AuthController extends Notifier<AuthState> {
   Future<void> ended(LoginEnd end) async {
     final current = state.account?.id;
     final ended = end.accountId;
-    // This phone's own withdrawal of [ended] is under way or done: withdraw() owns the screen and the wipe.
-    if (ended != null && _withdrawnHere.contains(ended)) return;
+    // Read before a wipe: the call list is the account's and starts again empty (M-new).
+    final live = _callLive();
     if (end.kind == LoginEndKind.withdrawn) {
       if (ended != null) _gone.add(ended);
+      // Review S-b: the records go before the token provider deletes the tokens (it waits for this), so a
+      // phone that stops here still finds the wipe mark at the next start.
       if (ended != null) await _device.wipe(ended);
+      // This phone's own withdrawal of [ended] is under way or done: withdraw() owns the screen (review M3).
+      // Only "withdrawn" is skipped: a login that expired or was revoked meanwhile ends here (review S-a).
+      if (ended != null && _withdrawnHere.contains(ended)) return;
       if (current == null || current == ended) {
         state = AuthState(
           mode: AuthMode.accounts,
           stage: AuthStage.loggedOut,
           notice: AuthNotice.withdrawn,
-          callContinues: _callLive(),
+          callContinues: live,
         );
       }
       return;
@@ -525,7 +557,7 @@ class AuthController extends Notifier<AuthState> {
       mode: AuthMode.accounts,
       stage: AuthStage.loggedOut,
       notice: consented ? AuthNotice.expired : null,
-      callContinues: consented && _callLive(),
+      callContinues: consented && live,
     );
   }
 }
@@ -576,6 +608,7 @@ class DeviceAccounts {
           .setChatRetention(ChatRetention.parse(kept));
     }
     _ref.read(activeAccountProvider.notifier).set(account);
+    _ref.read(accountDataOwnerProvider.notifier).set(account);
     _changed();
   }
 
@@ -586,6 +619,7 @@ class DeviceAccounts {
       _ref.read(settingsProvider).chatRetention.key,
     );
     _ref.read(activeAccountProvider.notifier).set(null);
+    _ref.read(accountDataOwnerProvider.notifier).set(null);
     if (wipeRecords) await _wipeRecords(account);
     await _forgetSettings();
     await _prefs.remove(AuthKeys.settingsOwner);
@@ -605,6 +639,9 @@ class DeviceAccounts {
     }
     if (_ref.read(activeAccountProvider) == account) {
       _ref.read(activeAccountProvider.notifier).set(null);
+    }
+    if (_ref.read(accountDataOwnerProvider) == account) {
+      _ref.read(accountDataOwnerProvider.notifier).set(null);
     }
     // A file that would not go keeps the mark, so the next start tries again.
     final files = _ref.read(attachmentStoreForProvider(account));
