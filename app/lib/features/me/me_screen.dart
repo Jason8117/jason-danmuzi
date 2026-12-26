@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/chat/attachment_read_consent.dart';
 import '../../core/config/app_settings.dart';
+import '../../core/config/build_mode.dart';
 import '../../shell/account_session.dart';
 import '../../shell/routes.dart';
 import '../../shell/tab_scaffold.dart';
@@ -37,6 +38,7 @@ class MeScreen extends ConsumerWidget {
     final accounts = ref.watch(
       authControllerProvider.select((a) => a.accounts),
     );
+    final devSettings = ref.watch(buildModeProvider).showsDevSettings;
     void openSettings() => context.pushNamed(RouteNames.settings);
     return Scaffold(
       key: const Key('me-screen'),
@@ -58,21 +60,23 @@ class MeScreen extends ConsumerWidget {
                 child: Column(
                   children: [
                     for (final item in items)
-                      _MeItem(
-                        key: Key('me-item-$item'),
-                        label: item,
-                        onTap: switch (item) {
-                          _server => openSettings,
-                          // SPEC-AUTH-001 REQ-022: only a logged-in server has an account.
-                          '계정' when accounts => () => context.pushNamed(
-                            RouteNames.account,
-                          ),
-                          _connections => () => context.pushNamed(
-                            RouteNames.connections,
-                          ),
-                          _ => null,
-                        },
-                      ),
+                      // SPEC-AUTH-001 AC-023 a: no server row in a release build.
+                      if (item != _server || devSettings)
+                        _MeItem(
+                          key: Key('me-item-$item'),
+                          label: item,
+                          onTap: switch (item) {
+                            _server => openSettings,
+                            // SPEC-AUTH-001 REQ-022: only a logged-in server has an account.
+                            '계정' when accounts => () => context.pushNamed(
+                              RouteNames.account,
+                            ),
+                            _connections => () => context.pushNamed(
+                              RouteNames.connections,
+                            ),
+                            _ => null,
+                          },
+                        ),
                   ],
                 ),
               ),

@@ -423,7 +423,8 @@ export 'src/auth/auth_client.dart';
 export 'src/auth/auth_token_provider.dart';
 export 'src/auth/secret_store.dart';
 export 'src/auth/session.dart';
-export 'src/network/api_client.dart' show ApiException, ApiClient, LiveTarget;
+export 'src/network/api_client.dart'
+    show ApiException, ApiClient, LiveTarget, apiErrorText;
 export 'src/network/live_channel.dart'
     show LiveStatus, LiveConnection, LiveChannel;
 export 'src/places/place_intent.dart' show placeSearchStartFor;

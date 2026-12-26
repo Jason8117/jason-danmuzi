@@ -306,6 +306,31 @@ void main() {
   );
 
   testWidgets(
+    'starts the call with one tap (5b) a release build hides a raw number error (AC-023 c)',
+    (tester) async {
+      ApiException.releaseText = true;
+      addTearDown(() => ApiException.releaseText = false);
+      final repo = await openPlanCard(tester, draft());
+      repo.createError = const ApiException(
+        'blocked_number',
+        'Blocked number +82 112 (E_BLOCKED)',
+        statusCode: 400,
+      );
+
+      await tapAndSettle(tester, find.byKey(startButton));
+
+      expect(find.textContaining('E_BLOCKED'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(phoneField),
+          matching: find.text('문제가 생겼어요. 잠시 후 다시 시도해 주세요.'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
     'starts the call with one tap (6) reports other errors in a snackbar',
     (tester) async {
       final repo = await openPlanCard(tester, draft());

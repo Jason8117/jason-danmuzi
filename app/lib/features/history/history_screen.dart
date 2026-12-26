@@ -4,6 +4,7 @@ import 'package:kolbi_core/kolbi_core.dart';
 import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/config/build_mode.dart';
 import '../../shell/kind_registration.dart';
 import '../../shell/navigation.dart';
 import '../../shell/routes.dart';
@@ -48,10 +49,12 @@ class HistoryScreen extends ConsumerWidget {
             title: '서버와 연결되지 않았어요',
             message: describeError(error),
             actions: [
-              OutlinedButton(
-                onPressed: () => context.pushNamed(RouteNames.settings),
-                child: const Text('서버 설정'),
-              ),
+              // SPEC-AUTH-001 AC-023 a: a release build has no server settings to point at.
+              if (ref.watch(buildModeProvider).showsDevSettings)
+                OutlinedButton(
+                  onPressed: () => context.pushNamed(RouteNames.settings),
+                  child: const Text('서버 설정'),
+                ),
               FilledButton(
                 onPressed: () => reloadTasks(ref),
                 child: const Text('다시 시도'),

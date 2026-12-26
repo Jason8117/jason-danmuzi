@@ -23,29 +23,73 @@ class ApiException implements Exception {
 
   bool get isLoginChanged => code == loginChangedCode;
 
+  /// SPEC-AUTH-001 REQ-023: a release build's texts name no address, token or code (design.md §9.5). On in a
+  /// product (release) build; tests switch it.
+  static bool releaseText = const bool.fromEnvironment('dart.vm.product');
+
   /// Korean, user-facing text for the error codes the server defines.
-  String get userMessage => switch (code) {
-    'network' => '서버에 연결할 수 없어요. 설정에서 서버 주소를 확인해 주세요.',
-    'unauthorized' => 'API 토큰이 올바르지 않아요. 설정에서 확인해 주세요.',
-    'too_many_active_calls' => '이미 진행 중인 통화가 있어요. 끝난 뒤 다시 시도해 주세요.',
-    'daily_limit' => '오늘 걸 수 있는 통화 횟수를 모두 사용했어요.',
-    'approval_closed' => '이미 처리되었거나 시간이 지난 요청이에요.',
-    'invalid_state' => '지금 상태에서는 할 수 없는 작업이에요.',
-    // SPEC-SRV-001 REQ-005: the same start already reached the server with another body.
-    'idempotency_key_reused' => '같은 시작 요청이 이미 처리됐어요. 업무 탭에서 확인해 주세요',
-    // SPEC-AGENT-001 design.md §4: the run errors the cards can meet.
-    'plan_changed' => '계획이 바뀌었어요. 새 계획을 확인해 주세요',
-    'confirm_closed' => '이미 처리되었거나 시간이 지난 확인이에요.',
-    'button_required' => '돈이 걸린 단계는 버튼으로 확정해 주세요',
-    // SPEC-AUTH-001 N-2: the request belonged to a login that has since changed; the screens read the new
-    // account again, so there is nothing to tell the person.
-    loginChangedCode => '',
-    _ => message,
-  };
+  String get userMessage => apiErrorText(code, message, release: releaseText);
 
   @override
   String toString() => 'ApiException($code, $statusCode): $message';
 }
+
+/// SPEC-AUTH-001 REQ-023 (design.md §9.5): the text for an error [code] the server sent with [message].
+String apiErrorText(String code, String message, {required bool release}) =>
+    release ? _releaseText(code, message) : _devText(code, message);
+
+const _generalText = '문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
+
+/// Latin words our own Korean sentences use; any other Latin letter (a code, `API`) hides the sentence.
+const _allowedLatin = ['AI'];
+
+/// What a release build never shows from a server sentence: Latin letters, a dotted number address, a port,
+/// a path, a phone number, and the words for the token or the server address.
+final _notShown = RegExp(
+  r'[A-Za-z]|\d+\.\d+\.\d+|:\d{2,5}|/|\+?\d[\d\s-]{6,}\d|서버\s*주소|토큰',
+);
+
+/// A server sentence a release build may show as it is: Korean, with nothing [_notShown] names.
+bool _plainKorean(String text) {
+  var rest = text;
+  for (final word in _allowedLatin) {
+    rest = rest.replaceAll(RegExp('\\b$word\\b'), '');
+  }
+  return RegExp(r'[가-힣]').hasMatch(text) && !_notShown.hasMatch(rest);
+}
+
+String _releaseText(String code, String message) => switch (code) {
+  'network' => '잠시 연결이 안 돼요. 다시 시도해 주세요.',
+  'unauthorized' => '다시 로그인해 주세요.',
+  'daily_limit' => '오늘 쓸 수 있는 횟수를 다 썼어요. 내일 다시 해 주세요.',
+  'service_busy' => '지금은 이용하는 분이 많아요. 잠시 뒤 다시 해 주세요.',
+  'phone_verification_required' => '전화를 걸려면 휴대폰 번호를 먼저 확인해 주세요.',
+  ApiException.loginChangedCode => '',
+  _ => switch (_devText(code, message)) {
+    final text when _plainKorean(text) => text,
+    _ => _generalText,
+  },
+};
+
+/// The development build's texts, unchanged (AC-023 d).
+String _devText(String code, String message) => switch (code) {
+  'network' => '서버에 연결할 수 없어요. 설정에서 서버 주소를 확인해 주세요.',
+  'unauthorized' => 'API 토큰이 올바르지 않아요. 설정에서 확인해 주세요.',
+  'too_many_active_calls' => '이미 진행 중인 통화가 있어요. 끝난 뒤 다시 시도해 주세요.',
+  'daily_limit' => '오늘 걸 수 있는 통화 횟수를 모두 사용했어요.',
+  'approval_closed' => '이미 처리되었거나 시간이 지난 요청이에요.',
+  'invalid_state' => '지금 상태에서는 할 수 없는 작업이에요.',
+  // SPEC-SRV-001 REQ-005: the same start already reached the server with another body.
+  'idempotency_key_reused' => '같은 시작 요청이 이미 처리됐어요. 업무 탭에서 확인해 주세요',
+  // SPEC-AGENT-001 design.md §4: the run errors the cards can meet.
+  'plan_changed' => '계획이 바뀌었어요. 새 계획을 확인해 주세요',
+  'confirm_closed' => '이미 처리되었거나 시간이 지난 확인이에요.',
+  'button_required' => '돈이 걸린 단계는 버튼으로 확정해 주세요',
+  // SPEC-AUTH-001 N-2: the request belonged to a login that has since changed; the screens read the new
+  // account again, so there is nothing to tell the person.
+  ApiException.loginChangedCode => '',
+  _ => message,
+};
 
 /// Where the live channel connects and the headers it sends (SPEC-AUTH-001 design.md §9.1): a login token goes
 /// in the `Authorization` header (the server refuses `?token=` for it); the development token stays in the query.

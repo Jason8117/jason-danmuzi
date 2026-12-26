@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kolbi_core/kolbi_core.dart' show CallStartMode, ChatRetention;
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'build_mode.dart';
 
 /// Overridden in `main()` once SharedPreferences has loaded.
 final sharedPreferencesProvider = Provider<SharedPreferences>(
@@ -69,6 +73,12 @@ class AppSettings {
   }
 }
 
+/// Review S1: `CALLMATE_API_TOKEN` as a constant the compiler drops from a release build without
+/// `KOLBI_DEV_SETTINGS`, whatever was passed to it.
+const _buildApiToken = kReleaseMode && !devSettingsDefine
+    ? ''
+    : String.fromEnvironment('CALLMATE_API_TOKEN');
+
 class SettingsController extends Notifier<AppSettings> {
   static const _serverUrl = 'serverUrl';
   static const _apiToken = 'apiToken';
@@ -83,11 +93,19 @@ class SettingsController extends Notifier<AppSettings> {
   @override
   AppSettings build() {
     final prefs = ref.watch(sharedPreferencesProvider);
+    // SPEC-AUTH-001 AC-023 a: a release build uses the built-in address only; what a development build stored
+    // is ignored and removed, and `CALLMATE_API_TOKEN` is not read.
+    final devSettings = ref.watch(buildModeProvider).showsDevSettings;
+    if (!devSettings) {
+      for (final key in const [_serverUrl, _apiToken]) {
+        if (prefs.containsKey(key)) unawaited(prefs.remove(key));
+      }
+    }
     return AppSettings(
-      serverUrl: prefs.getString(_serverUrl) ?? AppSettings.defaultServerUrl,
-      apiToken:
-          prefs.getString(_apiToken) ??
-          const String.fromEnvironment('CALLMATE_API_TOKEN'),
+      serverUrl: devSettings
+          ? prefs.getString(_serverUrl) ?? AppSettings.defaultServerUrl
+          : releaseServerUrl(ref.watch(buildServerUrlProvider)) ?? '',
+      apiToken: devSettings ? prefs.getString(_apiToken) ?? _buildApiToken : '',
       requesterName: prefs.getString(_requesterName) ?? '',
       callbackNumber: prefs.getString(_callbackNumber) ?? '',
       trustNoticeAcknowledged: prefs.getBool(_trustNoticeAcknowledged) ?? false,
@@ -152,13 +170,21 @@ class SettingsController extends Notifier<AppSettings> {
       callStartMode: state.callStartMode,
       chatRetention: state.chatRetention,
     );
+    final devSettings = ref.read(buildModeProvider).showsDevSettings;
     await Future.wait([
-      _prefs.setString(_serverUrl, normalized.serverUrl),
-      _prefs.setString(_apiToken, normalized.apiToken),
+      if (devSettings) ...[
+        _prefs.setString(_serverUrl, normalized.serverUrl),
+        _prefs.setString(_apiToken, normalized.apiToken),
+      ],
       _prefs.setString(_requesterName, normalized.requesterName),
       _prefs.setString(_callbackNumber, normalized.callbackNumber),
     ]);
-    state = normalized;
+    state = devSettings
+        ? normalized
+        : normalized.copyWith(
+            serverUrl: state.serverUrl,
+            apiToken: state.apiToken,
+          );
   }
 }
 
