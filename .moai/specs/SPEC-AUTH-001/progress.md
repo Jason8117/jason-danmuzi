@@ -313,6 +313,24 @@ PR②c와 ③이 이어서 할 일은 plan §F.3에 옮겼다.
 - Node 23.7.0과 24.24.0에서 각각 146개 파일, 2,868개 통과, `tsc` 0.
 - S-3의 막힌 점은 이것으로 풀렸다.
 
+### PR③a 앱 토큰·화면(M5, M6 화면)
+
+#### 새 패키지 확인
+
+design §10의 세 패키지를 판 고정(`^` 없음)으로 `app/pubspec.yaml`에 더했다. pub 저장소 접속은 이 세 패키지와 딸린 패키지를 받는 `flutter pub get` 한 번에만 썼다(종료 0, "Changed 24 dependencies"). 세 판 모두 Dart 3.14.0·Flutter 3.50.1의 조건을 맞춘다.
+
+| 패키지 | 게시자(pub.dev, 도메인 확인됨) | 라이선스 | 직접 의존성 | 요구하는 SDK |
+|---|---|---|---|---|
+| `flutter_secure_storage` 11.2.0 | steenbakker.dev | BSD-3-Clause | 플랫폼별 구현 5개(`_darwin` 0.4.3, `_linux` 3.0.3, `_platform_interface` 2.1.1, `_web` 2.1.1, `_windows` 4.2.2) | Dart ≥3.8, Flutter ≥3.19 |
+| `kakao_flutter_sdk_user` 2.1.0 | developers.kakao.com | Apache-2.0 | `kakao_flutter_sdk_auth`·`_common` 2.1.0, `dio`, `flutter_svg`, `json_annotation`, `web` | Dart ^3.9, Flutter ≥3.38 |
+| `sign_in_with_apple` 8.2.0 | aboutyou.com | MIT 계열 | `_platform_interface` 2.0.0, `_web` 3.0.0 | Dart ^3.12, Flutter ≥3.44 |
+
+딸린 패키지의 라이선스: `dio`·`dio_web_adapter` MIT, `encrypt` BSD-3, `pointycastle` MIT 계열(Bouncy Castle), `asn1lib` BSD-2, `flutter_svg`·`vector_graphics*`·`path_parsing` BSD/MIT 계열, `js` BSD.
+
+`pubspec.lock`(저장소 루트)의 바뀐 줄: 새로 들어온 패키지 23개는 모두 위 세 패키지와 그 딸린 패키지다(`asn1lib`, `dio`, `dio_web_adapter`, `encrypt`, `flutter_secure_storage`과 구현 5개, `flutter_svg`, `js`, `kakao_flutter_sdk_auth`·`_common`·`_user`, `path_parsing`, `pointycastle`, `sign_in_with_apple`과 구현 2개, `vector_graphics`·`_codec`·`_compiler`). 기존 패키지 중 바뀐 것은 `xml` 하나로 **7.1.0 → 7.0.1로 내려갔다.** 카카오 SDK → `flutter_svg` → `vector_graphics_compiler` 1.3.8이 `xml: ">=6.3.0 <=7.0.1"`을 요구하기 때문이다. `xml`은 기존의 `dbus`, `flutter_local_notifications_windows`, `image`도 쓴다. 내린 뒤 앱 전체 시험 974개가 그대로 통과했다(아래 기준).
+
+알아 둘 점: 카카오 SDK는 자기 토큰을 `shared_preferences`에 둔다. 앱은 카카오에서 ID 토큰을 받은 뒤 카카오 SDK의 토큰을 바로 지운다(아래 카카오 어댑터).
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 - PR①(M1): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적한 빈틈을 메움.
