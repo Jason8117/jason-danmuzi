@@ -1,4 +1,5 @@
 import '../network/api_client.dart';
+import '../auth/auth_token_provider.dart';
 import '../network/live_channel.dart';
 import '../models/call_models.dart';
 import '../models/intake_models.dart';
@@ -201,8 +202,13 @@ class CallsRepository {
 
   Future<void> delete(String id) => _api.delete('/v1/tasks/$id');
 
-  LiveConnection openLiveChannel() =>
-      LiveChannel(_api.webSocketUri('/v1/stream'));
+  /// SPEC-AUTH-001: a login token is read again for every connect and sent as a header.
+  LiveConnection openLiveChannel() => _api.tokens is SessionTokens
+      ? LiveChannel.withTarget(
+          () => _api.liveTarget('/v1/stream'),
+          invalidate: _api.tokens.invalidate,
+        )
+      : LiveChannel(_api.webSocketUri('/v1/stream'));
 
   static CallsEvent? parseEvent(Map<String, dynamic> json) {
     return switch (json['type']) {

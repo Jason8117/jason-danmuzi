@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../auth/auth_token_provider.dart';
+
 class ApiException implements Exception {
   const ApiException(this.code, this.message, {this.statusCode, this.body});
 
@@ -37,32 +39,45 @@ class ApiException implements Exception {
   String toString() => 'ApiException($code, $statusCode): $message';
 }
 
+/// Where the live channel connects and the headers it sends (SPEC-AUTH-001 design.md §9.1): a login token goes
+/// in the `Authorization` header (the server refuses `?token=` for it); the development token stays in the query.
+class LiveTarget {
+  const LiveTarget(this.uri, [this.headers = const {}]);
+
+  final Uri uri;
+  final Map<String, String> headers;
+}
+
 class ApiClient {
+  /// [token] is the development server's shared token; [tokens], when given, replaces it (SPEC-AUTH-001 REQ-019).
   ApiClient({
     required String baseUrl,
-    required this.token,
+    this.token = '',
+    AuthTokenProvider? tokens,
     http.Client? client,
     this.timeout = defaultTimeout,
   }) : baseUri = Uri.parse(baseUrl),
+       tokens = tokens ?? StaticTokenProvider(token),
        _client = client ?? http.Client();
 
   final Uri baseUri;
   final String token;
+  final AuthTokenProvider tokens;
   final http.Client _client;
 
   /// Every request's limit unless a call names its own (SPEC-INTENT-001 REQ-012: only /v1/lookup does).
   static const defaultTimeout = Duration(seconds: 20);
   final Duration timeout;
 
-  Map<String, String> get _headers => {
+  static Map<String, String> _headersFor(String? token) => {
     'Content-Type': 'application/json',
-    if (token.isNotEmpty) 'Authorization': 'Bearer $token',
+    if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
   };
 
   Uri _uri(String path) => baseUri.replace(path: '${baseUri.path}$path');
 
   Future<dynamic> get(String path) =>
-      _send(() => _client.get(_uri(path), headers: _headers));
+      _send((headers) => _client.get(_uri(path), headers: headers));
 
   /// [headers] are added to the usual ones (SPEC-SRV-001: `Idempotency-Key`).
   ///
@@ -82,45 +97,39 @@ class ApiClient {
     Duration? timeout,
     Future<void>? abortTrigger,
   }) {
-    final allHeaders = headers.isEmpty ? _headers : {..._headers, ...headers};
+    Map<String, String> all(Map<String, String> auth) =>
+        headers.isEmpty ? auth : {...auth, ...headers};
     if (abortTrigger == null) {
       return _send(
-        () => _client.post(
+        (auth) => _client.post(
           _uri(path),
-          headers: allHeaders,
+          headers: all(auth),
           body: jsonEncode(body ?? const {}),
         ),
         timeout: timeout,
       );
     }
-    final request =
-        http.AbortableRequest('POST', _uri(path), abortTrigger: abortTrigger)
-          ..headers.addAll(allHeaders)
-          ..body = jsonEncode(body ?? const {});
-    final aborted = abortTrigger.then<http.Response>(
-      (_) => throw http.RequestAbortedException(request.url),
-    );
-    return _send(
-      () => Future.any([
+    return _send((auth) {
+      final request =
+          http.AbortableRequest('POST', _uri(path), abortTrigger: abortTrigger)
+            ..headers.addAll(all(auth))
+            ..body = jsonEncode(body ?? const {});
+      final aborted = abortTrigger.then<http.Response>(
+        (_) => throw http.RequestAbortedException(request.url),
+      );
+      return Future.any([
         _client.send(request).then(http.Response.fromStream),
         aborted,
-      ]),
-      timeout: timeout,
-    );
+      ]);
+    }, timeout: timeout);
   }
 
   /// SPEC-AGENT-001 REQ-013: raw bytes (evidence images); errors read like any other request.
   Future<Uint8List> getBytes(String path) async {
-    final http.Response response;
-    try {
-      response = await _client
-          .get(_uri(path), headers: _headers)
-          .timeout(timeout);
-    } on TimeoutException {
-      throw const ApiException('network', 'Request timed out');
-    } on http.ClientException catch (e) {
-      throw ApiException('network', e.message);
-    }
+    final response = await _exchange(
+      (headers) => _client.get(_uri(path), headers: headers),
+      timeout,
+    );
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return response.bodyBytes;
     }
@@ -132,9 +141,9 @@ class ApiClient {
   }
 
   Future<dynamic> delete(String path) =>
-      _send(() => _client.delete(_uri(path), headers: _headers));
+      _send((headers) => _client.delete(_uri(path), headers: headers));
 
-  /// Browsers cannot set WebSocket headers, so the token goes in the query on every platform.
+  /// Browsers cannot set WebSocket headers, so the development token goes in the query on every platform.
   Uri webSocketUri(String path) {
     final scheme = baseUri.scheme == 'https' ? 'wss' : 'ws';
     return baseUri.replace(
@@ -144,34 +153,87 @@ class ApiClient {
     );
   }
 
-  Future<dynamic> _send(
-    Future<http.Response> Function() request, {
+  /// The live channel's address for the next connection, with the token as it is now (design.md §9.1).
+  Future<LiveTarget> liveTarget(String path) async {
+    if (tokens is! SessionTokens) return LiveTarget(webSocketUri(path));
+    final current = await tokens.token();
+    final scheme = baseUri.scheme == 'https' ? 'wss' : 'ws';
+    return LiveTarget(
+      baseUri.replace(scheme: scheme, path: '${baseUri.path}$path'),
+      {if (current != null) 'Authorization': 'Bearer $current'},
+    );
+  }
+
+  /// One request; a 401 is sent once more only when the token has changed since (AC-019 a, b, d). A refused
+  /// token that is still current is invalidated first, so a refresh that already finished is not repeated.
+  Future<http.Response> _exchange(
+    Future<http.Response> Function(Map<String, String> headers) request,
     Duration? timeout,
-  }) async {
-    final http.Response response;
+  ) async {
+    final sent = await tokens.token();
+    var response = await _once(request, sent, timeout);
+    if (response.statusCode != 401) return response;
+    var next = await tokens.token();
+    if (next == sent) {
+      await tokens.invalidate();
+      next = await tokens.token();
+    }
+    if (next == null || next == sent) return response;
+    response = await _once(request, next, timeout);
+    return response;
+  }
+
+  Future<http.Response> _once(
+    Future<http.Response> Function(Map<String, String> headers) request,
+    String? token,
+    Duration? timeout,
+  ) async {
+    final session = tokens is SessionTokens ? tokens as SessionTokens : null;
     try {
-      response = await request().timeout(timeout ?? this.timeout);
+      final response = await request(_headersFor(token))
+          .timeout(timeout ?? this.timeout);
+      if (token != null) session?.reached(token);
+      return response;
     } on TimeoutException {
+      if (token != null) session?.unreached(token);
       throw const ApiException('network', 'Request timed out');
     } on http.RequestAbortedException {
+      if (token != null) session?.unreached(token);
       throw const ApiException('aborted', 'Request aborted');
     } on http.ClientException catch (e) {
+      if (token != null) session?.unreached(token);
       throw ApiException('network', e.message);
     }
+  }
 
+  Future<dynamic> _send(
+    Future<http.Response> Function(Map<String, String> headers) request, {
+    Duration? timeout,
+  }) async {
+    final response = await _exchange(request, timeout);
     final body = response.body.isEmpty
         ? null
         : jsonDecode(utf8.decode(response.bodyBytes));
     if (response.statusCode >= 200 && response.statusCode < 300) return body;
-
-    final map = body is Map<String, dynamic> ? body : const <String, dynamic>{};
-    throw ApiException(
-      map['error'] as String? ?? 'http_${response.statusCode}',
-      map['message'] as String? ?? '요청을 처리하지 못했어요.',
-      statusCode: response.statusCode,
-      body: body is Map<String, dynamic> ? body : null,
-    );
+    throw apiErrorOf(response, body);
   }
 
   void close() => _client.close();
+}
+
+/// The server's `{error, message}` body as an [ApiException].
+ApiException apiErrorOf(http.Response response, [Object? decoded]) {
+  Object? body = decoded;
+  if (body == null && response.body.isNotEmpty) {
+    try {
+      body = jsonDecode(utf8.decode(response.bodyBytes));
+    } catch (_) {}
+  }
+  final map = body is Map<String, dynamic> ? body : const <String, dynamic>{};
+  return ApiException(
+    map['error'] as String? ?? 'http_${response.statusCode}',
+    map['message'] as String? ?? '요청을 처리하지 못했어요.',
+    statusCode: response.statusCode,
+    body: body is Map<String, dynamic> ? body : null,
+  );
 }

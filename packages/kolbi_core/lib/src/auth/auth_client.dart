@@ -1,0 +1,186 @@
+import 'package:http/http.dart' as http;
+
+import '../network/api_client.dart';
+import 'session.dart';
+
+/// `GET /v1/auth/config`: which server this is (design.md §3.1). [providers] is empty for the static server.
+class AuthConfig {
+  const AuthConfig({required this.accounts, this.providers = const []});
+
+  /// The development server's one token (`mode: "static"`), or an old server without the route.
+  static const static_ = AuthConfig(accounts: false);
+
+  final bool accounts;
+  final List<String> providers;
+}
+
+/// `POST /v1/auth/challenge`. [idToken] comes back only for the practice provider (design.md §11).
+class LoginChallenge {
+  const LoginChallenge({
+    required this.challengeId,
+    required this.nonce,
+    this.idToken,
+  });
+
+  final String challengeId;
+
+  /// The raw nonce: Kakao and Apple get it as is; the server compares its hash (design.md §3.1).
+  final String nonce;
+  final String? idToken;
+}
+
+/// The account as `/v1/auth/login` and `GET /v1/account` describe it.
+class AccountView {
+  const AccountView({
+    required this.id,
+    required this.provider,
+    this.phoneVerification = false,
+    this.termsVersion,
+    this.privacyVersion,
+  });
+
+  factory AccountView.fromJson(Map<String, dynamic> json) {
+    final consent = json['consent'];
+    return AccountView(
+      id: json['id'] as String,
+      provider: json['provider'] is String ? json['provider'] as String : '',
+      phoneVerification: json['phoneVerification'] == true,
+      termsVersion: consent is Map && consent['termsVersion'] is String
+          ? consent['termsVersion'] as String
+          : null,
+      privacyVersion: consent is Map && consent['privacyVersion'] is String
+          ? consent['privacyVersion'] as String
+          : null,
+    );
+  }
+
+  final String id;
+  final String provider;
+  final bool phoneVerification;
+
+  /// The versions to agree to (design.md §3.1: the server names the current ones).
+  final String? termsVersion;
+  final String? privacyVersion;
+}
+
+class LoginResult {
+  const LoginResult({required this.account, required this.next});
+
+  final AccountView account;
+
+  /// What the account still has to do: `consent`, `phone`, `name` (design.md §9.3).
+  final List<String> next;
+}
+
+List<String> _next(Object? value) => value is List
+    ? [
+        for (final v in value)
+          if (v is String) v,
+      ]
+    : const [];
+
+/// SPEC-AUTH-001 REQ-019, REQ-021: the login routes. Logged-in calls go through [tokens].
+class AuthClient {
+  AuthClient({required Uri baseUri, required this.tokens, http.Client? client})
+    : _public = ApiClient(baseUrl: baseUri.toString(), client: client),
+      _api = ApiClient(
+        baseUrl: baseUri.toString(),
+        tokens: tokens,
+        client: client,
+      );
+
+  final SessionTokenProvider tokens;
+  final ApiClient _public;
+  final ApiClient _api;
+
+  /// An old server without the route, or any failure to read it, is the static server (acceptance edge case).
+  Future<AuthConfig> config() async {
+    try {
+      final body = await _public.get('/v1/auth/config');
+      if (body is Map && body['mode'] == 'accounts') {
+        return AuthConfig(accounts: true, providers: _next(body['providers']));
+      }
+    } on ApiException {
+      // Static below.
+    }
+    return AuthConfig.static_;
+  }
+
+  Future<LoginChallenge> challenge(
+    String provider, {
+    String? practiceUser,
+  }) async {
+    final body = await _public.post('/v1/auth/challenge', {
+      'provider': provider,
+      'practiceUser': ?practiceUser,
+    }) as Map<String, dynamic>;
+    return LoginChallenge(
+      challengeId: body['challengeId'] as String,
+      nonce: body['nonce'] as String,
+      idToken: body['idToken'] as String?,
+    );
+  }
+
+  /// A failed login keeps the old refresh token for the next try; a successful one sends it once and forgets
+  /// it, wiping its account first when the server says it was withdrawn (design.md §3.1, §9.4).
+  Future<LoginResult> login({
+    required String provider,
+    required String challengeId,
+    required String idToken,
+    String? authorizationCode,
+  }) async {
+    final previous = tokens.previousRefreshToken;
+    final body = await _public.post('/v1/auth/login', {
+      'provider': provider,
+      'challengeId': challengeId,
+      'idToken': idToken,
+      'authorizationCode': ?authorizationCode,
+      'previousRefreshToken': ?previous,
+    }) as Map<String, dynamic>;
+    final account = AccountView.fromJson(
+      body['account'] as Map<String, dynamic>,
+    );
+    final pair = LoginPair(
+      accessToken: body['accessToken'] as String,
+      accessExpiresAt: DateTime.parse(body['accessExpiresAt'] as String),
+    );
+    if (body['previousLogin'] == 'withdrawn') await tokens.endPrevious();
+    await tokens.begin(
+      StoredLogin(
+        accountId: account.id,
+        provider: account.provider,
+        refreshToken: body['refreshToken'] as String,
+      ),
+      pair,
+    );
+    await tokens.forgetPrevious();
+    return LoginResult(account: account, next: _next(body['next']));
+  }
+
+  Future<LoginResult> account() async {
+    final body = await _api.get('/v1/account') as Map<String, dynamic>;
+    return LoginResult(
+      account: AccountView.fromJson(body),
+      next: _next(body['next']),
+    );
+  }
+
+  /// 409 `consent_outdated` names new versions: the caller shows them again.
+  Future<void> consent({
+    required String termsVersion,
+    required String privacyVersion,
+  }) => _api.post('/v1/account/consents', {
+    'termsVersion': termsVersion,
+    'privacyVersion': privacyVersion,
+    'over14': true,
+  });
+
+  /// Returns the providers whose link the user removes by hand (`manualRevoke`, design.md §7).
+  Future<List<String>> withdraw({required bool hangUp}) async {
+    final body = await _api.post('/v1/account/withdraw', {
+      'confirm': true,
+      'hangUp': hangUp,
+    });
+    return body is Map ? _next(body['manualRevoke']) : const [];
+  }
+}

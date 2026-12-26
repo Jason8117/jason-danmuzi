@@ -4,6 +4,9 @@ import 'dart:math';
 
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'api_client.dart';
+import 'ws_connect_web.dart' if (dart.library.io) 'ws_connect_io.dart';
+
 enum LiveStatus { connecting, connected, disconnected }
 
 abstract interface class LiveConnection {
@@ -15,10 +18,30 @@ abstract interface class LiveConnection {
 
 /// A JSON WebSocket that reconnects with capped exponential backoff.
 /// The server sends a full snapshot on every connect, so nothing is lost while offline.
+///
+/// SPEC-AUTH-001 design.md §9.1: [LiveChannel.withTarget] reads the address and headers again for every connect,
+/// so a renewed login token is used. A close with 4401 invalidates the token and reconnects at once; a reconnect
+/// within [_graceForRenewal] shows no "disconnected". A token that cannot be had because the login ended stops the
+/// channel (the login screens take over from the token provider's end event).
 class LiveChannel implements LiveConnection {
-  LiveChannel(this.uri);
+  LiveChannel(Uri uri)
+    : _target = (() async => LiveTarget(uri)),
+      _invalidate = null;
 
-  final Uri uri;
+  LiveChannel.withTarget(
+    Future<LiveTarget> Function() target, {
+    Future<void> Function()? invalidate,
+  }) : _target = target,
+       _invalidate = invalidate;
+
+  /// The server's close code for a login token it no longer accepts (server/src/auth/sessionStreams.ts).
+  static const authCloseCode = 4401;
+  static const _graceForRenewal = Duration(seconds: 3);
+
+  final Future<LiveTarget> Function() _target;
+  final Future<void> Function()? _invalidate;
+  Timer? _graceTimer;
+  bool _renewing = false;
   final _messages = StreamController<Map<String, dynamic>>.broadcast();
   final _status = StreamController<LiveStatus>.broadcast();
 
@@ -36,14 +59,34 @@ class LiveChannel implements LiveConnection {
   @override
   void connect() {
     if (_closed) return;
-    _status.add(LiveStatus.connecting);
-    final channel = WebSocketChannel.connect(uri);
+    if (!_renewing) _status.add(LiveStatus.connecting);
+    unawaited(_open());
+  }
+
+  Future<void> _open() async {
+    final LiveTarget target;
+    try {
+      target = await _target();
+    } on ApiException catch (e) {
+      if (e.isNetwork) {
+        _scheduleReconnect();
+      } else {
+        _stop();
+      }
+      return;
+    }
+    if (_closed) return;
+    final channel = connectWebSocket(target.uri, target.headers);
     _channel = channel;
 
-    channel.ready.then((_) {
-      _attempt = 0;
-      if (!_closed) _status.add(LiveStatus.connected);
-    }).catchError((_) {});
+    channel.ready
+        .then((_) {
+          _attempt = 0;
+          _renewing = false;
+          _graceTimer?.cancel();
+          if (!_closed) _status.add(LiveStatus.connected);
+        })
+        .catchError((_) {});
 
     _subscription = channel.stream.listen(
       (raw) {
@@ -51,13 +94,39 @@ class LiveChannel implements LiveConnection {
         if (decoded is Map<String, dynamic>) _messages.add(decoded);
       },
       onError: (_) => _scheduleReconnect(),
-      onDone: _scheduleReconnect,
+      onDone: () {
+        if (channel.closeCode == authCloseCode && _invalidate != null) {
+          _renew();
+        } else {
+          _scheduleReconnect();
+        }
+      },
       cancelOnError: true,
     );
   }
 
+  /// 4401: a new token and a new connection now; "disconnected" only if that takes longer than the grace.
+  void _renew() {
+    if (_closed) return;
+    _subscription?.cancel();
+    _renewing = true;
+    _graceTimer?.cancel();
+    _graceTimer = Timer(_graceForRenewal, () {
+      if (!_closed && _renewing) _status.add(LiveStatus.disconnected);
+    });
+    _invalidate!().whenComplete(connect);
+  }
+
+  void _stop() {
+    _renewing = false;
+    _graceTimer?.cancel();
+    if (!_closed) _status.add(LiveStatus.disconnected);
+  }
+
   void _scheduleReconnect() {
     if (_closed) return;
+    _renewing = false;
+    _graceTimer?.cancel();
     _status.add(LiveStatus.disconnected);
     _subscription?.cancel();
     _retryTimer?.cancel();
@@ -70,6 +139,7 @@ class LiveChannel implements LiveConnection {
   Future<void> close() async {
     _closed = true;
     _retryTimer?.cancel();
+    _graceTimer?.cancel();
     await _subscription?.cancel();
     await _channel?.sink.close();
     await _messages.close();

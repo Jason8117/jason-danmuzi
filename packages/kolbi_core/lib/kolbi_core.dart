@@ -419,7 +419,11 @@ export 'src/models/place_models.dart'
         PlaceRelevance;
 export 'src/models/routine_models.dart'
     show RoutineFreq, RoutineSchedule, Routine, RoutineDraft, RoutinePatch;
-export 'src/network/api_client.dart' show ApiException, ApiClient;
+export 'src/auth/auth_client.dart';
+export 'src/auth/auth_token_provider.dart';
+export 'src/auth/secret_store.dart';
+export 'src/auth/session.dart';
+export 'src/network/api_client.dart' show ApiException, ApiClient, LiveTarget;
 export 'src/network/live_channel.dart'
     show LiveStatus, LiveConnection, LiveChannel;
 export 'src/places/place_intent.dart' show placeSearchStartFor;
