@@ -17,7 +17,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-describe("schema version 3", () => {
+describe("the withdrawal tables of schema version 3, under the later versions", () => {
   it("a database of version 2 gets the withdrawal tables and keeps its logins", async () => {
     const path = join(dir, "kolbi.db");
     const s = await openAccounts(path, clock);

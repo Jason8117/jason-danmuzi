@@ -25,17 +25,25 @@ export interface PhoneCodeRow {
 // @MX:SPEC: SPEC-AUTH-001 REQ-016
 /** The `phones` and `phone_codes` tables. Every method is one synchronous step. */
 export interface PhoneStore {
-  verifiedNumber(userId: string): string | undefined;
+  /** With `vendorOnly`, a number confirmed with the practice codes ([FAKE_SENDER]) is no number (PR④ review S1). */
+  verifiedNumber(userId: string, vendorOnly: boolean): string | undefined;
   code(userId: string): PhoneCodeRow | undefined;
   /** A new code replaces the earlier one (AC-015 b). */
   putCode(userId: string, row: PhoneCodeRow): void;
   /** Counts one wrong try; returns the tries so far. */
   addTry(userId: string): number;
-  deleteCode(userId: string): void;
-  /** One transaction: whoever had `phone` loses it (REQ-015), this user's number becomes it, the code goes. */
-  confirm(userId: string, phone: string, at: number): void;
+  /** With `codeHash`, only while that code is still the stored one (a later code stays, PR④ review Nit2). */
+  deleteCode(userId: string, codeHash?: string): void;
+  /**
+   * One transaction: whoever had `phone` loses it (REQ-015), this user's number becomes it, confirmed `by` a sender
+   * ([FAKE_SENDER] or the vendor's name), the code goes.
+   */
+  confirm(userId: string, phone: string, at: number, by: string): void;
   deleteExpiredCodes(now: number): void;
 }
+
+/** `phones.verified_by` for the practice codes (000000). */
+export const FAKE_SENDER = "fake";
 
 /** A user's confirmed number and the `usage` subject it is counted under (design.md §5 "번호로도 센다"). */
 export interface VerifiedPhone {
@@ -84,14 +92,24 @@ export class PhoneVerificationService implements PhoneGate {
     this.perMinute = new RateLimit(1, 60_000, options.clock);
   }
 
+  /** PR④ review S1: a server that sends real codes trusts no number confirmed with the practice ones. */
+  private get vendorOnly(): boolean {
+    return this.sender.fixedCode === undefined;
+  }
+
+  /** What `phones.verified_by` records for a number confirmed here. */
+  private get confirmedBy(): string {
+    return this.sender.fixedCode === undefined ? this.sender.name : FAKE_SENDER;
+  }
+
   verified(userId: string): VerifiedPhone | undefined {
-    const number = this.store.verifiedNumber(userId);
+    const number = this.store.verifiedNumber(userId, this.vendorOnly);
     return number === undefined ? undefined : { number, subject: this.numberSubject(number) };
   }
 
   /** Masked, for the account screen. */
   maskedNumber(userId: string): string | undefined {
-    const number = this.store.verifiedNumber(userId);
+    const number = this.store.verifiedNumber(userId, this.vendorOnly);
     return number === undefined ? undefined : maskedPhone(number);
   }
 
@@ -124,11 +142,13 @@ export class PhoneVerificationService implements PhoneGate {
     const code = this.sender.fixedCode ?? String(randomInt(0, 1_000_000)).padStart(6, "0");
     const expiresAt = now + CODE_TTL_MS;
     this.store.deleteExpiredCodes(now);
-    this.store.putCode(userId, { phone, codeHash: this.codeHash(userId, phone, code), expiresAt, tries: 0 });
+    const codeHash = this.codeHash(userId, phone, code);
+    this.store.putCode(userId, { phone, codeHash, expiresAt, tries: 0 });
     try {
       await this.sender.send(phone, `[콜비] 인증번호 ${code}\n3분 안에 넣어 주세요.`);
     } catch {
-      this.store.deleteCode(userId);
+      // PR④ review Nit2: only this call's code; one sent meanwhile stays.
+      this.store.deleteCode(userId, codeHash);
       // Vendor name only; the number and the code stay out of the log (REQ-025).
       this.options.logger.warn({ sender: this.sender.name }, "A phone code could not be sent");
       throw new AuthError(502, "sms_failed", "The code could not be sent; try again later");
@@ -150,7 +170,8 @@ export class PhoneVerificationService implements PhoneGate {
       if (this.store.addTry(userId) >= MAX_TRIES) this.store.deleteCode(userId);
       throw new AuthError(400, "code_mismatch", "The code does not match");
     }
-    this.store.confirm(userId, row.phone, now);
+    // PR④ review Nit3: confirm() drops the code in the same transaction.
+    this.store.confirm(userId, row.phone, now, this.confirmedBy);
   }
 
   /** HMAC(server secret, number): the same number is the same subject whoever confirms it. */

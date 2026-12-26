@@ -311,6 +311,58 @@ describe("limits on sending (AC-015 d, AC-025 d)", () => {
   });
 });
 
+describe("PR④ review", () => {
+  it("S1: a number confirmed with the practice codes does not count where codes go through the vendor", async () => {
+    const practice = await serve({ sender: new FakePhoneCodeSender() });
+    const token = await practice.enter("a");
+    await practice.start(token);
+    expect((await practice.verify(token, "000000")).body.phone).toBe("010-****-5678");
+    const id = (await practice.call("GET", "/v1/account", token)).body.id as string;
+    expect(practice.auth.phones?.verified(id)?.number).toBe("+821012345678");
+    for (const close of closers.splice(0)) await close();
+
+    // The same database behind a server whose codes go through the vendor.
+    const vendor = await serve();
+    expect(vendor.auth.phones?.verified(id)).toBeUndefined();
+    const view = (await vendor.call("GET", "/v1/account", await vendor.enter("a"))).body;
+    expect(view).not.toHaveProperty("phone");
+    expect(view.next).toContain("phone");
+  });
+
+  it("Nit2: a send that fails late does not throw away a code sent after it", async () => {
+    const inbox = new Inbox();
+    let release!: () => void;
+    let sends = 0;
+    const slow: PhoneCodeSender = {
+      name: "inbox",
+      send: async (to, text) => {
+        if (sends++ === 0) {
+          await new Promise<void>((resolve) => (release = resolve));
+          throw new Error("vendor down");
+        }
+        await inbox.send(to, text);
+      },
+    };
+    const s = await serve({ sender: slow });
+    const token = await s.enter("a");
+    const first = s.start(token, "010-1111-2222");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((await s.start(token, "010-3333-4444")).status).toBe(200);
+    release();
+    expect((await first).status).toBe(502);
+    expect((await s.verify(token, inbox.lastCode)).status).toBe(200);
+  });
+
+  it("Nit3: a confirmed code is gone at once", async () => {
+    const s = await serve();
+    const token = await s.enter("a");
+    await s.start(token);
+    await s.verify(token, s.sender.lastCode);
+    const id = (await s.call("GET", "/v1/account", token)).body.id as string;
+    expect(s.storage.phones.code(id)).toBeUndefined();
+  });
+});
+
 describe("the log (AC-025 a)", () => {
   it("holds no number, in any spelling, and no code across sending, a wrong try, a failure and confirming", async () => {
     const lines: string[] = [];

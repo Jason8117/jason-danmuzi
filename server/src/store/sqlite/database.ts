@@ -120,11 +120,13 @@ const MIGRATIONS = [
      ended_at INTEGER
    ) STRICT;`,
   // Version 4, phone numbers (design.md §8). A number has one owner; codes are HMACs and last 3 minutes. Both go with the
-  // account (ON DELETE CASCADE), so a withdrawal leaves no number behind.
+  // account (ON DELETE CASCADE), so a withdrawal leaves no number behind. verified_by is "fake" for the practice codes
+  // or the vendor's name: a server that sends real codes trusts only the vendor's (PR④ review S1).
   `CREATE TABLE phones (
      user_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
      phone TEXT NOT NULL UNIQUE,
-     verified_at INTEGER NOT NULL
+     verified_at INTEGER NOT NULL,
+     verified_by TEXT NOT NULL
    ) STRICT;
    CREATE TABLE phone_codes (
      user_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,

@@ -1,13 +1,14 @@
-import type { PhoneCodeRow, PhoneStore } from "../../auth/phone/phoneVerification.js";
+import { FAKE_SENDER, type PhoneCodeRow, type PhoneStore } from "../../auth/phone/phoneVerification.js";
 import { type AppDatabase, transaction } from "./database.js";
 
 /** SPEC-AUTH-001 design.md §8: the `phones` and `phone_codes` tables. node:sqlite is synchronous, so every step is too. */
 export class SqlitePhoneStore implements PhoneStore {
   constructor(private readonly db: AppDatabase) {}
 
-  verifiedNumber(userId: string): string | undefined {
-    const row = this.db.prepare("SELECT phone FROM phones WHERE user_id = ?").get(userId);
-    return row ? String(row.phone) : undefined;
+  verifiedNumber(userId: string, vendorOnly: boolean): string | undefined {
+    const row = this.db.prepare("SELECT phone, verified_by AS verifiedBy FROM phones WHERE user_id = ?").get(userId);
+    if (!row || (vendorOnly && row.verifiedBy === FAKE_SENDER)) return undefined;
+    return String(row.phone);
   }
 
   code(userId: string): PhoneCodeRow | undefined {
@@ -32,19 +33,21 @@ export class SqlitePhoneStore implements PhoneStore {
     return row ? Number(row.tries) : Number.POSITIVE_INFINITY;
   }
 
-  deleteCode(userId: string): void {
-    this.db.prepare("DELETE FROM phone_codes WHERE user_id = ?").run(userId);
+  deleteCode(userId: string, codeHash?: string): void {
+    if (codeHash === undefined) this.db.prepare("DELETE FROM phone_codes WHERE user_id = ?").run(userId);
+    else this.db.prepare("DELETE FROM phone_codes WHERE user_id = ? AND code_hash = ?").run(userId, codeHash);
   }
 
-  confirm(userId: string, phone: string, at: number): void {
+  confirm(userId: string, phone: string, at: number, by: string): void {
     transaction(this.db, () => {
       // REQ-015: the earlier owner's number goes back to unconfirmed; their records stay theirs.
       this.db.prepare("DELETE FROM phones WHERE phone = ? AND user_id <> ?").run(phone, userId);
       this.db
         .prepare(
-          "INSERT INTO phones (user_id, phone, verified_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET phone = excluded.phone, verified_at = excluded.verified_at",
+          `INSERT INTO phones (user_id, phone, verified_at, verified_by) VALUES (?, ?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET
+             phone = excluded.phone, verified_at = excluded.verified_at, verified_by = excluded.verified_by`,
         )
-        .run(userId, phone, at);
+        .run(userId, phone, at, by);
       this.db.prepare("DELETE FROM phone_codes WHERE user_id = ?").run(userId);
     });
   }

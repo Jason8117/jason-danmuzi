@@ -224,10 +224,15 @@ function isProxyAddress(value: string): boolean {
 }
 
 /** The settings of one provider: all of them, or undefined when none is set. */
-function complete<K extends string>(env: Partial<Record<K, string | undefined>>, names: readonly K[], turnedOnBy: readonly K[]): Record<K, string> | undefined {
+function complete<K extends string>(
+  env: Partial<Record<K, string | undefined>>,
+  names: readonly K[],
+  turnedOnBy: readonly K[],
+  what = "This login provider",
+): Record<K, string> | undefined {
   if (turnedOnBy.every((name) => !env[name])) return undefined;
   const missing = names.filter((name) => !env[name]);
-  if (missing.length > 0) throw new Error(`This login provider also needs ${missing.join(", ")}`);
+  if (missing.length > 0) throw new Error(`${what} also needs ${missing.join(", ")}`);
   return Object.fromEntries(names.map((name) => [name, env[name]])) as Record<K, string>;
 }
 
@@ -246,9 +251,15 @@ function accountsConfig(env: Env, realCalls: boolean): AccountsConfig | undefine
     if (env.PUBLIC_BASE_URL) throw new Error("FAKE_LOGIN is not allowed together with PUBLIC_BASE_URL");
   }
   // SPEC-AUTH-001 REQ-002: the fake codes would let anyone confirm any number and so dial for real.
-  if (env.FAKE_SMS && realCalls) throw new Error("FAKE_SMS is only allowed with simulated calls");
+  if (env.FAKE_SMS) {
+    if (realCalls) throw new Error("FAKE_SMS is only allowed with simulated calls");
+    // PR④ review S1: the same fences as FAKE_LOGIN; a number confirmed with 000000 is nobody's proof.
+    if (env.NODE_ENV?.toLowerCase() === "production") throw new Error("FAKE_SMS is only allowed outside production");
+    if (!isLoopback(env.HOST)) throw new Error("FAKE_SMS is only allowed when HOST is a loopback address such as localhost");
+    if (env.PUBLIC_BASE_URL) throw new Error("FAKE_SMS is not allowed together with PUBLIC_BASE_URL");
+  }
   const solapiNames = ["SOLAPI_API_KEY", "SOLAPI_API_SECRET", "SMS_FROM_NUMBER"] as const;
-  const solapi = complete(env, solapiNames, solapiNames);
+  const solapi = complete(env, solapiNames, solapiNames, "The text-message sender");
   if (env.FAKE_SMS && solapi) throw new Error("FAKE_SMS is not allowed together with SOLAPI_API_KEY");
   // REQ-016: a real call needs a confirmed number, so a real-call server that cannot send codes could never call.
   if (realCalls && !solapi) throw new Error("Real phone calls with user logins need a text-message sender: SOLAPI_API_KEY, SOLAPI_API_SECRET and SMS_FROM_NUMBER");

@@ -918,6 +918,76 @@ RED 출력(고치기 전):
 - 번호를 확인한 계정이라도 회신 번호를 따로 넣는 길이 없다. 확인된 번호를 회신 번호로 자동으로 쓰지는 않는다(설정의 회신 번호는 그런 서버에 보내지 않음).
 - 설정 화면의 회신 번호 칸은 그대로 있다. 번호 확인 서버에서는 그 값을 쓰지 않는다는 안내가 아직 없다.
 
+### PR④ 독립 검토 반영
+
+같은 브랜치(`feat/SPEC-AUTH-001-phone`)에 커밋 하나로 더했다. spec·plan·acceptance 본문은 고치지 않았다. 새 의존성은 없다. 검토자의 재현 시험(앱 "REVIEW PROBE" 두 개, 서버 `reviewProbe.test.ts`)은 저장소의 시험으로 옮겨 넣었다.
+
+#### 결정 기록(소유자, 2026-12-26)
+
+- 회신 번호 = "확인된 번호로 자동". 실제 전화 서버(`requirePhone`)는 앱이 회신 번호를 보내지 않으면 그 계정의 확인된 번호를 회신 번호로 채운다. 앱이 다른 번호를 보내면 지금처럼 400 `callback_not_verified`. 앱은 번호 확인 서버에 설정의 회신 번호를 보내지 않고, 설정의 회신 번호 칸에 "확인한 휴대폰 번호를 회신 번호로 써요. 여기 적은 번호는 보내지 않아요."를 보인다. 연습 서버(`requirePhone` 아님)는 design §8대로 입력한 회신 번호를 그대로 받고, 아무것도 채우지 않는다(검토 Nit4도 이것으로 정리됨).
+- [나중에 할게요] = "계정별로 기억". 기기의 `auth.phoneLater.<계정>`에 남겨 앱을 다시 켜도 묻지 않는다. 그 계정으로 다시 로그인하면 지우고 다시 묻는다. 지우는 로그아웃과 탈퇴 때도 지운다. 실제 전화가 `phone_verification_required`로 막히면 [번호 확인하기]로 다시 안내한다(대화, 계획 카드, 실행 카드).
+
+#### 고친 것
+
+| 항목 | 고친 것 |
+|---|---|
+| M1 | 회신 번호 판단을 `app/lib/shell/phone_check.dart`의 `callbackNumberToSend(ref, settings)` 한 곳으로 모았다. 대화 확인 카드의 [지금 걸기]와 [예약하기], 대화 카운트다운, 새 전화 화면, 계획 카드가 모두 이것을 쓴다 |
+| S1 | `phones`에 `verified_by`(`fake` 또는 업체 이름)를 두었다(스키마 4 안에서). 실제 인증번호를 보내는 서버는 `fake`로 확인한 줄을 확인된 번호로 치지 않는다(전화 막기, 계정 응답, `next` 모두). `FAKE_SMS`도 `FAKE_LOGIN`처럼 운영(`NODE_ENV=production`), 루프백이 아닌 `HOST`, `PUBLIC_BASE_URL`이면 시작하지 않는다 |
+| S2 | 솔라피 발송이 `limitedFetch.ts`의 `fetchStatus`를 쓴다. 10초(`SOLAPI_TIMEOUT_MS`) 제한과 abort, `redirect: "error"`. 시간이 넘으면 보내기 실패라 502 `sms_failed` |
+| S5 | `phoneTool.ts`가 `phone_verification_required`를 `tool_failed`로 바꾸지 않고 실행 실패 코드로 그대로 넘긴다. 앱 실행 카드는 이 코드면 [번호 확인하기]를 붙인다 |
+| 회신 번호(소유자 결정) | `CallService.create`가 `requirePhone`에서 회신 번호가 없으면 확인된 번호로 채운다. 실행(`phone.call`)의 통화도 같은 길이다 |
+| [나중에](소유자 결정) | `AuthController`의 메모리 집합을 없애고 계정별 기기 키로 바꿨다 |
+| Nit1 | 솔라피 설정이 일부만 있을 때 "The text-message sender also needs …"라고 말한다(로그인 제공자 문구가 아님) |
+| Nit2 | 보내기가 실패하면 자기가 쓴 인증번호(같은 `code_hash`)만 지운다. 그 사이에 새로 보낸 인증번호는 남는다 |
+| Nit3 | 확인에 성공하면 `confirm()`의 같은 트랜잭션에서 그 계정의 `phone_codes` 줄을 지운다. 이미 그렇게 되어 있었고, 시험을 더해 고정했다 |
+| Nit5 | `withdrawal.test.ts`의 describe 이름을 "the withdrawal tables of schema version 3, under the later versions"로 바꿨다 |
+
+#### RED → GREEN
+
+실패 출력은 `/private/tmp/claude-501/s/646338418165/scratchpad/p4/review-fix/`(red-server.txt, red-gate.txt, red-app.txt)에, 통과 출력은 같은 곳(green-server.txt, green-app.txt)에 있다.
+
+- 서버(고치기 전 실패 9개): S5 1개(`tool_failed`가 옴), S2 1개(5초 시간 초과), `FAKE_SMS` 거절 3개("it started"), Nit1 1개(로그인 제공자 문구), S1 1개(가짜로 확인한 번호가 업체 서버에서도 확인된 번호), Nit2 1개(뒤에 보낸 인증번호가 400), 회신 번호 자동 1개(`undefined`). Nit3 시험은 고치기 전에도 통과했다(위 표).
+- 앱(고치기 전 실패 9개): 번호 확인 서버에 회신 번호를 보냄 4개(확인 카드 [지금 걸기]·[예약하기], 카운트다운, 새 전화 화면. 계획 카드는 이미 통과), 실행 카드의 [번호 확인하기] 1개, [나중에] 3개(다시 켜면 키 없음, 다시 로그인해도 묻지 않음, 지운 뒤 다시 [나중에]를 못 누름), 설정 안내 1개. 검토자의 앱 재현 시험 2(대화 시작 실패의 [번호 확인하기])는 고치기 전에도 통과했다. 대화가 같은 문구를 `AssistantSaid`로 남기기 때문이다. 시험으로는 남겼다.
+
+#### 새 시험
+
+- 서버: `phoneTool.test.ts` 1개, `phoneCodeSender.test.ts` 1개, `config.phone.test.ts` 4개, `accountsPhone.test.ts` 그룹 'PR④ review' 3개, `phoneGate.test.ts` 1개, `phones.test.ts` 1개.
+- 앱: `account_test.dart` 그룹 'PR④' 안에 M1 그룹(다섯 경로마다 번호 확인 서버와 다른 서버 2개씩, 대화 시작 실패 1개), 실행 카드 1개, [나중에] 그룹 4개, 설정 안내 2개. 모두 18개.
+
+#### 바뀐 기존 시험의 기대
+
+- `server/src/services/phoneGate.test.ts`: "회신 번호가 없으면 받음(`undefined`)"을 빼고, 그 자리를 소유자 결정의 새 시험(확인된 번호로 채움, 실행 통화도)으로 옮겼다. 연습 서버 시험은 "채우지 않음"을 더 본다.
+- `server/src/store/sqlite/phones.test.ts`: `phones`의 열에 `verified_by`가 더해지고, `confirm`·`verifiedNumber`가 새 인자를 받는다.
+- `server/src/store/sqlite/withdrawal.test.ts`: describe 이름만 바꿨다(Nit5).
+
+#### 일부러 고장 내 본 것(모두 되돌림)
+
+출력은 `/private/tmp/claude-501/s/646338418165/scratchpad/p4/review-fix/mut-server.txt`, `mut-app.txt`.
+
+- 서버(13개, 모두 잡음): 솔라피 시간 제한을 1000배, `FAKE_SMS`의 운영·`HOST`·`PUBLIC_BASE_URL` 거절 각각 빼기, Nit1 문구 되돌리기, S5 그대로 넘기기 빼기, 회신 번호 채우기 빼기, 연습 서버에서도 채우기, `vendorOnly`를 늘 거짓, 저장소의 `fake` 거르기 빼기, Nit2의 해시 조건 빼기(서비스·저장소 각각), 확인 때 인증번호 지우기 빼기.
+- 앱(14개 중 13개 잡음): 번호 확인 서버에도 회신 번호 보내기, 다른 서버에도 안 보내기, 카운트다운·새 전화 화면·확인 카드 [예약하기]·[지금 걸기]·계획 카드를 각각 옛 규칙으로, 실행 카드 버튼 빼기, [나중에] 저장 빼기, 다시 로그인 때 지우기 빼기, 지우는 로그아웃·탈퇴 때 지우기 빼기, 설정 안내 문구 되돌리기, 설정 안내 조건 뒤집기. 살아남은 하나(`phoneVerification == true`를 `!= false`로)는 시험이 다루는 상태(번호 확인 서버, 확인 없는 서버)에서 결과가 같은 고장이다.
+
+#### 연습 서버로 돌려 본 것
+
+`env -i … CALL_PROVIDER=simulated PORT=18794 HOST=127.0.0.1 DATA_FILE=<scratchpad>/tasks.json AUTH_MODE=accounts FAKE_LOGIN=true FAKE_SMS=true`(8787과 `server/data`는 건드리지 않음): 동의 200 → 보내기 200 → `000000` 확인에 `010-****-5678`, `next` `["name"]`. 멈춘 뒤 DB를 읽기 전용으로 열어 `phones.verified_by`가 `fake`, `phone_codes`가 0줄임을 봤다. 로그에 `5678` 0번. `HOST=0.0.0.0`으로는 시작하지 않았다(종료 1).
+
+#### 확인 명령과 결과
+
+| 명령 | 결과 |
+|---|---|
+| `server`: `npx tsc --noEmit -p .` | 종료 0 |
+| `server`: `npx vitest run` | 151 파일, 2918개 통과 |
+| `packages/kolbi_core`: `dart test` / `dart analyze` | 686개 통과 / 문제 없음 |
+| `packages/kolbi_ui`: `flutter test` / `flutter analyze` | 131개 통과 / 문제 없음 |
+| `app`: `flutter test` / `flutter analyze` | 1079개 통과 / 1개(전부터 있던 `test/support/fakes.dart:74` info) |
+
+#### 남은 위험
+
+- `verified_by`를 스키마 4 안에서 더했다. 이 브랜치의 앞 커밋으로 이미 버전 4가 된 DB가 있으면 그 `phones` 표에는 열이 없어 번호 확인이 실패한다. main의 버전 4는 이 PR이 처음이라 운영 DB는 없지만, 소유자가 이 브랜치로 만든 연습 DB가 있다면 지우고 다시 만들어야 한다.
+- 예약 전화의 회신 번호는 예약할 때 채운다(통화 계획이 그때 만들어지기 때문). 예약 뒤 번호를 바꾸면 그 예약은 시각에 `callback_not_verified`로 걸리지 않는다. 앞 커밋에서 직접 넣은 회신 번호와 같은 동작이다.
+- 솔라피 어댑터는 여전히 실제 업체에 대 보지 않았다.
+- 앞 절 "남은 위험"의 [나중에 할게요]·회신 번호 자동·설정 안내 세 줄은 이 반영으로 정리됐다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 - PR①(M1): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적한 빈틈을 메움.
@@ -926,7 +996,7 @@ RED 출력(고치기 전):
 - PR②c(M4): 구현과 시험을 마침. 독립 검토(Must 0)의 Should·Nit을 반영함. S-3은 소유자 결정과 SPEC 0.2.2대로 반영함.
 - PR③a(M5, M6 화면): 구현과 시험을 마침. 독립 검토 네 차례(Must 3 → 1 → 1 → 0)의 지적을 모두 반영함. 마지막 재검토에서 병합해도 됨(Must 0, Should 0). 첨부 읽기 동의는 소유자 결정(2026-12-26)으로 계정별로 바꿈.
 - PR③b(M6 출시 빌드·문구): 구현과 시험을 마침. 독립 검토(Must 0, Should 1, Nit 6)를 반영함. Nit6은 PR④로 넘김.
-- PR④(M7 휴대폰 번호): 구현과 시험을 마침. 독립 검토 전. ③b Nit6([번호 확인하기])을 반영함.
+- PR④(M7 휴대폰 번호): 구현과 시험을 마침. ③b Nit6([번호 확인하기])을 반영함. 독립 검토(M1, S1, S2, S5, Nit1~5)와 소유자 결정 두 가지(회신 번호 자동, [나중에] 계정별 기억, 2026-12-26)를 반영함. 재검토 전.
 
 ## §E.4 Sync-phase Audit-Ready Signal
 

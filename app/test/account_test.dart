@@ -1238,6 +1238,330 @@ void main() {
       },
     );
 
+    group('PR④ review M1: one callback rule on every way to start a call', () {
+      const draftJson = {
+        'targetName': '라 파스타',
+        'phoneNumber': '+8221234567',
+        'goal': '영업시간 문의',
+        'conditions': <String>[],
+        'language': 'ko',
+      };
+      final intake = IntakeResult.fromJson({
+        'draft': draftJson,
+        'missing': <String>[],
+        'phoneSource': 'history',
+        'source': 'llm',
+      });
+      final scheduled = IntakeResult.fromJson({
+        'draft': draftJson,
+        'missing': <String>[],
+        'phoneSource': 'history',
+        'source': 'llm',
+        'callAt': '2026-11-27T10:00:00+09:00',
+        'callAtRequested': true,
+      });
+
+      /// Logged in with the typed callback number 010-9999-0000; [verifying] is a server that confirms numbers.
+      Future<(Harness, CountingCallsRepository)> loggedIn(
+        WidgetTester tester, {
+        required bool verifying,
+        String mode = 'confirm',
+        IntakeResult? result,
+        bool scheduling = false,
+      }) async {
+        late CountingCallsRepository repo;
+        final h = await pumpAccounts(
+          tester,
+          prefs: {
+            'auth.installed': true,
+            'auth.introSeen': true,
+            'trustNoticeAcknowledged': true,
+            'androidSpeechServiceNoticeAcknowledged': true,
+            'callStartMode': mode,
+          },
+          setup: (h) => h.server.phoneVerification = verifying,
+          repository: (r) {
+            repo = r;
+            if (scheduling) {
+              r.serverInfoValue = const ServerInfo(
+                provider: 'simulated',
+                realCalls: false,
+                brain: 'openai',
+                mode: 'practice',
+                features: {'idempotency', 'intake_target', 'scheduled_calls'},
+              );
+            }
+          },
+        );
+        await h.start();
+        verifying ? await laterReady(h) : await h.ready('A');
+        await h.prefs.setString('callbackNumber', '010-9999-0000');
+        h.container.invalidate(settingsProvider);
+        repo.intakeResult = result ?? intake;
+        return (h, repo);
+      }
+
+      Future<void> ask(WidgetTester tester) async {
+        await openChat(tester, text: true);
+        await tester.enterText(
+          find.byKey(const Key('home-intake-field')),
+          '라 파스타 영업시간 물어봐 줘',
+        );
+        await tester.pump();
+        await tester.ensureVisible(find.byKey(const Key('home-intake-send')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('home-intake-send')));
+        await settle(tester);
+      }
+
+      final paths =
+          <
+            String,
+            Future<CountingCallsRepository> Function(WidgetTester, bool)
+          >{
+            'the chat confirm card [지금 걸기]': (tester, verifying) async {
+              final (_, repo) = await loggedIn(tester, verifying: verifying);
+              await ask(tester);
+              await tapAndSettle(
+                tester,
+                find.byKey(const Key('chat-confirm-start')),
+              );
+              return repo;
+            },
+            'the chat confirm card [예약하기]': (tester, verifying) async {
+              final (_, repo) = await loggedIn(
+                tester,
+                verifying: verifying,
+                result: scheduled,
+                scheduling: true,
+              );
+              await ask(tester);
+              await tester.ensureVisible(
+                find.byKey(const Key('chat-confirm-schedule')),
+              );
+              await tapAndSettle(
+                tester,
+                find.byKey(const Key('chat-confirm-schedule')),
+              );
+              return repo;
+            },
+            'the chat countdown': (tester, verifying) async {
+              final (_, repo) = await loggedIn(
+                tester,
+                verifying: verifying,
+                mode: 'auto',
+              );
+              await ask(tester);
+              expect(find.byKey(const Key('chat-countdown')), findsOneWidget);
+              for (var i = 0; i < 6; i++) {
+                await tester.pump(const Duration(seconds: 1));
+              }
+              await settle(tester);
+              return repo;
+            },
+            'the new call screen': (tester, verifying) async {
+              final (_, repo) = await loggedIn(tester, verifying: verifying);
+              await pushLocation(tester, '/calls/new');
+              await tester.enterText(
+                find.widgetWithText(TextFormField, '어디에 전화할까요?'),
+                '라 파스타',
+              );
+              await tester.enterText(
+                find.widgetWithText(TextFormField, '전화번호'),
+                '02-1234-5678',
+              );
+              await tester.enterText(
+                find.widgetWithText(TextFormField, '무엇을 해결할까요?'),
+                '영업시간 문의',
+              );
+              await tapAndSettle(tester, find.text('통화 계획 만들기'));
+              return repo;
+            },
+            'the plan card': (tester, verifying) async {
+              final (_, repo) = await loggedIn(tester, verifying: verifying);
+              appRouter(tester).go('/plan', extra: intake.draft);
+              await settle(tester);
+              await tapAndSettle(tester, find.byKey(const Key('plan-start')));
+              return repo;
+            },
+          };
+
+      for (final MapEntry(key: name, value: run) in paths.entries) {
+        testWidgets(
+          '$name: no typed callback number to a number-confirming server',
+          (tester) async {
+            final repo = await run(tester, true);
+            expect(repo.createRequests, hasLength(1));
+            expect(
+              repo.createRequests.single.toJson(),
+              isNot(contains('callbackNumber')),
+            );
+          },
+        );
+
+        testWidgets('$name: the typed one to any other server (design §8)', (
+          tester,
+        ) async {
+          final repo = await run(tester, false);
+          expect(repo.createRequests, hasLength(1));
+          expect(
+            repo.createRequests.single.toJson()['callbackNumber'],
+            '010-9999-0000',
+          );
+        });
+      }
+
+      testWidgets(
+        'a chat start refused with phone_verification_required offers [번호 확인하기]',
+        (tester) async {
+          final (_, repo) = await loggedIn(tester, verifying: true);
+          repo.createError = const ApiException(
+            'phone_verification_required',
+            'Phone verification required',
+            statusCode: 403,
+          );
+          await ask(tester);
+          await tapAndSettle(
+            tester,
+            find.byKey(const Key('chat-confirm-start')),
+          );
+          expect(find.textContaining('휴대폰 번호를 먼저 확인'), findsWidgets);
+          expect(find.byKey(const Key('phone-check-open')), findsOneWidget);
+          await tapAndSettle(tester, find.byKey(const Key('phone-check-open')));
+          expect(find.byKey(const Key('phone-screen')), findsOneWidget);
+        },
+      );
+    });
+
+    testWidgets(
+      'PR④ review S5: a run that stopped for an unconfirmed number offers [번호 확인하기] on its card',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: const {'auth.installed': true, 'auth.introSeen': true},
+          setup: (h) => h.server.phoneVerification = true,
+        );
+        await h.start();
+        await laterReady(h);
+        final stopped = AgentRun.fromJson({
+          'id': 'run-p',
+          'version': 2,
+          'planVersion': 1,
+          'status': 'failed',
+          'failureCode': 'phone_verification_required',
+          'request': '라 파스타에 전화해 줘',
+          'steps': [
+            {
+              'id': 's',
+              'index': 0,
+              'tool': 'phone.call',
+              'purpose': '라 파스타에 전화',
+              'risk': 'R2',
+              'status': 'failed',
+            },
+          ],
+          'records': <Object>[],
+          'createdAt': '2026-11-26T03:00:00Z',
+          'updatedAt': '2026-11-26T03:00:00Z',
+        });
+        h.container.read(runsControllerProvider.notifier).upsert(stopped);
+        h.container.read(conversationProvider.notifier).recordRun(stopped);
+        await settle(tester);
+        expect(find.byKey(const Key('chat-run-run-p')), findsOneWidget);
+        expect(find.byKey(const Key('phone-check-open')), findsOneWidget);
+        await tapAndSettle(tester, find.byKey(const Key('phone-check-open')));
+        expect(find.byKey(const Key('phone-screen')), findsOneWidget);
+      },
+    );
+
+    group('owner decision 2026-12-26: [나중에 할게요] is remembered per account', () {
+      Future<Harness> later(WidgetTester tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: const {'auth.installed': true, 'auth.introSeen': true},
+          setup: (h) => h.server.phoneVerification = true,
+        );
+        await h.start();
+        await laterReady(h);
+        return h;
+      }
+
+      testWidgets('the app started again does not ask again', (tester) async {
+        final h = await later(tester);
+        expect(h.prefs.getBool('auth.phoneLater.acct-a'), isTrue);
+        await h.start();
+        expect(h.auth.stage, AuthStage.ready);
+      });
+
+      testWidgets('another account on the phone is still asked', (
+        tester,
+      ) async {
+        final h = await later(tester);
+        await h.controller.logout(wipeRecords: false);
+        await settle(tester);
+        h.server.consented.add('acct-b');
+        await h.loginAs('B');
+        expect(h.auth.stage, AuthStage.phone);
+      });
+
+      testWidgets('logging in again asks again', (tester) async {
+        final h = await later(tester);
+        await h.controller.logout(wipeRecords: false);
+        await settle(tester);
+        await h.loginAs('A');
+        expect(h.auth.stage, AuthStage.phone);
+      });
+
+      testWidgets('a logout that wipes and a withdrawal take it away', (
+        tester,
+      ) async {
+        final h = await later(tester);
+        await h.controller.logout(wipeRecords: true);
+        await settle(tester);
+        expect(h.prefs.getBool('auth.phoneLater.acct-a'), isNull);
+
+        await h.loginAs('A');
+        await tapAndSettle(tester, find.byKey(const Key('phone-later')));
+        expect(h.prefs.getBool('auth.phoneLater.acct-a'), isTrue);
+        await h.controller.withdraw();
+        await settle(tester);
+        expect(h.prefs.getBool('auth.phoneLater.acct-a'), isNull);
+      });
+    });
+
+    testWidgets(
+      'owner decision 2026-12-26: the settings say the confirmed number is the callback number',
+      (tester) async {
+        const line = '확인한 휴대폰 번호를 회신 번호로 써요';
+        final h = await pumpAccounts(
+          tester,
+          prefs: const {'auth.installed': true, 'auth.introSeen': true},
+          setup: (h) => h.server.phoneVerification = true,
+        );
+        await h.start();
+        await laterReady(h);
+        appRouter(tester).go('/settings');
+        await settle(tester);
+        expect(find.textContaining(line), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'a server that confirms no numbers keeps the settings line about the typed callback number',
+      (tester) async {
+        final h = await pumpAccounts(
+          tester,
+          prefs: const {'auth.installed': true, 'auth.introSeen': true},
+        );
+        await h.start();
+        await h.ready('A');
+        appRouter(tester).go('/settings');
+        await settle(tester);
+        expect(find.textContaining('확인한 휴대폰 번호'), findsNothing);
+        expect(find.text('상대가 다시 연락할 번호를 물으면 알려줘요.'), findsOneWidget);
+      },
+    );
+
     testWidgets('c, d: the number step at 320×568 with 2× text', (
       tester,
     ) async {

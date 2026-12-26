@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FAKE_SENDER } from "../../auth/phone/phoneVerification.js";
 import { Clock, openAccounts } from "./__fixtures__/accountsHarness.js";
 import { openDatabase, SCHEMA_VERSION } from "./database.js";
 import { SqlitePhoneStore } from "./phoneStore.js";
@@ -32,7 +33,7 @@ describe("schema version 4", () => {
     expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 4 });
     expect(db.prepare("SELECT count(*) AS n FROM identities").get()).toEqual({ n: 1 });
     const columns = (table: string) => db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name);
-    expect(columns("phones")).toEqual(["user_id", "phone", "verified_at"]);
+    expect(columns("phones")).toEqual(["user_id", "phone", "verified_at", "verified_by"]);
     expect(columns("phone_codes")).toEqual(["user_id", "phone", "code_hash", "expires_at", "tries"]);
     db.close();
   });
@@ -45,15 +46,34 @@ describe("the phone store", () => {
     const b = (await s.login({ sub: "b" })).account.id;
     const phones = new SqlitePhoneStore(s.db);
     phones.putCode(a, { phone: "+821012345678", codeHash: "h", expiresAt: clock.ms + 1, tries: 0 });
-    phones.confirm(a, "+821012345678", clock.ms);
-    expect([phones.verifiedNumber(a), phones.code(a)]).toEqual(["+821012345678", undefined]);
-    phones.confirm(b, "+821012345678", clock.ms);
-    expect([phones.verifiedNumber(a), phones.verifiedNumber(b)]).toEqual([undefined, "+821012345678"]);
+    phones.confirm(a, "+821012345678", clock.ms, "solapi");
+    expect([phones.verifiedNumber(a, true), phones.code(a)]).toEqual(["+821012345678", undefined]);
+    phones.confirm(b, "+821012345678", clock.ms, "solapi");
+    expect([phones.verifiedNumber(a, true), phones.verifiedNumber(b, true)]).toEqual([undefined, "+821012345678"]);
     phones.putCode(b, { phone: "+821099990000", codeHash: "h", expiresAt: clock.ms + 1, tries: 0 });
     expect(phones.addTry(b)).toBe(1);
     expect(phones.addTry("nobody")).toBe(Number.POSITIVE_INFINITY);
     s.db.prepare("DELETE FROM accounts WHERE id = ?").run(b);
     expect([s.count("phones"), s.count("phone_codes")]).toEqual([0, 0]);
+    s.close();
+  });
+});
+
+describe("PR④ review S1, Nit2", () => {
+  it("a practice-code number counts only where practice codes are sent; a code goes only by its own hash", async () => {
+    const s = await openAccounts(join(dir, "kolbi.db"), clock);
+    const a = (await s.login({ sub: "a" })).account.id;
+    const phones = new SqlitePhoneStore(s.db);
+    phones.confirm(a, "+821012345678", clock.ms, FAKE_SENDER);
+    expect([phones.verifiedNumber(a, false), phones.verifiedNumber(a, true)]).toEqual(["+821012345678", undefined]);
+    phones.confirm(a, "+821012345678", clock.ms, "solapi");
+    expect(phones.verifiedNumber(a, true)).toBe("+821012345678");
+
+    phones.putCode(a, { phone: "+821099990000", codeHash: "later", expiresAt: clock.ms + 1, tries: 0 });
+    phones.deleteCode(a, "earlier");
+    expect(phones.code(a)?.codeHash).toBe("later");
+    phones.deleteCode(a, "later");
+    expect(phones.code(a)).toBeUndefined();
     s.close();
   });
 });

@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
-import type { Fetch } from "../identity/limitedFetch.js";
+import { type Fetch, fetchStatus } from "../identity/limitedFetch.js";
 
 // SPEC-AUTH-001 design.md §8: who delivers a phone code. One vendor and one practice sender; nothing else knows which.
 
@@ -11,6 +11,9 @@ export interface PhoneCodeSender {
   /** Rejects when the message was not accepted. `to` is E.164; neither it nor the text may be logged. */
   send(to: string, text: string): Promise<void>;
 }
+
+/** PR④ review S2: a vendor that does not answer in time is a failed send (502 sms_failed), never a hanging start. */
+export const SOLAPI_TIMEOUT_MS = 10_000;
 
 /** design.md §8: practice servers only (config refuses it with real calls). Sends nothing; every code is 000000. */
 export class FakePhoneCodeSender implements PhoneCodeSender {
@@ -51,16 +54,22 @@ export class SolapiCodeSender implements PhoneCodeSender {
     const date = new Date(this.clock()).toISOString();
     const salt = randomBytes(16).toString("hex");
     const signature = createHmac("sha256", this.settings.apiSecret).update(date + salt).digest("hex");
-    const response = await this.fetch(`${this.settings.baseUrl ?? "https://api.solapi.com"}/messages/v4/send`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `HMAC-SHA256 apiKey=${this.settings.apiKey}, date=${date}, salt=${salt}, signature=${signature}`,
+    // Within SOLAPI_TIMEOUT_MS, aborted after it, and no redirects (the same limits as the login providers' calls).
+    const status = await fetchStatus(
+      this.fetch,
+      `${this.settings.baseUrl ?? "https://api.solapi.com"}/messages/v4/send`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `HMAC-SHA256 apiKey=${this.settings.apiKey}, date=${date}, salt=${salt}, signature=${signature}`,
+        },
+        body: JSON.stringify({ message: { to: domestic(to), from: domestic(this.settings.from), text } }),
       },
-      body: JSON.stringify({ message: { to: domestic(to), from: domestic(this.settings.from), text } }),
-    });
+      SOLAPI_TIMEOUT_MS,
+    );
     // The status only: the body could echo the number.
-    if (!response.ok) throw new Error(`The text-message vendor answered ${response.status}`);
+    if (status < 200 || status > 299) throw new Error(`The text-message vendor answered ${status}`);
   }
 }
 

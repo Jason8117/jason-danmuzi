@@ -97,17 +97,26 @@ describe("a real-call accounts server needs a confirmed number (AC-016 a)", () =
 });
 
 describe("the callback number is the confirmed one (AC-016 b)", () => {
-  it("another number is 400 callback_not_verified; the confirmed one, in any spelling, or none is taken", async () => {
+  it("another number is 400 callback_not_verified; the confirmed one, in any spelling, is taken", () => {
     const s = setup();
     s.phones.numbers.set("a", MINE);
     expect(refused(() => s.calls.create("a", { ...CALL, callbackNumber: "010-9999-0000" }))).toBe("callback_not_verified");
     expect(s.calls.create("a", { ...CALL, callbackNumber: "010-1234-5678" }).callbackNumber).toBe(MINE);
-    expect(s.calls.create("a", CALL).callbackNumber).toBeUndefined();
   });
 
-  it("a practice accounts server takes a number nobody confirmed", () => {
+  it("owner decision 2026-12-26: without a callback number the confirmed number is said, also for a run's call", async () => {
+    const s = setup();
+    s.phones.numbers.set("a", MINE);
+    expect(s.calls.create("a", CALL).callbackNumber).toBe(MINE);
+    const { id } = await callStarterFor(s.calls, s.bus).createTask("a", { ...CALL, language: "ko" });
+    expect(s.calls.get("a", id).callbackNumber).toBe(MINE);
+  });
+
+  it("a practice accounts server takes a number nobody confirmed, and fills in none", () => {
     const s = setup({ requirePhone: false });
+    s.phones.numbers.set("a", MINE);
     expect(s.calls.create("a", { ...CALL, callbackNumber: "010-9999-0000" }).callbackNumber).toBe("+821099990000");
+    expect(s.calls.create("a", CALL).callbackNumber).toBeUndefined();
   });
 });
 

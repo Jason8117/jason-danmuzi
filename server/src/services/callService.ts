@@ -412,6 +412,11 @@ export class CallService {
     };
     // SPEC-AUTH-001 REQ-016: before anything is stored, planned or counted (AC-016 a, b).
     this.assertPhone(userId, checked.callbackNumber);
+    // Owner decision 2026-12-26: a real-call server says the confirmed number when the app sent none (the app sends
+    // none there); a practice server says only what was typed (design.md §8).
+    if (this.options.requirePhone && checked.callbackNumber === undefined) {
+      checked.callbackNumber = this.options.phones?.verified(userId)?.number;
+    }
     // SPEC-INTG-001 REQ-019: clock-free shape check first; only this one may refuse the busy ranges.
     if (options.busyTimes && !busyTimesShapeOk(options.busyTimes)) {
       throw new ServiceError(400, "invalid_busy_times", INVALID_BUSY_TIMES_MESSAGE);

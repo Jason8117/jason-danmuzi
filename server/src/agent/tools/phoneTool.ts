@@ -63,6 +63,8 @@ class PhoneTool implements ToolAdapter {
       }));
     } catch (error) {
       const code = (error as { code?: unknown }).code;
+      // PR④ review S5: an unconfirmed number keeps its own code, so the run card can offer [번호 확인하기].
+      if (code === "phone_verification_required") return { ok: false, text: "", evidence: [], failure: code };
       return { ok: false, text: "", evidence: [], failure: code === "blocked_number" ? "number_blocked" : "tool_failed" };
     }
     ctx.onCallTask?.(id);

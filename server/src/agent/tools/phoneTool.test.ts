@@ -147,6 +147,12 @@ describe("phone.call adapter", () => {
     });
   });
 
+  it("PR④ review S5: a refusal for an unconfirmed number reaches the run as phone_verification_required", async () => {
+    const calls = new FakeCalls();
+    calls.failWith = Object.assign(new Error("phone"), { code: "phone_verification_required" });
+    expect(await createPhoneTool(calls, { callStartTimeoutMs: 1 }).run(step, ctx())).toMatchObject({ ok: false, failure: "phone_verification_required" });
+  });
+
   it("stops waiting when the run is aborted (the run cancels the call task itself)", async () => {
     const calls = new FakeCalls();
     const controller = new AbortController();

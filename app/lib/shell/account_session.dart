@@ -48,6 +48,10 @@ abstract final class AuthKeys {
 
   /// Each account's retention choice, applied at start to its kept (hidden) record too (AC-022 h).
   static String retention(String account) => 'auth.retention.$account';
+
+  /// [나중에 할게요] on the number step (owner decision 2026-12-26): kept across app starts, gone at the next login,
+  /// a wiping logout and a withdrawal.
+  static String phoneLater(String account) => 'auth.phoneLater.$account';
 }
 
 enum AuthMode {
@@ -324,7 +328,7 @@ class AuthController extends Notifier<AuthState> {
   }
 
   /// The next stage from the server's `next` (AC-021 g: unknown steps are skipped; `name` only when this phone
-  /// has none; `phone` unless [phoneLater] was pressed for this account since the app started).
+  /// has none; `phone` unless [phoneLater] was pressed for this account since its last login).
   void _apply(LoginResult result) {
     var stage = AuthStage.ready;
     for (final step in result.next) {
@@ -334,7 +338,7 @@ class AuthController extends Notifier<AuthState> {
       }
       if (step == 'phone' &&
           result.account.phoneVerification &&
-          !_phoneLater.contains(result.account.id)) {
+          _prefs.getBool(AuthKeys.phoneLater(result.account.id)) != true) {
         stage = AuthStage.phone;
         break;
       }
@@ -391,6 +395,8 @@ class AuthController extends Notifier<AuthState> {
         await _prefs.setString(AuthKeys.lastMethod, method.wire);
       }
       await _device.enter(result.account.id);
+      // Owner decision 2026-12-26: a new login asks for the number again.
+      await _prefs.remove(AuthKeys.phoneLater(result.account.id));
       _apply(result);
     } on LoginCancelled {
       state = state.copyWith(busy: false);
@@ -435,9 +441,6 @@ class AuthController extends Notifier<AuthState> {
     }
   }
 
-  /// Accounts that pressed [나중에 할게요] on the number step; asked again at the next app start (design.md §9.3).
-  final _phoneLater = <String>{};
-
   /// SPEC-AUTH-001 REQ-015: sends a code; returns when it stops working. Errors go to the screen.
   Future<DateTime> startPhone(String phoneNumber) =>
       _auth.startPhone(phoneNumber);
@@ -459,7 +462,7 @@ class AuthController extends Notifier<AuthState> {
   void phoneLater() {
     final account = state.account;
     if (account == null || state.stage != AuthStage.phone) return;
-    _phoneLater.add(account.id);
+    unawaited(_prefs.setBool(AuthKeys.phoneLater(account.id), true));
     final stage = ref.read(settingsProvider).requesterName.isEmpty
         ? AuthStage.name
         : AuthStage.ready;
@@ -729,6 +732,7 @@ class DeviceAccounts {
 
   Future<void> _wipeRecords(String account) async {
     await _prefs.remove(_record(account));
+    await _prefs.remove(AuthKeys.phoneLater(account));
     // Owner decision 2026-12-26: the consent to read attachments is the account's own and goes with it.
     await _prefs.remove(AttachmentReadConsentController.keyFor(account));
     await _ref.read(attachmentStoreForProvider(account)).clearAll();

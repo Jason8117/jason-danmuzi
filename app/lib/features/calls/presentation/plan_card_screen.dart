@@ -10,7 +10,7 @@ import '../../../shell/connections.dart' show busyTimesSourceProvider;
 import '../../../shell/chat_tab.dart' show recordTaskInChat;
 import '../../../shell/navigation.dart';
 import 'chat/confirm_card.dart' show attachmentDraftLine;
-import '../../../shell/account_session.dart' show authControllerProvider;
+import '../../../shell/phone_check.dart' show callbackNumberToSend;
 import '../../../shell/routes.dart';
 import '../../../shell/server_info.dart';
 import '../application/calls_controller.dart';
@@ -115,13 +115,8 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
           context: _context.text.trim(),
           language: _language,
           requesterName: settings.requesterName,
-          // SPEC-AUTH-001 REQ-016: a server that confirms numbers takes only the confirmed one; the typed
-          // number is not sent there.
-          callbackNumber:
-              ref.read(authControllerProvider).account?.phoneVerification ==
-                  true
-              ? ''
-              : settings.callbackNumber,
+          // SPEC-AUTH-001 REQ-016: the one callback rule (shell/phone_check.dart).
+          callbackNumber: callbackNumberToSend(ref, settings),
           autoStart: true,
           conditions: List.unmodifiable(_conditions),
           // SPEC-INTG-001 sync audit 1 S1: person instructions and no busy ranges for a person.

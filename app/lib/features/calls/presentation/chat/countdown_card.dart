@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/config/app_settings.dart';
 import '../../../../core/widgets/trust_notice.dart';
 import '../../../../shell/chat_cards.dart';
+import '../../../../shell/phone_check.dart' show callbackNumberToSend;
 import '../../../../shell/route_cover.dart';
 import 'chat_call_start.dart';
 
@@ -185,7 +186,7 @@ class _ChatCountdownCardState extends ConsumerState<ChatCountdownCard>
       request: (settings) => newCallRequestFor(
         _draft,
         requesterName: settings.requesterName,
-        callbackNumber: settings.callbackNumber,
+        callbackNumber: callbackNumberToSend(ref, settings),
         targetKind: widget.prompt.start.targetKind,
       ),
       callbacks: widget.callbacks,

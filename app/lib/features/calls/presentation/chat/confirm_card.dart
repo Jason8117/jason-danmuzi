@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/clock.dart';
 import '../../../../core/config/app_settings.dart';
 import '../../../../shell/chat_cards.dart';
+import '../../../../shell/phone_check.dart' show callbackNumberToSend;
 import '../../../../shell/navigation.dart';
 import 'chat_call_start.dart';
 import 'schedule_time_sheet.dart';
@@ -98,7 +99,7 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
       request: (settings) => newCallRequestFor(
         _currentDraft(),
         requesterName: settings.requesterName,
-        callbackNumber: settings.callbackNumber,
+        callbackNumber: callbackNumberToSend(ref, settings),
         targetKind: _targetKind,
         callAt: callAt,
       ),
@@ -184,7 +185,7 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
       request: (settings) => newCallRequestFor(
         _currentDraft(),
         requesterName: settings.requesterName,
-        callbackNumber: settings.callbackNumber,
+        callbackNumber: callbackNumberToSend(ref, settings),
         // SPEC-SCHED-001 REQ-015 (1): business/person instructions also for calls placed now.
         targetKind: _targetKind,
       ),

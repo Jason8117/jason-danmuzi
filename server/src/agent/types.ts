@@ -60,6 +60,8 @@ export type RunFailureCode =
   | "number_blocked"
   | "call_canceled"
   | "call_not_started"
+  // SPEC-AUTH-001 REQ-016 (PR④ review S5): the account has no confirmed number on a real-call server.
+  | "phone_verification_required"
   // SPEC-WEB-001 design.md §2.4: web reading.
   | "search_unavailable"
   | "search_unsafe_action"

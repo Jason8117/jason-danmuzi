@@ -41,6 +41,20 @@ describe("phone-code sender settings (SPEC-AUTH-001 REQ-002, design.md §8)", ()
     expect(message).not.toMatch(/71c2/);
   });
 
+  it.each<[string, Record<string, string>, string]>([
+    ["fake codes in production", { CALL_PROVIDER: "simulated", FAKE_LOGIN: "", ...KAKAO, FAKE_SMS: "true", NODE_ENV: "production" }, "FAKE_SMS"],
+    ["fake codes on a public address", { CALL_PROVIDER: "simulated", ...KAKAO, FAKE_SMS: "true", PUBLIC_BASE_URL: "https://example.test" }, "FAKE_SMS"],
+    ["fake codes beyond this machine", { CALL_PROVIDER: "simulated", ...KAKAO, FAKE_SMS: "true", HOST: "0.0.0.0" }, "FAKE_SMS"],
+  ])("PR④ review S1: refuses %s, like the practice login", (_name, env, setting) => {
+    expect(refusal(env)).toContain(setting);
+  });
+
+  it("PR④ review Nit1: a partial vendor setting is named as the text-message sender's, not a login provider's", () => {
+    const message = refusal({ CALL_PROVIDER: "simulated", FAKE_LOGIN: "true", SOLAPI_API_KEY: "key-71c2" });
+    expect(message).toContain("text-message sender");
+    expect(message).not.toContain("login provider");
+  });
+
   it("static mode reads none of it, and real calls there still need API_TOKEN", () => {
     expect(loadConfig({ CALL_PROVIDER: "simulated", FAKE_SMS: "true", ...SOLAPI }).accounts).toBeUndefined();
     expect(() => loadConfig({ ...KAT })).toThrow("API_TOKEN");

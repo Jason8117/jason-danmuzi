@@ -9,6 +9,7 @@ import '../../core/chat/conversation_store.dart';
 import '../../core/config/app_settings.dart';
 import '../../core/config/build_mode.dart';
 import '../../core/widgets/trust_notice.dart';
+import '../../shell/account_session.dart' show authControllerProvider;
 
 /// SPEC-AUTOPILOT-001 plan.md §A.6: the two call start modes, in display order.
 const _modes = [
@@ -128,7 +129,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     TextFormField(
                       controller: _callback,
                       keyboardType: TextInputType.phone,
-                      decoration: const InputDecoration(labelText: '회신 받을 번호 (선택)', hintText: '010-0000-0000', helperText: '상대가 다시 연락할 번호를 물으면 알려줘요.'),
+                      // SPEC-AUTH-001 owner decision 2026-12-26: a server that confirms numbers says the confirmed one.
+                      decoration: InputDecoration(
+                        labelText: '회신 받을 번호 (선택)',
+                        hintText: '010-0000-0000',
+                        helperText: ref.watch(authControllerProvider).account?.phoneVerification == true
+                            ? '확인한 휴대폰 번호를 회신 번호로 써요. 여기 적은 번호는 보내지 않아요.'
+                            : '상대가 다시 연락할 번호를 물으면 알려줘요.',
+                        helperMaxLines: 3,
+                      ),
                     ),
                   ],
                 ),

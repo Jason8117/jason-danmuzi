@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
-import { describe, expect, it } from "vitest";
-import { FakePhoneCodeSender, SolapiCodeSender } from "./phoneCodeSender.js";
+import { describe, expect, it, vi } from "vitest";
+import { FakePhoneCodeSender, SOLAPI_TIMEOUT_MS, SolapiCodeSender } from "./phoneCodeSender.js";
 
 // SPEC-AUTH-001 design.md §8: the senders. The vendor is never reached; a pretend fetch answers.
 
@@ -28,6 +28,29 @@ describe("the vendor sender", () => {
   it("an answer that is not ok rejects with the status only", async () => {
     const sender = new SolapiCodeSender({ apiKey: "k", apiSecret: "s", from: "0215880000" }, async () => new Response("+821012345678 bad", { status: 400 }));
     await expect(sender.send("+821012345678", "x")).rejects.toThrow(/^The text-message vendor answered 400$/);
+  });
+});
+
+describe("PR④ review S2: a vendor that never answers", () => {
+  it("gives up after the time limit, aborts the request and refuses redirects", async () => {
+    vi.useFakeTimers();
+    try {
+      let init: RequestInit | undefined;
+      const sender = new SolapiCodeSender({ apiKey: "k", apiSecret: "s", from: "0215880000" }, (_url, given) => {
+        init = given;
+        return new Promise<Response>(() => {});
+      });
+      const outcome = sender.send("+821012345678", "x").then(
+        () => "sent",
+        (error: Error) => error.message,
+      );
+      await vi.advanceTimersByTimeAsync(SOLAPI_TIMEOUT_MS);
+      expect(await outcome).not.toBe("sent");
+      expect(init?.signal?.aborted).toBe(true);
+      expect(init?.redirect).toBe("error");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
