@@ -40,11 +40,23 @@ String apiErrorText(String code, String message, {required bool release}) =>
 
 const _generalText = '문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
 
-/// A server sentence a release build may show as it is: Korean, with no Latin letters (codes, `API`), no
-/// address and no word for the token or the server address.
-bool _plainKorean(String text) =>
-    RegExp(r'[가-힣]').hasMatch(text) &&
-    !RegExp(r'[A-Za-z]|서버\s*주소|토큰').hasMatch(text);
+/// Latin words our own Korean sentences use; any other Latin letter (a code, `API`) hides the sentence.
+const _allowedLatin = ['AI'];
+
+/// What a release build never shows from a server sentence: Latin letters, a dotted number address, a port,
+/// a path, a phone number, and the words for the token or the server address.
+final _notShown = RegExp(
+  r'[A-Za-z]|\d+\.\d+\.\d+|:\d{2,5}|/|\+?\d[\d\s-]{6,}\d|서버\s*주소|토큰',
+);
+
+/// A server sentence a release build may show as it is: Korean, with nothing [_notShown] names.
+bool _plainKorean(String text) {
+  var rest = text;
+  for (final word in _allowedLatin) {
+    rest = rest.replaceAll(RegExp('\\b$word\\b'), '');
+  }
+  return RegExp(r'[가-힣]').hasMatch(text) && !_notShown.hasMatch(rest);
+}
 
 String _releaseText(String code, String message) => switch (code) {
   'network' => '잠시 연결이 안 돼요. 다시 시도해 주세요.',

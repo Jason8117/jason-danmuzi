@@ -133,7 +133,8 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
       setState(() {
         _submitting = false;
         if (numberProblem) {
-          _phoneError = error.message;
+          // SPEC-AUTH-001 AC-023 c: a release build shows no code, address or number from the server.
+          _phoneError = error.userMessage;
           _editing.add(_Field.phone);
         }
       });

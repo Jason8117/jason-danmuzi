@@ -30,7 +30,9 @@ final apiClientProvider = Provider<ApiClient>((ref) {
   // SPEC-AUTH-001 REQ-019: a logged-in server gets the login's tokens; the development server its one token.
   // Third review M-A: the mode only. Watching the login controller here made a cycle (login controller →
   // call list → this client → login controller) that stops a debug build on "your login ended".
-  if (ref.watch(accountsModeProvider)) {
+  // Review Nit4: a release build only talks to a logged-in server, so not even the moment before the login
+  // starts sends the development token (KOLBI_DEV_SETTINGS included).
+  if (ref.watch(accountsModeProvider) || ref.watch(buildModeProvider).release) {
     // SPEC-AUTH-001 AC-022 c: a new client per account, so every repository and list built on it is new too.
     ref.watch(accountDataOwnerProvider);
     return ApiClient(

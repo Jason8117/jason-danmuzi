@@ -2325,6 +2325,65 @@ void main() {
       },
     );
 
+    test(
+      'b: the login client of an app that must be updated sends nothing',
+      () async {
+        ProviderContainer with_(String url) {
+          final c = ProviderContainer(
+            overrides: [
+              buildModeProvider.overrideWithValue(
+                const BuildMode(release: true),
+              ),
+              buildServerUrlProvider.overrideWithValue(url),
+            ],
+          );
+          addTearDown(c.dispose);
+          return c;
+        }
+
+        final blocked = with_('http://api.kolbi.example')
+            .read(authHttpClientProvider);
+        expect(blocked, isA<NoServerClient>());
+        await expectLater(
+          blocked.get(Uri.parse('http://api.kolbi.example/v1/auth/config')),
+          throwsA(isA<http.ClientException>()),
+        );
+        expect(
+          with_(releaseUrl).read(authHttpClientProvider),
+          isNot(isA<NoServerClient>()),
+        );
+      },
+    );
+
+    testWidgets(
+      'KOLBI_DEV_SETTINGS in a release build: a request before the login starts carries no development token',
+      (tester) async {
+        final h = await pumpRelease(
+          tester,
+          devSettings: true,
+          realCalls: true,
+          prefs: {
+            ...loggedIn,
+            'serverUrl': 'http://127.0.0.1:9',
+            'apiToken': 'dev-secret',
+          },
+        );
+        expect(h.container.read(apiClientProvider).token, isEmpty);
+        try {
+          await h.container.read(apiClientProvider).get('/v1/tasks');
+        } catch (_) {}
+        final tasks = [
+          for (final r in h.server.requests)
+            if (r.url.path == '/v1/tasks') r,
+        ];
+        expect(tasks, isNotEmpty);
+        for (final r in tasks) {
+          expect(r.url.queryParameters, isNot(contains('token')));
+          expect(r.headers['authorization'], isNot('Bearer dev-secret'));
+        }
+      },
+    );
+
     testWidgets(
       'KOLBI_DEV_SETTINGS in a release build: the development settings show',
       (tester) async {

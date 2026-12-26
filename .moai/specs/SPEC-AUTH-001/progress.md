@@ -784,6 +784,51 @@ RED 출력(고치기 전):
 - `dart test`(kolbi_core): `+681: All tests passed!`, `dart analyze`: `No issues found!`
 - `flutter test`(kolbi_ui): `+131: All tests passed!`, `flutter analyze`: `No issues found!`
 
+### PR③b 독립 검토 반영
+
+독립 검토 결과는 Must 0, Should 1, Nit 6이에요. 커밋 0af25a5 위에 커밋을 하나 더 얹었어요.
+
+- S1(반영): `CALLMATE_API_TOKEN` 기본값을 상수식 `_buildApiToken`으로 바꿨어요(`kReleaseMode && !devSettingsDefine`이면 `''`). 이제 컴파일러가 이 문자열을 지워요.
+  - 고치기 전에도 release apk에서 찾은 횟수가 0이었어요. TFA가 `BuildMode.release`를 접어 없앴기 때문이에요. 그래서 이번 수정은 TFA에 기대지 않으려는 보강이에요.
+  - 고친 뒤 결과
+    - release apk에 `--dart-define=CALLMATE_API_TOKEN=kolbi-token-probe-123`: 세 ABI 모두 0
+    - 대조군(release + `KOLBI_DEV_SETTINGS=true`): 세 ABI 모두 1. 찾기 방법이 제대로 잡아낸다는 확인이에요.
+    - debug의 `kernel_blob`: 1
+  - 같은 release apk 결과
+    - `kolbi-fake-login`: 0
+    - `10.0.2.2:8787`: 0
+    - `127.0.0.1:8787`: 0
+  - 다른 개발용 define 점검
+    - `KOLBI_FAKE_LOGIN`, `KOLBI_FAKE_CONNECTIONS`, `KOLBI_DEV_SETTINGS`: bool이라 문자열이 남지 않아요. 앞의 둘은 `kReleaseMode`로 막혀요.
+    - `KOLBI_GMAIL_ENABLED`, `KOLBI_OUTLOOK_ENABLED`: bool이라 문자열이 남지 않아요.
+    - `KOLBI_MS_*`, `KOLBI_GOOGLE_*`, `KOLBI_KAKAO_NATIVE_APP_KEY`: 출시 설정값이라 바이너리에 들어가는 게 맞아요.
+- Nit1(반영): 출시 빌드에서 서버 문장을 그대로 보일 때 아래 경우도 일반 문구로 바꿔요.
+  - 거르는 것: 점으로 이은 숫자 주소(`\d+\.\d+\.\d+`), 포트(`:\d{2,5}`), `/`, 전화번호 형태(숫자·공백·`-` 8자 이상)
+  - 영문 약어는 허용 목록(`AI`, 단어 단위)에 든 것만 빼고 검사해요.
+- Nit2(반영): `authHttpClientProvider`의 `NoServerClient` 분기를 시험으로 덮었어요. 실제 provider를 쓰고, 요청하면 `ClientException`이 나는지 봐요.
+- Nit3(기록): `KOLBI_DEV_SETTINGS`를 켠 출시 빌드는 개발 설정 화면만 보여요. 로그인은 여전히 계정 방식(accounts)만 써요. static 토큰 방식으로 돌아가지 않아요.
+- Nit4(고침): 전에는 starting(로그인 시작 전) 순간의 요청에 static 토큰 헤더가 실릴 수 있었어요.
+  - 이제 출시 빌드에서는 `apiClientProvider`가 처음부터 계정용 클라이언트를 만들어요. 그래서 개발 토큰이 실리지 않아요.
+  - debug에서 starting 동안 static 헤더가 실리는 동작은 그대로예요. 개발 서버용이라 남겨 뒀어요.
+- Nit5(반영): `plan_card_screen.dart`의 `invalid_phone`·`blocked_number` 문장도 `userMessage`(`apiErrorText`)를 거쳐요.
+- Nit6(넘김): `phone_verification_required`일 때 보일 [번호 확인하기] 버튼은 PR④에서 만들어요.
+
+시험과 결과
+- 새 시험
+  - kolbi_core 2개: 주소·포트·경로·전화번호 거르기, `AI` 허용
+  - app 3개: Nit2, Nit4, Nit5
+- 기존 시험의 기대값은 바꾸지 않았어요.
+- 시험 수: app +1052, kolbi_core +683, kolbi_ui +131. 모두 통과했어요.
+- analyze
+  - app: 원래 있던 1건만 남아요(`test/support/fakes.dart:74`).
+  - kolbi_core: 문제 없음.
+- RED 기록: `/private/tmp/claude-501/s/646338418165/scratchpad/p3b/review/`
+  - `red-core-nit1.txt`, `red-app.txt`, `red-plan.txt`, `red-token-artifact.txt`
+  - 고친 뒤 결과: `apk-pair-after.txt`
+- 일부러 깨 보기(`/private/tmp/claude-501/s/646338418165/scratchpad/p3b/review/mutations.txt`): 7개 중 6개는 시험이 잡아냈어요.
+  - 잡아낸 것: Nit4 되돌리기, Nit5 되돌리기, Nit2 분기 없애기, Nit1 패턴 전부 빼기, 전화번호 패턴만 빼기, `AI` 허용 목록 비우기
+  - 살아남은 것: 허용 목록에서 단어 경계(`\b`)만 빼기. 긴 영문 단어 안에서 `AI`만 지워도 남은 영문 글자 때문에 결국 걸러져요. 그래서 결과가 달라지지 않는 같은 꼴 변형으로 보고 그대로 뒀어요.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 - PR①(M1): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적한 빈틈을 메움.
@@ -791,7 +836,7 @@ RED 출력(고치기 전):
 - PR②b(M3): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적을 반영함.
 - PR②c(M4): 구현과 시험을 마침. 독립 검토(Must 0)의 Should·Nit을 반영함. S-3은 소유자 결정과 SPEC 0.2.2대로 반영함.
 - PR③a(M5, M6 화면): 구현과 시험을 마침. 독립 검토 네 차례(Must 3 → 1 → 1 → 0)의 지적을 모두 반영함. 마지막 재검토에서 병합해도 됨(Must 0, Should 0). 첨부 읽기 동의는 소유자 결정(2026-12-26)으로 계정별로 바꿈.
-- PR③b(M6 출시 빌드·문구): 구현과 시험을 마침. 독립 검토 전.
+- PR③b(M6 출시 빌드·문구): 구현과 시험을 마침. 독립 검토(Must 0, Should 1, Nit 6)를 반영함. Nit6은 PR④로 넘김.
 - PR④(M7): 시작하지 않음.
 
 ## §E.4 Sync-phase Audit-Ready Signal

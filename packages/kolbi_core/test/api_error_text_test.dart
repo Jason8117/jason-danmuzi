@@ -53,6 +53,38 @@ void main() {
     );
   });
 
+  test('c: a server sentence with an address, port, path or phone number is not shown as it is', () {
+    for (final message in [
+      '192.168.0.10에 연결하지 못했어요',
+      '포트 :8787이 닫혀 있어요',
+      '경로 /v1/tasks를 찾지 못했어요',
+      '010-1234-5678로 걸 수 없어요',
+      '02 123 4567은 막힌 번호예요',
+      '+82 10 1234 5678은 막힌 번호예요',
+    ]) {
+      expect(
+        apiErrorText('blocked_number', message, release: true),
+        '문제가 생겼어요. 잠시 후 다시 시도해 주세요.',
+        reason: message,
+      );
+    }
+  });
+
+  test('c: our own sentences with "AI" stay as they are', () {
+    expect(
+      apiErrorText(
+        'ai_unavailable',
+        'AI가 지금 답하지 못해요. 잠시 뒤 다시 해 주세요.',
+        release: true,
+      ),
+      'AI가 지금 답하지 못해요. 잠시 뒤 다시 해 주세요.',
+    );
+    expect(
+      apiErrorText('x', 'AIR 요금이 바뀌었어요', release: true),
+      '문제가 생겼어요. 잠시 후 다시 시도해 주세요.',
+    );
+  });
+
   test('d: the development build keeps today\'s texts', () {
     String dev(String code, [String message = 'm']) =>
         apiErrorText(code, message, release: false);

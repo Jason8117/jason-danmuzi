@@ -73,6 +73,12 @@ class AppSettings {
   }
 }
 
+/// Review S1: `CALLMATE_API_TOKEN` as a constant the compiler drops from a release build without
+/// `KOLBI_DEV_SETTINGS`, whatever was passed to it.
+const _buildApiToken = kReleaseMode && !devSettingsDefine
+    ? ''
+    : String.fromEnvironment('CALLMATE_API_TOKEN');
+
 class SettingsController extends Notifier<AppSettings> {
   static const _serverUrl = 'serverUrl';
   static const _apiToken = 'apiToken';
@@ -99,10 +105,7 @@ class SettingsController extends Notifier<AppSettings> {
       serverUrl: devSettings
           ? prefs.getString(_serverUrl) ?? AppSettings.defaultServerUrl
           : releaseServerUrl(ref.watch(buildServerUrlProvider)) ?? '',
-      apiToken: devSettings
-          ? prefs.getString(_apiToken) ??
-                const String.fromEnvironment('CALLMATE_API_TOKEN')
-          : '',
+      apiToken: devSettings ? prefs.getString(_apiToken) ?? _buildApiToken : '',
       requesterName: prefs.getString(_requesterName) ?? '',
       callbackNumber: prefs.getString(_callbackNumber) ?? '',
       trustNoticeAcknowledged: prefs.getBool(_trustNoticeAcknowledged) ?? false,
