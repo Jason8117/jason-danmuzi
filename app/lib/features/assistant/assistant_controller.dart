@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'speech/speech_recognizer.dart';
+import '../../core/chat/device_conversation_store.dart'
+    show accountDataOwnerProvider;
 
 // SPEC-ASSIST-001 plan §A.1: the assistant's one state, driven only by the speech port.
 
@@ -70,9 +72,11 @@ class AssistantMemory {
   bool generalRecognizer = false;
 }
 
-final assistantMemoryProvider = Provider<AssistantMemory>(
-  (ref) => AssistantMemory(),
-);
+final assistantMemoryProvider = Provider<AssistantMemory>((ref) {
+  // SPEC-AUTH-001 AC-022 c: per account.
+  ref.watch(accountDataOwnerProvider);
+  return AssistantMemory();
+});
 
 const heardNothing = '잘 못 들었어요. 다시 말하거나 글로 적어 주세요';
 const noMicrophone = '마이크 없이도 글로 부탁할 수 있어요';

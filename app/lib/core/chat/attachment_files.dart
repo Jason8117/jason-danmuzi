@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'device_conversation_store.dart' show activeAccountProvider;
+
 // SPEC-CHAT-005 design.md §11 (OD-3, OD-11): attachments live only on this device, in the app's cache folder
 // `chat_attachments/` (no backup), or — on the web, desktop and in widget tests — in memory for the session.
 // Nothing here reaches the server.
@@ -62,6 +64,9 @@ abstract class AttachmentFileStore {
   /// Finishes once every job queued so far has run.
   Future<void> whenIdle() => _tail;
 
+  /// No file is left (SPEC-AUTH-001 AC-022 m: a wipe that left one is tried again).
+  Future<bool> isEmpty() async => (await list()).isEmpty;
+
   /// Copies [picked] as `{entryId}-{n}.{ext}` and returns the names (in order).
   Future<List<String>> save(
     String entryId,
@@ -101,6 +106,26 @@ abstract class AttachmentFileStore {
           await remove(name);
         }
       });
+
+  /// SPEC-AUTH-001 design.md §9.4: the first account to finish consent takes over this device profile's
+  /// files once. Each file is copied into [target], then removed here.
+  Future<void> moveTo(AttachmentFileStore target) => _enqueue(() async {
+    for (final name in (await list()).keys) {
+      final bytes = await open(name);
+      if (bytes == null) continue;
+      await target.copyIn(
+        name,
+        PickedAttachment(
+          kind: AttachmentKind.file,
+          name: name,
+          size: bytes.length,
+          mime: 'application/octet-stream',
+          bytes: bytes,
+        ),
+      );
+      await remove(name);
+    }
+  });
 
   /// Every file goes (대화 모두 지우기).
   Future<void> clearAll() => _enqueue(() async {
@@ -177,12 +202,27 @@ class MemoryAttachmentFileStore extends AttachmentFileStore {
     for (final MapEntry(:key, :value) in files.entries) key: value.length,
   };
 
+  /// This many next removes fail (an app stopped in the middle of a wipe, SPEC-AUTH-001 AC-022 m).
+  int failRemoves = 0;
+
   @override
-  Future<void> remove(String name) async => files.remove(name);
+  Future<void> remove(String name) async {
+    if (failRemoves > 0) {
+      failRemoves--;
+      throw StateError('remove failed');
+    }
+    files.remove(name);
+  }
 }
 
 /// iOS and Android: `getApplicationCacheDirectory()/chat_attachments/` (read by the app only, not backed up).
+/// SPEC-AUTH-001 design.md §9.4: an account's files sit in `chat_attachments/<account>/`, so a sweep or clear
+/// of one account never reaches another's (the folder lists files only, never the account folders).
 class DeviceAttachmentFileStore extends AttachmentFileStore {
+  DeviceAttachmentFileStore({this.account});
+
+  final String? account;
+
   @override
   bool get persistent => true;
 
@@ -192,8 +232,10 @@ class DeviceAttachmentFileStore extends AttachmentFileStore {
   // sweep tries again.
   Future<Directory> get _folder => _dir ??=
       () async {
+        final root =
+            '${(await getApplicationCacheDirectory()).path}/chat_attachments';
         final dir = Directory(
-          '${(await getApplicationCacheDirectory()).path}/chat_attachments',
+          account == null ? root : '$root/${accountFolderName(account!)}',
         );
         await dir.create(recursive: true);
         return dir;
@@ -286,10 +328,27 @@ class DeviceAttachmentFileStore extends AttachmentFileStore {
   }
 }
 
+/// A folder name for an account ID: only letters, digits, `-` and `_` (an ID never names a path).
+String accountFolderName(String account) =>
+    'a-${account.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')}';
+
+/// The session stores of each profile, kept for the run (web, desktop and widget tests).
+final _memoryAttachmentStoresProvider =
+    Provider<Map<String?, MemoryAttachmentFileStore>>((ref) => {});
+
+/// SPEC-AUTH-001 design.md §9.4: one profile's attachment store — an account's, or null for the device's own.
+final attachmentStoreForProvider =
+    Provider.family<AttachmentFileStore, String?>(
+      (ref, account) => !kIsWeb && (Platform.isAndroid || Platform.isIOS)
+          ? DeviceAttachmentFileStore(account: account)
+          : ref
+                .watch(_memoryAttachmentStoresProvider)
+                .putIfAbsent(account, MemoryAttachmentFileStore.new),
+    );
+
 /// The device store on iOS and Android, the session store everywhere else (web, desktop, widget tests —
-/// the host's real platform, not the test's target platform, decides).
+/// the host's real platform, not the test's target platform, decides). The shown profile's store.
 final attachmentFileStoreProvider = Provider<AttachmentFileStore>(
-  (ref) => !kIsWeb && (Platform.isAndroid || Platform.isIOS)
-      ? DeviceAttachmentFileStore()
-      : MemoryAttachmentFileStore(),
+  (ref) =>
+      ref.watch(attachmentStoreForProvider(ref.watch(activeAccountProvider))),
 );

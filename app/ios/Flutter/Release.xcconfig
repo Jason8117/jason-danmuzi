@@ -1,1 +1,6 @@
 #include "Generated.xcconfig"
+
+// SPEC-AUTH-001: the Kakao native app key for the kakao<key> URL scheme. Empty here; the owner sets it in the
+// untracked Kakao.xcconfig next to this file (never committed).
+KAKAO_NATIVE_APP_KEY =
+#include? "Kakao.xcconfig"

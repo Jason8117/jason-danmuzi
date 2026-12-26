@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/chat/device_conversation_store.dart'
+    show accountDataOwnerProvider, accountsModeProvider, activeAccountProvider;
 import '../../../core/router/app_router.dart';
 import '../../../shell/chat_approvals.dart';
 import '../../../shell/navigation.dart';
@@ -67,7 +69,11 @@ class _ApprovalListenerState extends ConsumerState<ApprovalListener> {
     _banners[visible]?.close();
   }
 
+  /// SPEC-AUTH-001 third review N1: the login ended (the login screen is up); no banner until it is back.
+  bool get _loginGone => ref.read(accountsModeProvider) && ref.read(activeAccountProvider) == null;
+
   void _onPendingChanged(List<PendingApproval>? _, List<PendingApproval> next) {
+    if (_loginGone) return;
     for (final (:task, :approval) in next) {
       if (_announced.contains(approval.id)) continue;
       final router = ref.read(routerProvider);
@@ -109,10 +115,25 @@ class _ApprovalListenerState extends ConsumerState<ApprovalListener> {
     }
   }
 
+  void _closeAll() {
+    for (final banner in [..._banners.values]) {
+      banner.close();
+    }
+    _announced.clear();
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen(pendingApprovalsProvider, _onPendingChanged);
     ref.listen(chatApprovalQueueProvider, (_, _) => _scheduleRecheck());
+    // SPEC-AUTH-001 AC-022 c: another account (or none): the last one's banners go.
+    ref.listen(accountDataOwnerProvider, (_, _) => _closeAll());
+    // Third review N1: an expired login keeps the owner (the same login returns to its call) but its banners
+    // go with the login; they come back once it is logged in again.
+    ref.listen(activeAccountProvider, (_, _) {
+      _closeAll();
+      _scheduleRecheck();
+    });
     return widget.child;
   }
 }

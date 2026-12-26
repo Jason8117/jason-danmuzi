@@ -1,4 +1,8 @@
 import '../network/api_client.dart';
+import '../auth/auth_token_provider.dart';
+
+import 'package:web_socket_channel/web_socket_channel.dart';
+
 import '../network/live_channel.dart';
 import '../models/call_models.dart';
 import '../models/intake_models.dart';
@@ -41,9 +45,12 @@ enum ApprovalVia { button, spoken, ai }
 
 /// The only place that knows the server's URL layout and wire format.
 class CallsRepository {
-  CallsRepository(this._api);
+  /// [connector] opens the login live channel's socket; tests pass a fake one (the default is the platform's).
+  CallsRepository(this._api, {this.connector});
 
   final ApiClient _api;
+  final WebSocketChannel Function(Uri uri, Map<String, String> headers)?
+  connector;
 
   CallTask _task(dynamic json) =>
       CallTask.fromJson(json as Map<String, dynamic>);
@@ -201,8 +208,14 @@ class CallsRepository {
 
   Future<void> delete(String id) => _api.delete('/v1/tasks/$id');
 
-  LiveConnection openLiveChannel() =>
-      LiveChannel(_api.webSocketUri('/v1/stream'));
+  /// SPEC-AUTH-001: a login token is read again for every connect and sent as a header.
+  LiveConnection openLiveChannel() => _api.tokens is SessionTokens
+      ? LiveChannel.withTarget(
+          () => _api.liveTarget('/v1/stream'),
+          invalidate: _api.tokens.invalidate,
+          connector: connector,
+        )
+      : LiveChannel(_api.webSocketUri('/v1/stream'));
 
   static CallsEvent? parseEvent(Map<String, dynamic> json) {
     return switch (json['type']) {

@@ -5,6 +5,8 @@ import 'package:kolbi_core/kolbi_core.dart';
 import '../features/assistant/conversation.dart';
 import '../features/calls/application/calls_controller.dart';
 import 'navigation.dart';
+import '../core/chat/device_conversation_store.dart'
+    show accountDataOwnerProvider;
 
 // SPEC-CHAT-002 plan.md §A.1, design.md §2.1: which in-call approvals the conversation shows, in which order,
 // and how the approval banner and the tasks tab bring one there. In the shell, so the calls, inbox and
@@ -17,7 +19,11 @@ class ChatApprovalFocusController extends Notifier<ChatApprovalFocus?> {
   bool _announce = false;
 
   @override
-  ChatApprovalFocus? build() => null;
+  ChatApprovalFocus? build() {
+    // SPEC-AUTH-001 AC-022 c: per account.
+    ref.watch(accountDataOwnerProvider);
+    return null;
+  }
 
   void set(ChatApprovalFocus focus) {
     _announce = true;

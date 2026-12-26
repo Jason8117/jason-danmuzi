@@ -6,6 +6,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:kolbi_core/kolbi_core.dart';
 
+import '../../../core/auth/login_port.dart';
 import 'calendar_port.dart';
 
 const _api = 'https://www.googleapis.com/calendar/v3';
@@ -192,17 +193,21 @@ CalendarEventView? parseGoogleEvent(Map<String, dynamic> item) {
 const _iosClientId = String.fromEnvironment('KOLBI_GOOGLE_IOS_CLIENT_ID');
 const _serverClientId = String.fromEnvironment('KOLBI_GOOGLE_SERVER_CLIENT_ID');
 
-/// The real Google sign-in (google_sign_in 7.2.0). The only file that imports the package (REQ-023).
-class PlatformGoogleAuth implements GoogleAuth {
-  PlatformGoogleAuth() {
-    forbidRealAdapterInTests('PlatformGoogleAuth');
-  }
+// @MX:ANCHOR: [AUTO] The app's only holder of GoogleSignIn.instance: login and the Google connections both go
+// through it, so `initialize` runs once and both see the same signed-in account.
+// @MX:REASON: SPEC-AUTH-001 design.md §9.6 — google_sign_in 7 allows one initialize per app run.
+// @MX:SPEC: SPEC-AUTH-001 REQ-024
+/// One gate for google_sign_in 7.2.0: the single `initialize`, and the account the last sign-in or silent
+/// restore gave.
+class GoogleSignInGate {
+  GoogleSignInGate._();
+
+  static final instance = GoogleSignInGate._();
 
   GoogleSignIn get _signIn => GoogleSignIn.instance;
   Future<void>? _ready;
-  GoogleSignInAccount? _account;
+  GoogleSignInAccount? account;
 
-  @override
   bool get configured {
     if (kIsWeb) return false;
     return switch (defaultTargetPlatform) {
@@ -212,28 +217,103 @@ class PlatformGoogleAuth implements GoogleAuth {
     };
   }
 
-  Future<void> _init() => _ready ??= _signIn.initialize(
+  Future<void> ready() => _ready ??= _signIn.initialize(
     clientId: _iosClientId.isEmpty ? null : _iosClientId,
     serverClientId: _serverClientId.isEmpty ? null : _serverClientId,
   );
 
+  Future<GoogleSignInAccount> authenticate({
+    List<String> scopeHint = const [],
+  }) async {
+    await ready();
+    return account = await _signIn.authenticate(scopeHint: scopeHint);
+  }
+
+  Future<GoogleSignInAccount?> restore() async {
+    await ready();
+    return account ??= await _signIn.attemptLightweightAuthentication();
+  }
+
+  Future<void> disconnect() async {
+    await ready();
+    account = null;
+    await _signIn.disconnect();
+  }
+}
+
+/// SPEC-AUTH-001 REQ-024: Google as a Kolbi login. Only the ID token of `authenticate()` is used; no mail or
+/// calendar scope is asked for (AC-024 a).
+class PlatformGoogleSignIn implements ProviderSignIn {
+  PlatformGoogleSignIn() : _idToken = _gateIdToken {
+    forbidRealAdapterInTests('PlatformGoogleSignIn');
+  }
+
+  /// Tests: [idToken] stands in for google_sign_in and records the scope hint it was given.
+  @visibleForTesting
+  PlatformGoogleSignIn.withSignIn(this._idToken);
+
+  final Future<String?> Function(List<String> scopeHint) _idToken;
+
+  /// The login asks for no scope at all; mail and calendar ask on their own (AC-024 a).
+  static const loginScopes = <String>[];
+
+  @override
+  bool get configured => GoogleSignInGate.instance.configured;
+
+  /// google_sign_in takes a nonce only once per run, so the server does not require one for Google
+  /// (design.md §3.1).
+  @override
+  Future<ProviderLogin> signIn(String nonce) async {
+    final idToken = await _idToken(loginScopes);
+    if (idToken == null) throw StateError('Google returned no ID token');
+    return ProviderLogin(idToken);
+  }
+
+  static Future<String?> _gateIdToken(List<String> scopeHint) async {
+    final GoogleSignInAccount account;
+    try {
+      account = await GoogleSignInGate.instance.authenticate(
+        scopeHint: scopeHint,
+      );
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) {
+        throw const LoginCancelled();
+      }
+      rethrow;
+    }
+    return account.authentication.idToken;
+  }
+}
+
+/// The real Google sign-in for the connections (google_sign_in 7.2.0), through [GoogleSignInGate].
+class PlatformGoogleAuth implements GoogleAuth {
+  PlatformGoogleAuth() {
+    forbidRealAdapterInTests('PlatformGoogleAuth');
+  }
+
+  final _gate = GoogleSignInGate.instance;
+
+  @override
+  bool get configured => _gate.configured;
+
+  @override
+  String? get accountId => _gate.account?.id;
+
   @override
   Future<void> authenticate({List<String> scopeHint = const []}) async {
-    await _init();
-    _account = await _signIn.authenticate(scopeHint: scopeHint);
+    await _gate.authenticate(scopeHint: scopeHint);
   }
 
   /// SPEC-INTG-002 REQ-002: a second Google item reuses the signed-in account (a silent restore when needed), so
   /// only the new scope is asked for.
   @override
   Future<bool> authorize(List<String> scopes) async {
-    await _init();
+    final GoogleSignInAccount? account;
     try {
-      _account ??= await _signIn.attemptLightweightAuthentication();
+      account = await _gate.restore();
     } on GoogleSignInException {
       return false;
     }
-    final account = _account;
     if (account == null) return false;
     try {
       await account.authorizationClient.authorizeScopes(scopes);
@@ -247,10 +327,8 @@ class PlatformGoogleAuth implements GoogleAuth {
   /// that account's silent authorization (null only when the permission is missing).
   @override
   Future<String?> silentToken(List<String> scopes) async {
-    await _init();
     try {
-      final account = _account ??= await _signIn
-          .attemptLightweightAuthentication();
+      final account = await _gate.restore();
       if (account == null) return null;
       final authorization = await account.authorizationClient
           .authorizationForScopes(scopes);
@@ -262,15 +340,14 @@ class PlatformGoogleAuth implements GoogleAuth {
 
   /// Android revokes only accounts seen in this run, so the account and its grant are looked up first.
   /// SPEC-INTG-002 OD-14 (A): this revokes every scope the app holds (calendar and Gmail together).
+  /// SPEC-AUTH-001 AC-024 c: the Kolbi login goes on with Kolbi's own tokens.
   @override
   Future<void> disconnect() async {
-    await _init();
     try {
       await silentToken(const [googleCalendarScope]);
     } catch (_) {
       // Best effort: disconnect still signs out.
     }
-    _account = null;
-    await _signIn.disconnect();
+    await _gate.disconnect();
   }
 }

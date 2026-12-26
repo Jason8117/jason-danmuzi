@@ -146,10 +146,13 @@ class CountingCallsRepository extends FakeCallsRepository {
     return super.list();
   }
 
+  /// When set, every open uses it instead (SPEC-AUTH-001: a real channel over a fake socket).
+  LiveConnection Function()? openLive;
+
   /// [live] first; a reload (`[다시 시도]`) closes the old channel, so later opens get a fresh one.
   @override
   LiveConnection openLiveChannel() =>
-      _opened++ == 0 ? live : FakeLiveConnection();
+      openLive?.call() ?? (_opened++ == 0 ? live : FakeLiveConnection());
 }
 
 /// Starts the whole app with [tasks], the fixed clock and a stored profile.
@@ -166,6 +169,11 @@ Future<CountingCallsRepository> pumpShell(
   DateTime? now,
   void Function(CountingCallsRepository repo)? setup,
   List<Override> overrides = const [],
+  Override? callsRepository,
+
+  /// SPEC-AUTH-001 third review M-A: the real calls repository over the app's API client (only the network is
+  /// faked by the caller's overrides), instead of a fake that ignores who is logged in.
+  bool realCalls = false,
 }) async {
   await tester.pumpWidget(const SizedBox());
   tester.view.physicalSize = size;
@@ -187,7 +195,8 @@ Future<CountingCallsRepository> pumpShell(
       retry: (retryCount, error) => null,
       overrides: [
         sharedPreferencesProvider.overrideWithValue(preferences),
-        callsRepositoryProvider.overrideWithValue(repo),
+        if (!realCalls)
+          callsRepository ?? callsRepositoryProvider.overrideWithValue(repo),
         clockProvider.overrideWithValue(() => fixed),
         ...overrides,
       ],

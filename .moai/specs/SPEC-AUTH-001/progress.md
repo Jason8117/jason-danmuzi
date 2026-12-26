@@ -313,13 +313,404 @@ PR②c와 ③이 이어서 할 일은 plan §F.3에 옮겼다.
 - Node 23.7.0과 24.24.0에서 각각 146개 파일, 2,868개 통과, `tsc` 0.
 - S-3의 막힌 점은 이것으로 풀렸다.
 
+### PR③a 앱 토큰·화면(M5, M6 화면)
+
+#### 새 패키지 확인
+
+design §10의 세 패키지를 판 고정(`^` 없음)으로 `app/pubspec.yaml`에 더했다. pub 저장소 접속은 이 세 패키지와 딸린 패키지를 받는 `flutter pub get` 한 번에만 썼다(종료 0, "Changed 24 dependencies"). 세 판 모두 Dart 3.14.0·Flutter 3.50.1의 조건을 맞춘다.
+
+| 패키지 | 게시자(pub.dev, 도메인 확인됨) | 라이선스 | 직접 의존성 | 요구하는 SDK |
+|---|---|---|---|---|
+| `flutter_secure_storage` 11.2.0 | steenbakker.dev | BSD-3-Clause | 플랫폼별 구현 5개(`_darwin` 0.4.3, `_linux` 3.0.3, `_platform_interface` 2.1.1, `_web` 2.1.1, `_windows` 4.2.2) | Dart ≥3.8, Flutter ≥3.19 |
+| `kakao_flutter_sdk_user` 2.1.0 | developers.kakao.com | Apache-2.0 | `kakao_flutter_sdk_auth`·`_common` 2.1.0, `dio`, `flutter_svg`, `json_annotation`, `web` | Dart ^3.9, Flutter ≥3.38 |
+| `sign_in_with_apple` 8.2.0 | aboutyou.com | MIT 계열 | `_platform_interface` 2.0.0, `_web` 3.0.0 | Dart ^3.12, Flutter ≥3.44 |
+
+딸린 패키지의 라이선스: `dio`·`dio_web_adapter` MIT, `encrypt` BSD-3, `pointycastle` MIT 계열(Bouncy Castle), `asn1lib` BSD-2, `flutter_svg`·`vector_graphics*`·`path_parsing` BSD/MIT 계열, `js` BSD.
+
+`pubspec.lock`(저장소 루트)의 바뀐 줄: 새로 들어온 패키지 23개는 모두 위 세 패키지와 그 딸린 패키지다(`asn1lib`, `dio`, `dio_web_adapter`, `encrypt`, `flutter_secure_storage`과 구현 5개, `flutter_svg`, `js`, `kakao_flutter_sdk_auth`·`_common`·`_user`, `path_parsing`, `pointycastle`, `sign_in_with_apple`과 구현 2개, `vector_graphics`·`_codec`·`_compiler`). 기존 패키지 중 바뀐 것은 `xml` 하나로 **7.1.0 → 7.0.1로 내려갔다.** 카카오 SDK → `flutter_svg` → `vector_graphics_compiler` 1.3.8이 `xml: ">=6.3.0 <=7.0.1"`을 요구하기 때문이다. `xml`은 기존의 `dbus`, `flutter_local_notifications_windows`, `image`도 쓴다. 내린 뒤 앱 전체 시험 974개가 그대로 통과했다(아래 기준).
+
+알아 둘 점: 카카오 SDK(`kakao_flutter_sdk_auth` 2.1.0 `TokenManager`)는 자기 토큰을 `SharedPreferencesAsync`(Android에서는 DataStore)에 둔다. 앱은 카카오에서 ID 토큰을 받은 뒤 `finally`에서 카카오 SDK의 토큰을 곧바로 지운다(아래 카카오 어댑터).
+
+#### 만든 것
+
+- `packages/kolbi_core`: 로그인 토큰 제공자(`SessionTokenProvider`), 보안 저장소 포트(`SecretStore`), 인증 API(`AuthClient`), `ApiClient`의 401 뒤 한 번 다시 보내기, 실시간 연결의 헤더 인증과 4401 처리(`LiveChannel.withTarget`).
+- `app`: 소개·로그인·동의·이름 화면(`features/account/presentation/login_screens.dart`), 계정·로그아웃·탈퇴 화면(`account_screen.dart`), 로그인 상태와 기기 자료 주인 관리(`shell/account_session.dart`), 카카오·Apple·Google 로그인 어댑터, 보안 저장소 어댑터(`device_secret_store.dart`), 라우터 관문.
+- 플랫폼 설정: iOS Info.plist에 카카오 주소 스킴(`kakao$(KAKAO_NATIVE_APP_KEY)`)과 카카오톡 조회 스킴, `Debug`·`Release.xcconfig`에 빈 `KAKAO_NATIVE_APP_KEY`와 추적하지 않는 `Kakao.xcconfig` 포함, `Runner.entitlements`에 앱 자체 Keychain 묶음(첫째)과 Sign in with Apple. Android 매니페스트에 백업 제외 규칙 두 개(`FlutterSecureStorage.xml`, `FlutterSharedPreferences.xml`)와 카카오 돌아오는 주소(값은 `-PKOLBI_KAKAO_NATIVE_APP_KEY`, 기본 빈 값). 실제 앱 키·서비스 ID는 넣지 않았다.
+- 개발 빌드는 서버 설정이 `static`이면 예전처럼 고정 토큰으로 붙는다(관문 없음, 시험 `the development server is unchanged`).
+
+#### 수락 기준
+
+| AC | 결과 | 시험 |
+|---|---|---|
+| AC-019 a, b, c, d, f, g | 통과 | `packages/kolbi_core/test/auth_session_test.dart` |
+| AC-019 e | 통과 | `app/test/account_test.dart` "e: a new install drops a login left in the Keychain" |
+| AC-020 a | 통과 | `auth_session_test.dart` |
+| AC-020 b | 통과 | `account_test.dart` "b: session_expired → login screen ..." |
+| AC-020 c | 통과 | `account_test.dart` "c: session_expired during a call → ..." (보충 시험에서 결함을 찾아 고침, 아래) |
+| AC-020 d | 통과 | `live_channel_auth_test.dart`, `account_test.dart` "d: 4401 token_expired on the live channel → ..."(실제 `LiveChannel`에 가짜 소켓) |
+| AC-021 a, b, e, f, g | 통과 | `account_test.dart` (세 버튼 순서는 `loginMethodsFor` 단위 시험) |
+| AC-021 c, d | 통과 | `account_test.dart` "every login and account screen at 320×568 with 2× text" (`androidTapTargetGuideline`, `labeledTapTargetGuideline`, 머리글 semantics). 보충 시험에서 결함을 찾아 고침, 아래 |
+| AC-021 h | 대상 아님 | [④] |
+| AC-022 a, b, c, d, e, f, g, h, i, k, l | 통과 | `account_test.dart` |
+| AC-022 j | 서버 쪽 | 앱에서는 i와 같은 길(`account_withdrawn`)이다. 앱 시험은 i로 대신한다 |
+| AC-022 m | 통과 | `account_test.dart` "AC-022 m" 묶음 2개. 지우기 시작 때 `auth.wiping` 표시를 남기고 첨부까지 다 지워진 뒤에만 표시를 지운다. 앱 시작 때 남은 표시의 계정을 다시 지운다(보충 시험에서 결함을 찾아 고침, 아래) |
+| AC-022 l (토큰에 묶인 계정 ID가 없음 → 0) | 통과 | `auth_session_test.dart` l 시험 3개 |
+| AC-023 | ③b로 넘김 | 판단 함수 `showFakeLogin`의 단위 시험만 여기 있다 |
+| AC-024 b, c | 통과 | `account_test.dart` AC-024 묶음 |
+| AC-024 a, d | 통과 | `account_test.dart` AC-024 a·d 묶음. a는 `PlatformGoogleSignIn.withSignIn`으로 SDK 대신 받은 범위 힌트가 비어 있는지 본다(실제 SDK 시험은 아님) |
+
+#### 일부러 고장 내 본 것
+
+각 변경을 넣고 시험을 돌린 뒤 바로 되돌렸다(스크립트 `/private/tmp/claude-501/s/646338418165/scratchpad/p3a/mut/mut.py`, 되돌린 뒤 `git status`로 원래대로임을 확인).
+
+| 고장 | 결과 |
+|---|---|
+| 앱 `ended()`가 지울 계정을 `state.account`(지금 로그인한 계정)로 바꿈 | `account_test.dart` "l: A's late account_withdrawn after B logged in wipes A only" 실패 |
+| 코어 `_withdrawn`이 지금 저장된 로그인의 계정을 알림 | `auth_session_test.dart` "l: a late answer for A after B logged in → only A ends; B stays logged in" 실패 |
+| 앱 시작 때 다른 프로필 기록 지우기를 되살림 | "c, f: B never sees A ..." 실패 |
+| [대화 모두 지우기]가 모든 기록을 지움 | "c, f: ..." 실패 |
+| 관문이 `starting` 밖에서는 아무 데로도 안 보냄 | 시험 8개 실패(그때 이 파일의 시험 23개 중) |
+| 설치 표시 검사를 끔 | "e: a new install drops a login ..." 실패 |
+| 다른 계정이 들어올 때 앞 계정 설정을 지우지 않음 | "c: A's login expires and B logs in → ..." 실패 |
+| 첨부 저장소를 계정마다 나누지 않음 | "c, f: ..."와 "l: A withdrawn while B's record is kept ..." 실패 |
+
+#### 바꾼 기존 시험
+
+- `app/test/chat_storage_test.dart` "AC-009": 앱 시작 때 다른 프로필의 기록을 지우던 동작을 design §9.4에 따라 "숨겨서 보관"으로 바꿨다. 기대값을 '지워짐'에서 '남아 있음'으로 바꾸고 이름도 "keeps other profiles' records hidden"으로 바꿨다(SPEC-CHAT-004 REQ-010 동작의 변경).
+- 같은 파일 "AC-010": [대화 모두 지우기]가 이 프로필의 기록만 지우도록 바꿨다(AC-022 f). 다른 프로필의 기록 두 개가 남는지 확인하게 바꿨다.
+- `app/test/support/fake_connections.dart`: `GoogleAuth`에 `accountId`가 생겨 시험용 가짜에 값을 더했다.
+
+#### 확인 명령과 결과
+
+- `flutter test`(app): `+1002: All tests passed!` (974 + 새 시험 28). 보충 뒤 `+1009: All tests passed!`(아래)
+- `dart test`(kolbi_core): `+666: All tests passed!` (640 + 26)
+- `flutter test`(kolbi_ui): `+131: All tests passed!`
+- `flutter analyze`(app): `1 issue found` — 원래 있던 `test/support/fakes.dart:74` 하나. `dart analyze`(kolbi_core): `No issues found!`
+- 서버는 건드리지 않았다.
+- `flutter build ios --no-codesign --debug`: `✓ Built build/ios/iphoneos/Runner.app`. 만든 앱의 Info.plist에 `msauth.com.callmate.callmate`와 `kakao` 스킴이 함께 있고, Google 주소 스킴은 원래 없어 겹치지 않는다(plan §C 3).
+- `Runner.entitlements`: `plutil -lint` OK, Keychain 묶음은 `$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)`가 첫째, MSAL 묶음이 둘째(plan §C 4). 서명하지 않은 빌드라 실제 Keychain 공유는 확인하지 못했다.
+- `flutter build apk --debug`: **실패.** `:permission_handler_android`가 compileSdk 37을 요구하는데 앱은 36이다. 이 패키지는 이번에 바뀌지 않았다(`pubspec.lock` 차이에 없음). 같은 오류가 main에서도 나는지는 직접 빌드해 보지 않았다. 대신 `./gradlew :app:processDebugMainManifest`(종료 0)와 `:app:mergeDebugResources`(종료 0)로 매니페스트 합치기와 백업 규칙 리소스를 확인했다. 합친 매니페스트에 `fullBackupContent`, `dataExtractionRules`, 카카오 `AuthCodeHandlerActivity`가 있다.
+- plan §D: `grep -rn "setString" app/lib | grep -i "token"` → `app/lib/core/config/app_settings.dart:145` 하나(개발용 API 토큰). 로그인 토큰은 보안 저장소에만 있다.
+- `grep -rn "서버 주소\|API 토큰" app/lib packages/*/lib` → 설정 화면 2줄과 `api_client.dart` 오류 문구 2줄. 출시 문구 정리는 ③b에서 한다.
+
+#### 화면 사진 찍는 법(찍지 않음)
+
+iOS 시뮬레이터(iPhone SE 3세대, 320×568에 가까운 작은 화면)에서 개발 빌드를 `--dart-define=KOLBI_FAKE_LOGIN=true`와 연습 서버(plan §A.1, 8787이 아닌 포트, `CALL_PROVIDER=simulated`)로 띄운다. 설정 → 손쉬운 사용 → 디스플레이 및 텍스트 크기 → 더 큰 텍스트에서 기본(1배)과 가장 큰 단계(약 2배)로 바꿔 가며 소개 2장, 로그인, 동의, 이름, 계정, 로그아웃 창, 탈퇴 화면을 `xcrun simctl io booted screenshot <파일>`로 찍는다.
+
+#### 남은 위험
+
+- `xml` 7.1.0 → 7.0.1로 내려감(위 패키지 확인).
+- 카카오 SDK는 자기 토큰을 `SharedPreferencesAsync`(Android에서는 DataStore)에 둔다. ID 토큰을 받은 뒤 `finally`에서 곧바로 지우지만, 그 사이 앱이 꺼지면 남을 수 있다. 이 DataStore 파일은 Android 백업 제외 목록에 없다.
+- Google 계정의 `sub`(`connections.google.accountId`)를 `shared_preferences`에 둔다. design.md §9.4의 계정 ID와 같은 식별자로 보고 그대로 둔다. 자격 증명이 아니다(검토 N3).
+- 웹의 실시간 연결(검토 N6): 브라우저는 WebSocket에 머리글을 실을 수 없어 로그인 토큰으로는 붙지 못한다. 웹은 개발 전용이라 그대로 둔다.
+- static 서버의 옛 프로필 기록(검토 N7): 개발 서버에서만 생기는 일이라 그대로 둔다.
+- Keychain 묶음 순서를 바꿔 기본 묶음이 앱 자체 묶음이 됐다. MSAL은 자기 묶음을 이름으로 쓰지만, 예전 빌드에서 기본 묶음에 들어간 다른 Keychain 값(Google 로그인 등)은 묶음이 바뀌어 다시 로그인해야 할 수 있다.
+- Google로 콜비에 로그인한 뒤 메일·캘린더를 연결한 계정과 다르면 조용한 로그인이 거절되고 "다시 연결"이 필요하다(AC-024 b 의도대로).
+- 연결 어댑터의 서버 연결 확인 GET은 여전히 인증 없이 부른다.
+- 로그아웃 때 Microsoft는 연결 표시만 지우고 MSAL 로그인 자체는 끊지 않는다.
+- ~~첫 로그인 응답에는 서버 시각이 없어 토큰 만료 시각을 휴대폰 시계로만 판단한다.~~ 검토 S1에서 고침: 로그인 응답의 `Date` 머리글로 센다.
+- Android 빌드 실패(compileSdk 37)는 원인이 이번 변경 밖이라고 보지만 main에서 확인하지 않았다.
+
+#### 보충 시험(검토 전 요청)
+
+빠졌던 AC-020 c·d, AC-021 c·d, AC-022 m, AC-024 a·d에 시험 7개를 더했다. 시험을 쓰다가 찾은 결함 세 개는 고쳤다.
+
+| 결함 | 증상 | 고친 것 |
+|---|---|---|
+| 돌아갈 주소를 잃음 | 통화 화면처럼 위에 쌓은(push) 화면에서 로그인이 끝나면, 관문이 쌓인 화면 대신 바닥 주소(`/`)를 기억했다. 다시 로그인하면 통화 화면이 아니라 홈으로 갔다(AC-020 b·c) | `app_router.dart`: 새로고침 때는 맨 위 `ImperativeRouteMatch`의 주소를 관문에 넘긴다 |
+| 탭 막대가 버튼을 가림 | 계정·탈퇴 화면 목록이 아래 여백을 직접 정해, 탭 막대 자리(`MediaQuery` 아래 여백)를 비우지 않았다. 320×568·글자 2배에서 [탈퇴하고 모두 지우기]가 탭 막대 밑에 깔려 눌리지 않았다(AC-021 c) | `account_screen.dart`, `login_screens.dart`: 목록 아래 여백에 `MediaQuery.paddingOf(context).bottom`을 더한다 |
+| 반쯤 지운 채로 남음 | 첨부 지우기가 실패해도 오류를 삼켜 지우기가 끝난 것처럼 되고 토큰도 지워졌다. 그 계정의 첨부가 다시 지워질 길이 없었다(AC-022 m) | `account_session.dart`: `auth.wiping` 표시, 첨부가 비었을 때만 표시를 지움, 앱 시작 때 `resumeWipes()`. `AttachmentFileStore.isEmpty()` 추가 |
+
+시험을 위해 바꾼 곳:
+
+- `LiveChannel.withTarget`에 소켓을 여는 함수(`connector`)를 넘길 수 있게 했다. 기본값은 지금과 같다.
+- `PlatformGoogleSignIn.withSignIn`(시험 전용 생성자)과 `loginScopes` 상수를 두었다.
+- `MemoryAttachmentFileStore.failRemoves`를 두었다.
+- 시험 도우미: `CountingCallsRepository.openLive`를 더했다.
+
+일부러 고장 내 본 것(모두 해당 시험이 실패한 뒤 되돌림, 출력 `/private/tmp/claude-501/s/646338418165/scratchpad/p3a/mut2.txt`):
+
+| 고장 | 실패한 시험 |
+|---|---|
+| 만료 때 "전화는 계속되고 있어요"를 끔 | AC-020 c |
+| 관문에 다시 바닥 주소(`state.uri`)를 넘김 | AC-020 c |
+| 4401 갱신을 시작하자마자 "끊김"을 알림 | AC-020 d |
+| 로그인 화면 제목의 `header`를 끔 | AC-021 c·d |
+| 탈퇴 화면 아래 여백을 원래대로 되돌림 | AC-021 c·d |
+| 소개 화면 [다음] 버튼을 48보다 작게 | AC-021 c·d |
+| Google 로그인이 메일 범위를 요청 | AC-024 a |
+| Google 연결에 계정 ID를 묶지 않음 | AC-024 d, AC-024 b |
+| 앱 시작 때 남은 지우기를 이어 하지 않음 | AC-022 m 두 개 |
+
+확인 명령과 결과(보충 뒤):
+
+- `flutter test`(app): `+1009: All tests passed!`
+- `dart test`(kolbi_core): `+666: All tests passed!`
+- `flutter test`(kolbi_ui): `+131: All tests passed!`
+- `flutter analyze`(app): `1 issue found`(원래 있던 `test/support/fakes.dart:74`)
+- `dart analyze`(kolbi_core): `No issues found!`
+
+남은 한계: AC-024 a는 SDK 호출 자리를 가짜로 바꿔 범위 힌트만 본다. 실제 google_sign_in이 따로 범위를 더하는지는 확인하지 않았다. 화면 크기 시험은 위젯 시험의 글꼴로 그렸다. 실제 기기의 글꼴과 시스템 글자 크기에서는 확인하지 않았다.
+
+### PR③a 독립 검토 반영
+
+검토 결과(Must 3, Should 4, Nit 9)를 같은 브랜치에 반영했다. 고칠 때마다 먼저 실패하는 재현 시험을 쓰고 출력을 남긴 뒤 고쳤다.
+
+RED 출력(`/private/tmp/claude-501/s/646338418165/scratchpad/p3a/review/`):
+
+- `red-app.txt`: 앱 재현 시험 13개 중 11개 실패. 나머지 2개는 지금 동작을 지키는 시험(S3 저장된 로그인 없음 → static, S4 같은 계정은 보던 화면으로)이다.
+- `red-app-m2.txt`: M2 두 개가 "다시 켠 뒤 기록 0개"로 실패.
+- `red-app-n1.txt`: N1 백업 제외 시험 실패.
+- `red-core-session.txt`: 핵심 패키지 S1(로그인 Date), S2 두 개, S3, N8 실패.
+- `red-core.txt`: 실시간 연결 S1 두 개, N5 실패(N5는 연결 1001번).
+
+| 항목 | 고친 것 | 시험 |
+|---|---|---|
+| M1 | static 서버에서 `/start`에 멈춤. 관문이 static일 때 로그인 단계 경로(`AuthPaths.all`)에 있으면 `returnTo ?? '/'`로 보낸다 | `begin()` → `start()` 순서로 앱과 같게 거친다 |
+| M2 | 로그인 중인 계정 기록을 30일로 지움. `purgeKept`가 지금 로그인한 계정을 건너뛰고, 보관 기간이 바뀔 때마다 `auth.retention.<지금 계정>`에도 적는다(설정 주인이 지금 계정일 때만) | "지울 때까지"·90일 각각 41일 된 기록이 다시 켠 뒤 남음. 키가 없던 예전 빌드의 경우도 따로 |
+| M3 | 탈퇴 뒤 늦게 온 `account_withdrawn`이 완료 문구와 Apple 안내를 지움. `withdraw()`가 시작 때 그 계정을 표시하고, 표시된 계정의 `ended()`는 상태와 지우기를 건드리지 않는다. 답을 잃어 확인으로 탈퇴를 안 경우(AC-022 k)는 `withdraw()`가 직접 지우고 "탈퇴가 끝났어요"를 보인다. 실패하면 표시를 푼다. `AuthState.copyWith`에 `appleUnlink`를 넣었다. 문구를 지우는 `clearNotice`일 때만 같이 지운다 | 서버가 탈퇴 2단계 직후 갱신을 받는 순서를 흉내 냄. 다른 상태 변화 뒤에도 Apple 안내가 남음 |
+| S1 | 실시간 연결이 열리기 전에 실패하면(HTTP 401 등) 실패 한 번마다 토큰을 한 번 무효로 하고, 다시 붙기는 기존 대기(1, 2, 4 … 30초)를 따른다. 로그인 응답도 `Date` 머리글로 만료 시각을 센다(`ApiClient.postWithResponse`, `pairOf`) | 실제 loopback 서버. 계속 거절하면 3.5초에 3번 이하 |
+| S2 | JSON이 아닌 200 응답을 `ApiException('network')`로 바꾼다(`ApiClient`, 토큰 갱신). `start()`는 무엇이 실패해도 로그인 화면(`offline` 문구)으로 나간다. 저장된 로그인은 다음 시도를 위해 남는다 | 공용 와이파이 로그인 페이지, 필드가 빠진 갱신 응답 |
+| S3 | `AuthConfig.reachable`을 더해 "닿지 않음"과 "static이라고 답함"을 나눈다. 닿지 않으면 저장된 로그인(또는 이전 로그인)이 있을 때만 accounts로 본다 | 오프라인 + 저장된 로그인 → accounts·ready. 로그인 없음 → static |
+| S4 | 관문이 `returnTo`와 함께 그 주소를 보던 계정을 기억한다. 다른 계정으로 로그인하면 `/`로 간다 | B로 로그인 → `/`. 같은 계정은 보던 화면으로 |
+| N1 | Android 백업 제외에 `FlutterSecureKeyStorage.xml`, `FlutterSecureStorageConfiguration.xml`, `FlutterSecureStorageConfiguration:FlutterSecureStorage.xml`을 더했다. 백업 규칙은 `*`를 받지 않아 flutter_secure_storage 11.2.0 소스에서 기본 설정의 실제 이름을 찾아 적었다 | 플랫폼 파일 시험 |
+| N2 | 위 "남은 위험"과 패키지 확인의 카카오 SDK 설명을 고쳤다 | — |
+| N4 | `_resume`의 문구 조건을 바로잡았다. 통신 실패면 `offline` | 오프라인으로 시작 |
+| N5 | 서버가 계속 4401을 주면 두 번째부터 1, 2, 4 … 30초를 기다린다. 메시지를 하나 받으면 다시 0부터 센다 | 3.5초에 연결 5번 이하 |
+| N8 | 갱신이 끝났을 때 다른 계정으로 바뀌었으면 `login_changed`로 끝낸다(`session.dart`). `_exchange`도 다음 토큰의 계정이 다르면 다시 보내지 않는다(`SessionTokens.accountId`). 실시간 연결은 `login_changed`면 멈추지 않고 다시 붙는다 | 갱신 중 B 로그인, 가짜 토큰으로 계정만 바뀜 |
+| N9 | 로그아웃 중 갱신이 `account_withdrawn`을 받으면 `logout()`이 `leave()`와 상태 변경을 건너뛴다. 보관 기간 키를 다시 쓰지 않고 "탈퇴가 끝났어요"가 남는다 | 갱신을 잡아 둔 채 로그아웃 |
+| N3, N6, N7 | 그대로 둔다. 위 "남은 위험"에 적었다 | — |
+
+일부러 고장 내 본 것(출력 `/private/tmp/claude-501/s/646338418165/scratchpad/p3a/review/mut.txt`, 모두 되돌림):
+
+| 고장 | 실패한 시험 |
+|---|---|
+| static 관문이 늘 null | M1 |
+| `purgeKept`가 지금 계정도 지움 | M2(키가 없던 예전 빌드). 보관 기간을 적는 쪽이 살아 있으면 나머지 M2 두 개는 통과한다 |
+| 보관 기간을 바꿀 때 적지 않음 | M2 두 개 |
+| `ended()`가 탈퇴 표시를 보지 않음 | M3 늦은 응답 |
+| `copyWith`가 `appleUnlink`를 버림 | M3 상태 변화 |
+| `start()` 전체 잡기를 뺌 | S2 다른 실패 |
+| 닿지 않으면 다시 static | S3(앱) |
+| `config()`가 통신 실패를 static으로 | S3(핵심) |
+| 계정 비교를 뺌 | S4 |
+| 문구 조건을 예전대로 | N4 |
+| 로그아웃이 탈퇴를 보지 않음 | N9 |
+| 연결 실패 때 토큰을 무효로 하지 않음 | S1 두 개 |
+| 로그인이 `Date`를 쓰지 않음 | S1 로그인 |
+| JSON 아닌 본문, JSON 아닌 갱신 응답을 network로 바꾸지 않음 | S2 두 개(각각) |
+| 4401 사이 대기를 뺌 | N5 |
+| `_exchange`의 계정 비교를 뺌 | N8 가짜 토큰 시험 |
+| 갱신이 다른 계정의 토큰을 돌려줌 | `_exchange` 비교가 막아 통과. 두 곳을 함께 빼면 N8 갱신 시험 실패 |
+
+확인 명령과 결과:
+
+- `flutter test`(app): `+1023: All tests passed!`
+- `dart test`(kolbi_core): `+675: All tests passed!`
+- `flutter test`(kolbi_ui): `+131: All tests passed!`
+- `flutter analyze`(app): `1 issue found`(원래 있던 `test/support/fakes.dart:74`)
+- `dart analyze`(kolbi_core): `No issues found!`
+
+남은 한계:
+
+- S1은 연결이 열리기 전 실패를 모두 토큰 탓일 수 있다고 본다. 오프라인에서도 실패 한 번마다 갱신을 한 번 시도한다(갱신도 통신 실패로 끝나고 대기는 그대로).
+- S2의 전체 잡기는 저장된 로그인이 멀쩡해도 로그인 화면을 보인다. 다시 로그인하면 새 로그인으로 바뀐다.
+- M3의 탈퇴 표시는 앱이 켜져 있는 동안만 기억한다. 앱을 다시 켜면 남은 일은 시작 때 다시 지우기(AC-022 m)와 갱신이 맡는다.
+
+### PR③a 재검토 반영
+
+재검토 결과(Must 1, Should 3, Nit 3)를 같은 브랜치에 반영했다. 고치기 전에 실패하는 재현 시험을 먼저 쓰고 출력을 남겼다.
+
+RED 출력(`/private/tmp/claude-501/s/646338418165/scratchpad/p3a/review2/`):
+
+- `red-app.txt`: 앱 재현 시험 5개(M-new A, S-a, S-b, N-1, N-2)가 모두 실패. M-new A는 로그아웃 직후 A의 통화 `pa`, `pb`가 목록에 남아 실패했다.
+- `red-core.txt`: 실시간 연결 S-c 두 개 실패(갱신 3번, 2번).
+- M-new B(데이터 주인만 바뀌는 경우)는 고친 뒤에 더한 시험이라 RED 출력이 따로 없다. 대신 아래 고장 실험에서 감시를 뺐을 때 실패하는 것을 확인했다.
+
+#### 사용자별 상태를 가진 provider 목록
+
+앱의 최상위 provider 84개를 훑어 사용자별 상태를 가진 것을 골랐다. 계정이 바뀌면 다시 만들어지는 기준은 새 `accountDataOwnerProvider`(메모리에 둔 서버 자료의 주인)다. 로그인·로그아웃·탈퇴·다른 계정에서 바뀌고, 로그인이 만료됐을 때는 그대로 둔다(같은 로그인이 통화로 돌아오는 AC-020 c 때문).
+
+| provider | 담는 것 | 처리 |
+|---|---|---|
+| `apiClientProvider` | 서버 연결(accounts일 때 토큰 묶음) | 주인을 감시. 계정마다 새 객체라 `callsRepositoryProvider`, `runsRepositoryProvider`, `routinesRepositoryProvider`, `serverInfoProvider`, `placesRepositoryProvider`도 새로 만들어진다 |
+| `callsControllerProvider` | 통화 목록, 실시간 연결 | 주인을 직접 감시. 주인이 바뀌면 이전 값을 비우고(이전 값과 합치지 않음) 다시 읽는다. 바뀌기 전에 보낸 요청의 답은 버린다 |
+| `liveStatusProvider`, `liveMessagesProvider` | 실시간 연결 상태, 메시지 | 통화 컨트롤러가 다시 만들어지며 새 연결을 연다 |
+| `pendingApprovalsProvider`, `taskProvider`, `sortedTasksProvider`, `chatTaskListProvider`, `historyDaysProvider`, `recentPlacesProvider`, `openTasksProvider`, `runTaskStatusProvider`, `chatPinnedStatusProvider`, `chatEntitySourceProvider` | 통화 목록에서 나온 값 | 통화 목록을 따라간다 |
+| `runsControllerProvider` | 실행 기록 | 주인을 감시해 빈 목록에서 다시 시작 |
+| `routinesControllerProvider` | 루틴 목록 | 주인을 감시. 이전 값을 비우고 다시 읽는다. 바뀌기 전 요청의 답은 버린다 |
+| 승인 배너(`ApprovalListener`, 화면 위젯 상태) | 떠 있는 승인 알림 | 주인이 바뀌면 떠 있는 배너를 닫고 알린 목록을 비운다. 재현 시험에서 B 화면에 A의 승인 배너가 남는 것을 찾았다 |
+| `chatApprovalFocusProvider`, `chatUnseenResultsProvider`, `chatResultDotProvider`, `chatScrollRequestProvider`, `chatIntakeEntitiesProvider` | 대화의 승인 초점, 안 본 결과, 스크롤 요청, 요청에서 나온 이름·번호 | 주인을 감시해 비운다 |
+| `contactsConsentDeclinedProvider`, `assistantMemoryProvider` | 연락처 거절 표시, 음성 인식 실패 횟수 | 주인을 감시해 비운다 |
+| `conversationProvider`, `conversationStoreProvider`, `attachmentFileStoreProvider` | 대화 기록, 첨부 파일 | 이미 계정별(`activeAccountProvider`)이고, 바뀌면 기록 변경 신호로 대기 카드까지 비운다(그대로) |
+| `connectionsProvider`, `connectedCalendarsProvider` | 메일·캘린더 연결 | 이미 `_forgetSettings`가 `connections.*`를 지우고 다시 읽게 한다(그대로) |
+| `settingsProvider` | 이름, 콜백 번호 등 | 이미 `_forgetSettings`가 지운다(그대로) |
+| `attachmentReadConsentProvider` | 첨부 읽기 동의 | 이 반영에서는 바꾸지 않았다. 뒤에 소유자 결정(2026-12-26)으로 계정별로 바꿨다(아래 "첨부 읽기 동의를 계정별로") |
+| `notificationAskedProvider`, `notificationStatusProvider` | 알림 권한을 물었는지 | 기기의 OS 권한이라 그대로 |
+
+| 항목 | 고친 것 | 시험 |
+|---|---|---|
+| M-new | 위 표대로. `CallsController`, `RoutinesController`는 이전 값이 다시 만들어지는 동안 남는 Riverpod 동작 때문에 주인이 바뀌면 빈 값을 먼저 넣는다. `ended()`와 답을 잃은 탈퇴 확인은 통화 중인지(`_callLive`)를 지우기 전에 읽는다 | A: A로그아웃 → B로그인. 목록 응답을 잡아 둔 채 A의 통화·승인·실행·루틴이 0인지, B의 홈·업무함·기록·통화·통화 중·루틴 화면에 A 글자가 없는지. B: 설정·토큰 객체는 그대로 두고 주인만 바꿔 새 API 객체, 다시 읽기, 이전 값 없음 |
+| S-a | `ended()`의 탈퇴 표시 건너뛰기를 `LoginEndKind.withdrawn`에만 쓴다. `withdraw()`가 실패한 뒤 로그인이 없으면 `ended(expired)`와 같이 로그인 화면으로 간다 | `session_revoked` 뒤 탈퇴 → `loggedOut`, 로그인 화면 |
+| S-b | 서버가 이 휴대폰의 탈퇴를 `account_withdrawn`으로 알리면(토큰을 지우기 전에 `ended()`를 기다린다) 건너뛰기 전에 기기 지우기를 한다. `wipe()`는 시작할 때 `auth.wiping`을 적는다. 탈퇴 응답이 오면 다시 지우지만 같은 일이라 괜찮다 | 탈퇴 응답을 잡아 둔 채 갱신이 `account_withdrawn`을 받아 토큰이 지워진 순간 "기록이 남았는데 지우기 표시도 없음"이 아닌지 |
+| S-c | 연결이 열리기 전 실패로 토큰을 갱신하는 것은 연결이 한 번 열릴 때까지 한 번만 한다(`_renewedBeforeOpen`). 열리면 다시 한 번 할 수 있다. 4401 갱신(N5)은 그대로 | 502만 주는 서버에서 3.5초에 갱신 1번. 열린 뒤 끊기고 401 → 한 번 더 갱신하고 a3로 붙음. S1(401 → 한 번 갱신 → 붙음) 그대로 |
+| N-1 | `start()` 전체 잡기에서 저장된 로그인이 있으면 `_resume`의 오프라인 처리와 같이 `ready` + `offline`(기기 기록도 그 계정으로) | 갱신이 필드 없는 JSON을 주는 시작 → `ready`, `offline` |
+| N-2 | `login_changed`의 `userMessage`를 빈 문자열로 했다. 대화는 빈 줄을 남기지 않고, 계획 카드는 스낵바를 띄우지 않는다 | 대화에 `describeError(login_changed)`를 말해도 줄이 늘지 않음. 핵심 패키지 `userMessage` 시험 |
+| N-3 | 개발 빌드에서 static으로 바뀔 때 옛 로그인이 남는 것은 그대로 둔다. 개발 빌드에서만 생기고 다음 accounts 시작 때 다시 쓰인다 | — |
+
+바뀐 기존 시험의 기대:
+
+- `live_channel_auth_test.dart` "S1: a server that keeps refusing …": 갱신 횟수 기대를 "연결 시도 수와 같음"에서 1로 바꿨다. S-c가 요구한 동작이다.
+
+일부러 고장 내 본 것(출력 `/private/tmp/claude-501/s/646338418165/scratchpad/p3a/review2/mut.txt`, 모두 되돌림):
+
+| 고장 | 실패한 시험 |
+|---|---|
+| 통화 목록이 이전 값을 비우지 않음 | M-new A |
+| 통화 컨트롤러가 주인을 `read`로만 읽음 | 처음엔 통과(설정이 바뀌며 다시 만들어짐). M-new B를 더한 뒤 실패 |
+| API 객체가 주인을 감시하지 않음 | 처음엔 통과(컨트롤러가 직접 감시). M-new B를 더한 뒤 실패 |
+| 실행 기록이 주인을 감시하지 않음 | M-new A |
+| 루틴이 이전 값을 비우지 않음 | M-new A |
+| 승인 배너를 닫지 않음 | M-new A |
+| 로그아웃이 주인을 지우지 않음 | M-new A |
+| 만료 때도 주인을 지움 | AC-020 c(같은 로그인이 통화로 돌아옴) |
+| 건너뛰기를 모든 종류에 | S-b. S-a는 `withdraw()` 뒤처리가 막아 통과. 두 곳을 함께 빼면 S-a도 실패 |
+| 자기 탈퇴면 지우기도 건너뜀 | S-b |
+| 전체 잡기가 저장된 로그인을 보지 않음 | N-1 |
+| 빈 줄을 남김 | N-2(앱) |
+| `userMessage`가 원래 문구로 | N-2(핵심) |
+| 열리기 전 실패마다 갱신 | S-c 두 개, S1 계속 거절 |
+| 열린 뒤 표시를 풀지 않음 | 처음엔 통과. 둘째 S-c 시험을 "처음 거절 → 열림 → 다시 거절"로 바꾼 뒤 실패 |
+| 열리기 전 실패에 갱신하지 않음 | S-c 두 개, S1 두 개 |
+
+확인 명령과 결과:
+
+- `flutter test`(app): `+1029: All tests passed!`
+- `dart test`(kolbi_core): `+678: All tests passed!`
+- `flutter test`(kolbi_ui): `+131: All tests passed!`
+- `flutter analyze`(app): `1 issue found`(원래 있던 `test/support/fakes.dart:74`)
+- `dart analyze`(kolbi_core): `No issues found!`
+
+남은 한계:
+
+- 로그인이 만료된 동안에는 메모리의 A 자료가 로그인 화면 뒤에 남는다(화면에는 안 보임). 다른 계정이 로그인하는 순간 비운다.
+- `attachmentReadConsentProvider`(첨부 읽기 동의)는 기기 설정이라 B가 A의 동의를 물려받는다. SRV-002 결정이라 바꾸지 않았다. 계정별로 할지는 따로 정해야 한다.
+- 화면을 직접 `go`로 통화 중 화면(`/calls/:id/live`)에 보내면 없는 통화일 때 GlobalKey 중복이 난다(이 브랜치 전부터). 앱은 늘 `push`로 열어 생기지 않고, 시험도 `push`로 바꿨다.
+- 실시간 연결이 열린 적 없이 토큰이 정말 만료되면, 첫 갱신 뒤로는 연결을 위한 갱신을 더 하지 않는다. HTTP 요청의 401 갱신과 토큰 제공자의 만료 전 갱신이 남는다.
+
+### PR③a 세 번째 검토 반영
+
+세 번째 검토 결과(Must 1, Should 1, Nit 3)를 같은 브랜치에 반영했다. 고치기 전에 실패하는 재현 시험을 먼저 쓰고 출력을 남겼다.
+
+RED 출력(`/private/tmp/claude-501/s/646338418165/scratchpad/p3a/review3/`):
+
+- `red-real-shell.txt`: 실제 provider 그래프 시험 3개 중 2개(만료, 다른 휴대폰 탈퇴)가 `CircularDependencyError`(`AsyncNotifierProvider<CallsController, …>`)로 실패. 로그아웃 → 다른 계정 흐름은 `_callLive()`를 거치지 않아 통과했다.
+- `red-n1-banner.txt`: M-A를 고친 뒤 만료 시험이 로그인 화면 위에 남은 승인 배너(`피자 하우스 통화:`)로 실패.
+- `red-sa.txt`: 탈퇴 요청이 `account_withdrawn`을 받으면 안내가 `expired`로 나와 실패.
+- `red-n2-n3.txt`: 늦은 통화 시작 답 2개(로그아웃 뒤, B 로그인 뒤)가 그 순간의 대화에 `ChatTaskStatus`를 남겨 실패. 첨부는 B 로그인 뒤에도 `UserAttachment`가 저장돼 실패.
+
+#### 고친 것
+
+- M-A(순환): `accountsModeProvider`(로그인 모드만 가진 provider)를 새로 두었다. `AuthController`가 `listenSelf`로 모드가 바뀔 때만 이 값을 바꾸고, 처음 상태는 기본값(false)과 같아 build 중에는 바꾸지 않는다. `apiClientProvider`는 `authControllerProvider` 대신 이 값과 `accountDataOwnerProvider`만 지켜본다. 이제 `authControllerProvider`를 지켜보는 하위 provider가 없어서(`grep`으로 남은 곳은 화면 위젯과 router의 `listen`뿐) `_callLive()`가 통화 목록을 읽어도 순환이 생기지 않는다.
+- 실제 그래프 시험 기반: `CallsRepository`가 실시간 연결용 socket connector를 받을 수 있게 했고(`liveSocketConnectorProvider`, 기본은 플랫폼 WebSocket), `pumpShell(realCalls: true)`은 통화 저장소를 바꿔 끼우지 않는다. 시험에서는 HTTP(`AccountsServer`의 `/v1/tasks`, `/v1/routines` 추가)와 socket만 가짜다.
+- S-A: `withdraw()`에서 오류 코드가 `account_withdrawn`이면 k 경로와 같은 `_withdrawnElsewhere()`(기록·토큰 지움, `AuthNotice.withdrawn`)로 끝낸다. 오류를 다시 던지지 않는다.
+- N1: 승인 배너가 `activeAccountProvider`도 듣는다. 만료로 null이 되면 배너를 닫고, 로그인이 끊긴 동안(accounts 모드이고 활성 계정 없음)에는 새 배너를 띄우지 않는다. 다시 로그인하면 재확인해서 카드·배너가 돌아온다.
+- N2: 대화 카드의 `beginStart`가 그때의 대화 주인(활성 계정, 없으면 기기 프로필)을 기억한다. 늦은 `finishStart`가 다른 주인 앞으로 오면 적지 않고, 보내는 중 표시만 푼다. 같은 로그인으로 돌아온 뒤의 답은 적는다.
+- N3: `addAttachments`도 시작 때 대화 주인을 기억해 바뀌었으면 항목을 적지 않는다(`clearGeneration` 확인과 함께).
+- 첨부 읽기 동의(`attachmentReadConsentProvider`)는 소유자 결정을 기다리는 중이라 건드리지 않았다.
+
+#### 다른 순환 찾기
+
+실제 그래프로 모든 탭과 화면(`/`, `/inbox`, `/history`, `/me`, `/settings`, `/connections`, `/chat/settings`, `/account`, `/calls/p`)을 열고, 기록을 지우는 로그아웃, 다시 로그인, 이 휴대폰의 탈퇴까지 돌리는 시험을 더했다. 매 화면에서 `takeException()`이 null이고 통과했다. 이 범위에서 다른 순환은 나오지 않았다.
+
+#### 새 시험(`app/test/account_test.dart`, 그룹 'PR③a third review: the real provider graph', 8개)
+
+- 로그인 → 통화 중 만료 → 로그인 화면(배너 없음, 통화 계속) → 같은 로그인으로 통화 화면과 질문 카드 복귀. 실시간 연결이 앱 것(가짜 socket, `Bearer` 헤더)인지도 확인한다.
+- 로그인 → 다른 휴대폰에서 탈퇴 → 기록·토큰 지움, "탈퇴가 끝났어요".
+- S-A: 탈퇴 화면에서 확인 → 서버가 이미 탈퇴됨 → "탈퇴가 끝났어요", "기록은 그대로" 없음, 로그인 화면.
+- 모든 화면 + 지우는 로그아웃 + 이 휴대폰 탈퇴(순환 찾기).
+- N2 두 개(로그아웃 뒤, B 뒤), N3 하나.
+- 로그인 A → 로그아웃 → B: B의 화면에 A의 통화 이름이 없다.
+
+바뀐 기존 시험의 기대: 없다.
+
+일부러 고장 내 본 것(출력 `/private/tmp/claude-501/s/646338418165/scratchpad/p3a/review3/mut.txt`, 모두 되돌림):
+
+| 고장 | 실패한 시험 |
+|---|---|
+| API 객체가 다시 로그인 컨트롤러를 지켜봄 | 실제 그래프 만료, 다른 휴대폰 탈퇴, S-A(순환 오류) |
+| 모드 값을 바꾸지 않음 | 실제 그래프 3개, M-new A, M-new B |
+| S-A 분기를 뺌 | S-A |
+| 만료 때 배너를 닫지 않음 | 실제 그래프 만료 |
+| 로그인이 끊긴 동안 배너를 막지 않음 | 실제 그래프 만료 |
+| 늦은 시작 답의 주인 확인을 뺌 | N2 두 개 |
+| 같은 로그인일 때도 답을 버림 | N2 두 개(같은 로그인 복귀 부분) |
+| 첨부의 주인 확인을 뺌 | N3 |
+| socket connector를 넘기지 않음 | 처음엔 통과(실제 WebSocket이 조용히 실패). 가짜 socket 확인을 더한 뒤 실제 그래프 만료 실패 |
+
+확인 명령과 결과:
+
+- `flutter test`(app): `+1037: All tests passed!`
+- `dart test`(kolbi_core): `+678: All tests passed!`
+- `flutter test`(kolbi_ui): `+131: All tests passed!`
+- `flutter analyze`(app): `1 issue found`(원래 있던 `test/support/fakes.dart:74`)
+- `dart analyze`(kolbi_core): `No issues found!`
+
+남은 한계:
+
+- 늦은 답을 버릴 때 A의 보관된 기록에 따로 적어 두지는 않는다. A가 같은 로그인으로 돌아오기 전에 답이 오면 대화에 상태 줄이 남지 않고, 통화 자체는 업무 목록에서 보인다.
+- 첨부를 버리면 A의 첨부 폴더에 파일이 남을 수 있다. 다음 정리(sweep)에서 지워진다.
+- 실제 그래프 시험은 개발(debug) 모드 순환 검사를 거친다. 출시 빌드에는 이 검사가 없어서 원래 영향이 없었다.
+- 대화에서 건 통화의 답이 로그아웃·만료 상태(주인 없음)일 때 도착하면 버린다. 통화 작업은 서버에 만들어지지만 대화에는 상태 줄이 남지 않는다. 다른 계정 기록에 섞이는 것보다 낫다고 보고 그대로 둔다(마지막 재검토 Nit 1).
+
+### 첨부 읽기 동의를 계정별로(소유자 결정 2026-12-26)
+
+소유자가 2026-12-26에 첨부 읽기 동의를 "계정마다 따로" 두기로 결정했다. SPEC-SRV-002 REQ-017(OD-8 (A))에서는 이 동의를 기기 설정으로 정했는데, 이 SPEC에서 그 결정을 바꾼다. spec·plan·acceptance 본문은 고치지 않았다.
+
+바뀐 동작(`app/lib/core/chat/attachment_read_consent.dart`, `app/lib/shell/account_session.dart`):
+
+- 동의는 지금 대화 주인(`activeAccountProvider`) 기준으로 저장하고 읽는다. 로그인한 계정은 `attachmentReadConsent.<계정 ID>`, 기기 프로필(개발 서버, 로그인 전)은 예전 키 `attachmentReadConsent`를 그대로 쓴다. 계정 ID는 다른 계정별 키(`auth.retention.<계정 ID>`, `chatHistory.<계정 ID>`)와 같은 평문 식별자로 다룬다.
+- 주인이 바뀌면 다시 읽는다. B는 A의 동의를 물려받지 않고, 처음 읽을 수 있는 첨부를 보낼 때 다시 묻는다. A로 돌아오면 A의 선택이 그대로다.
+- 예전 기기 단위 값은 static 개발 빌드(기기 프로필)에서 그대로 이어 쓰고, 로그인한 계정에는 물려주지 않는다. 기기 프로필 기록을 처음 계정이 물려받을 때(`inheritDeviceProfile`)도 동의는 넘어가지 않는다.
+- 탈퇴(`wipe`), 기록을 지우는 로그아웃(`leave(wipeRecords: true)`), 로그인 화면의 [이 휴대폰에 보관된 기록 지우기](`wipeAllKept`) 때 그 계정의 동의 값도 지운다. 기록을 남기는 로그아웃은 동의 값을 남긴다.
+
+RED 출력: `/private/tmp/claude-501/s/646338418165/scratchpad/p3a/consent/red.txt`. 두 시험이 실패했다. B가 로그인했는데 A의 동의(`agreed`)를 받았고, 계정 키에 값이 없었다(`null`).
+
+새 시험(`app/test/account_test.dart`, 그룹 'attachment-read consent per account', 실제 provider 그래프 `realCalls: true`, 3개):
+
+- A 동의 → B 로그인 시 다시 물음(`unasked`) → A로 돌아오면 `agreed`. 예전 기기 값은 계정에 넘어가지 않고 그대로 남는다.
+- 기록을 지우는 로그아웃, 탈퇴, 보관된 기록 지우기에서 그 계정의 값이 지워지고, 다른 계정의 값은 탈퇴 때 남는다.
+- 개발 서버(static)는 예전 기기 값을 그대로 읽는다.
+
+순환 확인: 세 시험 모두 실제 provider 그래프에서 돌았고 순환 오류 없이 통과했다. 동의 provider는 `activeAccountProvider`(단순 Notifier)만 지켜본다.
+
+바뀐 기존 시험의 기대: 없다. `attachment_read_test.dart`(14개)는 기기 프로필 키를 그대로 써서 바꾸지 않고 통과한다.
+
+일부러 고장 내 본 것(출력 `/private/tmp/claude-501/s/646338418165/scratchpad/p3a/consent/mut.txt`, 모두 되돌림):
+
+| 고장 | 실패한 시험 |
+|---|---|
+| 모든 주인이 한 키를 씀(예전 기기 설정) | 계정별 시험 2개 |
+| 주인을 `read`로 한 번만 읽음 | 계정별 시험 2개 |
+| 계정 기록을 지울 때 동의를 남김 | 지우기 시험 |
+| 보관된 기록 지우기가 동의를 남김 | 지우기 시험 |
+| 기기 프로필도 새 키를 씀(예전 값 잃음) | `attachment_read_test.dart` 11개 |
+
+확인 명령과 결과:
+
+- `flutter test`(app): `+1040: All tests passed!`
+- `flutter analyze`(app): `1 issue found`(원래 있던 `test/support/fakes.dart:74`)
+- `dart analyze`(kolbi_core): `No issues found!`
+- kolbi_core, kolbi_ui는 이번에 바뀌지 않았다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 - PR①(M1): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적한 빈틈을 메움.
 - PR②a(M2): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적을 반영함.
 - PR②b(M3): 구현과 시험을 마침. 독립 검토에서 병합해도 됨(Must 0). 지적을 반영함.
 - PR②c(M4): 구현과 시험을 마침. 독립 검토(Must 0)의 Should·Nit을 반영함. S-3은 소유자 결정과 SPEC 0.2.2대로 반영함.
-- PR③~④(M5~M7): 시작하지 않음.
+- PR③a(M5, M6 화면): 구현과 시험을 마침. 독립 검토 네 차례(Must 3 → 1 → 1 → 0)의 지적을 모두 반영함. 마지막 재검토에서 병합해도 됨(Must 0, Should 0). 첨부 읽기 동의는 소유자 결정(2026-12-26)으로 계정별로 바꿈.
+- PR③b(M6 출시 빌드·문구)~④(M7): 시작하지 않음.
 
 ## §E.4 Sync-phase Audit-Ready Signal
 

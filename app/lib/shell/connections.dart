@@ -77,6 +77,9 @@ const outlookCalendarLastCheckKey = '${_prefix}outlookCalendar.lastCheck';
 
 /// Sync audit 1 M1 (REQ-009): the device calendars that are read ("쓸 캘린더"); unset until first connected.
 const readCalendarIdsKey = '${_prefix}deviceCalendar.readIds';
+
+/// SPEC-AUTH-001 REQ-024: the Google account the calendar and Gmail were connected with (an opaque Google ID).
+const googleAccountIdKey = '${_prefix}google.accountId';
 const _maxAddedTaskIds = 50;
 
 /// Contacts and location worked before this SPEC, so their switch starts on; the calendars start off until the
@@ -246,6 +249,66 @@ final googleAuthProvider = Provider<GoogleAuth>(
       : PlatformGoogleAuth(),
 );
 
+/// SPEC-AUTH-001 REQ-024 (design.md §9.6): the connections use only the Google account they were connected
+/// with. A Google login may switch the device's signed-in account; then the silent token is not used and the
+/// item asks to be connected again (AC-024 b).
+class AccountBoundGoogleAuth implements GoogleAuth {
+  AccountBoundGoogleAuth(this._inner, this._prefs);
+
+  final GoogleAuth _inner;
+  final SharedPreferences _prefs;
+
+  String? get _bound => _prefs.getString(googleAccountIdKey);
+
+  Future<void> _bind() async {
+    final id = _inner.accountId;
+    if (id != null) await _prefs.setString(googleAccountIdKey, id);
+  }
+
+  @override
+  bool get configured => _inner.configured;
+
+  @override
+  String? get accountId => _inner.accountId;
+
+  @override
+  Future<void> authenticate({List<String> scopeHint = const []}) async {
+    await _inner.authenticate(scopeHint: scopeHint);
+    await _bind();
+  }
+
+  @override
+  Future<bool> authorize(List<String> scopes) async {
+    final granted = await _inner.authorize(scopes);
+    if (granted) await _bind();
+    return granted;
+  }
+
+  @override
+  Future<String?> silentToken(List<String> scopes) async {
+    final token = await _inner.silentToken(scopes);
+    final bound = _bound;
+    if (bound != null && _inner.accountId != bound) return null;
+    return token;
+  }
+
+  @override
+  Future<void> disconnect() async {
+    try {
+      await _inner.disconnect();
+    } finally {
+      await _prefs.remove(googleAccountIdKey);
+    }
+  }
+}
+
+final boundGoogleAuthProvider = Provider<GoogleAuth>(
+  (ref) => AccountBoundGoogleAuth(
+    ref.watch(googleAuthProvider),
+    ref.watch(sharedPreferencesProvider),
+  ),
+);
+
 final googleHttpClientProvider = Provider<http.Client>((ref) {
   final client = http.Client();
   ref.onDispose(client.close);
@@ -257,7 +320,7 @@ final googleCalendarPortProvider = Provider<CalendarPort>((ref) {
     return FakeDeviceCalendar(events: const []);
   }
   return GoogleCalendarAdapter(
-    auth: ref.watch(googleAuthProvider),
+    auth: ref.watch(boundGoogleAuthProvider),
     client: ref.watch(googleHttpClientProvider),
     onCheck: (check) =>
         unawaited(ref.read(connectionPrefsProvider).setGoogleCheck(check)),
@@ -276,7 +339,7 @@ final gmailMailPortProvider = Provider<MailPort>((ref) {
     return FakeMailPort(now: ref.read(clockProvider)());
   }
   return GmailMailAdapter(
-    auth: ref.watch(googleAuthProvider),
+    auth: ref.watch(boundGoogleAuthProvider),
     client: ref.watch(googleHttpClientProvider),
     onCheck: (check) =>
         unawaited(ref.read(connectionPrefsProvider).setGmailCheck(check)),
@@ -797,7 +860,7 @@ Future<String?> connectConnection(
       final scope = gmail ? gmailReadonlyScope : googleCalendarScope;
       Future<void> link(bool on) =>
           gmail ? prefs.setGmailLinked(on) : prefs.setGoogleLinked(on);
-      final auth = ref.read(googleAuthProvider);
+      final auth = ref.read(boundGoogleAuthProvider);
       final other = otherGoogleItem(id)!;
       final signedIn = other == ConnectionId.gmail
           ? prefs.gmailLinked
@@ -935,7 +998,7 @@ Future<String?> disconnectConnection(WidgetRef ref, ConnectionId id) async {
   String? hint;
   if (googleItems.contains(id)) {
     try {
-      await ref.read(googleAuthProvider).disconnect();
+      await ref.read(boundGoogleAuthProvider).disconnect();
     } catch (_) {
       hint = googleRevokeHintLine;
     }

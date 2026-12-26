@@ -9,8 +9,44 @@ import 'conversation_store.dart';
 /// The key of this device's profile ID (REQ-001): 16 random bytes, hex.
 const localProfileIdKey = 'localProfileId';
 
-/// Every conversation record lives under this prefix (`chatHistory.<localProfileId>`).
+/// Every conversation record lives under this prefix (`chatHistory.<localProfileId>`, and with accounts
+/// `chatHistory.<account ID>`, SPEC-AUTH-001 design.md §9.4).
 const chatHistoryKeyPrefix = 'chatHistory.';
+
+/// SPEC-AUTH-001 design.md §9.4: whose conversation is shown — the logged-in account, or null for this device's
+/// own profile (the development server, and before any login).
+class ActiveAccount extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void set(String? accountId) => state = accountId;
+}
+
+final activeAccountProvider = NotifierProvider<ActiveAccount, String?>(
+  ActiveAccount.new,
+);
+
+/// SPEC-AUTH-001 AC-022 c (review M-new): whose server data the app holds in memory — the call list, runs,
+/// routines and the conversation's passing state. Every one of them starts again when this changes. Unlike
+/// [activeAccountProvider] it stays through a login that expired, so the same login comes back to its call
+/// (AC-020 c); a logout, a withdrawal or another account changes it.
+final accountDataOwnerProvider = NotifierProvider<ActiveAccount, String?>(
+  ActiveAccount.new,
+);
+
+/// SPEC-AUTH-001 third review M-A: the server is in accounts mode (the login's tokens are used). The login
+/// controller keeps it; the API client and everything below it watch this, never the login controller, so the
+/// controller can read the call list (is a call going?) without a provider cycle.
+class AccountsMode extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool accounts) => state = accounts;
+}
+
+final accountsModeProvider = NotifierProvider<AccountsMode, bool>(
+  AccountsMode.new,
+);
 
 /// This device's profile ID, created and stored on first use.
 String ensureLocalProfileId(SharedPreferences prefs) {
@@ -104,11 +140,10 @@ class DeviceConversationStore implements ConversationStore {
     if (kept.length != current.length) _write(kept);
   }
 
+  /// SPEC-AUTH-001 design.md §9.4: this profile's record only; another account's kept record stays hidden.
   @override
   void clear() {
-    for (final key in _prefs.getKeys().toList()) {
-      if (key.startsWith(chatHistoryKeyPrefix)) _prefs.remove(key);
-    }
+    _prefs.remove(_key);
     _memoryOnly = [];
     _lastRaw = null;
     _last = const ChatRecordRead(ChatRecordState.none);
@@ -159,7 +194,7 @@ class DeviceConversationStore implements ConversationStore {
   }
 }
 
-/// S1: what app start does once, after the first frame — profile ID, other profiles' records, the retention.
+/// S1: what app start does once, after the first frame — profile ID and the retention.
 /// Called by `main()`; tests call it to "start the app" (widget tests never run `main()`).
 void startChatHistory(ProviderContainer container) =>
     container.read(chatHistoryProvider).start();

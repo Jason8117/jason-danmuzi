@@ -5,7 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Overridden in `main()` once SharedPreferences has loaded.
 final sharedPreferencesProvider = Provider<SharedPreferences>(
-  (ref) => throw UnimplementedError('sharedPreferencesProvider must be overridden'),
+  (ref) =>
+      throw UnimplementedError('sharedPreferencesProvider must be overridden'),
 );
 
 @immutable
@@ -50,7 +51,8 @@ class AppSettings {
       apiToken: apiToken ?? this.apiToken,
       requesterName: requesterName ?? this.requesterName,
       callbackNumber: callbackNumber ?? this.callbackNumber,
-      trustNoticeAcknowledged: trustNoticeAcknowledged ?? this.trustNoticeAcknowledged,
+      trustNoticeAcknowledged:
+          trustNoticeAcknowledged ?? this.trustNoticeAcknowledged,
       callStartMode: callStartMode ?? this.callStartMode,
       chatRetention: chatRetention ?? this.chatRetention,
     );
@@ -83,7 +85,9 @@ class SettingsController extends Notifier<AppSettings> {
     final prefs = ref.watch(sharedPreferencesProvider);
     return AppSettings(
       serverUrl: prefs.getString(_serverUrl) ?? AppSettings.defaultServerUrl,
-      apiToken: prefs.getString(_apiToken) ?? const String.fromEnvironment('CALLMATE_API_TOKEN'),
+      apiToken:
+          prefs.getString(_apiToken) ??
+          const String.fromEnvironment('CALLMATE_API_TOKEN'),
       requesterName: prefs.getString(_requesterName) ?? '',
       callbackNumber: prefs.getString(_callbackNumber) ?? '',
       trustNoticeAcknowledged: prefs.getBool(_trustNoticeAcknowledged) ?? false,
@@ -111,6 +115,32 @@ class SettingsController extends Notifier<AppSettings> {
     state = state.copyWith(trustNoticeAcknowledged: true);
   }
 
+  /// SPEC-AUTH-001 design.md §9.3 (O03): the name step after the first login.
+  Future<void> setRequesterName(String name) async {
+    await _prefs.setString(_requesterName, name.trim());
+    state = state.copyWith(requesterName: name.trim());
+  }
+
+  /// SPEC-AUTH-001 design.md §7, §9.4: the account's own settings go at logout, when another account logs in
+  /// and when their owner is withdrawn. The development server address and token stay. [retention] is the
+  /// next account's kept choice, or null for the default.
+  Future<void> forgetAccountSettings({ChatRetention? retention}) async {
+    await Future.wait([
+      for (final key in const [
+        _requesterName,
+        _callbackNumber,
+        _trustNoticeAcknowledged,
+        _callStartMode,
+      ])
+        _prefs.remove(key),
+      if (retention == null)
+        _prefs.remove(_chatRetention)
+      else
+        _prefs.setString(_chatRetention, retention.key),
+    ]);
+    ref.invalidateSelf();
+  }
+
   Future<void> save(AppSettings settings) async {
     final normalized = settings.copyWith(
       serverUrl: settings.serverUrl.trim().replaceAll(RegExp(r'/+$'), ''),
@@ -132,4 +162,6 @@ class SettingsController extends Notifier<AppSettings> {
   }
 }
 
-final settingsProvider = NotifierProvider<SettingsController, AppSettings>(SettingsController.new);
+final settingsProvider = NotifierProvider<SettingsController, AppSettings>(
+  SettingsController.new,
+);

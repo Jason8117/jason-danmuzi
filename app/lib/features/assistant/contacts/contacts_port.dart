@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 
 import 'platform_contacts.dart';
+import '../../../core/chat/device_conversation_store.dart'
+    show accountDataOwnerProvider;
 
 /// SPEC-SCHED-001 REQ-020/021: the contacts permission as the assistant needs it.
 /// [notAsked] also covers "may be asked again" (Android after one refusal).
@@ -35,7 +37,11 @@ final contactsPortProvider = Provider<ContactsPort>(
 /// REQ-021: [번호 직접 입력] on the consent sheet is remembered for this app run only (memory, not stored).
 class ContactsConsentDeclined extends Notifier<bool> {
   @override
-  bool build() => false;
+  bool build() {
+    // SPEC-AUTH-001 AC-022 c: per account.
+    ref.watch(accountDataOwnerProvider);
+    return false;
+  }
 
   void decline() => state = true;
 }

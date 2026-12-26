@@ -33,6 +33,9 @@ android {
         // the owner's signing key; pass it with -PKOLBI_MS_SIGNATURE_HASH=<base64 hash> (never committed).
         manifestPlaceholders["msalSignatureHash"] =
             (project.findProperty("KOLBI_MS_SIGNATURE_HASH") as String?) ?: "SIGNATURE_HASH_PLACEHOLDER"
+        // SPEC-AUTH-001: the Kakao native app key for the kakao<key>://oauth return; -PKOLBI_KAKAO_NATIVE_APP_KEY=<key>.
+        manifestPlaceholders["kakaoNativeAppKey"] =
+            (project.findProperty("KOLBI_KAKAO_NATIVE_APP_KEY") as String?) ?: ""
     }
 
     buildTypes {

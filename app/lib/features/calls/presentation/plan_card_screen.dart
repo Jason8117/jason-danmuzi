@@ -137,7 +137,7 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
           _editing.add(_Field.phone);
         }
       });
-      if (!numberProblem) {
+      if (!numberProblem && !error.isLoginChanged) {
         final text = error.code == 'idempotency_key_reused'
             ? idempotencyReusedLine
             : describeError(error);

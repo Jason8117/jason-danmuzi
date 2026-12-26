@@ -892,7 +892,9 @@ void main() {
       },
     );
 
-    testWidgets('AC-009: app start removes other profiles\' records only', (
+    // SPEC-AUTH-001 design.md §9.4 (AC-022 c, f) replaces SPEC-CHAT-004 AC-009's purge: other profiles' records
+    // are kept hidden at start, never shown.
+    testWidgets('AC-009: app start keeps other profiles\' records hidden', (
       tester,
     ) async {
       var app = await pumpStorage(
@@ -906,7 +908,7 @@ void main() {
         open: false,
         start: true,
       );
-      expect(app.preferences.containsKey('chatHistory.other'), isFalse);
+      expect(app.preferences.containsKey('chatHistory.other'), isTrue);
       expect(app.preferences.getString(localProfileIdKey), 'mine');
       expect([for (final e in recordEntries(app.preferences)) e['id']], ['m']);
 
@@ -922,7 +924,7 @@ void main() {
       final id = app.preferences.getString(localProfileIdKey);
       expect(id, isNotNull);
       expect(id, isNot('old'));
-      expect(app.preferences.containsKey('chatHistory.old'), isFalse);
+      expect(app.preferences.containsKey('chatHistory.old'), isTrue);
       await reopen(tester);
       expect(find.text('옛 말'), findsNothing);
     });
@@ -970,57 +972,63 @@ void main() {
   });
 
   group('deleting (M4)', () {
-    testWidgets('AC-010: settings clears every record after the confirmation', (
-      tester,
-    ) async {
-      final newer = jsonEncode({
-        'schemaVersion': 2,
-        'profileId': 'x',
-        'entries': [],
-      });
-      var app = await pumpStorage(
-        tester,
-        prefs: deviceWith(
-          [said('a', shellNow, '지울 말')],
-          extra: {
-            'chatHistory.other': recordOf('other', [said('o', shellNow)]),
-            'chatHistory.x2': newer,
-          },
-        ),
-        open: false,
-      );
-      await openSettingsScreen(tester);
-      await clearFromSettings(tester, confirm: false);
-      expect(chatKeys(app.preferences).length, 3);
-      await clearFromSettings(tester);
-      expect(chatKeys(app.preferences), isEmpty);
-      expect(app.preferences.getString(localProfileIdKey), 'mine');
-      await back(tester);
-      await reopen(tester);
-      expect(find.text('지울 말'), findsNothing);
-      expect(find.text('이런 부탁도 할 수 있어요'), findsOneWidget);
+    // SPEC-AUTH-001 design.md §9.4 (AC-022 f): "모두 지우기" clears this profile's record only; another
+    // profile's kept record (and a newer one of another profile) stays.
+    testWidgets(
+      'AC-010: settings clears this profile\'s record after the confirmation',
+      (tester) async {
+        final newer = jsonEncode({
+          'schemaVersion': 2,
+          'profileId': 'x',
+          'entries': [],
+        });
+        var app = await pumpStorage(
+          tester,
+          prefs: deviceWith(
+            [said('a', shellNow, '지울 말')],
+            extra: {
+              'chatHistory.other': recordOf('other', [said('o', shellNow)]),
+              'chatHistory.x2': newer,
+            },
+          ),
+          open: false,
+        );
+        await openSettingsScreen(tester);
+        await clearFromSettings(tester, confirm: false);
+        expect(chatKeys(app.preferences).length, 3);
+        await clearFromSettings(tester);
+        expect(chatKeys(app.preferences).toSet(), {
+          'chatHistory.other',
+          'chatHistory.x2',
+        });
+        expect(app.preferences.getString(localProfileIdKey), 'mine');
+        await back(tester);
+        await reopen(tester);
+        expect(find.text('지울 말'), findsNothing);
+        expect(find.text('이런 부탁도 할 수 있어요'), findsOneWidget);
 
-      // The newer-record notice goes with the clear, and new messages are stored again.
-      app = await pumpStorage(
-        tester,
-        prefs: {
-          ...confirmMode,
-          localProfileIdKey: 'mine',
-          'chatHistory.mine': jsonEncode({'schemaVersion': 2, 'entries': []}),
-        },
-        open: false,
-      );
-      await openSettingsScreen(tester);
-      expect(find.text(chatNewerRecordNotice), findsOneWidget);
-      await clearFromSettings(tester);
-      expect(find.text(chatNewerRecordNotice), findsNothing);
-      await back(tester);
-      await reopen(tester);
-      conversation(tester).said('다시 저장되는 말', spoken: false);
-      await settle(tester);
-      await restart(tester, app);
-      expect(find.text('다시 저장되는 말'), findsOneWidget);
-    });
+        // The newer-record notice goes with the clear, and new messages are stored again.
+        app = await pumpStorage(
+          tester,
+          prefs: {
+            ...confirmMode,
+            localProfileIdKey: 'mine',
+            'chatHistory.mine': jsonEncode({'schemaVersion': 2, 'entries': []}),
+          },
+          open: false,
+        );
+        await openSettingsScreen(tester);
+        expect(find.text(chatNewerRecordNotice), findsOneWidget);
+        await clearFromSettings(tester);
+        expect(find.text(chatNewerRecordNotice), findsNothing);
+        await back(tester);
+        await reopen(tester);
+        conversation(tester).said('다시 저장되는 말', spoken: false);
+        await settle(tester);
+        await restart(tester, app);
+        expect(find.text('다시 저장되는 말'), findsOneWidget);
+      },
+    );
 
     testWidgets(
       'AC-010: cleared under an open assistant: empty, nothing pending',

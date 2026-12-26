@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 
+import '../../../core/chat/device_conversation_store.dart' show accountDataOwnerProvider;
 import '../data/calls_repository.dart';
 
 class LiveStatusController extends Notifier<LiveStatus> {
@@ -31,8 +32,20 @@ final liveMessagesProvider = Provider<StreamController<Map<String, dynamic>>>((r
 class CallsController extends AsyncNotifier<Map<String, CallTask>> {
   CallsRepository get _repo => ref.read(callsRepositoryProvider);
 
+  /// Bumped on every build; an answer to a request made before it is not this list's (SPEC-AUTH-001 M-new).
+  int _scope = 0;
+  bool _built = false;
+  String? _account;
+
   @override
   Future<Map<String, CallTask>> build() async {
+    // SPEC-AUTH-001 AC-022 c: another account (or none) is a new list; the last one's tasks never show while
+    // the new one loads, and nothing of it is merged in.
+    final account = ref.watch(accountDataOwnerProvider);
+    _scope++;
+    if (_built && account != _account) state = const AsyncData({});
+    _built = true;
+    _account = account;
     final repo = ref.watch(callsRepositoryProvider);
     final channel = repo.openLiveChannel();
     final liveMessages = ref.read(liveMessagesProvider);
@@ -83,20 +96,27 @@ class CallsController extends AsyncNotifier<Map<String, CallTask>> {
   }
 
   Future<void> refresh() async {
+    final scope = _scope;
     final tasks = await _repo.list();
-    _apply(TasksSnapshot(tasks));
+    if (scope == _scope) _apply(TasksSnapshot(tasks));
   }
 
-  Future<CallTask> create(NewCallRequest request) async => _upsert(await _repo.create(request));
+  /// The task [request] answers, kept only when the list is still the one it was sent for.
+  Future<CallTask> _keep(Future<CallTask> request) async {
+    final scope = _scope;
+    final task = await request;
+    return scope == _scope ? _upsert(task) : task;
+  }
 
-  Future<CallTask> approvePlan(String id, {String? openingLine}) async =>
-      _upsert(await _repo.approvePlan(id, openingLine: openingLine));
+  Future<CallTask> create(NewCallRequest request) => _keep(_repo.create(request));
 
-  Future<CallTask> cancel(String id) async => _upsert(await _repo.cancel(id));
+  Future<CallTask> approvePlan(String id, {String? openingLine}) =>
+      _keep(_repo.approvePlan(id, openingLine: openingLine));
+
+  Future<CallTask> cancel(String id) => _keep(_repo.cancel(id));
 
   /// SPEC-SCHED-001 REQ-009/016: moves a scheduled call; 409 once the server started it.
-  Future<CallTask> reschedule(String id, DateTime callAt) async =>
-      _upsert(await _repo.reschedule(id, callAt));
+  Future<CallTask> reschedule(String id, DateTime callAt) => _keep(_repo.reschedule(id, callAt));
 
   Future<CallTask> decide(
     String taskId,
@@ -104,12 +124,13 @@ class CallsController extends AsyncNotifier<Map<String, CallTask>> {
     required bool approve,
     String? comment,
     ApprovalVia? via,
-  }) async =>
-      _upsert(await _repo.decide(taskId, approvalId, approve: approve, comment: comment, via: via));
+  }) =>
+      _keep(_repo.decide(taskId, approvalId, approve: approve, comment: comment, via: via));
 
   Future<void> delete(String id) async {
+    final scope = _scope;
     await _repo.delete(id);
-    _apply(TaskDeleted(id));
+    if (scope == _scope) _apply(TaskDeleted(id));
   }
 }
 

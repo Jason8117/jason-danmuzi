@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kolbi_core/kolbi_core.dart';
 
+import '../core/chat/device_conversation_store.dart'
+    show accountDataOwnerProvider;
 import '../features/calls/application/calls_controller.dart';
 import '../features/calls/data/calls_repository.dart';
 
@@ -22,6 +24,8 @@ final agentRunsEnabledProvider = Provider<bool>(
 class RunsController extends Notifier<Map<String, AgentRun>> {
   @override
   Map<String, AgentRun> build() {
+    // SPEC-AUTH-001 AC-022 c: another account (or none) starts with no runs.
+    ref.watch(accountDataOwnerProvider);
     final subscription = ref
         .watch(liveMessagesProvider)
         .stream
