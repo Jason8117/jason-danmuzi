@@ -1,3 +1,4 @@
+import type { MemoryItem } from "../domain/intent.js";
 import type { RunComparison } from "./web/grounding.js";
 
 // SPEC-AGENT-001 design.md §2.1: the run model. A run lives apart from CallTask (REQ-001); a phone call is one
@@ -266,4 +267,18 @@ export interface AgentRun {
    * stands for, as records keep it (host and path). publicRun puts these back before a run leaves the server.
    */
   sourceNames?: Record<string, string>;
+  /** SPEC-MEM-001 design.md §3.4 (OD-6 (A)): what the user typed, masked; shown with the run. */
+  said?: string;
+  /** Internal (SPEC-MEM-001): the masked conversation the run was planned with; never sent to clients. */
+  context?: RunContext;
+  /** Internal (SPEC-MEM-001): the masked saved facts the intake used; never sent to clients. */
+  memory?: MemoryItem[];
+  /** SPEC-MEM-001: ids of the saved facts the run uses, for the "기억: …" lines. */
+  memoryUsed?: string[];
+}
+
+/** SPEC-MEM-001 design.md §3.4: the conversation lines and carry that came with a run (masked, within §3.2 limits). */
+export interface RunContext {
+  history?: { role: string; text: string }[];
+  carry?: string;
 }

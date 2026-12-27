@@ -1,11 +1,11 @@
 import { maskSensitiveDigits } from "../../domain/approvalComment.js";
-import { maskPhoneNumbers } from "../../domain/intake.js";
+import { dialableNumberSpans, maskPhoneNumbers } from "../../domain/intake.js";
 import { maskRecordText } from "../mask.js";
 import { extractRequestNumbers } from "../numberSource.js";
 import { isPracticeHost } from "./practiceRoute.js";
 import type { RunProvenance } from "./provenance.js";
 import { TECH_NAME_EXCEPTIONS, TLDS } from "./tlds.js";
-import { hostAndPath, normalizeUrl } from "./url.js";
+import { hostAndPath, normalizeUrl, sourceKey } from "./url.js";
 
 // SPEC-WEB-001 REQ-024, design.md §4.3: URLs are taken out of text before any masking, so masking never breaks a
 // source URL (audit 1 M-2). Order for the request: URLs -> [주소n], bare domains noted -> phone numbers -> masking.
@@ -96,6 +96,40 @@ export function prepareRequest(text: string, provenance: RunProvenance, options:
   for (const host of extracted.bareHosts) provenance.addBareDomain(host);
   const { masked, numbers } = extractRequestNumbers(extracted.text);
   return { masked, numbers, urls: extracted.urls, bareHosts: extracted.bareHosts };
+}
+
+const HTTP_URL_IN_TEXT = /http:\/\/[^\s<>"'`()[\]{}「」『』ㄱ-ㆎ가-힣]+/giu;
+
+// @MX:NOTE: [AUTO] SPEC-MEM-001 design.md §3.4-2: the standalone request text gets only the placeholders of what the
+// user typed (`said`, already through prepareRequest); same extractors and keys as prepareRequest, no new ones. A link,
+// bare domain or number found only in the request text becomes "…", never a placeholder or a source.
+/** The request text aligned to the user's sentence: [주소n] / [전화번호n] of `said`, everything else removed. */
+export function alignRequestText(text: string, said: Pick<PreparedRequest, "urls" | "bareHosts" | "numbers">, options: RequestUrlOptions = {}): string {
+  const keys = said.urls.map((url) => sourceKey(url));
+  let linked = "";
+  let last = 0;
+  for (const span of urlSpans(text)) {
+    const key = sourceKey(span.raw);
+    const n = key === null ? 0 : keys.indexOf(key) + 1;
+    linked += text.slice(last, span.start) + (n > 0 ? `[주소${n}]` : "…");
+    last = span.end;
+  }
+  linked += text.slice(last);
+  const hosted = linked
+    .replace(HTTP_URL_IN_TEXT, "…")
+    .replace(BARE_HOST, (match: string, host: string) => {
+      const name = host.toLowerCase();
+      return isBareHost(name, options.practice ?? false) && !said.bareHosts.includes(name) ? "…" : match;
+    });
+  let out = "";
+  last = 0;
+  for (const span of dialableNumberSpans(hosted)) {
+    const n = said.numbers.indexOf(span.e164) + 1;
+    out += hosted.slice(last, span.start) + (n > 0 ? `[전화번호${n}]` : "…");
+    last = span.end;
+  }
+  out += hosted.slice(last);
+  return maskRecordText(out, 500);
 }
 
 /** Tool output for models: sourced URLs become their placeholders, then the usual masking (no length cap here). */

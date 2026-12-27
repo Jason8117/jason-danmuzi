@@ -629,7 +629,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
           .status(400)
           .send({ error: "invalid_idempotency_key", message: "Idempotency-Key must be 1-128 visible ASCII characters" });
       }
-      const body = CreateRunBody.parse(request.body);
+      // SPEC-MEM-001 design.md §3.1: the switch drops the new fields first, so the fingerprint is of the gated body.
+      const body = CreateRunBody.parse(withConversationContext(request.body, deps.contextMemory === true));
       if (rawKey === undefined) return reply.status(201).send(publicRun(await runs.create(userOf(request), body)));
       const { run, replayed } = await runs.createOnce(userOf(request), body, { key: rawKey, fingerprint: requestFingerprint(body) });
       if (replayed) return reply.status(200).header("idempotent-replayed", "true").send(publicRun(run));

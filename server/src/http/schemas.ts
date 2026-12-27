@@ -189,4 +189,8 @@ export const CreateRunBody = z.object({
     .trim()
     .refine((text) => text !== "" && [...text].length <= 500, { message: "text must be 1-500 characters" }),
   language: z.enum(["ko", "en"]).optional(),
+  // SPEC-MEM-001 design.md §3.4: checked leniently by RunService (bad or over-long values are dropped or cut, never 400).
+  said: z.unknown().optional(),
+  context: z.unknown().optional(),
+  memory: z.unknown().optional(),
 });

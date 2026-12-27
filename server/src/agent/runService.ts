@@ -38,7 +38,9 @@ import { groundComparison, parseComparisonInput } from "./web/grounding.js";
 import { RunProvenance } from "./web/provenance.js";
 import { isPracticeHost } from "./web/practiceRoute.js";
 import { checkFirstQuery, checkReplanQuery } from "./web/searchQuery.js";
-import { prepareRequest, recordUrl } from "./web/urlMask.js";
+import { alignRequestText, prepareRequest, recordUrl } from "./web/urlMask.js";
+import { MEMORY_BLOCKED_NOTE, memoryStepGate } from "./memoryStepGate.js";
+import { type MemoryItem, parseIntakeContext, parseMemoryItems, stripContactLike } from "../domain/intent.js";
 import { checkUrlShape } from "./web/url.js";
 
 // SPEC-AGENT-001 M2 (REQ-001, 004, 006~010, 012~015, 017, 018): the run executor. Every decision about plans, risk,
@@ -313,7 +315,10 @@ export class RunService {
   }
 
   /** REQ-001, REQ-003: plans the request and returns the run in its first post-planning state. */
-  async create(userId: string, input: { text: unknown; language?: unknown; requesterName?: unknown }): Promise<AgentRun> {
+  async create(
+    userId: string,
+    input: { text: unknown; language?: unknown; requesterName?: unknown; said?: unknown; context?: unknown; memory?: unknown },
+  ): Promise<AgentRun> {
     if (this.shuttingDown) throw new RunServiceError(503, "shutting_down", "서버가 종료 중입니다. 잠시 후 다시 시도해 주세요.");
     if (this.closing?.has(userId)) throw new RunServiceError(409, "withdrawal_in_progress", "This account is being withdrawn");
     if (typeof input.text !== "string" || input.text.trim() === "" || [...input.text].length > 500) {
@@ -324,7 +329,14 @@ export class RunService {
     const language: Lang = input.language === "en" ? "en" : "ko";
     // SPEC-WEB-001 REQ-024: URLs out first (they become [주소n] and sources), then numbers, then masking.
     const provenance = this.newProvenance();
-    const { masked, numbers } = prepareRequest(input.text.trim(), provenance, { practice: this.practiceWeb });
+    // SPEC-MEM-001 design.md §3.4: with `said`, numbers, links and bare domains come only from what the user typed;
+    // the standalone request text gets only those placeholders.
+    const said = typeof input.said === "string" && input.said.trim() !== "" && [...input.said.trim()].length <= 500 ? input.said.trim() : undefined;
+    const prepared = prepareRequest(said ?? input.text.trim(), provenance, { practice: this.practiceWeb });
+    const masked = said === undefined ? prepared.masked : alignRequestText(input.text.trim(), prepared, { practice: this.practiceWeb });
+    const numbers = prepared.numbers;
+    const context = runContextOf(input.context);
+    const memory = runMemoryOf(input.memory);
     const at = this.now();
     const run: AgentRun = {
       id: randomUUID(),
@@ -340,15 +352,18 @@ export class RunService {
       createdAt: at,
       updatedAt: at,
       ...(numbers.length > 0 && { requestNumbers: numbers }),
+      ...(said !== undefined && { said: maskRecordText(prepared.masked, 500) }),
+      ...(context && { context }),
+      ...(memory && { memory, memoryUsed: memory.map((item) => item.id) }),
     };
     this.web.set(run.id, { provenance, firstPlan: new Set(), sources: [] });
     this.persist(run);
     this.logStatus(run);
 
-    const answer = await this.askPlan(run, { kind: "plan" });
+    const answer = await this.askCheckedPlan(run, { kind: "plan" });
     if (run.status !== "planning" || this.store.get(run.id) !== run) return run;
     if (!answer.ok) {
-      this.fail(run, "ai_unavailable");
+      this.fail(run, "blocked" in answer ? "plan_invalid" : "ai_unavailable");
       return run;
     }
     if (answer.promptTag) run.promptTags = { ...run.promptTags, plan: answer.promptTag };
@@ -366,7 +381,7 @@ export class RunService {
   // @MX:UPGRADE: Store the key on the run (and strip it in publicRun) if apps retry run creation across restarts.
   async createOnce(
     userId: string,
-    input: { text: unknown; language?: unknown },
+    input: { text: unknown; language?: unknown; said?: unknown; context?: unknown; memory?: unknown },
     idempotency: { key: string; fingerprint: string },
   ): Promise<{ run: AgentRun; replayed: boolean }> {
     this.ensureAcceptingWork();
@@ -624,10 +639,42 @@ export class RunService {
       .map((entry) => ({ domain: entry.domain, actions: entry.actions.filter((action) => tools.includes(action) && REGISTRY[action].sitePolicy === "allowlist") }))
       .filter((entry) => entry.actions.length > 0);
     try {
-      return await this.planner.plan({ request: run.request, language: run.language, tools, sites, ...extra });
+      return await this.planner.plan({ request: run.request, language: run.language, tools, sites, ...this.conversationOf(run), ...extra });
     } catch {
       return { ok: false };
     }
+  }
+
+  /** SPEC-MEM-001 design.md §3.5: the masked conversation fields a run carries, for the plan and result models. */
+  private conversationOf(run: AgentRun): Pick<PlanRequest, "said" | "context" | "memory"> {
+    return {
+      ...(run.said !== undefined && { said: run.said }),
+      ...(run.context !== undefined && { context: run.context }),
+      ...(run.memory !== undefined && { memory: run.memory }),
+    };
+  }
+
+  // @MX:NOTE: [AUTO] SPEC-MEM-001 design.md §3.6, §3.8-3: memoryStepGate before planGate. A blocked answer is dropped
+  // and planned once more with a fixed server note; a second blocked answer is a plan gate failure (plan_invalid).
+  private async askCheckedPlan(run: AgentRun, extra: Pick<PlanRequest, "kind"> & Partial<PlanRequest>): Promise<PlanAnswer | { ok: false; blocked: true }> {
+    const memory = run.memory ?? [];
+    const said = run.said ?? run.request;
+    const first = await this.askPlan(run, extra);
+    if (!first.ok || memoryStepGate(first.value, memory, said).ok) return this.withAllowedMemory(run, first);
+    this.log.info({ runId: run.id, memoryGate: { blocked: 1 } }, "Plan used a blocked saved fact");
+    const second = await this.askPlan(run, { ...extra, serverNote: MEMORY_BLOCKED_NOTE });
+    if (!second.ok || memoryStepGate(second.value, memory, said).ok) return this.withAllowedMemory(run, second);
+    this.log.info({ runId: run.id, memoryGate: { blocked: 2 } }, "Plan used a blocked saved fact again");
+    return { ok: false, blocked: true };
+  }
+
+  /** design.md §3.8-4: an allowed fact a search uses shows as a "기억" line even when nobody reported it. */
+  private withAllowedMemory(run: AgentRun, answer: PlanAnswer): PlanAnswer {
+    if (!answer.ok || run.memory === undefined) return answer;
+    const used = new Set(run.memoryUsed ?? []);
+    for (const id of memoryStepGate(answer.value, run.memory, run.said ?? run.request).allowed) used.add(id);
+    run.memoryUsed = run.memory.map((item) => item.id).filter((id) => used.has(id));
+    return answer;
   }
 
   private toStep(gated: GatedStep, index: number): RunStep {
@@ -685,7 +732,7 @@ export class RunService {
     const web = this.webOf(run);
     const note = web.note;
     delete web.note;
-    const answer = await this.askPlan(run, {
+    const answer = await this.askCheckedPlan(run, {
       kind: "replan",
       approvedPlan: run.steps.map((s) => ({
         index: s.index,
@@ -705,6 +752,10 @@ export class RunService {
       ...(note !== undefined && { serverNote: note }),
     });
     if (run.status !== "running" || this.store.get(run.id) !== run) return;
+    if (!answer.ok && "blocked" in answer) {
+      this.record(run, "plan_replanned", "system", SYSTEM_LINE.replanFailed[run.language]("plan_invalid"));
+      return this.fail(run, "plan_invalid");
+    }
     if (!answer.ok) return this.fail(run, "ai_unavailable");
     if (answer.promptTag) run.promptTags = { ...run.promptTags, plan: answer.promptTag };
 
@@ -1191,6 +1242,7 @@ export class RunService {
         answer = await this.planner.summarize({
           request: run.request,
           language: run.language,
+          ...this.conversationOf(run),
           steps: run.steps.map((s) => {
             const output = texts?.get(s.id) ?? s.output?.summary;
             return { index: s.index, action: s.tool, purpose: s.purpose, status: s.status, ...(output !== undefined && { output }) };
@@ -1437,3 +1489,21 @@ export class RunService {
     return this.clock().toISOString();
   }
 }
+
+/** SPEC-MEM-001 design.md §3.4: the run's conversation, with the intake's limits and masking plus the address strip. */
+function runContextOf(value: unknown): AgentRun["context"] {
+  const raw = typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  const parsed = parseIntakeContext({ conversation: true, history: raw.history, carry: raw.carry });
+  const history = (parsed.history ?? []).map((item) => ({ role: item.role, text: stripContactLike(item.text) })).filter((item) => item.text.trim() !== "");
+  const carry = parsed.carry === undefined ? undefined : stripContactLike(parsed.carry);
+  if (history.length === 0 && !carry) return undefined;
+  return { ...(history.length > 0 && { history }), ...(carry && { carry }) };
+}
+
+/** design.md §3.4: at most ten saved facts (the intake's memoryUsed), checked and masked like the intake's. */
+function runMemoryOf(value: unknown): MemoryItem[] | undefined {
+  const items = (parseMemoryItems(value, RUN_MEMORY_ITEMS) ?? []).map((item) => ({ ...item, text: stripContactLike(item.text) })).filter((item) => item.text.trim() !== "");
+  return items.length > 0 ? items : undefined;
+}
+
+const RUN_MEMORY_ITEMS = 10;
