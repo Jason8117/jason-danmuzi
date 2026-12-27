@@ -23,11 +23,11 @@ const AGENT_RULES = [
 ];
 
 describe("agent prompt files (SPEC-AGENT-001 AC-016a)", () => {
-  it("17 files load: the 14 PROMPT-001 files plus agent-plan (version 10) and agent-result (version 5), SPEC-WEB-001 screen check 2, and SPEC-INTG-002 mail-read", () => {
+  it("17 files load: the 14 PROMPT-001 files plus agent-plan (version 11) and agent-result (version 5), SPEC-WEB-001 screen check 2, and SPEC-INTG-002 mail-read", () => {
     expect(PROMPT_IDS).toHaveLength(17);
     expect(PROMPT_IDS.slice(-3)).toEqual(["agent-plan", "agent-result", "mail-read"]);
-    // SPEC-MEM-001 M1: version 10 / 5 add the [context] blocks.
-    expect(set.get("agent-plan").version).toBe(10);
+    // SPEC-MEM-001 M1: version 10 / 5 add the [context] blocks; M5 live tuning 1 makes agent-plan version 11.
+    expect(set.get("agent-plan").version).toBe(11);
     expect(set.get("agent-result").version).toBe(5);
     for (const id of ["agent-plan", "agent-result"] as const) {
       expect(set.get(id).source).toBe("bundled");

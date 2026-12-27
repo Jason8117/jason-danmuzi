@@ -3,14 +3,16 @@ import { planUserMessage, resultUserMessage } from "../agent/modelPlanner.js";
 import { hash8, testPromptSet } from "./promptFiles.js";
 
 // SPEC-MEM-001 design.md §4.5: the new flag variants get their own pins (the flagless ones stay in promptBytePins).
+// M5 live tuning 1: intake 13 (memory written into the errand) and agent-plan 11 (no domain in a query) change the
+// memory and agent-plan context pins (were 01d67079, 75083319, ad4cff02, 1478c7cb); intake+context and agent-result stay.
 const set = testPromptSet();
 
 const SYSTEMS: [string, "intake" | "agent-plan" | "agent-result", Record<string, boolean>, string][] = [
   ["intake+context", "intake", { context: true }, "1723451e"],
-  ["intake+memory", "intake", { memory: true }, "01d67079"],
-  ["intake+context+memory", "intake", { context: true, memory: true }, "75083319"],
-  ["intake+agentRuns+mail+context+memory", "intake", { agentRuns: true, mail: true, context: true, memory: true }, "ad4cff02"],
-  ["agent-plan+context", "agent-plan", { context: true }, "1478c7cb"],
+  ["intake+memory", "intake", { memory: true }, "ef4704eb"],
+  ["intake+context+memory", "intake", { context: true, memory: true }, "fb2b6cdd"],
+  ["intake+agentRuns+mail+context+memory", "intake", { agentRuns: true, mail: true, context: true, memory: true }, "e36f0153"],
+  ["agent-plan+context", "agent-plan", { context: true }, "ea5706a7"],
   ["agent-result+context", "agent-result", { context: true }, "c990ef39"],
 ];
 
