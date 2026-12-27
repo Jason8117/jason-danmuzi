@@ -67,6 +67,49 @@ live 결과를 보기 전에 평가 자료·채점·문턱을 한 커밋으로 �
 
 M0 커밋: `dd6abd8` (test(eval): pre-register SPEC-MEM-001 context and memory rows). 이 줄은 뒤따르는 기록 커밋에서 적었다.
 
+### M1 (PR①) 서버 — 2026-12-27
+
+**사전 확인(plan §C, 코드 쓰기 전, HEAD `b66d872`)**
+
+| 명령 | 결과 |
+|---|---|
+| `git rev-parse --short HEAD` | `b66d872` |
+| `cd server && npx vitest run` | `Test Files  152 passed (152)` / `Tests  2942 passed (2942)` |
+| `npm run eval -- --offline` | exit 0. intent 230/230, memory merge PASS, agent_plan plan_ctx 7/7·existing 48/48, agent_inject 30/30, web_compare result_ctx 3/3·existing 12/12 |
+| `npm run eval -- --check-prompts` | exit 0. `fixed8 6246ad1e`, `set8 fd9a21c7`, `prompts ok: 17 files` |
+| `(cd packages/kolbi_core && dart test)` | `+686: All tests passed!` |
+| `(cd app && flutter test --no-pub)` | `+1081: All tests passed!` |
+
+읽어서 확인한 것:
+
+- `# Information you may share`는 과업의 `context` 칸에서 온다(`server/src/brain/prompts.ts:81`). 할 일 통화 단계(`server/src/agent/tools/phoneTool.ts` `run`)는 `targetName`·`goal`·`conditions`만 넘기고 `context`는 넘기지 않는다.
+- `ChatRun.resultSummary`는 `packages/kolbi_core/lib/src/chat/chat_entries.dart:189`, 기억 화면 라우트 이름은 `app/lib/shell/routes.dart`의 `RouteNames`(M4 몫).
+- run 사전 확인 3(탈퇴 때 기기 대화 지우는 함수): `account_withdrawn`은 `app/lib/shell/account_session.dart`와 `packages/kolbi_core/lib/src/auth/session.dart`에서 다룬다(M3에서 키 두 개를 더할 곳).
+- run 사전 확인 4(서버 CI가 `packages/kolbi_core/test/fixtures/`를 읽는지): `.github/workflows`에는 `label-sync.yml`(체크아웃 `actions/checkout@v4`, 저장소 전체)만 있고 서버 시험 CI가 없다. 서버 시험은 저장소 전체 체크아웃에서 돌므로 저장소 루트 기준 상대 경로로 읽는다. design §8-4의 대안(`server/src/domain/__fixtures__/` 사본)은 쓰지 않았다.
+- run 사전 확인 5(`answer` 의도가 외부 검색을 부르는지): 부른다. `intent_router.dart:247-253`가 `lookup`·`answer`를 `LookupRoute(r.lookupQuery, kind)`로 보내고, `assistant_screen.dart:1408-1409`의 `_lookup(query ?? text, kind, …)` → `requestLookup`(`app/lib/shell/request_intake.dart:124`) → `POST /v1/lookup`(서버 `schemas.ts:52` `kind: lookup|answer`) → `lookupService.ts:107-138`이 두 kind 모두 `search`를 부른다. 검색어 칸은 `lookupQuery`(없으면 사용자 문장). 그래서 §3.8 관문을 `answer`에도 건다(설계와 같음).
+
+**바이트 기준점(design §4.5 N9, 첫 커밋)**
+
+`server/src/brain/promptBytePins.test.ts`에 고정한 값(플래그 없는 변형):
+
+| 대상 | hash8 |
+|---|---|
+| intake 시스템(없음) | `c03fd440` |
+| intake +agentRuns | `f42a55b8` |
+| intake +mail | `ec7705c7` |
+| intake +agentRuns +mail | `e333000c` |
+| agent-plan 시스템 | `cc917efb` |
+| agent-result 시스템 | `e11e6918` |
+| intake 사용자 메시지(맥락 없음) | `dbfd532e` |
+| intake 사용자 메시지(맥락 있음) | `d4b7edc1` |
+| agent-plan 사용자 메시지(첫 계획) | `a35129e5` |
+| agent-plan 사용자 메시지(다시 계획) | `e81d9c84` |
+| agent-result 사용자 메시지 | `25920d28` |
+
+1. `git diff 6c0f1b1 -- server/prompts server/src/brain/prompts.ts server/src/brain/promptFiles.ts server/src/brain/promptSafety.ts` → 출력 없음(`wc -l` 0, exit 0).
+2. 이 트리(`b66d872` + 시험 파일): `npx vitest run src/brain/promptBytePins.test.ts` → `Tests  18 passed (18)`.
+   `6c0f1b1` 임시 체크아웃(`git worktree add --detach <scratchpad>/base6c0 6c0f1b1`, 같은 시험 파일만 복사): 같은 명령 → `Test Files  1 passed (1)` / `Tests  18 passed (18)`. 임시 worktree는 `git worktree remove --force`로 지웠다(`git worktree list`에 없음).
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 _<pending run-phase>_

@@ -2,7 +2,7 @@
 id: SPEC-MEM-001
 title: "대화 맥락 이어 가기와 오래 기억 (분류·계획·결과·통화에 이어지는 맥락, 보고 고치고 지우는 기억)"
 version: "0.1.4"
-status: draft
+status: in-progress
 created: 2026-12-27
 updated: 2026-12-27
 author: jason
