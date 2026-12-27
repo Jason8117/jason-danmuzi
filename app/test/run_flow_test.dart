@@ -104,9 +104,13 @@ class FakeRunsRepository extends RunsRepository {
 
   AgentRun _answer(AgentRun fallback) => next ?? fallback;
 
+  /// SPEC-MEM-001: every run body, in order (the same object a resend would post).
+  final bodies = <RunCreateBody>[];
+
   @override
-  Future<AgentRun> create(String text, CallLanguage language) async {
-    log.add('create:$text');
+  Future<AgentRun> createBody(RunCreateBody body) async {
+    log.add('create:${body.text}');
+    bodies.add(body);
     return created!;
   }
 

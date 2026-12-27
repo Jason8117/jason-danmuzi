@@ -606,9 +606,12 @@ void main() {
         appRouter(tester).go('/account');
         await settle(tester);
         await tapAndSettle(tester, find.byKey(const Key('account-logout')));
+        // SPEC-MEM-001 design.md §5.4: the carry line goes with the record.
+        await h.prefs.setString('chatCarry.acct-a', '{}');
         await tapAndSettle(tester, find.byKey(const Key('logout-wipe')));
         await tapAndSettle(tester, find.byKey(const Key('logout-confirm')));
         expect(h.prefs.containsKey('chatHistory.acct-a'), isFalse);
+        expect(h.prefs.containsKey('chatCarry.acct-a'), isFalse);
       },
     );
 
@@ -723,6 +726,7 @@ void main() {
           'chatHistory.acct-a': encodeChatRecord('acct-a', [
             UserSaid(id: 'a1', createdAt: shellNow, text: 'A', spoken: false),
           ]),
+          'chatCarry.acct-a': '{}',
         },
       );
       await h.start();
@@ -732,6 +736,7 @@ void main() {
       await tapAndSettle(tester, find.byKey(const Key('wipe-kept')));
       await tapAndSettle(tester, find.byKey(const Key('wipe-kept-confirm')));
       expect(h.prefs.containsKey('chatHistory.acct-a'), isFalse);
+      expect(h.prefs.containsKey('chatCarry.acct-a'), isFalse);
     });
 
     testWidgets(

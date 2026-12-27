@@ -138,9 +138,11 @@ final class NothingRoute extends IntentRoute {
   const NothingRoute();
 }
 
-/// SPEC-AGENT-001 REQ-021: the same sentence goes to `POST /v1/runs`; the run card shows its plan.
+/// SPEC-AGENT-001 REQ-021: the sentence goes to `POST /v1/runs`; the run card shows its plan. SPEC-MEM-001 REQ-002:
+/// with the server's stand-alone [request], the run is made from it and the sentence goes along as `said`.
 final class RunRoute extends IntentRoute {
-  const RunRoute();
+  const RunRoute({this.request});
+  final String? request;
 }
 
 /// SPEC-INTG-002 REQ-017: the one mail card; the shell searches the linked mailboxes.
@@ -261,7 +263,9 @@ IntentRoute routeFor(
     ChatIntent.taskEdit => TaskRoute(r.taskId, '다시 걸기'),
     ChatIntent.chitchat => ChitchatRoute(r.reply ?? defaultChitchatReply),
     // SPEC-AGENT-001 REQ-021: only while this app shows runs (the server allows task only then too).
-    ChatIntent.task when runsEnabled && !emptySentence => const RunRoute(),
+    ChatIntent.task when runsEnabled && !emptySentence => RunRoute(
+      request: r.request,
+    ),
     _ => ask,
   };
 }

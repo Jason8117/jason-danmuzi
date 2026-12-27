@@ -122,17 +122,35 @@ AgentRun runFromStored(ChatRun entry) => AgentRun(
 
 const runRefusedText = '이 일은 콜비가 대신하지 않아요';
 
+// @MX:NOTE: [AUTO] SPEC-MEM-001 design.md §5.1-3: the body is built once here; without a stand-alone [request] it is
+// `{text, language}` as before (REQ-019). Lookups never use the request (the query stays lookupQuery ?? sentence).
+// @MX:SPEC: SPEC-MEM-001 REQ-002
+/// The run body for [text]: with [request], the run is made from it and [text] goes along as `said` with [context].
+RunCreateBody runBodyFor(
+  String text, {
+  String? request,
+  Map<String, Object?>? context,
+}) => request == null
+    ? RunCreateBody(text: text, language: CallLanguage.ko)
+    : RunCreateBody(
+        text: request,
+        said: text,
+        context: context == null || context.isEmpty ? null : context,
+        language: CallLanguage.ko,
+      );
+
 /// REQ-021: the sentence the server read as `task` goes to `POST /v1/runs`; its card joins the conversation.
 Future<void> startRun(
   WidgetRef ref,
   ConversationController chat,
-  String text,
-) async {
+  String text, {
+  String? request,
+  Map<String, Object?>? context,
+}) async {
+  final body = runBodyFor(text, request: request, context: context);
   chat.working();
   try {
-    final run = await ref
-        .read(runsRepositoryProvider)
-        .create(text, CallLanguage.ko);
+    final run = await ref.read(runsRepositoryProvider).createBody(body);
     chat.doneWorking();
     ref.read(runsControllerProvider.notifier).upsert(run);
     chat.recordRun(run);
