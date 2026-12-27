@@ -51,6 +51,8 @@ List<String> shape(List<ChatThreadItem> items) => [
           ChatRun() => 'run',
           // SPEC-INTG-002: the stored mail result card (sealed class grew).
           MailLookupResult() => 'mail',
+          // SPEC-MEM-001: the stored memory line (sealed class grew).
+          MemoryNote() => 'memory',
         }}:${group.name}${showTime ? '+time' : ''}',
     },
 ];

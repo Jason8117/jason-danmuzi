@@ -152,6 +152,7 @@ StoredChatEntry sanitizeForStorage(StoredChatEntry entry) => switch (entry) {
           ),
       ],
     ),
+    memoryLines: [for (final m in entry.memoryLines) _clean(m)],
   ),
   // SPEC-SRV-002 REQ-019: masked and cut like any text, and phone numbers too (the chips are memory only).
   AttachmentReading(:final forEntryId, :final items, :final combined) =>
@@ -196,7 +197,18 @@ StoredChatEntry sanitizeForStorage(StoredChatEntry entry) => switch (entry) {
     // SPEC-WEB-001 REQ-020: the table and the source hosts are masked and cut like any other text.
     comparison: entry.comparison?.storedCopy(_clean),
     sourceHosts: [for (final h in entry.sourceHosts) _clean(h)],
+    memoryLines: [for (final m in entry.memoryLines) _clean(m)],
   ),
+  // SPEC-MEM-001 design.md §5.2: the fact is the user's own text, masked and cut like any other line.
+  MemoryNote(:final note, :final text, :final memoryId, :final category) =>
+    MemoryNote(
+      id: entry.id,
+      createdAt: entry.createdAt,
+      note: note,
+      text: _clean(text),
+      memoryId: memoryId,
+      category: category,
+    ),
   // SPEC-CHAT-005 design.md §11.3: the names are masked and cut like any other text.
   UserAttachment(:final items) => UserAttachment(
     id: entry.id,

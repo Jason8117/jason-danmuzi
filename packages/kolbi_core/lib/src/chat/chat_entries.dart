@@ -9,6 +9,7 @@ import '../models/lookup_models.dart';
 import '../models/mail_models.dart';
 import '../models/place_models.dart';
 import 'chat_attachments.dart';
+import '../memory/memory.dart' show MemoryCategory;
 
 // SPEC-CHAT-001 design.md §3.1: the nine kinds of conversation entry. Only the four stored kinds have a JSON
 // form (schema version 1); pending cards and the working line live in memory and can never reach a store.
@@ -107,6 +108,7 @@ sealed class StoredChatEntry extends ChatEntry {
           id: id,
           createdAt: at,
           result: LookupResult.fromJson(p),
+          memoryLines: _strings(p['memoryLines']),
         );
       case 'attachmentReading':
         // SPEC-SRV-002 REQ-019: one bad item drops the whole entry, like an attachment entry.
@@ -133,6 +135,21 @@ sealed class StoredChatEntry extends ChatEntry {
       case 'run':
         // SPEC-AGENT-001 REQ-014 / AC-014d: an older app skips this kind (the default below).
         return ChatRun.fromPayload(id, at, p);
+      case 'memoryNote':
+        // SPEC-MEM-001 design.md §5.2: an older app skips this kind (the default below).
+        final note = MemoryNoteKind.values
+            .where((k) => k.name == p['note'])
+            .firstOrNull;
+        final text = p['text'];
+        if (note == null || text is! String) return null;
+        return MemoryNote(
+          id: id,
+          createdAt: at,
+          note: note,
+          text: text,
+          memoryId: p['memoryId'] is String ? p['memoryId']! as String : null,
+          category: MemoryCategory.parse(p['category']),
+        );
       case 'userAttachment':
         // SPEC-CHAT-005 design.md §11.3: one bad item drops the whole entry (audit S11).
         final items = p['items'];
@@ -190,13 +207,16 @@ final class ChatRun extends StoredChatEntry {
     this.records = const [],
     this.comparison,
     this.sourceHosts = const [],
+    this.memoryLines = const [],
   });
 
   /// The stored copy of [run] (design.md §7): step purposes and levels, no confirm card contents.
+  /// SPEC-MEM-001: [memoryLines] are the saved facts the run was sent with (the card's "기억" lines).
   factory ChatRun.fromRun(
     AgentRun run, {
     required String id,
     required DateTime createdAt,
+    List<String> memoryLines = const [],
   }) => ChatRun(
     id: id,
     createdAt: createdAt,
@@ -218,6 +238,7 @@ final class ChatRun extends StoredChatEntry {
     // SPEC-WEB-001 REQ-020 (design.md §8): the table, the summary and the source hosts; never evidence text.
     comparison: run.comparison?.storedCopy((t) => t),
     sourceHosts: {for (final s in run.sources) s.host}.take(10).toList(),
+    memoryLines: memoryLines,
   );
 
   static ChatRun? fromPayload(String id, DateTime at, Map<String, Object?> p) {
@@ -268,6 +289,7 @@ final class ChatRun extends StoredChatEntry {
                 : const []))
           if (h is String) h,
       ],
+      memoryLines: _strings(p['memoryLines']),
     );
   }
 
@@ -281,6 +303,9 @@ final class ChatRun extends StoredChatEntry {
   /// SPEC-WEB-001: the comparison table (rows keep only their host) and the hosts of the sources used.
   final RunComparison? comparison;
   final List<String> sourceHosts;
+
+  /// SPEC-MEM-001 REQ-010 / OD-10: one "기억" line per saved fact this run took (masked like any text).
+  final List<String> memoryLines;
 
   @override
   String get kind => 'run';
@@ -301,8 +326,16 @@ final class ChatRun extends StoredChatEntry {
     ],
     'comparison': ?comparison?.toJson(),
     if (sourceHosts.isNotEmpty) 'sourceHosts': sourceHosts,
+    if (memoryLines.isNotEmpty) 'memoryLines': memoryLines,
   };
 }
+
+/// String items of a stored list; anything else is skipped.
+List<String> _strings(Object? value) => [
+  if (value is List)
+    for (final v in value)
+      if (v is String) v,
+];
 
 /// The record lines a [ChatRun] keeps at most (the newest), so one run never fills the 256KB record.
 const chatRunRecordLimit = 60;
@@ -508,15 +541,71 @@ final class LookupAnswer extends StoredChatEntry {
     required super.id,
     required super.createdAt,
     required this.result,
+    this.memoryLines = const [],
   });
 
   final LookupResult result;
+
+  /// SPEC-MEM-001 OD-10 (A): one "기억" line per saved fact the search query used.
+  final List<String> memoryLines;
 
   @override
   String get kind => 'lookupAnswer';
 
   @override
-  Map<String, Object?> get payload => result.toJson();
+  Map<String, Object?> get payload => {
+    ...result.toJson(),
+    if (memoryLines.isNotEmpty) 'memoryLines': memoryLines,
+  };
+}
+
+/// SPEC-MEM-001 design.md §5.2: what a memory line in the conversation says.
+enum MemoryNoteKind {
+  /// "이렇게 기억했어요: …" with [고치기] [지우기].
+  saved,
+
+  /// "기억해 둘까요? …" with [기억하기]; saved only on that tap (OD-3 (A)).
+  suggested,
+
+  /// "이런 정보는 기억하지 않아요".
+  refused,
+
+  /// "기억이 가득 찼어요 …" with [기억 화면 열기].
+  full,
+
+  /// "기억이 꺼져 있어요" with [기억 화면 열기].
+  off,
+}
+
+/// SPEC-MEM-001 design.md §5.2: a memory line (read-back, suggestion, refusal). Stored with the conversation, never
+/// sent as history (the fact would reach the model twice). [text] is the fact; [memoryId] the saved one.
+final class MemoryNote extends StoredChatEntry {
+  MemoryNote({
+    required super.id,
+    required super.createdAt,
+    required this.note,
+    this.text = '',
+    this.memoryId,
+    this.category,
+  });
+
+  final MemoryNoteKind note;
+  final String text;
+  final String? memoryId;
+
+  /// The category a suggestion saves into.
+  final MemoryCategory? category;
+
+  @override
+  String get kind => 'memoryNote';
+
+  @override
+  Map<String, Object?> get payload => {
+    'note': note.name,
+    'text': text,
+    'memoryId': ?memoryId,
+    'category': ?category?.wire,
+  };
 }
 
 /// SPEC-SRV-002 REQ-019 (OD-11 (A)): what AI read from the attachments of [forEntryId], stored with numbers masked.
