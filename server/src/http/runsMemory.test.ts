@@ -19,11 +19,18 @@ import { buildApp } from "./app.js";
 
 let app: FastifyInstance | undefined;
 let dir: string | undefined;
+let runs: RunService | undefined;
+let store: InMemoryRunStore | undefined;
 afterEach(async () => {
+  // A run that is still working would write evidence into the folder while it is being removed.
+  if (runs && store) for (const run of store.listAll()) await runs.settled(run.id);
+  runs?.stop();
   await app?.close();
   if (dir) rmSync(dir, { recursive: true, force: true });
   app = undefined;
   dir = undefined;
+  runs = undefined;
+  store = undefined;
 });
 
 async function setup(contextMemory: boolean) {
@@ -37,8 +44,8 @@ async function setup(contextMemory: boolean) {
   });
   dir = mkdtempSync(join(tmpdir(), "runs-mem-"));
   const planner = new FakePlanner(Array.from({ length: 6 }, () => ({ steps: [plan.search()] })));
-  const runs = new RunService({
-    store: new InMemoryRunStore(),
+  runs = new RunService({
+    store: (store = new InMemoryRunStore()),
     evidence: new EvidenceStore(dir),
     planner,
     realCalls: false,
