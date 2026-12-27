@@ -210,6 +210,8 @@ class PlaceSearchController extends ValueNotifier<PlaceSearchState> {
       source: draft.source,
       // SPEC-SRV-002 REQ-021: a place chosen in an attachment flow keeps the mark (screen memory only).
       fromAttachment: draft.fromAttachment,
+      // SPEC-MEM-001 OD-8: the "기억" lines stay on the draft, so the confirm card still shows them.
+      memoryLines: draft.memoryLines,
     );
   }
 

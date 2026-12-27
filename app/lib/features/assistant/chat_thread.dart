@@ -39,7 +39,8 @@ bool _isAssistantSide(StoredChatEntry entry) =>
     entry is LookupAnswer ||
     entry is AttachmentReading ||
     entry is ChatRun ||
-    entry is MailLookupResult;
+    entry is MailLookupResult ||
+    entry is MemoryNote;
 
 /// The words a history entry's [복사] copies; null for entries without words to copy.
 String? _copyText(StoredChatEntry entry) => switch (entry) {
@@ -54,7 +55,8 @@ String? _copyText(StoredChatEntry entry) => switch (entry) {
   ChatRun(:final resultSummary, :final request) => resultSummary ?? request,
   // SPEC-INTG-002 REQ-020: the stored answer only (never a mail body).
   MailLookupResult(:final reading) => reading.answer,
-  ChatTaskStatus() || UserAttachment() || ChatRoutine() => null,
+  // SPEC-MEM-001: a memory line has its own buttons; the fact is on the memory screen.
+  ChatTaskStatus() || UserAttachment() || ChatRoutine() || MemoryNote() => null,
 };
 
 /// Lets the screen bring a task's card into view (SPEC-CHAT-005 design.md §4.5); the thread attaches itself.
@@ -94,6 +96,7 @@ class ChatThread extends StatefulWidget {
     this.mailLookup,
     this.attachmentReading,
     this.runCard,
+    this.memoryNote,
     required this.bottom,
     required this.topBar,
     this.belowTopBar,
@@ -129,6 +132,9 @@ class ChatThread extends StatefulWidget {
 
   /// SPEC-AGENT-001 REQ-022: the run card of a [ChatRun] entry; the stored request when not given.
   final Widget Function(BuildContext context, ChatRun entry)? runCard;
+
+  /// SPEC-MEM-001 design.md §5.2: a memory line with its buttons, drawn by the screen; its text when not given.
+  final Widget Function(BuildContext context, MemoryNote entry)? memoryNote;
 
   /// The input area; [tight] when the slot and the input have less than 320 (the field keeps to two lines).
   final Widget Function({required bool tight}) bottom;
@@ -495,6 +501,9 @@ class _ChatThreadState extends State<ChatThread> {
               group: item.group,
               time: item.time,
             ),
+      MemoryNote(:final text) =>
+        widget.memoryNote?.call(context, entry) ??
+            KolbiChatBubble.assistant(text, group: item.group, time: item.time),
       // SPEC-SRV-002 REQ-019: the "첨부에서 읽은 내용" block, drawn by the screen (chips are its memory).
       AttachmentReading(:final combined) =>
         widget.attachmentReading?.call(context, entry) ??

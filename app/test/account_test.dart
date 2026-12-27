@@ -608,10 +608,13 @@ void main() {
         await tapAndSettle(tester, find.byKey(const Key('account-logout')));
         // SPEC-MEM-001 design.md §5.4: the carry line goes with the record.
         await h.prefs.setString('chatCarry.acct-a', '{}');
+        // SPEC-MEM-001 design.md §5.4 (AC-018a): the saved facts go too.
+        await h.prefs.setString('memory.acct-a', '{}');
         await tapAndSettle(tester, find.byKey(const Key('logout-wipe')));
         await tapAndSettle(tester, find.byKey(const Key('logout-confirm')));
         expect(h.prefs.containsKey('chatHistory.acct-a'), isFalse);
         expect(h.prefs.containsKey('chatCarry.acct-a'), isFalse);
+        expect(h.prefs.containsKey('memory.acct-a'), isFalse);
       },
     );
 
@@ -690,6 +693,8 @@ void main() {
             'auth.introSeen': true,
             'requesterName': '김민수',
             localProfileIdKey: 'dev',
+            // SPEC-MEM-001 design.md §5.4: the device profile's facts move with it.
+            'memory.dev': '{"version":1}',
             'chatHistory.dev': encodeChatRecord('dev', [
               UserSaid(
                 id: 'd1',
@@ -711,6 +716,8 @@ void main() {
         await settle(tester);
         expect(h.shown(), ['d1']);
         expect(h.prefs.containsKey('chatHistory.dev'), isFalse);
+        expect(h.prefs.getString('memory.acct-a'), '{"version":1}');
+        expect(h.prefs.containsKey('memory.dev'), isFalse);
         await h.controller.logout(wipeRecords: false);
         await h.ready('B');
         expect(h.shown(), isEmpty);
@@ -727,6 +734,7 @@ void main() {
             UserSaid(id: 'a1', createdAt: shellNow, text: 'A', spoken: false),
           ]),
           'chatCarry.acct-a': '{}',
+          'memory.acct-a': '{}',
         },
       );
       await h.start();
@@ -737,6 +745,7 @@ void main() {
       await tapAndSettle(tester, find.byKey(const Key('wipe-kept-confirm')));
       expect(h.prefs.containsKey('chatHistory.acct-a'), isFalse);
       expect(h.prefs.containsKey('chatCarry.acct-a'), isFalse);
+      expect(h.prefs.containsKey('memory.acct-a'), isFalse);
     });
 
     testWidgets(
@@ -828,11 +837,14 @@ void main() {
         h.store.add(
           UserSaid(id: 'a1', createdAt: shellNow, text: 'A', spoken: false),
         );
+        // SPEC-MEM-001 design.md §5.4 (AC-018b): withdrawal takes the saved facts, without asking.
+        await h.prefs.setString('memory.acct-a', '{}');
         h.server.loseAnswer.add('/v1/account/withdraw');
         await h.controller.withdraw();
         await settle(tester);
         expect(h.server.withdrawn, {'acct-a'});
         expect(h.prefs.containsKey('chatHistory.acct-a'), isFalse);
+        expect(h.prefs.containsKey('memory.acct-a'), isFalse);
         expect(h.secrets.values, isEmpty);
         expect(find.text('탈퇴가 끝났어요. 이 휴대폰에 있던 기록도 지웠어요.'), findsOneWidget);
       },

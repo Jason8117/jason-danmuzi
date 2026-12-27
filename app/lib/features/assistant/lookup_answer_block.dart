@@ -15,9 +15,13 @@ class LookupAnswerBlock extends StatefulWidget {
     required this.onAction,
     required this.onPhone,
     required this.onOpenLink,
+    this.memoryLines = const [],
   });
 
   final LookupResult result;
+
+  /// SPEC-MEM-001 OD-10 (A): one "기억" line per saved fact the search query used (AC-015e).
+  final List<String> memoryLines;
 
   /// A follow-up chip: [전화로 물어보기], [지도] or [예약 전화] for its candidate.
   final void Function(LookupActionKind kind, LookupCandidate candidate)
@@ -98,6 +102,10 @@ class _LookupAnswerBlockState extends State<LookupAnswerBlock> {
           if (r.noSource) ...[
             const SizedBox(height: AppSpace.xs),
             Text('출처를 찾지 못한 답이에요', style: muted),
+          ],
+          if (widget.memoryLines.isNotEmpty) ...[
+            const SizedBox(height: AppSpace.sm),
+            KolbiMemoryLines(widget.memoryLines),
           ],
           for (final (i, c) in r.candidates.indexed) ...[
             const SizedBox(height: AppSpace.sm),
