@@ -15,6 +15,7 @@ import '../features/calls/presentation/plan_card_screen.dart';
 import '../features/history/history_screen.dart';
 import '../features/inbox/inbox_screen.dart';
 import '../features/me/me_screen.dart';
+import '../features/memory/memory_screen.dart';
 import '../features/places/place_search_screen.dart';
 import '../features/routines/routine_detail_screen.dart';
 import '../features/settings/settings_screen.dart';
@@ -190,6 +191,12 @@ final routerProvider = Provider<GoRouter>((ref) {
                 path: '/connections',
                 name: RouteNames.connections,
                 builder: (context, state) => const ConnectionsScreen(),
+              ),
+              // SPEC-MEM-001 REQ-014: "내 정보 > 기억".
+              GoRoute(
+                path: '/memory',
+                name: RouteNames.memory,
+                builder: (context, state) => const MemoryScreen(),
               ),
               // SPEC-AUTH-001 REQ-022: the account and the withdrawal, under "내 정보".
               GoRoute(

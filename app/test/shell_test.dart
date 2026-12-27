@@ -438,19 +438,29 @@ void main() {
     }
 
     // Not available yet: labelled, disabled, and tapping changes nothing.
-    final memory = find.byKey(const Key('me-item-기억'));
+    final contacts = find.byKey(const Key('me-item-연락처'));
     expect(
-      find.descendant(of: memory, matching: find.text('곧 쓸 수 있어요')),
+      find.descendant(of: contacts, matching: find.text('곧 쓸 수 있어요')),
       findsOneWidget,
     );
     expect(
-      tester.getSemantics(memory).flagsCollection.isEnabled,
+      tester.getSemantics(contacts).flagsCollection.isEnabled,
       Tristate.isFalse,
     );
-    await tester.tap(memory, warnIfMissed: false);
+    await tester.tap(contacts, warnIfMissed: false);
     await settle(tester);
     expect(find.byKey(meScreen), findsOneWidget);
     expect(find.text('AI 비서와 기록'), findsNothing);
+
+    // SPEC-MEM-001 REQ-014 (AC-014a): "기억" opens the memory screen.
+    final memory = find.byKey(const Key('me-item-기억'));
+    expect(
+      find.descendant(of: memory, matching: find.text('곧 쓸 수 있어요')),
+      findsNothing,
+    );
+    await tapAndSettle(tester, memory);
+    expect(find.byKey(const Key('memory-screen')), findsOneWidget);
+    await goBack(tester);
 
     // SPEC-INTG-001 REQ-002: "연결 앱 · 스킬" opens the connections screen.
     final skills = find.byKey(const Key('me-item-연결 앱 · 스킬'));
