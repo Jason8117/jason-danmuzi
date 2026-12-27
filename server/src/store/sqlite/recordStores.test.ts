@@ -206,6 +206,24 @@ describe("erasing one user's records (design.md §6)", () => {
     check(openStores());
   });
 
+  it("SPEC-MEM-001 AC-018d: a run's said / context / memory go with the withdrawal", async () => {
+    const stores = openStores();
+    stores.runs.save(run("kept", "user-stays", { said: "남는 문장" }));
+    stores.runs.save(
+      run("m1", "user-gone", {
+        said: "MEMTRACE_said",
+        context: { history: [{ role: "run", text: "MEMTRACE_ctx" }], carry: "MEMTRACE_carry" },
+        memory: [{ id: "a", category: "places", text: "MEMTRACE_mem" }],
+        memoryUsed: ["a"],
+      }),
+    );
+    await stores.runs.flush();
+    expect(has("MEMTRACE_ctx")).toBe(true);
+    eraseUserRecords(db, "user-gone", stores);
+    for (const marker of ["MEMTRACE_said", "MEMTRACE_ctx", "MEMTRACE_carry", "MEMTRACE_mem"]) expect(has(marker)).toBe(false);
+    expect(stores.runs.listAll().map((r) => r.id)).toEqual(["kept"]);
+  });
+
   it("leaves nothing after records of mixed sizes were added, changed, deleted and checkpointed in any order", async () => {
     const left: string[] = [];
     for (let seed = 1; seed <= 120; seed++) {

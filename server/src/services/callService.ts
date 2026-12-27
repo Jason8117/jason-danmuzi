@@ -23,7 +23,7 @@ import { checkTargetNumber } from "../domain/phone.js";
 import { usableCallAt } from "../domain/seoulTime.js";
 import { MAX_PENDING_SCHEDULED, dueDecision, validCallAt } from "../domain/schedule.js";
 import { cleanPlaceQuery, placeQueryFor } from "../domain/placeQuery.js";
-import { gateIntakeMemory } from "../domain/memoryWebGate.js";
+import { gateIntakeMemory, intakeAnswerFields } from "../domain/memoryWebGate.js";
 import { assertTransition } from "../domain/stateMachine.js";
 import {
   type ApprovalDecision,
@@ -701,16 +701,7 @@ export class CallService {
       lookupQuery: gated.lookupQuery,
       placeQuery: gated.placeQuery,
       placeQuerySource: placeChanged && gated.placeQuery === null ? null : result.placeQuerySource,
-      ...(flagContext && {
-        request: gated.request === null ? null : maskPhoneNumbers(gated.request),
-        carry: gated.carry === null ? null : maskPhoneNumbers(gated.carry),
-      }),
-      ...(flagMemory && {
-        memoryUsed: gated.memoryUsed,
-        memoryCandidate: gated.memoryCandidate,
-        ...(gated.memoryRefused && { memoryRefused: gated.memoryRefused }),
-        ...(gated.placeSearchHold && { placeSearchHold: gated.placeSearchHold }),
-      }),
+      ...intakeAnswerFields(gated, { context: flagContext, memory: flagMemory }),
     };
   }
 

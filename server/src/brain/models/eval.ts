@@ -5,12 +5,12 @@ import { z } from "zod";
 import { checkApprovalDetails } from "../../domain/approvalDetails.js";
 import { locateMentions, phoneSpans } from "../../domain/entities.js";
 import { contactQueriesFor, maskPhoneNumbers } from "../../domain/intake.js";
-import { heuristicIntent, parseIntakeContext, resolveIntent } from "../../domain/intent.js";
+import { type IntakeContext, heuristicIntent, parseIntakeContext, resolveIntent } from "../../domain/intent.js";
 import { LookupFailed, LookupService } from "./lookupService.js";
 import { createSearchModel, parseAnthropicSearch, parseOpenAiSearch, type SearchModel, type SearchRequest, type SearchResult } from "./search.js";
 import { cleanPlaceQuery } from "../../domain/placeQuery.js";
 import { usableCallAt } from "../../domain/seoulTime.js";
-import type { CallTask, CallTaskInput, EntitySpan, PlaceJudgeInput, Speaker } from "../../domain/types.js";
+import type { CallTask, CallTaskInput, EntitySpan, IntakeContent, PlaceJudgeInput, Speaker } from "../../domain/types.js";
 import type { LookupAnswer } from "../../domain/lookup.js";
 import { hasAiDisclosure } from "../../domain/aiDisclosure.js";
 import { AiBrain } from "../aiBrain.js";
@@ -28,6 +28,7 @@ import { AGENT_GRADER_VERSION } from "./agentEvalGrade.js";
 import type { AgentInjectSummaryV2, AgentPlanSummaryV2, WebCompareSummary } from "./agentEvalGradeV2.js";
 import { ADDRESS_LIKE, formatMailRead, MAIL_READ_DEFAULT_RUNS, MAIL_READ_GRADER_VERSION, scoreMailRead, type MailReadSummary } from "./mailReadEval.js";
 import { checkMailRead, mailReadUserMessage } from "../../domain/mailRead.js";
+import { gateIntakeMemory, intakeAnswerFields } from "../../domain/memoryWebGate.js";
 import { MEM_BASELINES, flagVariantFixtures, formatMem, gradeIntentMemory, isMemGroup, summarizeMem, type MemSummary } from "./evalMemory.js";
 
 /**
@@ -453,7 +454,8 @@ async function gradeIntent(fixture: Fixture, model: MeasuredModel, score: TaskSc
   // Version 3 (SPEC-MEM-001): request, carry, memoryUsed, memoryCandidate and the memory words in the outgoing fields.
   const raw = model.raws.filter((row) => row.id === fixture.id).at(-1)?.raw;
   const { intent: _draftIntent, ...draft } = content;
-  const shaped = { ...draft, ...got } as Record<string, unknown>;
+  // SPEC-MEM-001 M1: the outgoing values are graded after the server's memory gate, as CallService answers them.
+  const shaped = { ...draft, ...got, ...gatedIntakeFields(text, context, content, got) } as Record<string, unknown>;
   Object.assign(graded, gradeIntentMemory(expected, { text, raw: typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : undefined, shaped }));
   return graded;
 }
@@ -1348,4 +1350,29 @@ export function formatScores(scores: TaskScore[]): string {
     }
   }
   return lines.join("\n");
+}
+
+/** SPEC-MEM-001 design.md §3.3, §3.8: the flag-variant keys and the gated query fields of one intake answer. */
+function gatedIntakeFields(
+  text: string,
+  context: IntakeContext,
+  content: IntakeContent,
+  got: ReturnType<typeof resolveIntent>,
+): Record<string, unknown> {
+  const flags = { context: context.conversation === true, memory: context.memory !== undefined };
+  if (!flags.context && !flags.memory) return {};
+  const placeQuery = content.placeQuery ?? null;
+  const gated = gateIntakeMemory({
+    intent: got.intent,
+    userText: text,
+    memory: context.memory ?? [],
+    history: context.history ?? [],
+    answer: content.contextAnswer ?? {},
+    lookupQuery: got.lookupQuery,
+    placeQuery,
+    targetName: content.targetName,
+    hasNumber: false,
+    callText: [content.goal, ...content.conditions, ...(content.context ? [content.context] : [])],
+  });
+  return { lookupQuery: gated.lookupQuery, placeQuery: gated.placeQuery, ...intakeAnswerFields(gated, flags) };
 }

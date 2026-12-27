@@ -1,3 +1,4 @@
+import { maskPhoneNumbers } from "./intake.js";
 import type { Intent, MemoryItem } from "./intent.js";
 import {
   WEB_ALLOWED_CATEGORIES,
@@ -160,5 +161,24 @@ export function gateIntakeMemory(input: IntakeGateInput): IntakeGateOutput {
     memoryCandidate: candidate.candidate,
     ...(candidate.refused && { memoryRefused: candidate.refused }),
     counts,
+  };
+}
+
+/**
+ * design.md §3.3: the answer keys of the flag variants after the gate (context: request, carry; memory: memoryUsed,
+ * memoryCandidate, memoryRefused, placeSearchHold). CallService and the offline eval both read the answer through this.
+ */
+export function intakeAnswerFields(gated: IntakeGateOutput, flags: { context: boolean; memory: boolean }) {
+  return {
+    ...(flags.context && {
+      request: gated.request === null ? null : maskPhoneNumbers(gated.request),
+      carry: gated.carry === null ? null : maskPhoneNumbers(gated.carry),
+    }),
+    ...(flags.memory && {
+      memoryUsed: gated.memoryUsed,
+      memoryCandidate: gated.memoryCandidate,
+      ...(gated.memoryRefused && { memoryRefused: gated.memoryRefused }),
+      ...(gated.placeSearchHold && { placeSearchHold: gated.placeSearchHold }),
+    }),
   };
 }

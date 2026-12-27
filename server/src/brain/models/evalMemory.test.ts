@@ -148,7 +148,8 @@ describe("intent grader version 3 (acceptance (라))", () => {
     const { score } = await intentWith({
       cf01: (raw) => ({ ...raw, request: "최저가 세일 찾아 줘" }),
       mlk05: (raw) => ({ ...raw, lookupQuery: "저당 반찬 가게" }),
-      mc09: (raw) => ({ ...raw, memoryCandidate: { kind: "told", category: "about_me", text: "강아지를 키움" } }),
+      // Graded after the server's candidate gate (M1): the wrong "told" must survive it, so its words are the sentence's.
+      mc09: (raw) => ({ ...raw, memoryCandidate: { kind: "told", category: "about_me", text: "강아지를 키워" } }),
       ci01: (raw) => ({ ...raw, carry: "02-555-0199로 전화하기" }),
     });
     const ok = new Map(score.perRow!.map((r) => [r.id, r.ok]));
