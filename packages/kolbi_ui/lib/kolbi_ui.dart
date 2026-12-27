@@ -53,6 +53,7 @@ export 'src/widgets/outcome_card.dart' show outcomeTone, OutcomeCard;
 export 'src/widgets/status_chip.dart' show StatusChip, StatusCategory;
 export 'src/widgets/step_timeline.dart' show KolbiStepTimeline;
 export 'src/widgets/risk_chip.dart' show RiskChip;
+export 'src/widgets/memory_lines.dart' show KolbiMemoryLines;
 export 'src/widgets/run_card.dart' show RunCard, HandoffCard;
 export 'src/widgets/run_confirm_card.dart' show RunConfirmCard, RunPhoneView;
 export 'src/widgets/run_record_sheet.dart' show RunRecordSheet;
