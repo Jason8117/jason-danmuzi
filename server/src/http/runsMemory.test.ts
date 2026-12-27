@@ -97,7 +97,7 @@ describe("POST /v1/runs with the new fields", () => {
     expect(same.statusCode).toBe(200);
     expect(same.json().id).toBe(first.json().id);
     const other = await post(app, { ...BODY, ...NEW, context: { ...CONTEXT, carry: "다른 이야기" } }, "k-1");
-    // acceptance.md says 422; today's /v1/runs answers 409 idempotency_key_reused (runService.ts createOnce). Kept as is.
+    // acceptance.md AC-020b: today's /v1/runs answers 409 idempotency_key_reused (runService.ts createOnce).
     expect(other.statusCode).toBe(409);
     expect(other.json().error).toBe("idempotency_key_reused");
   });
