@@ -65,7 +65,7 @@ live 결과를 보기 전에 평가 자료·채점·문턱을 한 커밋으로 �
 - 판 2 = 판 3 확인: plan 커밋 `7b7ab30` 트리(판 2)와 이 트리(판 3)로 `eval/recorded/*` 32개 기록을 모두 다시 채점해 기존 행의 행별 결과·intent 통계·묶음·base·agent 요약을 비교했다 → `records 32 differing 0`. 예: e68263e8-low 기존 행 170/181, base 100/109.
 - 같은 내용을 `evalMemory.test.ts`의 기준선 시험이 고정한다.
 
-M0 커밋: (아래 줄에 기록)
+M0 커밋: `dd6abd8` (test(eval): pre-register SPEC-MEM-001 context and memory rows). 이 줄은 뒤따르는 기록 커밋에서 적었다.
 
 ## §E.3 Run-phase Audit-Ready Signal
 
