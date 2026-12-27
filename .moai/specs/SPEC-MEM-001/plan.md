@@ -61,7 +61,7 @@ PR①은 기능 이름을 알릴 뿐 앱이 아직 새 칸을 보내지 않으�
 ## §C Pre-flight(run 첫 확인, 코드 쓰기 전, 결과를 progress에 적음)
 
 ```bash
-git -C /Users/jason/Documents/Jason-Danmuzi/wt-mem-001 rev-parse --short HEAD
+git rev-parse --short HEAD
 npm --prefix server test -- --run 2>&1 | tail -5
 npm --prefix server run eval -- --offline 2>&1 | tail -5
 npm --prefix server run eval -- --check-prompts 2>&1 | tail -5
