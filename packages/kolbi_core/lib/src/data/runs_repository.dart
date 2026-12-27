@@ -37,6 +37,40 @@ class RunPlanChanged implements Exception {
 
 enum RunDecision { approve, reject, handoff }
 
+/// `CreateRunBody.said`'s limit (design.md §3.4).
+const runSaidChars = 500;
+
+// @MX:NOTE: [AUTO] SPEC-MEM-001 design.md §3.4 (plan §B-4): built once per run start, so a resend carries the
+// same bytes and the server's request fingerprint (which covers the context) matches. Without [said] the body is
+// `{text, language}` exactly as before (REQ-019).
+// @MX:SPEC: SPEC-MEM-001 REQ-002
+/// The `POST /v1/runs` body: [text] is the stand-alone request (or the sentence), [said] the sentence as typed,
+/// [context] the conversation context and [memory] the saved facts the intake used.
+class RunCreateBody {
+  const RunCreateBody({
+    required this.text,
+    required this.language,
+    this.said,
+    this.context,
+    this.memory,
+  });
+
+  final String text;
+  final CallLanguage language;
+  final String? said;
+  final Map<String, Object?>? context;
+  final List<Map<String, Object?>>? memory;
+
+  Map<String, Object?> toJson() => {
+    'text': text,
+    if (said case final s?)
+      'said': String.fromCharCodes(s.runes.take(runSaidChars)),
+    'context': ?context,
+    'memory': ?memory,
+    'language': language.name,
+  };
+}
+
 class RunsRepository {
   RunsRepository(this._api);
 
@@ -45,9 +79,12 @@ class RunsRepository {
   AgentRun _run(Object? json) =>
       AgentRun.fromJson((json! as Map).cast<String, Object?>());
 
-  Future<AgentRun> create(String text, CallLanguage language) async => _run(
-    await _api.post('/v1/runs', {'text': text, 'language': language.name}),
-  );
+  Future<AgentRun> create(String text, CallLanguage language) =>
+      createBody(RunCreateBody(text: text, language: language));
+
+  /// [body] is encoded once here; the client's resend (a refused token) posts the same map.
+  Future<AgentRun> createBody(RunCreateBody body) async =>
+      _run(await _api.post('/v1/runs', body.toJson()));
 
   Future<List<AgentRun>> list() async {
     final json = (await _api.get('/v1/runs') as Map).cast<String, Object?>();

@@ -5,7 +5,9 @@ import '../models/intake_models.dart';
 import 'chat_approval.dart' show ChatApprovalItem;
 import 'chat_entries.dart';
 import 'chat_retention.dart' show maskForStorage;
-import '../models/mail_models.dart' show mailHistoryLine;
+import '../models/agent_models.dart' show RunStatus;
+import '../models/mail_models.dart' show mailHistoryLine, stripContactLike;
+import 'conversation_carry.dart';
 
 // SPEC-INTENT-001 REQ-001 (design.md §2.1): the optional context `POST /v1/intake` gets. Pure; the server masks
 // phone numbers again and keeps nothing. Only the user's and the assistant's bubbles go out — never result
@@ -142,9 +144,16 @@ Map<String, Object?> intakeContextFor({
   bool fromAttachment = false,
   bool agentRuns = false,
   bool? mailConnected,
+
+  /// SPEC-MEM-001 REQ-001: the server lists `conversation_context` — the 10-item window with result lines, the
+  /// `conversation` marker and [carry]. False keeps the 6-bubble body of before, byte for byte (REQ-019).
+  bool conversation = false,
+  ConversationCarry? carry,
 }) {
   final bubbles = _historyOf(entries);
-  final history = bubbles.length > _historyItems
+  final history = conversation
+      ? _conversationHistoryOf(entries)
+      : bubbles.length > _historyItems
       ? bubbles.sublist(bubbles.length - _historyItems)
       : bubbles;
   final open = tasks.where((t) => !t.status.isTerminal).take(_taskItems);
@@ -160,6 +169,9 @@ Map<String, Object?> intakeContextFor({
     if (agentRuns) 'agentRuns': true,
     // SPEC-INTG-002 REQ-011: only toward a server that lists mail_read (null otherwise, so older prompts stay).
     'mailConnected': ?mailConnected,
+    // SPEC-MEM-001 design.md §2.1 / §3.1: only toward a server that lists conversation_context.
+    if (conversation) 'conversation': true,
+    if (conversation && carry != null) 'carry': carry.text,
     'pending': {
       'card': pendingCard.name,
       'placeNames': [
@@ -232,4 +244,118 @@ bool attachmentFlowFor(List<ChatEntry> entries) {
     }
   }
   return false;
+}
+
+// SPEC-MEM-001 design.md §2.1-2.2 (OD-2 (A), OD-7 (A)): the conversation-context variant of the history.
+
+/// OD-2 (A): items in the conversation-context window (the attachment flow keeps [_historyItems]).
+const conversationHistoryItems = 10;
+const _resultRequestChars = 80;
+const _lookupQuestionChars = 60;
+const _resultRows = 3;
+const _resultSites = 3;
+
+/// The site name of a host: the first label after `www.` or `m.` (`a-shop.example.com` → `a-shop`). A host
+/// itself would be removed by [stripContactLike] as an address shape.
+String siteNameOf(String host) {
+  var h = host.trim().toLowerCase();
+  for (final prefix in const ['www.', 'm.']) {
+    if (h.startsWith(prefix)) h = h.substring(prefix.length);
+  }
+  final dot = h.indexOf('.');
+  return dot == -1 ? h : h.substring(0, dot);
+}
+
+String _runStatusLabel(RunStatus status) => switch (status) {
+  RunStatus.completed => '끝남',
+  RunStatus.canceled => '취소됨',
+  _ => '못 끝냄',
+};
+
+String _resultLine(String line) =>
+    _cut(stripContactLike(maskForStorage(line)), _historyChars);
+
+// @MX:NOTE: [AUTO] OD-7 (A): the line is built by code from stored fields; the model's result summary and the
+// lookup answer text never go in (they are web text and could carry instructions). Numbers, links and domain
+// shapes are stripped like a mail line.
+// @MX:SPEC: SPEC-MEM-001 REQ-001
+/// The `run` / `lookup` history line of a finished [ChatRun] or a [LookupAnswer]; null for anything else (a run
+/// still going has no result yet).
+String? resultHistoryLine(StoredChatEntry entry) {
+  switch (entry) {
+    case ChatRun(:final request, :final status, :final comparison)
+        when status.isTerminal:
+      final head = '[할 일] ${_cut(request.trim(), _resultRequestChars)} →';
+      if (comparison != null) {
+        final rows = [
+          for (final row in comparison.rows.take(_resultRows))
+            [
+              row.label.trim(),
+              if (row.cells.firstOrNull?.text.trim() case final cell?
+                  when cell.isNotEmpty)
+                cell,
+              if (row.host case final host? when siteNameOf(host).isNotEmpty)
+                siteNameOf(host),
+            ].where((part) => part.isNotEmpty).join(' · '),
+        ];
+        return _resultLine('$head ${rows.join('; ')}');
+      }
+      final sites = [
+        for (final host in entry.sourceHosts)
+          if (siteNameOf(host) case final name when name.isNotEmpty) name,
+      ].toSet().take(_resultSites);
+      return _resultLine(
+        '$head ${_runStatusLabel(status)}'
+        '${sites.isEmpty ? '' : ' · 출처 ${sites.join(', ')}'}',
+      );
+    case LookupAnswer(:final result):
+      final question = _cut(
+        (result.question ?? '').trim(),
+        _lookupQuestionChars,
+      );
+      final names = [
+        for (final c in result.candidates.take(_listItems)) c.name,
+      ];
+      return _resultLine(
+        '[찾기] ${question.isEmpty ? '' : '$question '}→ '
+        '${names.isEmpty ? '후보 없음' : names.join(', ')}',
+      );
+    default:
+      return null;
+  }
+}
+
+/// [_historyOf] plus one code-made line per finished run and lookup answer, in the conversation's order; the
+/// newest [conversationHistoryItems].
+List<Map<String, String>> _conversationHistoryOf(List<ChatEntry> entries) {
+  final items = <Map<String, String>>[];
+  for (final entry in entries) {
+    if (entry is StoredChatEntry) {
+      if (resultHistoryLine(entry) case final line?) {
+        items.add({'role': entry is ChatRun ? 'run' : 'lookup', 'text': line});
+        continue;
+      }
+    }
+    items.addAll(_historyOf([entry]));
+  }
+  return items.length > conversationHistoryItems
+      ? items.sublist(items.length - conversationHistoryItems)
+      : items;
+}
+
+// @MX:ANCHOR: [AUTO] The conversation context an intake and a run take (history window + carry line).
+// @MX:REASON: SPEC-MEM-001 REQ-001/REQ-002: intakeContextFor (conversation: true), the run body and the tests all
+// read it; the server re-cuts and re-masks it, but this is what leaves the phone.
+// @MX:SPEC: SPEC-MEM-001 REQ-001
+/// The run body's `context` (design.md §3.4): the 10-item history with result lines and the carry line.
+Map<String, Object?> conversationContextFor({
+  required List<ChatEntry> entries,
+  String? carry,
+}) {
+  final history = _conversationHistoryOf(entries);
+  final line = carry == null ? null : ConversationCarry.clean(carry);
+  return {
+    if (history.isNotEmpty) 'history': history,
+    if (line != null) 'carry': line,
+  };
 }
