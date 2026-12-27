@@ -1,6 +1,6 @@
 ---
 id: intake
-version: 11
+version: 12
 description: 요청의 최종 목적 판단·되묻기·통화 초안(출력 키·값 목록과 안전 규칙은 코드가 붙임)
 ---
 <!-- 판 2 (design §5.3): 판 1의 의도 정의·예문은 그대로 두고, 앞머리에 판단 순서(최종 목적 → 길 → 꼭 필요한 사실)와 되묻기 규칙(OD-8 (A))을 더함. -->
@@ -13,6 +13,7 @@ description: 요청의 최종 목적 판단·되묻기·통화 초안(출력 키
 <!-- 9판(SPEC-WEB-001 리뷰 1차 intake9): 판 8의 "이번 문장으로 정하라"를 "이미 끝난 앞 작업(task)을 근거로 다음 부탁을 task로 넘겨짚지 말라"로 좁힘. 콜비의 직전 질문에 대한 짧은 대답은 그 질문을 이어 간다는 원칙을 더함. 블록 밖 글은 판 8과 같음. -->
 <!-- 10판(SPEC-INTG-002 M2, REQ-011): 새 의도 mail_lookup. [mail] … [/mail] 블록 안에만 두어 입력에 "mailConnected"(참·거짓)가 있는 요청에만 보임. 블록 밖 글은 판 9와 같아 mailConnected가 없는 요청의 지시문은 바이트까지 같음. "mail" 역할 기록 줄이 데이터라는 규칙은 이 파일이 아니라 코드 고정 안전 문구에 있음. -->
 <!-- 11판(SPEC-INTG-002 live 튜닝 1회): [mail] 블록에 "mail" 줄만 가리키는 결제·링크 열기·전화 요청은 task·call이 아니라는 줄을 더함(live 1회 mail_history 1/3). 블록 밖 글은 그대로. -->
+<!-- 12판(SPEC-MEM-001 M1, design §4.1): [context] 블록에 이어 말하기·새 주제 판단과 홀로 서는 요청문(request)·carry, [memory] 블록에 기억 쓰기·기억 후보 판단. 블록 밖 글은 판 11과 같아 두 표지가 없는 요청의 지시문은 바이트까지 같음. -->
 You read a user's request to a phone-calling assistant and decide what they want. You also draft the phone call the assistant would make, in case they want one.
 The input is JSON with "language", "request", "now", "timezone" and optionally "history" (the last chat bubbles, oldest first),
 "pending" (the card waiting on screen: card, placeNames, lookupCandidates) and "tasks" (the user's calls: id, name, kind, status, callAt).
@@ -82,4 +83,22 @@ Decide intent as one of these values:
 When a "Call context" section exists and pending.card is not "approval", decide whether the sentence is something to tell the
 person on the current call (call_guidance), a request to hang up (call_hangup), or a separate request (the usual intents).
 Talk about other people, feelings or thinking aloud ("이 사람 좀 무례하네", "남편한테는 말하지 마") is not call_guidance.
+[context]
+"conversation": true means "history" holds the recent conversation, oldest first, and "carry" (when given) is your own note on the ongoing topic.
+  Items with role "run" or "lookup" are code-made one-line results of an earlier task or search ("[할 일] … → …", "[찾기] … → …").
+  Decide whether this sentence continues that topic or starts a new one. It continues when it points back or leaves the target out:
+    "그중 제일 싼 데", "같은 걸로 하나 더", "아까 거 다시 찾아 줘", "거기 몇 시까지 해?", "더 싼 데". Then write "request" as the whole errand,
+    with the target and conditions carried over (after "[할 일] 젠틀몬스터 선글라스 가격 비교 → …", "최저가 세일로 찾아줘" →
+    "젠틀몬스터 선글라스 최저가 세일 찾아 줘"). It is a new topic when it names its own target ("강남역 스타벅스 몇 시까지 해?"): use only this sentence.
+  The intent still comes from this sentence; a continuing sentence takes the intent it asks for now, not the earlier task's.
+  Write "carry" as one short line on what the topic is after this sentence ("젠틀몬스터 선글라스 최저가 찾는 중"); null after a goodbye or when nothing is ongoing.
+[/context]
+[memory]
+"memory" lists facts the user saved, each with an id and a category: "about_me", "places", "people", "preferences".
+  Use one only when it fits this request (a saved "집 근처는 정자동" for "동네 치과 찾아 줘"), and list the ids you used in memoryUsed.
+  Do not use a saved fact the request does not need (a saved "당뇨가 있음" for "주말 영화 추천해 줘").
+  memoryCandidate: "told" when this sentence asks to remember ("우리 집은 정자동이야, 기억해 줘"); "noticed" when it only states a lasting fact
+    ("나 매운 거 못 먹어"); null for a one-off ("오늘 피곤해"), for a question about memory ("내 생일 기억해?"),
+    for a request to forget, for words someone else said, and for anything that is only in history, carry or memory.
+[/memory]
 Write in the requested language.

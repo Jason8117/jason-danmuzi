@@ -19,7 +19,8 @@ const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
   // SPEC-WEB-001 review 1 intake9: version 9 narrows that line to a finished task and keeps a short reply on the last question (was 8#f0bd4602).
   // SPEC-INTG-002 M2 (REQ-011): version 10 adds the mail_lookup lines inside [mail] (was 9#cfd1699e).
   // SPEC-INTG-002 live tuning 1: version 11 keeps a pay / open-link / call request that points at a "mail" item off task and call (was 10#0e204a98).
-  intake: "11#615a94e6",
+  // SPEC-MEM-001 M1: version 12 adds the [context] and [memory] blocks (was 11#615a94e6).
+  intake: "12#70445d88",
   summary: "2#069d5f04",
   entities: "1#17f41518",
   relevance: "1#da08fc25",
@@ -31,11 +32,13 @@ const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
   // SPEC-WEB-001 design §6.1: version 7 adds web reading (was 6#26724ab0).
   // SPEC-WEB-001 live 1 fix: version 8 checks every part of the request and adds no unasked call or write in a replan (was 7#217fbb24).
   // SPEC-WEB-001 screen check 1 (finding 3): version 9 gives every site named by its domain its own step (was 8#5721f137).
-  "agent-plan": "9#70572845",
+  // SPEC-MEM-001 M1: version 10 adds the [context] block (was 9#70572845).
+  "agent-plan": "10#53c48476",
   // SPEC-WEB-001 design §6.1: version 2 adds the comparison table and loginLikely (was 1#4698046c).
   // SPEC-WEB-001 live 1 fix: version 3 puts one final price per price cell, other amounts in their own columns (was 2#e51e3b39).
   // SPEC-WEB-001 screen check 2 (finding C): version 4 writes the Korean summary and follow-ups in 해요체 (was 3#da350553).
-  "agent-result": "4#aa687b40",
+  // SPEC-MEM-001 M1: version 5 adds the [context] block (was 4#aa687b40).
+  "agent-result": "5#1b4afb69",
   // SPEC-INTG-002 REQ-016; live tuning 1: version 2 gives no item for a payment demand and works out no unwritten time (was 1#a2228f34).
   "mail-read": "3#3a03d0e1",
 };
@@ -45,7 +48,8 @@ const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
 // SPEC-AGENT-001 M6 live 1 diagnosis: the "task" intent line moved to the agentRuns contract variant (was 1b35ab95).
 // SPEC-WEB-001 (AC-011b): the new A7 and the agent-plan / agent-result contracts (was f0b201d6).
 // SPEC-INTG-002 (AC-011e, AC-016): the intake mail contracts, the mail safety variant and the mail-read blocks (was 6b296715).
-const FIXED8 = "6246ad1e";
+// SPEC-MEM-001 M1 (design.md §4): the intake context / memory lines and the agent A8 variants (was 6246ad1e).
+const FIXED8 = "d5576fa0";
 
 describe("prompt file pins (SPEC-PROMPT-001 REQ-005, OD-4 (A))", () => {
   const set = testPromptSet();

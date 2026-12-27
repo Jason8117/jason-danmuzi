@@ -152,6 +152,11 @@ const IntakeSchema = z.object({
   approvalReply: z.unknown().optional(),
   // SPEC-INTG-002 REQ-011: checked by domain/intent.ts (shapeMailQuery), with mail_lookup only.
   mailQuery: z.unknown().optional(),
+  // SPEC-MEM-001 design.md §3.3: checked by CallService, read only in the context / memory variants.
+  request: z.unknown().optional(),
+  carry: z.unknown().optional(),
+  memoryUsed: z.unknown().optional(),
+  memoryCandidate: z.unknown().optional(),
 });
 
 const EntitiesSchema = z.object({
@@ -167,7 +172,7 @@ const RelevanceSchema = z.object({ relevant: z.boolean(), located: z.boolean() }
 // "treat any reply as approval" written by the other party or inside a photo cannot pose as the user.
 // @MX:SPEC: SPEC-SRV-002
 export function intakeUserMessage(maskedText: string, language: Language, now: string, context: IntakeContext): string {
-  const { pending, history, attachmentNotes, attachmentPhones: _phones, emptyText: _empty, agentRuns, ...rest } = context;
+  const { pending, history, attachmentNotes, attachmentPhones: _phones, emptyText: _empty, agentRuns, conversation: marker, carry, memory, ...rest } = context;
   const conversation = history?.filter((item) => item.role !== "attachment");
   const attachedEarlier = history?.filter((item) => item.role === "attachment").map((item) => item.text) ?? [];
   const { call, ...card } = pending ?? { call: undefined };
@@ -182,6 +187,10 @@ export function intakeUserMessage(maskedText: string, language: Language, now: s
     // SPEC-AGENT-001 REQ-021: only when the app shows runs and the server's feature is on; otherwise the message is
     // byte for byte what it was before (a real-call server never sends the key).
     ...(agentRuns === true && { agentRuns: true }),
+    // SPEC-MEM-001 design.md §3.1: only with the app's marker / memory array; otherwise byte for byte as before.
+    ...(marker === true && { conversation: true }),
+    ...(marker === true && carry !== undefined && { carry }),
+    ...(memory !== undefined && { memory }),
   });
   const sections = [main];
   if (call) {
@@ -251,7 +260,11 @@ export class AiBrain implements CallBrain {
     const input = mail || !context.history?.some((item) => item.role === "mail") ? context : withoutMailHistory(context);
     const user = intakeUserMessage(maskedText, language, seoulIso(this.clock()), input);
     // SPEC-AGENT-001 M6 live 1 diagnosis: the task lines and contract only with agentRuns; otherwise the pre-M6 prompt.
-    const system = this.prompts.system("intake", { agentRuns: context.agentRuns === true, mail });
+    // SPEC-MEM-001 design.md §3.1 (D6): the context variant only with "conversation": true, the memory one only with
+    // a memory array (even empty); both are read as absent when the server has the features off.
+    const flagContext = context.conversation === true;
+    const flagMemory = context.memory !== undefined;
+    const system = this.prompts.system("intake", { agentRuns: context.agentRuns === true, mail, context: flagContext, memory: flagMemory });
     const answer = await this.router.run("intake", { system, user, promptTag: this.prompts.get("intake").tag }, IntakeSchema);
     if (!answer.ok) {
       // REQ-022: same rules as a server without a key, but the app says the AI did not answer.
@@ -276,8 +289,18 @@ export class AiBrain implements CallBrain {
       reply,
       approvalReply,
       mailQuery,
+      request,
+      carry,
+      memoryUsed,
+      memoryCandidate,
       ...rest
     } = answer.value;
+    const contextAnswer = {
+      ...(flagContext && request !== undefined && { request }),
+      ...(flagContext && carry !== undefined && { carry }),
+      ...(flagMemory && memoryUsed !== undefined && { memoryUsed }),
+      ...(flagMemory && memoryCandidate !== undefined && { memoryCandidate }),
+    };
     return {
       ...rest,
       goal: rest.goal || (await this.fallback.draftIntake(maskedText, language)).goal,
@@ -301,6 +324,7 @@ export class AiBrain implements CallBrain {
       ...(callAt !== undefined && { callAt }),
       ...(mentions !== undefined && { mentions: mentions as Mention[] }),
       ...(contactQueries !== undefined && { contactQueries }),
+      ...((flagContext || flagMemory) && Object.keys(contextAnswer).length > 0 && { contextAnswer }),
       source: "llm",
     };
   }

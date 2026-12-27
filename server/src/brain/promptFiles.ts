@@ -7,6 +7,7 @@ import {
   CALL_PERSON_SAFETY,
   CALL_SAFETY,
   CONTRACTS,
+  AGENT_CONTEXT_SAFETY,
   CONTRACTS_WITH_AGENT_RUNS,
   intakeContract,
   intakeSafety,
@@ -66,9 +67,18 @@ export const PROMPT_MANIFEST: Record<PromptId, { required: readonly string[]; op
  * SPEC-AGENT-001 M6 live 1 diagnosis: request flags a file may test with a `[flag]` line … `[/flag]` line. The lines in
  * between reach the model only when the request has the flag, so without it the prompt is what it was before the flag.
  */
-export const PROMPT_FLAGS: Partial<Record<PromptId, readonly PromptFlag[]>> = { intake: ["agentRuns", "mail"] };
-/** SPEC-INTG-002 REQ-011: "mail" — the request carries mailConnected (true or false). */
-export type PromptFlag = "agentRuns" | "mail";
+export const PROMPT_FLAGS: Partial<Record<PromptId, readonly PromptFlag[]>> = {
+  intake: ["agentRuns", "mail", "context", "memory"],
+  // SPEC-MEM-001 design.md §3.5: the run carries said, context or memory.
+  "agent-plan": ["context"],
+  "agent-result": ["context"],
+};
+/**
+ * SPEC-INTG-002 REQ-011: "mail" — the request carries mailConnected (true or false).
+ * SPEC-MEM-001 design.md §3.1: "context" — intake with "conversation": true, or a run with said / context / memory;
+ * "memory" — intake with a "memory" array.
+ */
+export type PromptFlag = "agentRuns" | "mail" | "context" | "memory";
 export type PromptFlags = Partial<Record<PromptFlag, boolean>>;
 
 const FLAG_LINE = /^\[(\/?)([A-Za-z]\w*)\]$/;
@@ -314,15 +324,24 @@ export function loadPromptSet(options: LoadOptions = {}): PromptSet {
     tags: () => ({ ...tags }),
     system: (id, flags = {}) => {
       const known = PROMPT_FLAGS[id] ?? [];
-      const agentRuns = flags.agentRuns === true && known.includes("agentRuns");
-      const mail = flags.mail === true && known.includes("mail");
+      const on = (flag: PromptFlag) => flags[flag] === true && known.includes(flag);
+      const agentRuns = on("agentRuns");
+      const mail = on("mail");
+      const context = on("context");
+      const memory = on("memory");
       // SPEC-INTG-002 design.md §4.1: one cache entry per flag combination (intake, +agentRuns, +mail, +agentRuns+mail).
-      const key = [id, ...(agentRuns ? ["agentRuns"] : []), ...(mail ? ["mail"] : [])].join("+");
+      // SPEC-MEM-001: +context / +memory join the key only when set, so the older keys (and texts) are unchanged.
+      const key = [id, ...(agentRuns ? ["agentRuns"] : []), ...(mail ? ["mail"] : []), ...(context ? ["context"] : []), ...(memory ? ["memory"] : [])].join("+");
       let text = systems.get(key);
       if (text === undefined) {
-        const body = renderBody(files.get(id)!.body, { agentRuns, mail });
-        const contract = id === "intake" ? intakeContract({ agentRuns, mail }) : (agentRuns && CONTRACTS_WITH_AGENT_RUNS[id]) || CONTRACTS[id];
-        const safety = id === "intake" ? intakeSafety({ mail }) : SAFETY[id];
+        const body = renderBody(files.get(id)!.body, { agentRuns, mail, context, memory });
+        const contract = id === "intake" ? intakeContract({ agentRuns, mail, context, memory }) : (agentRuns && CONTRACTS_WITH_AGENT_RUNS[id]) || CONTRACTS[id];
+        const safety =
+          id === "intake"
+            ? intakeSafety({ mail, context, memory })
+            : context && (id === "agent-plan" || id === "agent-result")
+              ? AGENT_CONTEXT_SAFETY[id]
+              : SAFETY[id];
         text = [fill({ body }, {}), contract, safety].join("\n\n");
         systems.set(key, text);
       }

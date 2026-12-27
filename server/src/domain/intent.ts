@@ -2,6 +2,8 @@ import { RoutineScheduleBody } from "../routines/schedule.js";
 import { maskSensitiveDigits } from "./approvalComment.js";
 import { checkTargetNumber } from "./phone.js";
 import { maskPhoneNumbers, normalizeName, PHONE_PLACEHOLDER, stripPhoneNumbers } from "./intake.js";
+import { MEMORY_CATEGORIES, type MemoryCategory } from "./memoryTokens.js";
+import { sensitiveMemoryReason } from "./sensitiveMemory.js";
 
 // SPEC-INTENT-001 REQ-001, REQ-002, REQ-017, REQ-022: what the user wants, read by the intake model call. Every field
 // is checked on its own so one bad value never costs the rest (SRV-001 REQ-009 rule); nothing here is logged or stored.
@@ -78,10 +80,33 @@ export interface IntakeContext {
    * connected) or true. Only a real boolean is kept; absent keeps the intake exactly as before the SPEC.
    */
   mailConnected?: boolean;
+  /**
+   * SPEC-MEM-001 design.md §3.1: the app's marker for the conversation-context variant. Only a real true, and only
+   * while this server's conversation_context feature is on ([withConversationContext] drops it otherwise).
+   */
+  conversation?: true;
+  /** SPEC-MEM-001 design.md §2.3: the model's own earlier one-line note on the ongoing topic (masked, 200 chars). */
+  carry?: string;
+  /**
+   * SPEC-MEM-001 design.md §3.2: the user's saved facts (masked, sensitive items dropped, 50 at most). Present (even
+   * empty) only when the app has memory on; that is the memory prompt flag.
+   */
+  memory?: MemoryItem[];
 }
 
-export type HistoryRole = "user" | "assistant" | "attachment" | "mail";
+export type HistoryRole = "user" | "assistant" | "attachment" | "mail" | "run" | "lookup";
 const HISTORY_ROLES: readonly unknown[] = ["user", "assistant", "attachment", "mail"];
+/** SPEC-MEM-001 design.md §3.2: with the conversation marker, code-made result lines join the history. */
+const CONTEXT_HISTORY_ROLES: readonly unknown[] = [...HISTORY_ROLES, "run", "lookup"];
+/** Lines whose text came from mail, pages or searches: numbers and address shapes are stripped again here. */
+const CONTACT_STRIPPED_ROLES: readonly unknown[] = ["mail", "run", "lookup"];
+
+/** SPEC-MEM-001 design.md §2.4: one saved fact as the app sends it. */
+export interface MemoryItem {
+  id: string;
+  category: MemoryCategory;
+  text: string;
+}
 
 export interface IntentFields {
   intent: Intent;
@@ -110,7 +135,13 @@ export interface MailQuery {
 }
 
 const HISTORY_ITEMS = 6;
+/** SPEC-MEM-001 OD-2 (A): ten items with the conversation marker. */
+const CONTEXT_HISTORY_ITEMS = 10;
 const HISTORY_CHARS = 300;
+const CARRY_CHARS = 200;
+const MEMORY_ITEMS = 50;
+const MEMORY_TEXT_CHARS = 100;
+const MEMORY_ID_CHARS = 64;
 const LIST_ITEMS = 5;
 const NAME_CHARS = 80;
 const TASK_ITEMS = 5;
@@ -175,20 +206,30 @@ export function parseIntakeContext(body: unknown): IntakeContext {
   const raw = isObject(body) ? body : {};
   const context: IntakeContext = {};
 
+  // SPEC-MEM-001 design.md §3.1: only a real true; without it the history keeps today's six items and four roles.
+  const conversation = raw.conversation === true;
+  if (conversation) context.conversation = true;
   if (Array.isArray(raw.history)) {
-    // The newest six items as sent, then the bad ones dropped (AC-001a).
+    // The newest six items as sent (ten with the conversation marker), then the bad ones dropped (AC-001a).
+    const roles = conversation ? CONTEXT_HISTORY_ROLES : HISTORY_ROLES;
     const items = raw.history
-      .slice(-HISTORY_ITEMS)
+      .slice(-(conversation ? CONTEXT_HISTORY_ITEMS : HISTORY_ITEMS))
       .filter(isObject)
-      .filter((item) => HISTORY_ROLES.includes(item.role) && typeof item.text === "string")
+      .filter((item) => roles.includes(item.role) && typeof item.text === "string")
       .map((item) => {
         const text = maskUntrusted(cut(String(item.text), HISTORY_CHARS));
-        // SPEC-INTG-002 REQ-020: the server strips the mail line again, whatever the app did.
-        return { role: item.role as HistoryRole, text: item.role === "mail" ? stripContactLike(text) : text };
+        // SPEC-INTG-002 REQ-020: the server strips the mail line again, whatever the app did (SPEC-MEM-001: and the
+        // run / lookup result lines).
+        return { role: item.role as HistoryRole, text: CONTACT_STRIPPED_ROLES.includes(item.role) ? stripContactLike(text) : text };
       })
       .filter((item) => item.text.trim() !== "");
     if (items.length > 0) context.history = items;
   }
+  // SPEC-MEM-001 design.md §3.2: carry rides the conversation marker; memory is checked item by item.
+  const carry = conversation ? shortString(raw.carry, CARRY_CHARS) : undefined;
+  if (carry) context.carry = maskUntrusted(carry);
+  const memory = parseMemoryItems(raw.memory, MEMORY_ITEMS);
+  if (memory) context.memory = memory;
 
   if (isObject(raw.pending) && (PENDING_CARDS as readonly unknown[]).includes(raw.pending.card)) {
     const call = pendingCallOf(raw.pending.call);
@@ -240,6 +281,39 @@ export function parseIntakeContext(body: unknown): IntakeContext {
     if (tasks.length > 0) context.tasks = tasks;
   }
   return context;
+}
+
+/**
+ * SPEC-MEM-001 design.md §3.2: saved facts item by item. A bad item (id, category, 1-100 characters) or a sensitive
+ * one (REQ-013, checked again whatever the app did) is dropped; never a 400. Undefined when not an array.
+ */
+export function parseMemoryItems(value: unknown, max: number): MemoryItem[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value
+    .filter(isObject)
+    .flatMap((item) => {
+      const id = typeof item.id === "string" && item.id.trim() !== "" && item.id.length <= MEMORY_ID_CHARS ? item.id.trim() : undefined;
+      const text = typeof item.text === "string" ? item.text.trim() : "";
+      const category = (MEMORY_CATEGORIES as readonly unknown[]).includes(item.category) ? (item.category as MemoryCategory) : undefined;
+      const length = Array.from(text).length;
+      if (!id || !category || length < 1 || length > MEMORY_TEXT_CHARS || sensitiveMemoryReason(text) !== null) return [];
+      return [{ id, category, text: maskUntrusted(text) }];
+    })
+    .slice(0, max);
+}
+
+/** Body keys the conversation_context and memory features add (intake: conversation, carry, memory; runs: said, context, memory). */
+const CONTEXT_MEMORY_KEYS = ["conversation", "carry", "memory", "said", "context"] as const;
+
+// @MX:NOTE: [AUTO] SPEC-MEM-001 design.md §3.1 (REQ-019): the one gate both /v1/intake and /v1/runs pass. With the
+// features off (CONTEXT_MEMORY=off, or no AI intake) the new keys are read as absent, so the request is today's one.
+// @MX:SPEC: SPEC-MEM-001 REQ-019
+/** The body as it is (feature on) or without the new keys (feature off). Non-objects pass through. */
+export function withConversationContext<T>(body: T, enabled: boolean): T {
+  if (enabled || !isObject(body)) return body;
+  const out: Record<string, unknown> = { ...body };
+  for (const key of CONTEXT_MEMORY_KEYS) delete out[key];
+  return out as T;
 }
 
 // @MX:NOTE: [AUTO] SPEC-AGENT-001 REQ-021 (OD-8 (A)): the server, not the app, decides whether task may be read.

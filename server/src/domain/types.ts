@@ -253,6 +253,19 @@ export interface IntakeContent {
   contactQueries?: unknown[];
   /** SPEC-INTENT-001 REQ-002: the brain's raw intent answer; CallService checks every field (domain/intent.ts). */
   intent?: RawIntent;
+  /**
+   * SPEC-MEM-001 design.md §3.3: the model's raw request / carry (context variant) and memoryUsed / memoryCandidate
+   * (memory variant); only keys the model gave, only in those variants. CallService checks every one.
+   */
+  contextAnswer?: RawContextAnswer;
+}
+
+/** SPEC-MEM-001: unchecked on purpose, like RawIntent; a bad key costs only itself. */
+export interface RawContextAnswer {
+  request?: unknown;
+  carry?: unknown;
+  memoryUsed?: unknown;
+  memoryCandidate?: unknown;
 }
 
 export type TargetKind = "business" | "person" | "unknown";

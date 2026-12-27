@@ -75,6 +75,8 @@ export interface Container {
   mailReader?: MailReadService;
   /** SPEC-PROMPT-001: the prompt set every brain and service was built with. */
   prompts: PromptSet;
+  /** SPEC-MEM-001 design.md §3.1: the AI brain has an intake route and CONTEXT_MEMORY is not "off". */
+  contextMemoryEnabled: boolean;
   /** SPEC-AGENT-001 REQ-020: `AGENT_RUNS_ENABLED ?? !realCalls`. */
   agentRunsEnabled: boolean;
   /** SPEC-AGENT-001: wired only when agent runs are on; absent means no /v1/runs routes (404) and no "agent_runs". */
@@ -107,7 +109,7 @@ export interface AccountsWiring {
 
 /** What buildApp needs of the wired server; index.ts and the tests pass the same, so no part can be left out. */
 export function appDeps(config: AppConfig, container: Container): AppDeps {
-  const { calls, bus, providerRoutes, realCalls, places, routines, intakeRoute, placeJudge, entitiesEnabled, lookup, vision, mailReader, runs, quota, auth, withdrawals } = container;
+  const { calls, bus, providerRoutes, realCalls, places, routines, intakeRoute, placeJudge, entitiesEnabled, lookup, vision, mailReader, runs, quota, auth, withdrawals, contextMemoryEnabled } = container;
   return {
     config,
     calls,
@@ -127,6 +129,7 @@ export function appDeps(config: AppConfig, container: Container): AppDeps {
     quota,
     auth,
     withdrawals,
+    contextMemory: contextMemoryEnabled,
   };
 }
 
@@ -337,6 +340,7 @@ export function createContainer(
     ...(vision && { vision }),
     ...(mailReader && { mailReader }),
     prompts,
+    contextMemoryEnabled: ai !== undefined && router.has("intake") && config.CONTEXT_MEMORY !== "off",
     agentRunsEnabled,
     ...(runs && { runs }),
     ...(quota && { quota }),

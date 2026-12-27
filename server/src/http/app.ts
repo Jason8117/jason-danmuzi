@@ -13,7 +13,7 @@ import { StaticTokenAuthenticator } from "../auth/staticToken.js";
 import type { AppConfig } from "../config.js";
 import { isValidIdempotencyKey, requestFingerprint } from "../domain/idempotency.js";
 import { LIMIT_REACHED } from "../domain/lookup.js";
-import { parseIntakeContext, withAgentRuns, withMailConnected } from "../domain/intent.js";
+import { parseIntakeContext, withAgentRuns, withConversationContext, withMailConnected } from "../domain/intent.js";
 import { InvalidTransitionError } from "../domain/stateMachine.js";
 import type { CallTask, PlaceJudgeInput, PlaceRelevance } from "../domain/types.js";
 import type { UserQuota } from "../domain/userQuota.js";
@@ -98,6 +98,11 @@ export interface AppDeps {
    * Absent: no /v1/runs routes (404), no "agent_runs" feature and no "runs" snapshot key, exactly as before.
    */
   runs?: RunService;
+  /**
+   * SPEC-MEM-001 design.md §3.1: conversation_context and memory (the AI brain is wired, CONTEXT_MEMORY not "off").
+   * False or absent: neither name is announced and the new request fields are dropped before anything reads them.
+   */
+  contextMemory?: boolean;
   /**
    * SPEC-AUTH-001 REQ-012: one user's daily limits for lookups, attachments, mail and place searches (the services
    * take the same quota for the rest). Absent in the static mode: only the server-wide limits count, as before.
@@ -383,6 +388,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       ...(deps.runs ? ["agent_runs"] : []),
       // SPEC-WEB-001 REQ-017: runs are on and web.read has its real adapter.
       ...(deps.runs?.realTools().includes("web.read") ? ["web_read"] : []),
+      // SPEC-MEM-001 design.md §3.1: /v1/intake's conversation / carry / memory and /v1/runs' said / context / memory.
+      ...(deps.contextMemory ? ["conversation_context", "memory"] : []),
     ],
   }));
 
@@ -428,7 +435,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // SPEC-INTENT-001 REQ-001: optional context; a field with the wrong shape is left out, never a 400.
     // SPEC-AGENT-001 REQ-021: context.agentRuns := the app's value && this server's agent_runs feature.
     // SPEC-INTG-002 design.md §4.1: mailConnected is dropped (read as absent) when this server has no mail_read.
-    const context = withMailConnected(withAgentRuns(parseIntakeContext(request.body), deps.runs !== undefined), deps.mailReader !== undefined);
+    // SPEC-MEM-001 design.md §3.1: conversation / carry / memory are read as absent when the features are off.
+    const body = withConversationContext(request.body, deps.contextMemory === true);
+    const context = withMailConnected(withAgentRuns(parseIntakeContext(body), deps.runs !== undefined), deps.mailReader !== undefined);
     return calls.draftIntake(userOf(request), text, language, context);
   });
 
