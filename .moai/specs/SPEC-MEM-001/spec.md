@@ -1,7 +1,7 @@
 ---
 id: SPEC-MEM-001
 title: "대화 맥락 이어 가기와 오래 기억 (분류·계획·결과·통화에 이어지는 맥락, 보고 고치고 지우는 기억)"
-version: "0.1.5"
+version: "0.1.6"
 status: completed
 created: 2026-12-27
 updated: 2026-12-27
@@ -28,7 +28,7 @@ related_specs: [SPEC-AGENT-001, SPEC-WEB-001, SPEC-INTG-002, SPEC-INTENT-001, SP
 | 0.1.3 | 2026-12-27 | jason (manager-spec) | 계획 감사 2회차(FAIL 0.80) N1~N11 반영. 웹 관문 대상을 확인 없이 나가는 조회 값으로 확정하고 장소 검색어·이어지는 일 한 줄·찾기 요청문을 더함(REQ-015, design §3.8), 사용자가 직접 입력한 앞 대화의 말은 막지 않음, 바로 저장 낮추기를 "사용자 문장에 부탁 표현이 없을 때"와 "결과 글과 겹칠 때"로 좁혀 OD-3 (A)를 지킴(REQ-012), 요청문 자리표시 맞춤 규칙 확정, 바꿔 말하기 평가 행과 문턱 표현 정정, 기준점 확인 절차, 과잉 차단 측정 |
 | 0.1.4 | 2026-12-27 | jason (manager-spec) | 계획 감사 3회차(FAIL 0.84) 반영. 웹 관문에서 셈하지 않는 말을 이번 사용자 문장으로 좁힘(앞 대화의 사용자 말은 예외 아님, M-1), 관문 대상에 `answer` 의도를 더함(M-2), 바로 저장은 후보의 말이 모두 이번 문장에서 와야 함(m-3, REQ-012), 장소 검색을 막았을 때의 안내 문구(m-1), 질문형·지우기·인용 기억 후보 평가 행과 부탁 표현 단위 시험 행(m-2) |
 | 0.1.5 | 2026-12-27 | jason (manager-docs, sync) | 구현 결과를 본문에 맞춤. 민감 정보 숫자 규칙에 날짜 예외(소유자 결정 2026-12-27, design §2.5, AC-013e)와 공용 자료 85행, 같은 요청 키는 409 `idempotency_key_reused`(AC-020b), 평가 행 id `mlk01`~`mlk09`, 지시문 최종 판(intake 14, agent-plan 12, agent-result 5, set8 `246f575a`, fixed8 `d5576fa0`), AC-021 PASS-with-debt(`mem_skip` 1회차, 한 번짜리 알림이 제품에 없음, 소유자 결정 2026-12-27). 한 번짜리 알림·모닝콜을 제외 범위와 출시 전 SPEC 후보에 더함. 상태는 sync 감사 뒤에 바꿈 |
-| 0.1.5 | 2026-12-27 | jason (manager-docs, sync) | sync 감사 1회차 PASS-with-fixes(`.moai/reports/sync-audit/SPEC-MEM-001-audit-1.md`). M-1(날짜 예외 설명을 실제 규칙대로: 연도 1900~2099, 한 자리 월·일, 달마다 날 수 안 봄), L-1(`promptBytePins` 기준 커밋 표기), L-2(set8은 `--check-prompts` 확인값) 반영(`eac1d73`). 상태를 `completed`로 바꿈. 병합 전 소유자 몫: KAT 회귀 통화 1회(`CONTEXT_MEMORY=off`) |
+| 0.1.6 | 2026-12-27 | jason (manager-docs, sync) | sync 감사 1회차 PASS-with-fixes(`.moai/reports/sync-audit/SPEC-MEM-001-audit-1.md`). M-1(날짜 예외 설명을 실제 규칙대로: 연도 1900~2099, 한 자리 월·일, 달마다 날 수 안 봄), L-1(`promptBytePins` 기준 커밋 표기), L-2(set8은 `--check-prompts` 확인값) 반영(`eac1d73`). 상태를 `completed`로 바꿈. 병합 전 소유자 몫: KAT 회귀 통화 1회(`CONTEXT_MEMORY=off`) |
 
 ## 1. 배경과 목적
 
