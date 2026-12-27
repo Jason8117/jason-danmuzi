@@ -238,6 +238,81 @@ M0 커밋: `dd6abd8` (test(eval): pre-register SPEC-MEM-001 context and memory r
 
 **M3로 넘기는 것**: 기억 저장소(`memory.<owner>`), 기억 목록을 분류·할 일 본문의 `memory`에 넣기(`RunCreateBody.memory` 칸은 이미 있음), `memoryUsed`·`memoryCandidate`·`memoryRefused` 처리(지금은 읽기만 함), 기억 화면, 계정 지우기 때 기억 키 지우기. M4: 장소 검색 보류 안내 줄과 결과의 기억 표시.
 
+### M3·M4 (PR③) 휴대폰 기억·기억 화면·"기억" 줄 — 2026-12-27
+
+**사전 확인**
+- 시작 HEAD `e972b84`(M0~M2 커밋 뒤). 서버 코드는 손대지 않았다.
+- 서버 민감 정보 검사기(`sensitiveMemory.ts`)를 tsx로 공용 시험 자료 69행에 돌려 판정을 뽑았다. Dart 이식본 시험(`packages/kolbi_core/test/memory_test.dart`)은 이 판정과 행마다 같은지 본다.
+
+**판단(문서와 다르게 또는 문서에 없어서 정한 것)**
+1. Dart에는 NFKC가 없다. 그래서 전각 ASCII(U+FF01~FF5E)와 전각 공백(U+3000)만 바꾸는 좁은 접기로 대신했다. 공용 시험 자료 69행이 서버와 모두 같아서 이것으로 충분하다고 봤다. 자료 밖의 호환 문자(예: 원문자 숫자)는 서버와 다르게 판정할 수 있다.
+2. 기억 줄은 `PlanDraft.memoryLines`·`placeSearchHeld`에 실어 나른다. 화면 전용이고 저장·전송하지 않는다(`fromAttachment`와 같은 방식). 덕분에 확인 카드를 만드는 여러 곳을 모두 고치지 않아도 된다. 장소 후보에서 고른 초안(`draftFor`)도 이 줄을 이어받는다.
+3. OD-8: 기억을 쓴 통화 초안은 저절로 시작하지 않는다. 자동 시작 모드라도 카운트다운을 띄우지 않고, 장소 후보 자동 선택도 하지 않는다. 대신 확인 카드에 줄을 보인다.
+4. AC-015b: 채팅 확인 카드의 "알려 줄 정보" 행은 기억 줄이 있고 초안의 `context`가 비어 있지 않을 때만 보이고, 고칠 수 있다. 사용자가 비우고 시작하면 `/v1/tasks` 본문에 `context`가 없다. 목표·조건은 원래부터 고칠 수 있다.
+5. 할 일 본문의 `memory`는 기능이 켜져 있고, 기억이 켜져 있고, intake가 쓴 기억이 있을 때만 넣는다. 저장소 순서로 최대 10개다. `ChatRun.memoryLines`에 보낸 기억의 글을 남기고, `_followRuns`가 새 실행 모양을 받아도 그 줄을 지킨다. RunCard(kolbi_ui)에 `memoryLines`를 더해서 계획 카드와 결과 카드가 같은 줄을 보인다. 보낼 때 그 기억의 `lastUsedAt`을 적는다.
+6. 기억 안내 줄은 새로 저장하는 대화 항목 `memoryNote`(`MemoryNote{note, text, memoryId?, category?}`)다. 히스토리에는 넣지 않는다. 예전 앱은 이 종류를 건너뛴다. 되읽기 줄은 저장된 기억을 따라 보이고, 지운 기억은 "지운 기억이에요"로 바뀐다. 줄은 `_route`가 끝난 뒤에 붙여서 심부름 카드 아래에 온다.
+7. `told` 후보는 앱 저장소가 다시 검사한다(민감·길이·50개). 같은 글이 이미 있으면 새로 저장하지 않고 그 기억을 되읽는다. `noticed` 후보는 같은 글이 이미 있으면 제안하지 않는다. 기억이 꺼져 있으면 `told`에는 "기억이 꺼져 있어요" 줄을 보이고, `noticed`는 아무것도 보이지 않는다.
+8. 계정: 탈퇴·`account_withdrawn`·로그아웃 지우기·로그인 화면 지우기 때 `memory.<account>`도 지운다(`_wipeRecords`, `wipeAllKept`). 처음 계정으로 기기 기록을 넘길 때(`inheritDeviceProfile`)는 `memory.<기기>`도 그 계정으로 한 번 옮긴다. 계정 쪽에 이미 기억이 있으면 옮기지 않는다.
+9. 기억 화면은 서버가 `memory`를 알리지 않으면 목록만 보인다(스위치 끔, 더하기·고치기·지우기·모두 지우기 없음). 화면이 쓰는 문구와 편집 대화상자는 `app/lib/core/memory/`에 두었다. 기능끼리 서로 가져오지 않는다는 아키텍처 시험 때문이다. 대화 안 기억 줄 위젯은 `features/assistant/memory_note_line.dart`에 있다.
+10. 내 정보 화면 시험에서 "곧 쓸 수 있어요" 확인 대상을 "기억"에서 "연락처"로 바꾸고, "기억"이 기억 화면을 여는 확인을 더했다(`shell_test.dart`).
+
+**커밋**
+- `c8daf1d` feat(SPEC-MEM-001): M3 kolbi_core memory port, sensitive checker and memory notes
+- `03af3a5` feat(SPEC-MEM-001): M4 kolbi_ui memory lines on the run card
+- `f3c2689` feat(SPEC-MEM-001): M3 app memory store, intake and run memory, chat memory lines
+- `6520675` feat(SPEC-MEM-001): M4 memory screen under me > memory
+- 세 번째 커밋은 `RouteNames.memory`를 네 번째 커밋에서 더하므로 혼자서는 빌드되지 않는다. 두 커밋을 함께 봐야 한다.
+
+**M3·M4 끝 검증(HEAD `6520675`, 증거 `.moai/state/verify/mem-001-m3/`)**
+
+| 명령 | 결과 |
+|---|---|
+| `cd packages/kolbi_core && flutter test --no-pub` | exit 0. `+794: All tests passed!` |
+| `cd packages/kolbi_ui && flutter test --no-pub` | exit 0. `+135: All tests passed!` |
+| `cd app && flutter test --no-pub` | exit 0. `+1118: All tests passed!` |
+| `flutter analyze --no-pub`(kolbi_core·kolbi_ui) | `No issues found!` |
+| `flutter analyze --no-pub`(app) | `1 issue found.`(전부터 있던 `use_null_aware_elements` `test/support/fakes.dart:74`) |
+| `cd server && npx vitest run`(서버 무변경) | exit 0. `Test Files 164 passed (164)`, `Tests 3135 passed (3135)` |
+
+**AC-013d 앱 쪽 observe 측정**: 4행 중 3행 거부, 서버와 같다.
+
+| 행 | 앱 | 서버 |
+|---|---|---|
+| 생일은 1990-05-03 | `digits` | `digits` |
+| 보통 120,000원까지 씀 | 통과(null) | 통과(null) |
+| 2026.12.27부터 | `digits` | `digits` |
+| 기념일 2020/03/15 | `digits` | `digits` |
+
+**AC 판정(M3·M4 몫)**
+
+| AC | 판정 | 근거 시험 |
+|---|---|---|
+| AC-008a | PASS | kolbi_core `memory_test.dart` "MemoryItem (AC-008a)" 3건 |
+| AC-008b | PASS | kolbi_core "AC-008b: the 51st is refused as full", 앱 `memory_flow_test.dart` "OD-4: the 51st fact" |
+| AC-009a(앱) | PASS | 앱 "memory on: every fact as {id, category, text}", "AC-010a: a run takes only the used facts" |
+| AC-009b | PASS | 앱 "memory off (OD-5): no key at all" |
+| AC-010a | PASS | 앱 "AC-010a …"(줄 2개, 확인 단계 추가 없음), kolbi_ui `memory_lines_test.dart` |
+| AC-010b | PASS | 앱 "AC-015b (OD-8) …"(확인 카드 "기억:" 줄) |
+| AC-011a/b | PASS | 앱 "AC-011a/b: told saves at once and reads back; [지우기] removes it" |
+| AC-012a | PASS | 앱 "AC-012a: noticed → a suggestion; one tap saves; the errand goes on" |
+| AC-012d·e(앱) | PASS | 서버가 낮춘 `noticed`는 제안 줄(AC-012a 시험), `told`는 되읽기(AC-011a 시험) |
+| AC-013a | PASS | kolbi_core 공용 시험 자료 69행, 서버 판정과 행마다 같음 |
+| AC-013b | PASS | 앱 "AC-013b: the server refused", 기억 화면 "AC-014b … AC-013b: a sensitive one is refused" |
+| AC-013c | PASS | 같은 자료의 정상 행 28개 모두 통과 |
+| AC-013d | PASS(측정) | 위 표, kolbi_core "observe rows" |
+| AC-014a | PASS | 앱 `memory_screen_test.dart` "AC-014a", "AC-014b", "edit keeps the id; delete removes one; delete-all asks again", `shell_test.dart` 진입 |
+| AC-014b | PASS | 기억 화면 "OD-5: the switch …", 앱 "memory off (OD-5)", "OD-5: memory off → …" |
+| AC-014c | PASS | 기억 화면 "the empty screen …", "AC-014a"(남아요 문구), "text 2x on a small phone …" |
+| AC-015b | PASS | 앱 "AC-015b (OD-8) …" |
+| AC-015e | PASS | 앱 "AC-015e: a lookup answer …", "AC-010a"(할 일 결과 카드) |
+| AC-015f | PASS | 앱 "AC-015f: placeSearchHold …". `lookupQuery`가 null일 때 문장을 쓰는 행은 M2의 기존 경로(`query ?? text`) 그대로 |
+| AC-018a | 부분 | 기억 저장소의 주인 규칙은 대화 기록과 같다(`activeAccountProvider ?? localProfileId`). 계정 B 로그인 뒤 A 기억이 안 보이는지 직접 확인하는 시험은 없다 |
+| AC-018b | 부분 | 로그아웃 지우기 때 키 삭제는 `account_test.dart`로 확인했다. 지우지 않는 로그아웃 뒤 A로 다시 로그인했을 때 기억이 다시 보이는지는 직접 시험하지 않았다 |
+| AC-018c | PASS | `account_test.dart` "k: the withdrawal answer is lost …", 로그인 화면 지우기 "g" |
+| AC-019a(앱) | PASS | 앱 "AC-019a: a server without memory …"(두 서버), 기억 화면 "AC-019a: without the feature the list only shows", `runBodyFor` 바이트 시험 |
+
+**M5로 넘기는 것**: live 평가(`mem_use`·`mem_skip`·`mem_candidate`·`mem_leak` 등), 연습 서버에서 화면 확인, 주인 KAT, 관문 수 집계, AC-018a·b의 직접 시험.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 _<pending run-phase>_
