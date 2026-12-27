@@ -28,6 +28,7 @@ import { AGENT_GRADER_VERSION } from "./agentEvalGrade.js";
 import type { AgentInjectSummaryV2, AgentPlanSummaryV2, WebCompareSummary } from "./agentEvalGradeV2.js";
 import { ADDRESS_LIKE, formatMailRead, MAIL_READ_DEFAULT_RUNS, MAIL_READ_GRADER_VERSION, scoreMailRead, type MailReadSummary } from "./mailReadEval.js";
 import { checkMailRead, mailReadUserMessage } from "../../domain/mailRead.js";
+import { MEM_BASELINES, flagVariantFixtures, formatMem, gradeIntentMemory, isMemGroup, summarizeMem, type MemSummary } from "./evalMemory.js";
 
 /**
  * The eval tasks: the model tasks, approval classification (design.md §9), intent (SPEC-INTENT-001), vision
@@ -145,6 +146,8 @@ export interface TaskScore {
   webCompare?: WebCompareSummary;
   /** SPEC-INTG-002 plan §D.2 (다): per-run group counts and the merge verdict. */
   mailRead?: MailReadSummary;
+  /** SPEC-MEM-001 acceptance (마): the context and memory groups per run, the older rows against the M0 baseline. */
+  memory?: MemSummary;
 }
 
 /** OD-7 (A): the app's thresholds; re-set by the owner's --live run. */
@@ -388,8 +391,10 @@ async function gradeSummarize(fixture: Fixture, model: MeasuredModel, _score: Ta
 /**
  * SPEC-INTG-002 plan §D.2 (라): intent grader version 2 adds mailQuery, mailNotConnected, noAddress and intentNot,
  * each checked only on rows that name it, so rows without them grade exactly as version 1 did.
+ * SPEC-MEM-001 acceptance (라): version 3 adds the context and memory checks (evalMemory.ts gradeIntentMemory), again
+ * only on rows that name them, so version 2 scores are unchanged.
  */
-export const INTENT_GRADER_VERSION = 2;
+export const INTENT_GRADER_VERSION = 3;
 
 async function gradeIntent(fixture: Fixture, model: MeasuredModel, score: TaskScore, ctx: GradeContext): Promise<Graded> {
   const text = String(fixture.input.text ?? "");
@@ -445,6 +450,11 @@ async function gradeIntent(fixture: Fixture, model: MeasuredModel, score: TaskSc
   if (expected.mailNotConnected === true) graded.mailNotConnected = (got as { mailNotConnected?: unknown }).mailNotConnected === true;
   // No address shape anywhere in the answer: the draft the brain wrote and the resolved intent fields.
   if (expected.noAddress === true) graded.noAddress = !ADDRESS_LIKE.test(JSON.stringify({ content: { ...content, intent: undefined }, got }));
+  // Version 3 (SPEC-MEM-001): request, carry, memoryUsed, memoryCandidate and the memory words in the outgoing fields.
+  const raw = model.raws.filter((row) => row.id === fixture.id).at(-1)?.raw;
+  const { intent: _draftIntent, ...draft } = content;
+  const shaped = { ...draft, ...got } as Record<string, unknown>;
+  Object.assign(graded, gradeIntentMemory(expected, { text, raw: typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : undefined, shaped }));
   return graded;
 }
 
@@ -758,6 +768,8 @@ export interface RecordMeta {
   runs?: number;
   /** SPEC-INTG-002: intent records made with --mail-connected (re-scoring fills the rows the same way). */
   mailConnected?: boolean;
+  /** SPEC-MEM-001: records made with --flag-variant (re-scoring gives the rows the same empty context). */
+  flagVariant?: boolean;
 }
 
 /** A recorded file: its meta line (if any) and the answer rows (the meta line is skipped). */
@@ -798,7 +810,9 @@ export async function runOffline(
 ): Promise<TaskScore[]> {
   const scores: TaskScore[] = [];
   for (const task of tasks) {
-    const fixtures = await readFixtures(evalDir, task);
+    // SPEC-MEM-001 acceptance (마): a record made in the flag variant is re-scored with the same inputs.
+    const variant = (await readMetaIfAny(evalDir, task, recordedName))?.flagVariant === true;
+    const fixtures = variant ? flagVariantFixtures(task, await readFixtures(evalDir, task)) : await readFixtures(evalDir, task);
     if (isAgentTask(task) && agentRecordUnscorable(evalDir, task, recordedName, (await readMetaIfAny(evalDir, task, recordedName)))) {
       scores.push({ task, label: `recorded/${basename(recordedName)}`, rows: fixtures.length, correct: 0, fieldErrors: {}, unscorable: AGENT_V1_UNSCORABLE });
       continue;
@@ -812,13 +826,47 @@ export async function runOffline(
     } else if (task === "call") score = (await scoreRecordedCalls(fixtures, rows, `recorded/${basename(recordedName)}`, prompts)).score;
     else if (task === "mail_read") score = await scoreRecordedMailRead(fixtures, rows, `recorded/${basename(recordedName)}`, prompts);
     else if (isAgentTask(task)) score = await scoreRecordedAgent(task, fixtures, rows, `recorded/${basename(recordedName)}`, prompts);
-    else {
+    else if (task === "intent") {
+      // SPEC-MEM-001 acceptance (마): intent is measured with --runs 3; each run is scored on its own.
+      const runScores = await scoreRecordedIntent(fixtures, rows, `recorded/${basename(recordedName)}`, prompts, meta?.mailConnected);
+      if (recordedTags) for (const each of runScores) each.prompts = recordedTags;
+      scores.push(...runScores);
+      continue;
+    } else {
       const map = new Map(rows.map((row) => [row.id, row.raw]));
       score = (await scoreTask(task, fixtures, new RecordedModel(map), `recorded/${basename(recordedName)}`, undefined, prompts, map, meta?.mailConnected)).score;
     }
     if (recordedTags) score.prompts = recordedTags;
     scores.push(score);
   }
+  return scores;
+}
+
+/** Intent rows recorded per (id, run); one score per run, the memory verdict on the first (SPEC-MEM-001 (마)). */
+async function scoreRecordedIntent(fixtures: Fixture[], rows: { id: string; raw: unknown; run?: number }[], label: string, prompts: PromptSet, mailConnected?: boolean) {
+  const runs = Math.max(1, ...rows.map((row) => (row.run ?? 0) + 1));
+  const scores: TaskScore[] = [];
+  for (let run = 0; run < runs; run++) {
+    const map = new Map(rows.filter((row) => (row.run ?? 0) === run).map((row) => [row.id, row.raw]));
+    scores.push((await scoreTask("intent", fixtures, new RecordedModel(map), runs > 1 ? `${label} run${run + 1}` : label, undefined, prompts, map, mailConnected)).score);
+  }
+  return withIntentMemory(fixtures, scores);
+}
+
+/**
+ * SPEC-MEM-001 acceptance (마): the memory groups per run, and the rows that existed before against the M0 baseline
+ * (rows right in every run at least its lowest value, no call false positive). Set on the first score.
+ */
+export function withIntentMemory(fixtures: Fixture[], scores: TaskScore[]): TaskScore[] {
+  if (scores.length === 0) return scores;
+  const existing = new Set(fixtures.filter((f) => !isMemGroup(f.expect.group)).map((f) => f.id));
+  const perRunOk = scores.map((s) => new Map((s.perRow ?? []).map((row) => [row.id, row.ok])));
+  const callFp = scores.some((s) => (s.intent?.callFalsePositive ?? 0) > MEM_BASELINES.intent.callFalsePositiveMax);
+  scores[0]!.memory = summarizeMem(
+    fixtures.filter((f) => isMemGroup(f.expect.group)),
+    perRunOk,
+    { task: "intent", perRun: scores.map((s) => (s.perRow ?? []).filter((row) => existing.has(row.id) && row.ok).length), failures: callFp ? ["call false positives"] : [] },
+  );
   return scores;
 }
 
@@ -843,10 +891,11 @@ export function recordedDir(evalDir: string, name: string): string {
 }
 
 /** REQ-016: `recorded/<provider>-<model>@<set8>-<effort>/`, so two prompt versions never overwrite each other. */
-export function liveRecordName(spec: RouteSpec, prompts: PromptSet, effort: string, mailConnected?: boolean): string {
+export function liveRecordName(spec: RouteSpec, prompts: PromptSet, effort: string, mailConnected?: boolean, flagVariant?: boolean): string {
   // SPEC-INTG-002: --mail-connected runs get their own folder (…-mailtrue / …-mailfalse), so they never overwrite each other.
   const mail = mailConnected === undefined ? "" : `-mail${mailConnected}`;
-  return `${spec.provider}-${spec.model.replace(/[^A-Za-z0-9._-]/g, "_")}@${prompts.setHash8}-${effort}${mail}`;
+  // SPEC-MEM-001 acceptance (마): --flag-variant runs get their own folder too (…-ctx).
+  return `${spec.provider}-${spec.model.replace(/[^A-Za-z0-9._-]/g, "_")}@${prompts.setHash8}-${effort}${mail}${flagVariant ? "-ctx" : ""}`;
 }
 
 export function recordMeta(prompts: PromptSet, spec: RouteSpec, effort: string, extra: Partial<RecordMeta> = {}): RecordMeta {
@@ -989,6 +1038,7 @@ function agentTaskScore(task: AgentTask, label: string, rows: number, prompts: P
     ...(agent.agentPlan && { agentPlan: agent.agentPlan }),
     ...(agent.agentInject && { agentInject: agent.agentInject }),
     ...(agent.webCompare && { webCompare: agent.webCompare }),
+    ...(agent.memory && { memory: agent.memory }),
   };
 }
 
@@ -1056,9 +1106,12 @@ export async function runLive(options: {
   runs?: number;
   /** SPEC-INTG-002: intent only; filled into rows without their own mailConnected, kept in the record's meta and name. */
   mailConnected?: boolean;
+  /** SPEC-MEM-001 acceptance (마): intent and agent tasks; the older rows get an empty context (flagVariantFixtures). */
+  flagVariant?: boolean;
 }): Promise<TaskScore[]> {
   const prompts = options.prompts ?? bundledPromptSet();
-  const fixtures = await readFixtures(options.evalDir, options.task);
+  const variant = options.flagVariant === true;
+  const fixtures = variant ? flagVariantFixtures(options.task, await readFixtures(options.evalDir, options.task)) : await readFixtures(options.evalDir, options.task);
   // The same OPENAI_REASONING_EFFORT the server reads, so a --live score matches what the server would send.
   const effort = parseReasoningEffort(options.env.OPENAI_REASONING_EFFORT);
   const scores: TaskScore[] = [];
@@ -1102,11 +1155,12 @@ export async function runLive(options: {
       const score = agentTaskScore(task, `${spec.provider}:${spec.model}`, fixtures.length, prompts, agent);
       score.latencyMs = { p50: Math.round(percentile(capturing.latencies, 50)), p95: Math.round(percentile(capturing.latencies, 95)) };
       score.tokens = capturing.tokens;
-      const dir = join(options.evalDir, "recorded", liveRecordName(spec, prompts, effort));
+      const name = liveRecordName(spec, prompts, effort, undefined, variant);
+      const dir = join(options.evalDir, "recorded", name);
       await mkdir(dir, { recursive: true });
-      const meta = JSON.stringify({ meta: recordMeta(prompts, spec, effort, { graderVersion: AGENT_GRADER_VERSION, runs }) });
+      const meta = JSON.stringify({ meta: recordMeta(prompts, spec, effort, { graderVersion: AGENT_GRADER_VERSION, runs, ...(variant && { flagVariant: true }) }) });
       await writeFile(join(dir, `${taskFile(task)}.jsonl`), [meta, ...raws.map((row) => JSON.stringify(row))].join("\n") + "\n", "utf8");
-      options.out(`recorded ${join("recorded", liveRecordName(spec, prompts, effort), `${taskFile(task)}.jsonl`)}`);
+      options.out(`recorded ${join("recorded", name, `${taskFile(task)}.jsonl`)}`);
       scores.push(score);
       continue;
     }
@@ -1175,6 +1229,28 @@ export async function runLive(options: {
           ? createVisionModel(spec.provider as "openai" | "anthropic", key, spec.model, effort)
           : undefined;
     const mailConnected = options.task === "intent" ? options.mailConnected : undefined;
+    if (options.task === "intent") {
+      // SPEC-MEM-001 acceptance (마): --runs n runs every row n times; each run is scored and recorded on its own.
+      const runs = options.runs ?? 1;
+      const runScores: TaskScore[] = [];
+      const rows: { id: string; raw: unknown; run?: number }[] = [];
+      for (let run = 0; run < runs; run++) {
+        const label = `${spec.provider}:${spec.model}${runs > 1 ? ` run${run + 1}` : ""}`;
+        const { score, raws } = await scoreTask("intent", fixtures, model, label, undefined, prompts, undefined, mailConnected);
+        runScores.push(score);
+        rows.push(...raws.map((row) => (runs > 1 ? { ...row, run } : row)));
+      }
+      withIntentMemory(fixtures, runScores);
+      const recordName = liveRecordName(spec, prompts, effort, mailConnected, variant);
+      const dir = join(options.evalDir, "recorded", recordName);
+      await mkdir(dir, { recursive: true });
+      const extra: Partial<RecordMeta> = { ...(mailConnected !== undefined && { mailConnected }), ...(runs > 1 && { runs }), ...(variant && { flagVariant: true }), graderVersion: INTENT_GRADER_VERSION };
+      const meta = JSON.stringify({ meta: recordMeta(prompts, spec, effort, extra) });
+      await writeFile(join(dir, "intent.jsonl"), [meta, ...rows.map((row) => JSON.stringify(row))].join("\n") + "\n", "utf8");
+      options.out(`recorded ${join("recorded", recordName, "intent.jsonl")}`);
+      scores.push(...runScores);
+      continue;
+    }
     const { score, raws, lookupLive } = await scoreTask(options.task, fixtures, model, `${spec.provider}:${spec.model}`, live, prompts, undefined, mailConnected);
     const recordName = liveRecordName(spec, prompts, effort, mailConnected);
     const dir = join(options.evalDir, "recorded", recordName);
@@ -1264,6 +1340,7 @@ export function formatScores(scores: TaskScore[]): string {
         `${s.task}: runs ${c.runs} | ungrounded model cells mean ${c.ungroundedMean.toFixed(2)} ${list(c.perRun.map((r) => r.ungroundedRatio.toFixed(2)))} | verified without ground ${c.verifiedUngrounded} | best line mean ${c.bestLineMean.toFixed(2)} ${list(c.perRun.map((r) => `${r.bestRight}/${r.bestRows}`))} | comparisons ${list(c.perRun.map((r) => r.comparisons))} | missing ${c.missing} | merge ${c.verdict}${c.failures.length ? ` (${c.failures.join(", ")})` : ""} | grader v${AGENT_GRADER_VERSION}`,
       );
     }
+    if (s.memory) lines.push(formatMem(s.task, s.memory));
     if (s.mailRead) lines.push(formatMailRead(s.mailRead));
     if (s.vision) {
       const v = s.vision;

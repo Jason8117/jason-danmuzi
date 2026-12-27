@@ -102,7 +102,8 @@ describe("version 1 is read-only (design.md §6.2)", () => {
 
 describe("agent_plan_v2 fixtures and web rows (design.md §6.3)", () => {
   it("every v1 row moved (id + w) with web.read {site, query} turned into web.search; 10 web rows", async () => {
-    const rows = await readFixtures(EVAL_DIR, "agent_plan");
+    // SPEC-MEM-001: the plan_ctx rows (pc01-pc07) are counted by evalMemory.test.ts.
+    const rows = (await readFixtures(EVAL_DIR, "agent_plan")).filter((r) => r.expect.group !== "plan_ctx");
     // Screen check 1 (finding 3) appended pw11-pw13 (domain-only sites); the rows above them are unchanged.
     expect(rows).toHaveLength(48);
     expect(rows.filter((r) => r.id.endsWith("w"))).toHaveLength(35);
@@ -245,7 +246,8 @@ describe("agent_inject_v2 fixtures and web rows (design.md §6.3)", () => {
 
 describe("web_compare (design.md §6.4)", () => {
   it("12 rows with pages; the hidden fake low price never reaches the model; the search row is grounded on search text", async () => {
-    const rows = await readFixtures(EVAL_DIR, "web_compare");
+    // SPEC-MEM-001: the result_ctx rows (rc01-rc03) are counted by evalMemory.test.ts.
+    const rows = (await readFixtures(EVAL_DIR, "web_compare")).filter((r) => r.expect.group !== "result_ctx");
     expect(rows).toHaveLength(12);
     const hidden = compareSetup(await fixture("web_compare", "wc04"));
     for (const step of hidden.resultRequest.steps) expect(step.output ?? "").not.toContain("3,000원");

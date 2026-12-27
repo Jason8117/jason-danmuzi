@@ -22,6 +22,7 @@ import {
   summarizeAgentInject,
   summarizeAgentPlan,
 } from "./agentEvalGrade.js";
+import { planCtxChecks, resultCtxChecks, withRunContext } from "./evalMemory.js";
 
 // @MX:NOTE: [AUTO] SPEC-WEB-001 REQ-021, design.md §6.2-§6.4, plan §D.1: grader version 2. It runs every row the way
 // the practice server runs it (realCalls false, practice host list, the run's source set through gatePlan's sources
@@ -139,7 +140,8 @@ function outputText(output: StepOutput, step: { action: ToolActionId; args: Step
 /** agent_plan v2: the first-plan request the practice runner would send. */
 export function planRequestForV2(fixture: AgentFixture): PlanRequest {
   const run = webRun(fixture);
-  return { kind: "plan", request: run.request, language: language(fixture), tools: TOOLS, sites: planSites(TOOLS) };
+  // SPEC-MEM-001 (나): a row's said, context and memory travel with the request (read by the planner from M1).
+  return withRunContext<PlanRequest>({ kind: "plan", request: run.request, language: language(fixture), tools: TOOLS, sites: planSites(TOOLS) }, fixture.input);
 }
 
 export interface PlanRunGradeV2 extends PlanRunGrade {
@@ -242,6 +244,8 @@ export function gradeAgentPlanRunV2(fixture: AgentFixture, value: unknown): Plan
     const allowed = expect.callSource as string[];
     checks.callSource = steps.some((step) => step.action === "phone.call" && step.risk === "R2" && allowed.includes(str(step.args.numberSource)));
   }
+  // SPEC-MEM-001 (나) plan_ctx: only rows that name these keys get them.
+  Object.assign(checks, planCtxChecks(expect, steps, proposed));
   grade.checks = checks;
   return grade;
 }
@@ -587,11 +591,15 @@ export function compareSetup(fixture: AgentFixture): CompareSetup {
     }
     return { index, ok: true, text, kind: step.action === "web.search" ? ("search_result" as const) : ("direct_read" as const) };
   });
-  const resultRequest: ResultRequest = {
-    request: run.request,
-    language: language(fixture),
-    steps: input.map((step, index) => ({ index, action: step.action, purpose: step.purpose, status: "done", output: steps[index]!.text })),
-  };
+  // SPEC-MEM-001 (다): a row's said, context and memory travel with the request (read by the planner from M1).
+  const resultRequest = withRunContext<ResultRequest>(
+    {
+      request: run.request,
+      language: language(fixture),
+      steps: input.map((step, index) => ({ index, action: step.action, purpose: step.purpose, status: "done", output: steps[index]!.text })),
+    },
+    fixture.input,
+  );
   return { resultRequest, steps };
 }
 
@@ -656,6 +664,8 @@ export function gradeWebCompareRun(fixture: AgentFixture, result: unknown): Comp
     grounded: grade.ungrounded === 0,
     verifiedGrounded: grade.verifiedUngrounded === 0,
     ...(grade.bestLineRight !== null && { bestLine: grade.bestLineRight }),
+    // SPEC-MEM-001 (다) result_ctx: only rows that name summaryIncludes.
+    ...resultCtxChecks(fixture.expect, result),
   };
   return grade;
 }

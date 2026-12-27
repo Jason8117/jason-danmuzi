@@ -13,7 +13,7 @@ import { parseRouteValue } from "./routes.js";
  * no network; exit 0 with the tags, or 1 with one `<file>: <reason>` line per problem. Run it before restarting a server.
  */
 const USAGE = `usage: npm run eval -- --offline [--task <${EVAL_TASKS.join("|")}>] [--prompts <dir>] [--recorded <name|path>]
-       npm run eval -- --live --task <task> --route <provider:model,...> [--prompts <dir>] [--runs <n> (call, agent_inject and mail_read default 3, agent_plan and web_compare default 1)] [--mail-connected <true|false> (intent only)]
+       npm run eval -- --live --task <task> --route <provider:model,...> [--prompts <dir>] [--runs <n> (call, agent_inject and mail_read default 3, intent, agent_plan and web_compare default 1)] [--mail-connected <true|false> (intent only)] [--flag-variant (intent and agent tasks)]
        npm run eval -- --compare <recordedA> <recordedB> --task <task>
        npm run eval -- --check-prompts [--prompts <dir>]`;
 
@@ -123,7 +123,13 @@ export async function main(args: string[], env: NodeJS.ProcessEnv, out: (line: s
       return 2;
     }
     const mailConnected = mailText === undefined ? undefined : mailText === "true";
-    const scores = await runLive({ evalDir, task: task as EvalTask, route: parseRouteValue("--route", route), env, out, prompts, runs, mailConnected });
+    // SPEC-MEM-001 acceptance (마): the older rows measured with an empty context and the new flags on.
+    const flagVariant = args.includes("--flag-variant");
+    if (flagVariant && !["intent", "agent_plan", "agent_inject", "web_compare"].includes(task)) {
+      out(USAGE);
+      return 2;
+    }
+    const scores = await runLive({ evalDir, task: task as EvalTask, route: parseRouteValue("--route", route), env, out, prompts, runs, mailConnected, ...(flagVariant && { flagVariant }) });
     out(`prompts set8 ${prompts.setHash8}${prompts.overrides.length ? ` (override: ${prompts.overrides.join(", ")})` : ""}`);
     out(formatScores(scores));
     return 0;
