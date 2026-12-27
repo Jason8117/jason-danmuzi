@@ -301,6 +301,16 @@ export interface IntakeResult extends IntentFields {
   entities: EntitySpan[];
   /** SPEC-SCHED-001 REQ-011: names to search in the phone's contacts; [] unless targetKind is "person". */
   contactQueries: string[];
+  /** SPEC-MEM-001 design.md §3.3 (context variant only): the standalone errand of a task / lookup / call. */
+  request?: string | null;
+  /** SPEC-MEM-001 (context variant only): the ongoing topic in one line, after the memory gate. */
+  carry?: string | null;
+  /** SPEC-MEM-001 (memory variant only): ids of the saved facts used, after the gate and its corrections. */
+  memoryUsed?: string[];
+  memoryCandidate?: { kind: "told" | "noticed"; category: "about_me" | "places" | "people" | "preferences"; text: string } | null;
+  memoryRefused?: "sensitive";
+  /** SPEC-MEM-001 design.md §3.8-3: the gate stopped the place search; the app opens the card without searching. */
+  placeSearchHold?: true;
 }
 
 /** SPEC-SRV-001 REQ-013: is the first callable place what the user asked for, found in a clear area? */

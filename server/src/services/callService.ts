@@ -23,6 +23,7 @@ import { checkTargetNumber } from "../domain/phone.js";
 import { usableCallAt } from "../domain/seoulTime.js";
 import { MAX_PENDING_SCHEDULED, dueDecision, validCallAt } from "../domain/schedule.js";
 import { cleanPlaceQuery, placeQueryFor } from "../domain/placeQuery.js";
+import { gateIntakeMemory } from "../domain/memoryWebGate.js";
 import { assertTransition } from "../domain/stateMachine.js";
 import {
   type ApprovalDecision,
@@ -35,6 +36,7 @@ import {
   type CreateTaskOptions,
   type EntitySpan,
   type IntakeMissingField,
+  type IntakeContent,
   type IntakeResult,
   type Language,
   type Speaker,
@@ -643,7 +645,7 @@ export class CallService {
     // REQ-009: any non-empty call time blocks auto start, even when it cannot be read or is in the past.
     const callAtRequested = typeof content.callAt === "string" && content.callAt.trim() !== "";
 
-    return {
+    const result: IntakeResult = {
       draft: {
         targetName: targetName || null,
         phoneNumber,
@@ -667,6 +669,48 @@ export class CallService {
       contactQueries: contactQueriesFor(targetKind, content.contactQueries, targetName || null),
       // SPEC-INTENT-001 REQ-002: a brain without an intent answer (older fakes) reads as the rules path's.
       ...resolveIntent(content.intent ?? { ...heuristicIntent(masked), intentSource: "heuristic" }, intakeContext, language),
+    };
+    return this.withContextMemory(result, text, intakeContext, content);
+  }
+
+  // @MX:NOTE: [AUTO] SPEC-MEM-001 design.md §3.3, §3.6, §3.8: the new answer keys exist only in their flag variants
+  // (context: request, carry; memory: memoryUsed, memoryCandidate, memoryRefused, placeSearchHold), after the code gate.
+  // Only counts are logged; no request, carry or memory text (REQ-017).
+  private withContextMemory(result: IntakeResult, text: string, context: IntakeContext, content: IntakeContent): IntakeResult {
+    const flagContext = context.conversation === true;
+    const flagMemory = context.memory !== undefined;
+    if (!flagContext && !flagMemory) return result;
+    const answer = content.contextAnswer ?? {};
+    const gated = gateIntakeMemory({
+      intent: result.intent,
+      userText: text,
+      memory: context.memory ?? [],
+      history: context.history ?? [],
+      answer,
+      lookupQuery: result.lookupQuery,
+      placeQuery: result.placeQuery,
+      targetName: result.draft.targetName,
+      hasNumber: result.draft.phoneNumber !== null || result.numberIssue !== null,
+      callText: [result.draft.goal, ...result.draft.conditions, ...(result.draft.context ? [result.draft.context] : [])],
+    });
+    const { counts } = gated;
+    if (Object.values(counts).some((n) => n > 0)) this.log.info({ memoryGate: counts }, "Intake memory gate");
+    const placeChanged = gated.placeQuery !== result.placeQuery;
+    return {
+      ...result,
+      lookupQuery: gated.lookupQuery,
+      placeQuery: gated.placeQuery,
+      placeQuerySource: placeChanged && gated.placeQuery === null ? null : result.placeQuerySource,
+      ...(flagContext && {
+        request: gated.request === null ? null : maskPhoneNumbers(gated.request),
+        carry: gated.carry === null ? null : maskPhoneNumbers(gated.carry),
+      }),
+      ...(flagMemory && {
+        memoryUsed: gated.memoryUsed,
+        memoryCandidate: gated.memoryCandidate,
+        ...(gated.memoryRefused && { memoryRefused: gated.memoryRefused }),
+        ...(gated.placeSearchHold && { placeSearchHold: gated.placeSearchHold }),
+      }),
     };
   }
 
