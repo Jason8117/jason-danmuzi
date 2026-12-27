@@ -422,7 +422,7 @@ M0 커밋: `dd6abd8` (test(eval): pre-register SPEC-MEM-001 context and memory r
 
 **결정 1: 지시문 튜닝 2회(최대 2판)**
 
-바꾼 곳은 기능이 켜졌을 때만 보이는 블록(intake `[memory]`, agent-plan `[context]`)뿐이다. 플래그 없는 지시문·사용자 메시지 바이트(`promptBytePins.test.ts` 18개)와 코드 고정 안전 줄(`fixed8 d5576fa0`, A8 포함)은 그대로다. intake `+context`(`1723451e`)와 agent-result(`5#1b4afb69`, `+context` `c990ef39`)도 그대로다.
+바꾼 곳은 기능이 켜졌을 때만 보이는 블록(intake `[memory]`, agent-plan `[context]`)뿐이다. 플래그 없는 지시문·사용자 메시지 바이트(`promptBytePins.test.ts` 18개: `6c0f1b1` 기준 11개, WEB-001 `0fe0701` 기준 7개)와 코드 고정 안전 줄(`fixed8 d5576fa0`, A8 포함)은 그대로다. intake `+context`(`1723451e`)와 agent-result(`5#1b4afb69`, `+context` `c990ef39`)도 그대로다.
 
 | 판 | 바꾼 줄 | intake | agent-plan | set8 | 새 변형 해시(+memory / +context+memory / +4플래그 / agent-plan+context) |
 |---|---|---|---|---|---|

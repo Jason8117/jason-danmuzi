@@ -965,7 +965,7 @@ sequenceDiagram
 
 **관문 셋(코드가 판정, 모델 아님)**
 
-1. `sensitiveMemory`(`server/src/domain/sensitiveMemory.ts`, 앱은 `packages/kolbi_core/lib/src/memory/sensitive_memory.dart`): `sensitiveMemoryReason(text)`가 `card | account | resident_id | otp | password | digits | null`을 낸다. 6자리 이상 숫자 묶음은 `digits`이고, 통째로 날짜 하나인 묶음(`YYYY-MM-DD`·`YYYY.MM.DD`·`YYYY/MM/DD`)은 예외다(2026-12-27 소유자 결정). 두 구현은 같은 공용 자료 85행(`packages/kolbi_core/test/fixtures/sensitive_memory.json`)으로 시험한다.
+1. `sensitiveMemory`(`server/src/domain/sensitiveMemory.ts`, 앱은 `packages/kolbi_core/lib/src/memory/sensitive_memory.dart`): `sensitiveMemoryReason(text)`가 `card | account | resident_id | otp | password | digits | null`을 낸다. 6자리 이상 숫자 묶음은 `digits`이고, 통째로 날짜 꼴 하나인 묶음(`YYYY-MM-DD`·`YYYY.MM.DD`·`YYYY/MM/DD`, 연도 1900~2099, 같은 구분자, 월 1~12·일 1~31, 한 자리 월·일도 받음)은 예외다(2026-12-27 소유자 결정). 달마다 날 수는 보지 않으므로 `1990.5.3`(6자리)·`2021-02-31`도 통과하고, 그래서 구분자가 있는 6~8자리 번호가 이 범위 안이면 저장될 수 있다. 두 구현은 같은 공용 자료 85행(`packages/kolbi_core/test/fixtures/sensitive_memory.json`)으로 시험한다.
 2. `memoryWebGate`(`server/src/domain/memoryWebGate.ts`, `gateIntakeMemory`): 확인 없이 나가는 값(`lookup`·`answer`의 `lookupQuery`·`request`, `call`의 `placeQuery`(또는 번호 없을 때 `targetName`), 모든 의도의 `carry`)에 `about_me`·`people` 기억 낱말이 이번 사용자 문장에 없는데 들어가면 그 값을 `null`로 바꾸고, 통화는 `placeSearchHold: true`를 붙인다. `places`·`preferences`는 허용하고, 쓰였는데 신고가 없으면 `memoryUsed`에 더한다. 통화 초안의 목표·조건·알려 줄 정보에 들어간 기억도 `memoryUsed`에 더해 확인 카드에 "기억" 줄이 보이게 한다. 토큰화·맞춤은 `memoryTokens.ts` 한 곳이다.
 3. `memoryStepGate`(`server/src/agent/memoryStepGate.ts`): 계획 관문 앞에서 `web.search`의 `query`·`site`와 `phone.call`의 `placeQuery`에는 허용 범주만, 전화 단계의 다른 인자(목표·대상 등)에는 기억을 하나도 허용하지 않는다. 걸리면 그 계획을 버리고 고정 문구 `serverNote`로 한 번 다시 계획시키며, 또 걸리면 계획 실패(`plan_invalid`)다. 등급 판정에는 들어가지 않는다.
 

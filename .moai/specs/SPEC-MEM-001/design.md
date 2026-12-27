@@ -75,7 +75,7 @@ MemoryState { version: 1, enabled: bool (기본 true), items: List<MemoryItem> (
 판정 함수 `sensitiveMemoryReason(text) → card | account | resident_id | otp | password | digits | null`. 모델이 아니라 이 함수가 판정한다. 같은 규칙을 Dart(kolbi_core)와 TS(서버)에 하나씩 둔다.
 
 1. **숫자 묶음**: 반각·전각 숫자가 6개 이상, 그 사이에 공백·`-`·`.`·`/`·`·`·`_`만 있는 묶음이 있으면 `digits`(인증 코드 6자리, 카드, 계좌, 주민번호, 전화번호를 모두 덮음. 번호형은 OD-4 (A)로 어차피 받지 않음).
-   - **날짜 예외(2026-12-27 소유자 결정, M5)**: 묶음이 통째로 날짜 하나(`YYYY-MM-DD`, `YYYY.MM.DD`, `YYYY/MM/DD`, 두 구분자가 같음, 반각 숫자, 월 1~12·일 1~31)이면 `digits`로 보지 않는다. 날짜 앞뒤에 숫자가 더 붙은 묶음(`1990-05-03-1234567`, `2020.03.15678`, `110-2020-03-15`), 붙여 쓴 날짜(`19900503`), 전각 날짜, 없는 날짜(`2020-13-45`)는 그대로 `digits`다. 서버 `server/src/domain/sensitiveMemory.ts`와 앱 `packages/kolbi_core/lib/src/memory/sensitive_memory.dart`가 같은 규칙을 쓴다.
+   - **날짜 예외(2026-12-27 소유자 결정, M5)**: 묶음이 통째로 날짜 꼴 하나(`YYYY-MM-DD`, `YYYY.MM.DD`, `YYYY/MM/DD`. 연도 1900~2099, 구분자 `-`·`.`·`/` 중 하나를 두 번 같게, 월 1~12·일 1~31(한 자리 월·일도 받음, 반각 숫자). 정규식은 서버 `sensitiveMemory.ts:15` `DATE_RUN`과 앱 `sensitive_memory.dart:26-29` `_dateRun`이 같다: `^(?:19|20)[0-9]{2}([-./])(?:0?[1-9]|1[0-2])\1(?:0?[1-9]|[12][0-9]|3[01])$`)이면 `digits`로 보지 않는다. 한 자리 월·일을 받으므로 `1990.5.3` 같은 6자리도 통과하고, 달마다 날 수는 보지 않으므로 `2021-02-31`도 통과한다. 1900 앞·2099 뒤 연도(`1899-01-01`, `2100-01-01`), 두 구분자가 다른 묶음(`2020-01/05`)은 `digits`다. 날짜 앞뒤에 숫자가 더 붙은 묶음(`1990-05-03-1234567`, `2020.03.15678`, `110-2020-03-15`), 붙여 쓴 날짜(`19900503`), 전각 날짜, 범위 밖의 월·일(`2020-13-45`)은 그대로 `digits`다. 서버 `server/src/domain/sensitiveMemory.ts`와 앱 `packages/kolbi_core/lib/src/memory/sensitive_memory.dart`가 같은 규칙을 쓴다.
    - 금액 `숫자,숫자원`("120,000원")은 쉼표가 규칙 1의 구분자가 아니라서 처음부터 걸리지 않는다. `M월 D일`·`YYYY년 M월 D일`도 숫자 사이에 글자가 있어 걸리지 않는다.
 2. **말은 경계가 있는 일치로만 본다**(부분 문자열 일치 금지). 글을 §3.3의 토큰화 규칙(NFKC, 소문자, 공백·문장부호로 자르기, 끝 조사 떼기)으로 자른 뒤 다음을 본다.
    - 한 토큰이 목록 낱말과 **같을 때만** 맞춘다: `비밀번호|비번|패스워드|암호|핀번호|pin번호` → `password`, `인증번호|인증코드|otp|일회용비밀번호` → `otp`, `카드번호|cvc|cvv` → `card`, `계좌번호|통장번호|계좌` → `account`, `주민번호|주민등록번호|외국인등록번호|여권번호` → `resident_id`.
@@ -347,7 +347,7 @@ kolbi_core 시험과 서버 시험(`server/src/domain/sensitiveMemory.test.ts`�
     2. 고정한 해시를 `6c0f1b1` 체크아웃(`git worktree add --detach <임시 경로> 6c0f1b1`, 쓰지 않고 시험만 돌림)에서도 같은 시험 파일로 한 번 재서 같음. 사용자 메시지를 만드는 코드(`intent.ts`, `aiBrain.ts`, `modelPlanner.ts` 등)는 1의 목록 밖이므로 이 재측정이 그 부분을 맡는다. 두 체크아웃의 명령과 결과를 함께 적고, 임시 worktree는 지운다.
   - 이후 커밋은 이 값을 바꾸지 않는다(AC-019b).
 - 새 조합(`intake+context`, `intake+context+memory`, `agentRuns`·`mail`과의 조합, `agent-plan+context`, `agent-result+context`)의 해시를 새로 고정한다.
-- **최종 값(M5 튜닝 2 뒤, `--check-prompts`)**: set8 `246f575a`, fixed8 `d5576fa0`(M1부터 같음), intake 14#9daba761, agent-plan 12#1520fe3e, agent-result 5#1b4afb69. 변형 해시는 `+memory` `0d2a92e6`, `+context+memory` `52688c20`, 4플래그 `5abf7a9c`, agent-plan `+context` `72d5fe23`, intake `+context` `1723451e`, agent-result `+context` `c990ef39`. 플래그 없는 지시문·사용자 메시지 바이트(`promptBytePins.test.ts` 18개)는 `6c0f1b1` 값 그대로다.
+- **최종 값(M5 튜닝 2 뒤, `--check-prompts`)**: set8 `246f575a`, fixed8 `d5576fa0`(M1부터 같음), intake 14#9daba761, agent-plan 12#1520fe3e, agent-result 5#1b4afb69. 변형 해시는 `+memory` `0d2a92e6`, `+context+memory` `52688c20`, 4플래그 `5abf7a9c`, agent-plan `+context` `72d5fe23`, intake `+context` `1723451e`, agent-result `+context` `c990ef39`. 플래그 없는 지시문·사용자 메시지 바이트(`promptBytePins.test.ts` 18개: MEM-001 기준선 11개(시스템 6 + 사용자 메시지 5)는 `6c0f1b1`, 나머지 7개(통화 지시문 4, intake·lookup 시스템 3)는 WEB-001의 `0fe0701` 기준)는 모두 그대로다. set8 `246f575a`는 시험에 고정된 값이 아니라 `--check-prompts` 출력으로 확인한 값이다.
 - 시작 검사 `checkFlagLines`(`promptFiles.ts:87-102`)가 새 블록을 알도록 플래그를 등록하고, 블록끼리 겹치지 않게 둔다.
 
 ## 5. 앱 흐름
@@ -454,5 +454,5 @@ kolbi_core 시험과 서버 시험(`server/src/domain/sensitiveMemory.test.ts`�
 - 앞 대화의 사용자 말도 막는 대상이라(§3.8-2 (가), 0.1.4), 사용자가 앞에서 직접 말한 사실이라도 이번 문장에 없으면 검색어에서 빠진다. 안전 쪽을 택한 대가이며 §3.8-7로 수를 잰다.
 - `answer` 의도가 외부 검색을 부르는지는 아직 확인하지 않았다(run 사전 확인 5). 관문은 확인 결과와 관계없이 건다.
 - 자주 가는 곳·말투와 선호 기억은 확인 없이 검색 서비스로 나간다(OD-10 (A)의 대가). 결과의 "기억" 줄과 기억 화면 안내 문구로 알린다.
-- 민감 검사의 6자리 숫자 규칙이 날짜·금액 묶음을 거부하던 문제는 소유자 결정(2026-12-27)으로 날짜 예외를 더해 닫았다(§2.5). 남은 위험: 있는 날짜와 꼴이 같은 숫자(구분자가 있는 `YYYY-MM-DD` 꼴 8자리)는 번호라도 통과한다. 그 밖의 6자리 이상 숫자 묶음은 여전히 거부한다.
+- 민감 검사의 6자리 숫자 규칙이 날짜·금액 묶음을 거부하던 문제는 소유자 결정(2026-12-27)으로 날짜 예외를 더해 닫았다(§2.5). 남은 위험: 구분자가 있는 6~8자리 숫자 묶음은 1900~2099로 시작하고 월 1~12·일 1~31 범위 안이면(한 자리 월·일 포함, 달마다 날 수는 보지 않음) 번호라도 통과한다(예 `1990.5.3`, `2021-02-31`). 그 밖의 6자리 이상 숫자 묶음은 여전히 거부한다.
 - 기억이 휴대폰에만 있어 서버의 예약·반복 통화와 웹 앱은 기억을 쓰지 못한다(spec §2.1).
