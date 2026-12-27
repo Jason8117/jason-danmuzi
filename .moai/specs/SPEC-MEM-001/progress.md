@@ -566,4 +566,4 @@ design §3.8-7은 관문이 막은 수(값 종류별), 보정한 수, 과잉 차
   - 제품 문서: `docs/product/12_IMPLEMENTATION_PLAN.md`와 `.moai/specs/EPIC-KOLBI-APP/overview.md`에 진행 상태와 "출시 전 후보" 한 줄(순서는 그대로).
   - 시험 주석 한 줄: `server/src/http/runsMemory.test.ts`의 "acceptance.md says 422"를 고친 AC-020b에 맞춤(동작 무변경, 이 파일 시험 4개 통과).
 - 확인: `cd server && npm run eval -- --check-prompts` exit 0(`fixed8 d5576fa0`, `set8 246f575a`, `prompts ok: 17 files`). 변형 해시 6개는 `promptMemoryPins.test.ts`의 고정값과 같음.
-- 이번 sync에서 하지 않은 것: plan §G의 "sync에서 고칠 것"(`docs/planning/03_SERVICE_FEATURE_PLAN.md` F-MEM-01~04 단계·OD-4·OD-5 결과, `04_DESIGN_PLAN.md` §7.16, `11_ARCHITECTURE.md` 맥락·기억 흐름 절). 이번 작업 범위(12 §1과 에픽 개요)를 넘어 남겨 둠. sync 감사 전 처리 여부는 소유자·오케스트레이터 판단.
+- plan §G의 "sync에서 고칠 것"(오케스트레이터 지시로 범위에 넣음): `docs/planning/03_SERVICE_FEATURE_PLAN.md` F-MEM-01~04를 1차 출시로 옮기고 OD-4·OD-5 결과와 날짜·금액 허용을 반영, `docs/planning/04_DESIGN_PLAN.md` §7.16을 실제 기억 화면·대화 줄·카드 "기억" 줄·통화 전 확인 카드(OD-8)에 맞춤, `docs/product/11_ARCHITECTURE.md`에 §4.17(맥락·기억 흐름, 관문 셋, `CONTEXT_MEMORY=off`, 할 일 관문 로그 한계)과 §8 S-14를 더함. 다시 돌린 `--check-prompts`도 exit 0.
