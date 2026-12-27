@@ -558,6 +558,9 @@ design §3.8-7은 관문이 막은 수(값 종류별), 보정한 수, 과잉 차
 
 ## §E.4 Sync-phase Audit-Ready Signal
 
+- sync_commit_sha: `eac1d73`
+- sync 감사 1회차: PASS-with-fixes(`.moai/reports/sync-audit/SPEC-MEM-001-audit-1.md`). M-1·L-1·L-2를 문서만 고쳐 반영(`eac1d73`, 코드 무변경). spec `status: completed`.
+- 병합 전 소유자 몫: KAT 회귀 통화 1회(`CONTEXT_MEMORY=off`).
 - sync 문서 정리(2026-12-27, manager-docs, SPEC 본문은 이번 sync에서만 고침). spec 0.1.5, `status`는 `in-progress` 그대로(sync 감사 뒤 소유자가 바꿈).
   - acceptance: `mem_leak` 행 id를 자료와 같은 `mlk01`~`mlk09`로, AC-020b 기대 코드를 409 `idempotency_key_reused`로, AC-013a에 85행, AC-013e(날짜·금액 허용) 추가, AC-021·AC-022에 판정 회 결과와 빚 표시.
   - design: 판 0.1.5, §2.5 날짜 예외와 85행, §3.4 409, §4.1·§4.2·§4.3 지시문 최종 판과 튜닝 줄, §4.5 최종 해시(set8 `246f575a`, fixed8 `d5576fa0`, intake 14#9daba761, agent-plan 12#1520fe3e, agent-result 5#1b4afb69, 변형 해시 6개), §8 날짜 위험 갱신.
