@@ -5,7 +5,7 @@ import '../models/intake_models.dart';
 import 'chat_approval.dart' show ChatApprovalItem;
 import 'chat_entries.dart';
 import 'chat_retention.dart' show maskForStorage;
-import '../models/agent_models.dart' show RunStatus;
+import '../models/agent_models.dart' show RunStatus, siteNameOf;
 import '../models/mail_models.dart' show mailHistoryLine, stripContactLike;
 import 'conversation_carry.dart';
 
@@ -254,17 +254,6 @@ const _resultRequestChars = 80;
 const _lookupQuestionChars = 60;
 const _resultRows = 3;
 const _resultSites = 3;
-
-/// The site name of a host: the first label after `www.` or `m.` (`a-shop.example.com` → `a-shop`). A host
-/// itself would be removed by [stripContactLike] as an address shape.
-String siteNameOf(String host) {
-  var h = host.trim().toLowerCase();
-  for (final prefix in const ['www.', 'm.']) {
-    if (h.startsWith(prefix)) h = h.substring(prefix.length);
-  }
-  final dot = h.indexOf('.');
-  return dot == -1 ? h : h.substring(0, dot);
-}
 
 String _runStatusLabel(RunStatus status) => switch (status) {
   RunStatus.completed => '끝남',
