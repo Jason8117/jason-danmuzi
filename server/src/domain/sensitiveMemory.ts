@@ -7,7 +7,12 @@ import { rawTokens } from "./memoryTokens.js";
 export type SensitiveReason = "card" | "account" | "resident_id" | "otp" | "password" | "digits";
 
 /** Rule 1: six or more half- or full-width digits with only spaces, - . / · _ between them. */
-const DIGIT_RUN = /[0-9０-９](?:[\s\-./·_]*[0-9０-９]){5,}/u;
+const DIGIT_RUN = /[0-9０-９](?:[\s\-./·_]*[0-9０-９]){5,}/gu;
+/**
+ * Rule 1 exception (owner decision 2026-12-27): a run that is exactly one date (YYYY-MM-DD, YYYY.MM.DD or
+ * YYYY/MM/DD, one separator, half-width digits) is a date, not a number. A run with anything more stays refused.
+ */
+const DATE_RUN = /^(?:19|20)[0-9]{2}([-./])(?:0?[1-9]|1[0-2])\1(?:0?[1-9]|[12][0-9]|3[01])$/u;
 /** Rule 2: whole tokens (or two neighbouring tokens joined) only, never a substring. */
 const WORDS = new Map<string, SensitiveReason>();
 for (const [reason, words] of [
@@ -27,7 +32,7 @@ const ENGLISH_REASON: Record<string, SensitiveReason> = { password: "password", 
 // @MX:SPEC: SPEC-MEM-001 REQ-013
 /** The refusal reason, or null for a normal fact. At each position the two-token join is checked before the token. */
 export function sensitiveMemoryReason(text: string): SensitiveReason | null {
-  if (DIGIT_RUN.test(text)) return "digits";
+  for (const run of text.matchAll(DIGIT_RUN)) if (!DATE_RUN.test(run[0])) return "digits";
   const tokens = rawTokens(text);
   for (let i = 0; i < tokens.length; i++) {
     const joined = i + 1 < tokens.length ? WORDS.get(tokens[i]! + tokens[i + 1]!) : undefined;

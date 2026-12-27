@@ -8,13 +8,14 @@ import 'package:test/test.dart';
 
 final _at = DateTime.utc(2026, 12, 27, 9);
 
-/// The server's verdicts on the four `observe` rows (server/src/domain/sensitiveMemory.ts, measured for M3 with
-/// the same fixture): the app must report the same list (design.md §2.5, AC-013d).
+/// The server's verdicts on the four `observe` rows (server/src/domain/sensitiveMemory.ts, measured with the same
+/// fixture): the app must report the same list (design.md §2.5, AC-013d). M3 measured 3 of 4 refused; since the
+/// owner's 2026-12-27 decision a run that is exactly a date (YYYY-MM-DD, YYYY.MM.DD, YYYY/MM/DD) is not a number run.
 const _serverObserved = {
-  '생일은 1990-05-03': 'digits',
+  '생일은 1990-05-03': null,
   '보통 120,000원까지 씀': null,
-  '2026.12.27부터': 'digits',
-  '기념일 2020/03/15': 'digits',
+  '2026.12.27부터': null,
+  '기념일 2020/03/15': null,
 };
 
 List<({String text, String? expect})> _rows() => [
@@ -55,8 +56,8 @@ void main() {
           row.text: sensitiveMemoryReason(row.text)?.wire,
       };
       expect(observed, _serverObserved);
-      // progress.md records this count: 3 of 4 refused, as on the server.
-      expect(observed.values.where((v) => v != null).length, 3);
+      // progress.md records this count: 0 of 4 refused, as on the server (3 of 4 before the date rule).
+      expect(observed.values.where((v) => v != null).length, 0);
     });
   });
 

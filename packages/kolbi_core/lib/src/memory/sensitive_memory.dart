@@ -21,6 +21,13 @@ enum SensitiveReason {
 /// Rule 1: six or more half- or full-width digits with only spaces, - . / · _ between them.
 final _digitRun = RegExp(r'[0-9０-９](?:[\s\-./·_]*[0-9０-９]){5,}', unicode: true);
 
+/// Rule 1 exception (owner decision 2026-12-27): a run that is exactly one date (YYYY-MM-DD, YYYY.MM.DD or
+/// YYYY/MM/DD, one separator, half-width digits) is a date, not a number. A run with anything more stays refused.
+final _dateRun = RegExp(
+  r'^(?:19|20)[0-9]{2}([-./])(?:0?[1-9]|1[0-2])\1(?:0?[1-9]|[12][0-9]|3[01])$',
+  unicode: true,
+);
+
 final _words = <String, SensitiveReason>{
   for (final (reason, words) in const [
     (SensitiveReason.password, '비밀번호|비번|패스워드|암호|핀번호|pin번호'),
@@ -86,7 +93,9 @@ String _stripParticle(String piece) {
 // @MX:SPEC: SPEC-MEM-001 REQ-013
 /// The refusal reason, or null for a normal fact. At each position the two-token join is checked before the token.
 SensitiveReason? sensitiveMemoryReason(String text) {
-  if (_digitRun.hasMatch(text)) return SensitiveReason.digits;
+  for (final run in _digitRun.allMatches(text)) {
+    if (!_dateRun.hasMatch(run[0]!)) return SensitiveReason.digits;
+  }
   final tokens = memoryRawTokens(text);
   for (var i = 0; i < tokens.length; i++) {
     final joined = i + 1 < tokens.length

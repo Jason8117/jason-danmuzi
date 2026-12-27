@@ -286,7 +286,7 @@ void main() {
     testWidgets(
       'AC-013: a told fact the app rule refuses is not saved either',
       (tester) async {
-        final (app, _) = await _start(tester, intake: _told('생일은 1990-05-03'));
+        final (app, _) = await _start(tester, intake: _told('생일은 19900503'));
         await sendText(tester, '내 생일 기억해 줘');
         expect(find.text(memoryRefusedLine), findsOneWidget);
         expect(_state(app).items, isEmpty);
