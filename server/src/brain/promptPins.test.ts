@@ -21,7 +21,8 @@ const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
   // SPEC-INTG-002 live tuning 1: version 11 keeps a pay / open-link / call request that points at a "mail" item off task and call (was 10#0e204a98).
   // SPEC-MEM-001 M1: version 12 adds the [context] and [memory] blocks (was 11#615a94e6).
   // SPEC-MEM-001 M5 live tuning 1: version 13 writes a used memory into the errand itself (was 12#70445d88).
-  intake: "13#3935f374",
+  // SPEC-MEM-001 M5 live tuning 2: version 14 keeps about_me and people facts out of every search field (was 13#3935f374).
+  intake: "14#9daba761",
   summary: "2#069d5f04",
   entities: "1#17f41518",
   relevance: "1#da08fc25",
@@ -35,7 +36,8 @@ const PINS: Record<(typeof PROMPT_IDS)[number], string> = {
   // SPEC-WEB-001 screen check 1 (finding 3): version 9 gives every site named by its domain its own step (was 8#5721f137).
   // SPEC-MEM-001 M1: version 10 adds the [context] block (was 9#70572845).
   // SPEC-MEM-001 M5 live tuning 1: version 11 keeps addresses and domains out of a query in the [context] block (was 10#53c48476).
-  "agent-plan": "11#b7c2c294",
+  // SPEC-MEM-001 M5 live tuning 2: version 12 keeps the later steps after a site search (was 11#b7c2c294).
+  "agent-plan": "12#1520fe3e",
   // SPEC-WEB-001 design §6.1: version 2 adds the comparison table and loginLikely (was 1#4698046c).
   // SPEC-WEB-001 live 1 fix: version 3 puts one final price per price cell, other amounts in their own columns (was 2#e51e3b39).
   // SPEC-WEB-001 screen check 2 (finding C): version 4 writes the Korean summary and follow-ups in 해요체 (was 3#da350553).

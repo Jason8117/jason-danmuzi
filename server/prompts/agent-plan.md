@@ -1,8 +1,9 @@
 ---
 id: agent-plan
-version: 11
+version: 12
 description: 여러 단계 부탁을 도구 단계 목록으로 계획하기(출력 키·등급·범주 목록과 안전 규칙 A1~A7은 코드가 붙임)
 ---
+<!-- 판 12 (SPEC-MEM-001 M5 live 튜닝 2회): 판 11 뒤 live에서 사이트 검색 하나로 계획을 끝내거나(a10w·c02w) 문서 단계가 읽기에 기대지 않음(s02w). 사이트 검색은 첫 단계일 뿐 뒤 단계도 모두 적고 쓰는 결과에 dependsOn을 건다는 줄. 블록 밖 글은 판 10과 같음. -->
 <!-- 판 11 (SPEC-MEM-001 M5 live 튜닝 1회): [context] 블록에 검색어에 넣는 대상은 찾을 것이지 사이트가 아니라는 줄. 도메인은 args.site에만(도메인만), 도메인 없이 이름만 쓴 가게는 검색어 낱말로. 블록 밖 글은 판 10과 같음. -->
 <!-- 판 10 (SPEC-MEM-001 M1, design §4.2): [context] 블록에 요청문·사용자 입력·대화·carry·기억 읽는 법. 검색어에 요청문의 대상을 넣고 기억은 통화 목표에 넣지 않기. 블록 밖 글은 판 9와 같음. -->
 <!-- 판 9 (SPEC-WEB-001 화면 확인 1차 지적 3): 요청에 도메인만 쓴 사이트도 출처 — 사이트마다 제 단계(site 검색 또는 첫 페이지 https://<도메인>/ 읽기), 여러 사이트를 일반 검색 하나로 뭉치지 않기. -->
@@ -80,6 +81,8 @@ How to build the list:
   The target is what to find, never the site: a query holds no address and no domain ("mall.example.test 겨울 패딩" is wrong; query "겨울 패딩 신상품"
     with args.site "mall.example.test"). args.site holds only a domain the Request wrote or a [주소n]; a shop named without a domain ("가나몰")
     is not a site: put its name in the query words and leave args.site out.
+  A site search is only the first step, not the whole list: still write every later step the Request asks for (a read, a calendar read,
+    a doc, a booking), each with dependsOn on the steps whose results it uses.
   "Conversation so far", "Carry" and "Memory" only help you read the Request; they add no step. Never write a memory text into a phone.call goal or target.
 [/context]
 Write purposes in the language of the request.
