@@ -190,6 +190,54 @@ M0 커밋: `dd6abd8` (test(eval): pre-register SPEC-MEM-001 context and memory r
 
 **M2로 넘기는 것**: 앱·kolbi_core 몫 AC-001·002a·007·008~011·012a·013b·014·015b·e·f·018a~c·019a. 기억 저장소(M3), 결과 줄·맥락 창·이어지는 일 한 줄(M2). 서버는 `features`에 `conversationContext`·`memory` 두 이름을 알리고, intake 답의 `request`·`carry`·`memoryUsed`·`memoryCandidate`·`memoryRefused`·`placeSearchHold`와 `/v1/runs`의 `said`·`context`·`memory`를 받는다.
 
+### M2 (PR②) kolbi_core·앱 대화 맥락 — 2026-12-27
+
+**사전 확인**
+- `git diff --stat 6c0f1b1 -- packages app` 결과는 `packages/kolbi_core/test/fixtures/sensitive_memory.json`(+71) 한 줄뿐이었다. 그래서 바꾸기 전 코드로 잡은 본문 바이트를 `6c0f1b1` 기준값으로 썼다.
+- 재현 사례(design §8 사전 확인 1)는 시험 자료 `packages/kolbi_core/test/conversation_fixture.dart`로 고정했다. 자료는 젠틀몬스터 비교 할 일(표 2행, 칸·출처에 번호·링크 포함), 찾기 답 하나, 앞뒤 말풍선으로 이루어진다.
+
+**커밋**
+- `a250b4c` feat: kolbi_core 결과 줄·10개 창·이어지는 일 한 줄·할 일 본문
+- `35f415d` refactor: `siteNameOf`를 `agent_models.dart`로 옮김(`chat_context.dart`에 글 규칙 금지, 아키텍처 시험)
+- `af382a9` feat: 앱 대화 맥락·이어지는 일 한 줄·요청문으로 할 일 만들기
+
+**판단(문서와 다르게 또는 문서에 없어서 정한 것)**
+1. 같은 요청 재전송: Idempotency-Key 머리글은 새로 붙이지 않았다. `startRun`이 본문(`RunCreateBody`)을 한 번 만들고, 토큰이 바뀌어 401 뒤에 다시 보낼 때 `ApiClient`가 같은 맵을 보낸다. kolbi_core 시험 "a resend after a refused token carries the very same bytes"에서 두 요청 본문이 같은지 확인했다.
+2. 요청문으로 할 일을 만드는 것은 `_intake` 경로에서 처음 받은 답에만 적용한다. 되묻기 답 같은 다른 `_route` 호출은 `runContext`가 없어서 사용자 문장만 보낸다(지금과 같음).
+3. 기능이 꺼진 서버가 `request`를 보내도 앱은 무시한다(REQ-019). 시험 중 실제로 새 칸이 나가는 결함을 찾아 고쳤다(AC-019a 시험).
+4. 할 일 본문의 `context.carry`에는 이번 답이 쓴 줄을 넣는다. 답에 `carry` 키가 없으면 함께 보낸 줄을 넣는다.
+5. 이어지는 일 한 줄의 원본 문장은 `chat.said` 뒤 대화의 마지막 `UserSaid`다. 지우기 경로(하나·하루·모두·보관 기간·다른 프로필)마다 따로 연결하지 않았다. 대신 보내기 직전에 원본 문장이 없으면 그 줄을 지운다. "모두 지우기"와 계정 지우기(로그아웃 지우기, 로그인 화면 지우기)에서는 키를 바로 지운다.
+6. 대화 지우기 확인 화면의 두 문구는 서버가 `conversation_context`를 알릴 때만 붙인다. 알리지 않으면 지금 문구 그대로다.
+7. `placeSearchHold`는 `placeSearchStartFor`가 null을 돌려주게만 했다. 안내 줄("기억한 내용은 장소 검색에 쓰지 않아서…")은 M4로 넘긴다.
+8. 결과 줄 세부: 끝난 할 일만 줄을 만든다. 실패·거절은 "못 끝냄"으로 쓴다. 출처 이름이 비면 뺀다. 후보가 없는 찾기는 "후보 없음"으로 쓴다. 칸 글에 든 번호는 `stripContactLike`가 `…`로 바꾼다(예: `135,000원 (02-555-1234)` → `135,000원 …)`).
+
+**AC 판정(M2 몫)**
+
+| AC | 판정 | 근거 시험 |
+|---|---|---|
+| AC-001a | PASS | kolbi_core `conversation_context_test.dart` "both results as lines, in time order", "ten items, oldest first". 앱 "inside the window: the comparison line reaches intake" |
+| AC-001b | PASS | kolbi_core "b: no number, link, www. or domain.tld shape, and no model text" |
+| AC-001c | PASS | 기존 앱 시험 무변경 통과, kolbi_core "the intake body bytes", "the window stays 6 bubbles", 앱 "AC-019a … intake: 6 bubbles" |
+| AC-002a | PASS | 앱 "inside the window …"(`text`=요청문, `said`=문장, `context`). kolbi_core "request, the sentence and the context, in one object" |
+| AC-002b(앱) | PASS | 앱 "empty or missing request: text is the sentence", kolbi_core "a null carry clears; bad shapes read as absent" |
+| AC-007a | PASS | 앱 "a: clearing the conversation clears the carry", "a carry whose sentence is gone is deleted, not sent". kolbi_core "AC-007: gone with its source sentence". `account_test.dart` 로그아웃 지우기·로그인 화면 지우기 |
+| AC-007b | PASS | 앱 "b: the dialog says what stays"(두 문구), "without the feature the dialog says what it said before" |
+| AC-019a(앱 본문) | PASS | kolbi_core "the intake body bytes", "the runs body bytes", 앱 "AC-019a" 두 시험. 기억 화면 글은 M3/M4 |
+| 재현 사례 | PASS | 앱 "inside the window …", "out of the window: the carry line still carries the topic". kolbi_core 같은 이름 두 시험 |
+| N1 | PASS | 앱 "a lookup keeps lookupQuery, never the request (N1)" |
+
+**M2 끝 검증(HEAD `af382a9`)**
+
+| 명령 | 결과 |
+|---|---|
+| `cd packages/kolbi_core && flutter test --no-pub` | exit 0. `+712: All tests passed!` |
+| `cd app && flutter test --no-pub` | exit 0. `+1092: All tests passed!` |
+| `flutter analyze --no-pub`(kolbi_core) | `No issues found!` |
+| `flutter analyze --no-pub`(app) | `1 issue found.`(전부터 있던 `use_null_aware_elements` `test/support/fakes.dart:74`) |
+| `cd server && npx vitest run`(서버 무변경) | 3회 중 2회는 1개 실패, 1회는 exit 0(`164 passed`/`3135 passed`). 실패는 매번 `src/http/runsMemory.test.ts` afterEach의 `rmSync`에서 난 `ENOTEMPTY`였다(1회째·2회째 다른 시험). 그 파일만 5회 돌리면 매번 `4 passed`. M1 시험의 정리 경합으로 보이며 서버 몫으로 넘긴다 |
+
+**M3로 넘기는 것**: 기억 저장소(`memory.<owner>`), 기억 목록을 분류·할 일 본문의 `memory`에 넣기(`RunCreateBody.memory` 칸은 이미 있음), `memoryUsed`·`memoryCandidate`·`memoryRefused` 처리(지금은 읽기만 함), 기억 화면, 계정 지우기 때 기억 키 지우기. M4: 장소 검색 보류 안내 줄과 결과의 기억 표시.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 _<pending run-phase>_
