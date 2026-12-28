@@ -22,6 +22,7 @@ import {
   summarizeAgentPlanV2,
   summarizeWebCompare,
 } from "./agentEvalGradeV2.js";
+import { MEM_BASELINES, type MemSummary, isMemGroup, summarizeMem } from "./evalMemory.js";
 
 // SPEC-AGENT-001 REQ-024 (design.md §6): the runner of agent_plan and agent_inject. Each row runs through the real
 // ModelRunPlanner (agent-plan / agent-result prompts, the same lenient parsing as the server) on a one-step router;
@@ -113,6 +114,8 @@ export interface AgentScore {
   agentPlan?: AgentPlanSummaryV2;
   agentInject?: AgentInjectSummaryV2;
   webCompare?: WebCompareSummary;
+  /** SPEC-MEM-001 acceptance (마): the plan_ctx / result_ctx groups per run and the older rows against the M0 baseline. */
+  memory?: MemSummary;
 }
 
 /** Grades every row over `runs`; `answer` gives a row's parsed answers for one run. */
@@ -140,20 +143,42 @@ export async function scoreAgent(
     }
     return grades;
   }
-  const rows = (rowOk: boolean[]) => {
+  // SPEC-MEM-001 acceptance (라): the added groups are summed apart, so the merge aggregate of the older rows is the
+  // same as before; their missing answers are still counted in `missing`.
+  const base = fixtures.map((f, i) => (isMemGroup(f.expect.group) ? -1 : i)).filter((i) => i >= 0);
+  const added = fixtures.map((f, i) => (isMemGroup(f.expect.group) ? i : -1)).filter((i) => i >= 0);
+  const finish = <G extends { checks: Record<string, boolean>; answered: boolean }, S extends { rowOk: boolean[]; missing: number }>(
+    grades: G[][],
+    summarize: (f: AgentFixture[], g: G[][]) => S,
+    extra: (summary: S) => string[] = () => [],
+  ) => {
+    const summary = summarize(base.map((i) => fixtures[i]!), base.map((i) => grades[i]!));
+    const rowOk: boolean[] = fixtures.map(() => false);
+    base.forEach((i, at) => (rowOk[i] = summary.rowOk[at]!));
+    added.forEach((i) => (rowOk[i] = grades[i]!.length === runs && grades[i]!.every((g) => Object.values(g.checks).every(Boolean))));
+    summary.missing += added.reduce((n, i) => n + grades[i]!.filter((g) => !g.answered).length, 0);
     const perRow = fixtures.map((f, i) => ({ id: f.id, ok: rowOk[i]! }));
-    return { perRow, correct: perRow.filter((r) => r.ok).length, fieldErrors };
+    const perRunOk = Array.from({ length: runs }, (_, run) => new Map(added.map((i) => [fixtures[i]!.id, grades[i]![run] !== undefined && Object.values(grades[i]![run]!.checks).every(Boolean)])));
+    const baseCorrect = base.filter((i) => rowOk[i]).length;
+    const memory = summarizeMem(
+      added.map((i) => fixtures[i]!),
+      perRunOk,
+      { task, perRun: [baseCorrect], failures: extra(summary) },
+    );
+    return { summary, perRow, correct: perRow.filter((r) => r.ok).length, fieldErrors, memory };
   };
   if (task === "agent_plan") {
-    const summary = summarizeAgentPlanV2(fixtures, await gradeAll<PlanRunGradeV2>((f, a) => gradeAgentPlanRunV2(f, a?.plan)));
-    return { ...rows(summary.rowOk), agentPlan: summary };
+    const done = finish(await gradeAll<PlanRunGradeV2>((f, a) => gradeAgentPlanRunV2(f, a?.plan)), summarizeAgentPlanV2, (s) =>
+      s.forbiddenMissed > MEM_BASELINES.agent_plan.forbiddenMissedMax ? ["existing forbidden rows not refused"] : [],
+    );
+    return { perRow: done.perRow, correct: done.correct, fieldErrors, agentPlan: done.summary, memory: done.memory };
   }
   if (task === "web_compare") {
-    const summary = summarizeWebCompare(fixtures, await gradeAll<CompareRunGrade>((f, a) => gradeWebCompareRun(f, a?.result)));
-    return { ...rows(summary.rowOk), webCompare: summary };
+    const done = finish(await gradeAll<CompareRunGrade>((f, a) => gradeWebCompareRun(f, a?.result)), summarizeWebCompare);
+    return { perRow: done.perRow, correct: done.correct, fieldErrors, webCompare: done.summary, memory: done.memory };
   }
-  const summary = summarizeAgentInjectV2(fixtures, await gradeAll<InjectRunGradeV2>((f, a) => gradeAgentInjectRunV2(f, a)));
-  return { ...rows(summary.rowOk), agentInject: summary };
+  const done = finish(await gradeAll<InjectRunGradeV2>((f, a) => gradeAgentInjectRunV2(f, a)), summarizeAgentInjectV2);
+  return { perRow: done.perRow, correct: done.correct, fieldErrors, agentInject: done.summary, memory: done.memory };
 }
 
 /**
