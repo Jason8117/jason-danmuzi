@@ -74,6 +74,8 @@ ChatSide _sideOf(StoredChatEntry entry) => switch (entry) {
   ChatRun() => ChatSide.left,
   // SPEC-INTG-002 REQ-020: the mail result card is an assistant card.
   MailLookupResult() => ChatSide.left,
+  // SPEC-MEM-001 design.md §5.2: a memory line is an assistant line with its own buttons.
+  MemoryNote() => ChatSide.left,
 };
 
 /// Bubbles group; task cards, routine cards, answer blocks and centre summaries never do.
@@ -84,6 +86,7 @@ bool _isBubble(StoredChatEntry entry) =>
     entry is! AttachmentReading &&
     entry is! ChatRun &&
     entry is! MailLookupResult &&
+    entry is! MemoryNote &&
     _sideOf(entry) != ChatSide.center;
 
 const _groupGap = Duration(seconds: 60);

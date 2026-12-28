@@ -10,13 +10,14 @@ import '../../../../core/config/app_settings.dart';
 import '../../../../shell/chat_cards.dart';
 import '../../../../shell/phone_check.dart' show callbackNumberToSend;
 import '../../../../shell/navigation.dart';
+import '../../../../core/memory/memory_copy.dart' show placeSearchHeldLine;
 import 'chat_call_start.dart';
 import 'schedule_time_sheet.dart';
 
 /// Server limit on `goal`, like the plan card (SPEC-INTAKE-001 REQ-021).
 const _maxGoalLength = 1000;
 
-enum _Field { target, phone, goal }
+enum _Field { target, phone, goal, info }
 
 /// SPEC-CHAT-001 REQ-007, REQ-008, REQ-017: the plan card's rows as a chat card, edited where they are.
 /// [이대로 시작] sends what the plan card's [이대로 시작] sends, through the one gate.
@@ -52,6 +53,13 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
   late final _goal = TextEditingController(text: _draft.goal)
     ..selection = TextSelection.collapsed(offset: _draft.goal.length);
   final _newCondition = TextEditingController();
+
+  /// SPEC-MEM-001 AC-015b (OD-8 (A)): what the call partner may hear from saved facts, editable before start.
+  late final _info = TextEditingController(text: _draft.context ?? '');
+
+  /// The "알려 줄 정보" row shows only when the draft used saved facts and carries something to say.
+  bool get _showInfo =>
+      _draft.memoryLines.isNotEmpty && (_draft.context ?? '').trim().isNotEmpty;
   late final List<String> _conditions = [..._draft.conditions];
   late final Set<_Field> _editing = {
     if (_draft.targetName == null) _Field.target,
@@ -147,7 +155,7 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
   @override
   void dispose() {
     widget.callbacks.detach(this);
-    for (final c in [_target, _phone, _goal, _newCondition]) {
+    for (final c in [_target, _phone, _goal, _newCondition, _info]) {
       c.dispose();
     }
     super.dispose();
@@ -166,12 +174,16 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
       targetName: _target.text.trim(),
       phoneNumber: phone.isEmpty ? null : phone,
       conditions: List.unmodifiable(_conditions),
-      context: _draft.context,
+      // SPEC-MEM-001 AC-015b: what the user left in "알려 줄 정보" is all that may reach the call.
+      context: _showInfo
+          ? (_info.text.trim().isEmpty ? null : _info.text.trim())
+          : _draft.context,
       language: _draft.language,
       phoneSource: untouched ? _draft.phoneSource : null,
       source: _draft.source,
       // SPEC-INTG-001 sync audit 1 S1: [자세히 보기] keeps who the callee is.
       targetKind: _targetKind,
+      memoryLines: _draft.memoryLines,
     );
   }
 
@@ -323,6 +335,23 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
             ),
             const SizedBox(height: AppSpace.sm),
           ],
+          // SPEC-MEM-001 design.md §5.2 (m-1): the server's gate held the place search.
+          if (_draft.placeSearchHeld) ...[
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                placeSearchHeldLine,
+                key: const Key('chat-confirm-place-held'),
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+            const SizedBox(height: AppSpace.sm),
+          ],
+          // SPEC-MEM-001 REQ-010 (OD-8 (A)): one "기억" line per saved fact the request used.
+          if (_draft.memoryLines.isNotEmpty) ...[
+            KolbiMemoryLines(_draft.memoryLines),
+            const SizedBox(height: AppSpace.sm),
+          ],
           if (_askNumber) ...[
             _phoneField(
               helper: _draft.numberBlocked
@@ -434,6 +463,20 @@ class _ChatConfirmCardState extends ConsumerState<ChatConfirmCard>
               ],
             ),
           ),
+          if (_showInfo)
+            _Row(
+              label: '알려 줄 정보',
+              onTap: _editing.contains(_Field.info) || busy
+                  ? null
+                  : () => setState(() => _editing.add(_Field.info)),
+              child: _editing.contains(_Field.info)
+                  ? _textField(
+                      const Key('chat-confirm-info-field'),
+                      _info,
+                      maxLines: 4,
+                    )
+                  : Text(_info.text, key: const Key('chat-confirm-info')),
+            ),
           if (_scheduleMode) ..._scheduleRows(theme, busy),
           if (_draft.source == IntakeSource.heuristic)
             Padding(

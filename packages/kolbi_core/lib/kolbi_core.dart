@@ -76,6 +76,27 @@ export 'src/chat/chat_context.dart'
         resultHistoryLine;
 export 'src/chat/conversation_carry.dart'
     show ConversationCarry, carryChars, carryToSend;
+export 'src/memory/memory.dart'
+    show
+        memoryItemLimit,
+        memoryTextChars,
+        memoryRunItems,
+        MemoryCategory,
+        MemorySource,
+        MemoryItem,
+        MemoryState,
+        MemoryRejection,
+        MemoryChange,
+        MemorySaved,
+        MemoryRejected,
+        memoryTextRejection,
+        MemoryStore,
+        InMemoryMemoryStore,
+        memoryForIntake,
+        memoryUsedItems,
+        memoryForRun;
+export 'src/memory/sensitive_memory.dart'
+    show SensitiveReason, sensitiveMemoryReason;
 export 'src/models/lookup_models.dart'
     show
         LookupKind,
@@ -106,6 +127,8 @@ export 'src/chat/chat_entries.dart'
         ChatTaskStatus,
         LookupAnswer,
         ChatRoutine,
+        MemoryNote,
+        MemoryNoteKind,
         UserAttachment,
         AttachmentReading,
         AttachmentReadingItem,

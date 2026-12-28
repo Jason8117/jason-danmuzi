@@ -173,6 +173,8 @@ class PlanDraft {
     this.source = IntakeSource.heuristic,
     this.targetKind,
     this.fromAttachment = false,
+    this.memoryLines = const [],
+    this.placeSearchHeld = false,
   });
 
   /// REQ-022: what an older server (404 on /v1/intake) gets — the request text as the goal and nothing else.
@@ -212,8 +214,27 @@ class PlanDraft {
   /// The confirm and plan cards say so, and nothing built from this draft starts by itself.
   final bool fromAttachment;
 
+  /// SPEC-MEM-001 REQ-010 (OD-8 (A)): one "기억" line per saved fact the intake used — screen memory only, never
+  /// stored or sent. The confirm card shows them, and nothing built from such a draft starts by itself.
+  final List<String> memoryLines;
+
+  /// SPEC-MEM-001 design.md §3.8-3: the server's memory gate held the place search; the confirm card says so.
+  final bool placeSearchHeld;
+
   /// This draft marked as coming from an attachment flow.
-  PlanDraft asFromAttachment() => PlanDraft(
+  PlanDraft asFromAttachment() => _copy(fromAttachment: true);
+
+  /// This draft with the memory marks (SPEC-MEM-001 design.md §3.6, §3.8-3).
+  PlanDraft withMemory({
+    required List<String> lines,
+    required bool placeSearchHeld,
+  }) => _copy(memoryLines: lines, placeSearchHeld: placeSearchHeld);
+
+  PlanDraft _copy({
+    bool? fromAttachment,
+    List<String>? memoryLines,
+    bool? placeSearchHeld,
+  }) => PlanDraft(
     goal: goal,
     targetName: targetName,
     phoneNumber: phoneNumber,
@@ -224,7 +245,9 @@ class PlanDraft {
     numberBlocked: numberBlocked,
     source: source,
     targetKind: targetKind,
-    fromAttachment: true,
+    fromAttachment: fromAttachment ?? this.fromAttachment,
+    memoryLines: memoryLines ?? this.memoryLines,
+    placeSearchHeld: placeSearchHeld ?? this.placeSearchHeld,
   );
 }
 
@@ -431,6 +454,42 @@ class IntakeResult {
 
   /// The call-time signal: no automatic start of any kind for this request (REQ-012, OD-6 (A)).
   bool get scheduled => callAt != null || callAtRequested;
+
+  /// This answer with [next] as its draft (SPEC-MEM-001: the draft that carries the "기억" lines).
+  IntakeResult withDraft(PlanDraft next) => IntakeResult(
+    draft: next,
+    missing: missing,
+    placeQuery: placeQuery,
+    targetKind: targetKind,
+    servedPlaceQuerySource: servedPlaceQuerySource,
+    nearby: nearby,
+    callAt: callAt,
+    callAtRequested: callAtRequested,
+    entities: entities,
+    contactQueries: contactQueries,
+    hasIntent: hasIntent,
+    intent: intent,
+    intentConfidence: intentConfidence,
+    intentSource: intentSource,
+    clarify: clarify,
+    lookupQuery: lookupQuery,
+    lookupQueryDropped: lookupQueryDropped,
+    candidateIndex: candidateIndex,
+    reminder: reminder,
+    cardAction: cardAction,
+    taskId: taskId,
+    reply: reply,
+    approvalDecision: approvalDecision,
+    mailQuery: mailQuery,
+    mailNotConnected: mailNotConnected,
+    request: request,
+    carryServed: carryServed,
+    carry: carry,
+    memoryUsed: memoryUsed,
+    memoryCandidate: memoryCandidate,
+    memoryRefused: memoryRefused,
+    placeSearchHold: placeSearchHold,
+  );
 }
 
 /// SPEC-MEM-001 design.md §3.3: a fact the model offers to remember (`told` saves at once, `noticed` asks).

@@ -16,6 +16,9 @@ abstract final class RouteNames {
   /// SPEC-INTG-001 REQ-002: the connections screen under "내 정보".
   static const connections = 'connections';
 
+  /// SPEC-MEM-001 REQ-014: the memory screen under "내 정보 > 기억".
+  static const memory = 'memory';
+
   /// SPEC-CHAT-003 design.md §2: the old `/assistant` address, now only a redirect to the chat tab.
   static const assistant = 'assistant';
 

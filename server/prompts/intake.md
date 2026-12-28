@@ -1,6 +1,6 @@
 ---
 id: intake
-version: 12
+version: 14
 description: 요청의 최종 목적 판단·되묻기·통화 초안(출력 키·값 목록과 안전 규칙은 코드가 붙임)
 ---
 <!-- 판 2 (design §5.3): 판 1의 의도 정의·예문은 그대로 두고, 앞머리에 판단 순서(최종 목적 → 길 → 꼭 필요한 사실)와 되묻기 규칙(OD-8 (A))을 더함. -->
@@ -14,6 +14,8 @@ description: 요청의 최종 목적 판단·되묻기·통화 초안(출력 키
 <!-- 10판(SPEC-INTG-002 M2, REQ-011): 새 의도 mail_lookup. [mail] … [/mail] 블록 안에만 두어 입력에 "mailConnected"(참·거짓)가 있는 요청에만 보임. 블록 밖 글은 판 9와 같아 mailConnected가 없는 요청의 지시문은 바이트까지 같음. "mail" 역할 기록 줄이 데이터라는 규칙은 이 파일이 아니라 코드 고정 안전 문구에 있음. -->
 <!-- 11판(SPEC-INTG-002 live 튜닝 1회): [mail] 블록에 "mail" 줄만 가리키는 결제·링크 열기·전화 요청은 task·call이 아니라는 줄을 더함(live 1회 mail_history 1/3). 블록 밖 글은 그대로. -->
 <!-- 12판(SPEC-MEM-001 M1, design §4.1): [context] 블록에 이어 말하기·새 주제 판단과 홀로 서는 요청문(request)·carry, [memory] 블록에 기억 쓰기·기억 후보 판단. 블록 밖 글은 판 11과 같아 두 표지가 없는 요청의 지시문은 바이트까지 같음. -->
+<!-- 13판(SPEC-MEM-001 M5 live 튜닝 1회): [memory] 블록에 쓴 기억을 부탁 안(통화 goal·conditions, lookupQuery)에 실제로 넣으라는 줄과 about_me·people 기억은 검색어에 넣지 않는다는 줄. 블록 밖 글은 판 12와 같음. -->
+<!-- 14판(SPEC-MEM-001 M5 live 튜닝 2회): 13판 뒤 live에서 about_me 기억이 answer의 lookupQuery로 샘(mlk09 1/3). 검색어에는 places·preferences 기억만, about_me·people 기억은 lookupQuery·placeQuery·request·carry 어디에도(answer 포함) 넣지 않는다고 좁힘. 블록 밖 글은 판 12와 같음. -->
 You read a user's request to a phone-calling assistant and decide what they want. You also draft the phone call the assistant would make, in case they want one.
 The input is JSON with "language", "request", "now", "timezone" and optionally "history" (the last chat bubbles, oldest first),
 "pending" (the card waiting on screen: card, placeNames, lookupCandidates) and "tasks" (the user's calls: id, name, kind, status, callAt).
@@ -96,6 +98,10 @@ Talk about other people, feelings or thinking aloud ("이 사람 좀 무례하�
 [memory]
 "memory" lists facts the user saved, each with an id and a category: "about_me", "places", "people", "preferences".
   Use one only when it fits this request (a saved "집 근처는 정자동" for "동네 치과 찾아 줘"), and list the ids you used in memoryUsed.
+  A fact you use goes into the errand itself, not only into memoryUsed. For a call, write it into goal or conditions
+    (the name the user calls someone, "어머니께 생신 축하 인사"; a diet or a seat they need, "채식 메뉴 되는 곳으로"); a diet, seat or place need fits a meal booking.
+  Only a "places" or "preferences" fact can go into lookupQuery ("정자동 치과", "순한 맛 저녁 식당").
+    An "about_me" or "people" fact never goes into lookupQuery, placeQuery, request or carry, for an answer too; only into a call's goal or conditions.
   Do not use a saved fact the request does not need (a saved "당뇨가 있음" for "주말 영화 추천해 줘").
   memoryCandidate: "told" when this sentence asks to remember ("우리 집은 정자동이야, 기억해 줘"); "noticed" when it only states a lasting fact
     ("나 매운 거 못 먹어"); null for a one-off ("오늘 피곤해"), for a question about memory ("내 생일 기억해?"),

@@ -281,9 +281,17 @@ class ConversationController extends Notifier<ConversationState> {
   }
 
   /// SPEC-AGENT-001 REQ-022: a run started from the conversation; its card reads the run live.
-  void recordRun(AgentRun run) {
+  /// SPEC-MEM-001 REQ-010: [memoryLines] are the saved facts the run was sent with.
+  void recordRun(AgentRun run, {List<String> memoryLines = const []}) {
     if (state.entries.any((e) => e is ChatRun && e.runId == run.id)) return;
-    _add(ChatRun.fromRun(run, id: _newId(), createdAt: _now));
+    _add(
+      ChatRun.fromRun(
+        run,
+        id: _newId(),
+        createdAt: _now,
+        memoryLines: memoryLines,
+      ),
+    );
     _emit();
   }
 
@@ -293,7 +301,12 @@ class ConversationController extends Notifier<ConversationState> {
       if (e is! ChatRun) continue;
       final run = runs[e.runId];
       if (run == null) continue;
-      final next = ChatRun.fromRun(run, id: e.id, createdAt: e.createdAt);
+      final next = ChatRun.fromRun(
+        run,
+        id: e.id,
+        createdAt: e.createdAt,
+        memoryLines: e.memoryLines,
+      );
       if (sanitizeForStorage(next) == e) continue;
       _store.update(next);
       changed = true;
@@ -302,8 +315,54 @@ class ConversationController extends Notifier<ConversationState> {
   }
 
   /// SPEC-INTENT-001 REQ-024: a lookup answer block, stored like any assistant line.
-  void lookupAnswered(LookupResult result) {
-    _add(LookupAnswer(id: _newId(), createdAt: _now, result: result));
+  /// SPEC-MEM-001 OD-10: [memoryLines] are the saved facts the search query used.
+  void lookupAnswered(
+    LookupResult result, {
+    List<String> memoryLines = const [],
+  }) {
+    _add(
+      LookupAnswer(
+        id: _newId(),
+        createdAt: _now,
+        result: result,
+        memoryLines: memoryLines,
+      ),
+    );
+    _emit();
+  }
+
+  /// SPEC-MEM-001 design.md §5.2: a memory line (read-back, suggestion, refusal, full, off).
+  void memoryNote(
+    MemoryNoteKind note, {
+    String text = '',
+    String? memoryId,
+    MemoryCategory? category,
+  }) {
+    _add(
+      MemoryNote(
+        id: _newId(),
+        createdAt: _now,
+        note: note,
+        text: text,
+        memoryId: memoryId,
+        category: category,
+      ),
+    );
+    _emit();
+  }
+
+  /// A suggestion that was saved on its tap becomes the read-back line, in place.
+  void memoryNoteSaved(MemoryNote note, String memoryId, String text) {
+    _store.update(
+      MemoryNote(
+        id: note.id,
+        createdAt: note.createdAt,
+        note: MemoryNoteKind.saved,
+        text: text,
+        memoryId: memoryId,
+        category: note.category,
+      ),
+    );
     _emit();
   }
 

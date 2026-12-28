@@ -5,6 +5,7 @@
 - 근거: 현재 코드(인용한 `path:line`은 2026-11-26 작업 트리 기준), `docs/planning/03_SERVICE_FEATURE_PLAN.md`(이하 "03"), `docs/planning/04_DESIGN_PLAN.md`(이하 "04"), `docs/04_SDK_ADDON_PLATFORM_ARCHITECTURE.md`(이하 "SDK 제안"), `.moai/project/{product,structure,tech}.md`.
 - 표기: **가정**은 근거 없이 둔 설계 전제, **검증 필요**는 외부 계약(허브, A2A 세부 필드, 외부 API)과 맞춰 보아야 하는 항목이다. 코드 조각은 모양을 보이기 위한 설계용 의사 코드이며 최종 이름은 각 SPEC의 run 단계에서 정한다.
 - 개정 이력
+  - 2026-12-27: SPEC-MEM-001 sync. §4.17(대화 맥락과 오래 기억: 흐름, 앱의 맥락 창과 이어지는 일 한 줄, 휴대폰에만 두는 계정별 기억, `/v1/intake` 입출력 칸, `/v1/runs`의 `said`·`context`·`memory`, 관문 셋, 끄기 스위치, 기록·로그, 한계)을 더하고 §8에 S-14를 더함.
   - 2026-12-10: SPEC-WEB-001 M7(PR②). §4.14(웹 읽기: 실행 수단, 모듈, 주소·출처·검색어 관문, robots와 막힌 읽기의 검색 대신, 비교표 대조, 설정, 입구 판 7, 앱 카드)을 더함.
   - 2026-12-13: SPEC-WEB-001 sync. §4.14를 화면 확인 1·2차 뒤 동작으로 고침(입구 판 9, agent-plan 판 9·agent-result 판 4, 출처 합치기, 최저가 줄의 가게 표시, 자리표시 되돌리기, 연습 검색, 이름 묻는 때, 행동 기록 같은 줄 한 번만).
   - 2026-12-26: SPEC-AUTH-001 sync. §4.16(계정·로그인·탈퇴·번호 확인: 두 인증 방식, 모듈, 로그인 흐름, 토큰, 사용자별 기록, 저장소, 탈퇴, 번호 확인, 앱, 출시 빌드, 한계)을 더하고, §4.2의 `auth/` 줄, §6.1·§6.2를 구현에 맞게 고치고(로그인 토큰은 JWT가 아니라 무작위 토큰, `via`는 `static-token`·`user-session`), §8 S-1을 고치고 S-13을 더했다.
@@ -931,6 +932,57 @@ sequenceDiagram
 
 **한계**: 저장소가 서버 한 대용이라 여러 대로 늘리려면 PostgreSQL로 옮겨야 한다. 실제 제공자 토큰·알림·연결 끊기·폐기와 솔라피는 가짜로만 확인했다.
 
+### 4.17 대화 맥락과 오래 기억 — SPEC-MEM-001
+
+**구현(SPEC-MEM-001, 2026-12-27 run 완료·sync 중, 0.1.5).** 앞 대화를 할 일·찾기·통화가 이어 받게 하고, 사용자가 보고 고치고 지우는 오래 기억을 더했다. 자세한 설계는 `.moai/specs/SPEC-MEM-001/design.md`.
+
+**흐름**
+
+```
+앱 ── POST /v1/intake {text, context: {conversation: true, history[≤10, 결과 줄 포함], carry, memory[≤50]}}
+  ▼ 서버: withConversationContext(끄기 관문) → parseIntakeContext → intake 모델(플래그 context·memory)
+  │        → gateIntakeMemory(memoryWebGate.ts) → 답: request, carry, memoryUsed, memoryCandidate,
+  │          (서버가 붙임) placeSearchHold, memoryRefused
+  ▼ 앱: carry 저장·삭제, 기억 후보는 되읽기 줄·제안 줄, 할 일이면
+     POST /v1/runs {text: request, said: 사용자 문장, context: {history, carry}, memory: [memoryUsed 항목만, ≤10]}
+  ▼ 서버: 가림(번호·링크·도메인 출처는 said에서만) → 계획(agent-plan, 플래그 context)
+         → memoryStepGate → planGate(등급·범주, 기억은 입력 아님) → 실행 → 결과(agent-result, 플래그 context)
+```
+
+**앱(kolbi_core·앱)**
+
+- 맥락 창: `conversationContextFor`(`packages/kolbi_core/lib/src/chat/chat_context.dart`)가 최근 10개(`conversationHistoryItems`), 한 줄 300자로 `history`를 만든다. 역할은 `user`·`assistant`·`attachment`·`mail`에 `run`·`lookup`(코드가 만든 결과 줄, 번호·주소·링크 없음)을 더한다. 서버가 `conversation_context`를 알리지 않으면 예전 창(6개, 네 역할)을 바이트까지 그대로 쓴다. 첨부 흐름 판정은 6개 창 그대로다.
+- 이어지는 일 한 줄(carry): intake 답의 `carry`(200자)를 `chatCarry.<주인>` 키에 저장하고, `null`이면 지운다. 그 carry를 만든 사용자 문장이 대화 기록에서 사라지면 보내지 않고 지운다.
+- 기억: `MemoryItem {id, category(about_me·places·people·preferences), text(≤100자), source(told·noticed·typed), …}`을 계정별 `memory.<주인>` 키(`shared_preferences`) 하나에 둔다. 최대 50개. **서버에는 기억 표가 없다**(OD-1 (A)). 주인 규칙은 대화 기록과 같아 다른 계정 로그인·로그아웃은 숨겨 보관, 탈퇴와 `account_withdrawn`은 그 계정 키를 묻지 않고 지운다. 꺼지면 보내지도 제안하지도 않고 항목은 남는다.
+
+**서버 입출력 칸**
+
+| 길 | 칸 | 요점 |
+|---|---|---|
+| `/v1/intake` 입력 | `context.conversation`, `history`(새 역할 `run`·`lookup`), `carry`(≤200), `memory`(≤50, text ≤100) | 모양이 틀린 칸은 400이 아니라 빠진 것으로 본다. 기억 항목도 민감 검사를 다시 거친다 |
+| `/v1/intake` 출력(플래그 변형에서만) | `request`(≤500, `task`·`lookup`·`call`의 홀로 서는 요청문), `carry`(≤200), `memoryUsed`(받은 ID만), `memoryCandidate`(`told`·`noticed`), 서버가 붙이는 `placeSearchHold`·`memoryRefused: "sensitive"` | `told`라도 사용자 문장에 기억 부탁 표현이 없거나, 이번 문장 밖의 말이 섞이거나, 결과·메일·첨부 줄과 겹치면 `noticed`로 낮춘다 |
+| `/v1/runs` 입력 | `said`(1~500자), `context`(intake와 같은 상한), `memory`(≤10) | 실행 기록에 가린 `said`·`context`·`memoryUsed`를 둔다(같은 `runs` 행이라 실행 지우기·탈퇴 때 함께 지워짐). 공개 모양에는 `context`를 내지 않는다. 같은 요청 키에 다른 본문은 409 `idempotency_key_reused`, 지문은 끄기 관문 뒤 본문으로 낸다 |
+
+**관문 셋(코드가 판정, 모델 아님)**
+
+1. `sensitiveMemory`(`server/src/domain/sensitiveMemory.ts`, 앱은 `packages/kolbi_core/lib/src/memory/sensitive_memory.dart`): `sensitiveMemoryReason(text)`가 `card | account | resident_id | otp | password | digits | null`을 낸다. 6자리 이상 숫자 묶음은 `digits`이고, 통째로 날짜 꼴 하나인 묶음(`YYYY-MM-DD`·`YYYY.MM.DD`·`YYYY/MM/DD`, 연도 1900~2099, 같은 구분자, 월 1~12·일 1~31, 한 자리 월·일도 받음)은 예외다(2026-12-27 소유자 결정). 달마다 날 수는 보지 않으므로 `1990.5.3`(6자리)·`2021-02-31`도 통과하고, 그래서 구분자가 있는 6~8자리 번호가 이 범위 안이면 저장될 수 있다. 두 구현은 같은 공용 자료 85행(`packages/kolbi_core/test/fixtures/sensitive_memory.json`)으로 시험한다.
+2. `memoryWebGate`(`server/src/domain/memoryWebGate.ts`, `gateIntakeMemory`): 확인 없이 나가는 값(`lookup`·`answer`의 `lookupQuery`·`request`, `call`의 `placeQuery`(또는 번호 없을 때 `targetName`), 모든 의도의 `carry`)에 `about_me`·`people` 기억 낱말이 이번 사용자 문장에 없는데 들어가면 그 값을 `null`로 바꾸고, 통화는 `placeSearchHold: true`를 붙인다. `places`·`preferences`는 허용하고, 쓰였는데 신고가 없으면 `memoryUsed`에 더한다. 통화 초안의 목표·조건·알려 줄 정보에 들어간 기억도 `memoryUsed`에 더해 확인 카드에 "기억" 줄이 보이게 한다. 토큰화·맞춤은 `memoryTokens.ts` 한 곳이다.
+3. `memoryStepGate`(`server/src/agent/memoryStepGate.ts`): 계획 관문 앞에서 `web.search`의 `query`·`site`와 `phone.call`의 `placeQuery`에는 허용 범주만, 전화 단계의 다른 인자(목표·대상 등)에는 기억을 하나도 허용하지 않는다. 걸리면 그 계획을 버리고 고정 문구 `serverNote`로 한 번 다시 계획시키며, 또 걸리면 계획 실패(`plan_invalid`)다. 등급 판정에는 들어가지 않는다.
+
+**끄기 스위치**: 서버 설정 `CONTEXT_MEMORY`(`on` 기본, `off`). AI 분류기가 있고 `off`가 아닐 때만 `/v1/features`에 `conversation_context`·`memory`를 알린다(`container.ts`, `app.ts`). 꺼지면 `/v1/intake`·`/v1/runs`의 새 칸을 읽기 전에 지우고(`withConversationContext`), 지시문과 응답은 바이트까지 예전과 같다(`promptBytePins.test.ts`). 기능 꺼진 실제 통화 서버는 이 값으로 끈다.
+
+**지시문**: 새 줄은 플래그 변형의 `[context]`·`[memory]` 블록과 `promptSafety.ts`의 고정 안전 줄에만 있다. 판은 intake 14, agent-plan 12, agent-result 5(set8 `246f575a`, fixed8 `d5576fa0`). 통화 상담원 지시문은 바뀌지 않는다.
+
+**기록과 로그**: 서버 로그·`prompt records`·오류 응답에 기억 글과 맥락 줄 글을 남기지 않는다. intake 관문은 수만 남긴다(`callService.ts`의 `{ memoryGate: { lookupQuery, request, placeQuery, carry, added, callAdded } }`).
+
+**한계**
+
+- 할 일 관문 로그는 `{ runId, memoryGate: { blocked: 1 | 2 } }`뿐이다(`runService.ts` `askCheckedPlan`). `web.search`와 전화 단계 `placeQuery`를 나누지 않고, 허용 기억 보정 수도 남기지 않는다. design §3.8-7의 "값 종류별 수"와 다르며, 연습 서버에서 수를 나눠 보려면 로그 칸을 더하는 후속이 필요하다.
+- 관문은 기억 글의 낱말이 그대로(또는 앞부분이 같게) 나가는 것만 막는다. 바꿔 말한 값("당뇨" → "혈당")은 지시문과 평가 `mem_leak`이 맡는다.
+- 앞 대화에서 사용자가 직접 말한 말이라도 이번 문장에 없으면 막는다(안전 쪽 선택). 그래서 이어 말하기 찾기에서 검색어가 지워지고 사용자 문장으로 찾을 수 있다.
+- 기억은 휴대폰에만 있어 기기 사이에 옮겨 가지 않고, 내보내기도 없다.
+- 평가 빚: `mem_skip` 1회차 1/3(한 번만 울리는 알림이 제품에 없음, 별도 SPEC 후보). SPEC progress "M5 마무리".
+
 ## 5. 허브·A2A 연동
 
 ### 5.1 역할과 범위
@@ -1208,6 +1260,7 @@ KolbiApprovalCard(approval: a, now: clock, onDecide: (approve, comment) async =>
 | S-11 | 밖으로 나가는 공유 글(대화 [결과 공유], 상세 [공유]·[요약 복사])은 카드 번호를 늘 가리고, 상대가 업체(`targetKind == business`)일 때만 "전화 {상대 번호}" 줄과 글 속 그 번호를 남기며 다른 전화번호 꼴은 글 안에서 찾아 "[전화번호]"로 가린다. 사람·모름 상대는 번호 줄 없이 모두 가린다. 공유는 운영체제 공유 시트에서 사용자가 보내며 콜비가 직접 보내지 않는다. 대화 기록에는 결과 글·`nextActions`를 저장하지 않는다(SPEC-CHAT-003 REQ-016·REQ-024, OD-11 (B)) | §4.9 |
 | S-12 | 사용자의 메일은 대화에서 물을 때만 기기가 검색하고, 고른 메일 최대 5통의 보낸 사람·제목·날짜·본문 일부만 서버를 거쳐 AI 제공자로 간다. 서버는 저장·캐시하지 않고 로그에는 수치만 남기며, 기기에는 본문 없이 결과만 남는다. 메일 글은 데이터로만 다루고 그 안의 번호·링크·지시로 행동하지 않는다. 가리는 것은 13자리 이상 숫자라 메일 속 전화번호는 AI로 갈 수 있다. 이 점은 S-4의 예외다(SPEC-INTG-002 REQ-008·REQ-012~REQ-014·REQ-020·REQ-021, OD-2·OD-12·OD-13) | §4.15 |
 | S-13 | (SPEC-AUTH-001) 서버는 로그인·갱신 토큰을 해시로만 저장하고, 토큰·인증번호·제공자 ID·이메일·전체 전화번호를 로그에 남기지 않는다. Apple 갱신 토큰은 `AUTH_SECRET`으로 암호화해 둔다. 탈퇴하면 서버 자료를 바로 지우고 제공자 연결을 끊는다. 앱은 토큰을 기기 보안 저장소에만 두고, 탈퇴한 계정의 기기 기록을 지운다. 가짜 로그인·가짜 문자는 이 컴퓨터의 연습 서버에서만 켜진다 | §4.16 |
+| S-14 | (SPEC-MEM-001) 기억 원본은 계정별로 휴대폰에만 두고 서버에는 기억 표가 없다. 할 일에 붙은 맥락과 그 할 일이 쓴 기억만 가려서 실행 기록에 두고 실행과 함께 지운다. 민감 정보(비밀번호·카드·계좌·주민번호·인증 코드·6자리 이상 숫자, 날짜 제외)는 앱과 서버가 코드로 거절한다. `about_me`·`people` 기억은 확인 없이 나가는 검색어에 들어가지 않고(코드 관문), 통화 상대에게는 확인 카드에서 본 기억만 간다. 로그에는 관문 수만 남긴다 | SPEC-MEM-001 REQ-013·015·017, OD-1·OD-6·OD-8·OD-10 |
 
 ---
 

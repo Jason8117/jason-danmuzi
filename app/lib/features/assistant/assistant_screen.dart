@@ -16,6 +16,8 @@ import '../../core/chat/chat_carry_store.dart';
 import '../../core/chat/chat_delete_dialog.dart';
 import '../../core/chat/conversation_store.dart';
 import '../../core/clock.dart';
+import '../../core/memory/memory_store.dart';
+import 'memory_note_line.dart';
 import '../../core/config/app_settings.dart';
 import '../../shell/chat_approvals.dart';
 import '../../shell/chat_cards.dart';
@@ -1255,6 +1257,11 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       agentRuns: ref.read(agentRunsEnabledProvider),
       // SPEC-INTG-002 REQ-011: only to a server that lists mail_read.
       mailConnected: mailConnectedForIntake(ref),
+      // SPEC-MEM-001 design.md §3.1: the saved facts, only toward a server that lists memory and while memory
+      // is on (otherwise no key at all, REQ-019).
+      memory: ref.read(memoryFeatureProvider)
+          ? memoryForIntake(ref.read(memoryProvider))
+          : null,
     );
   }
 
@@ -1360,25 +1367,126 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     ref
         .read(chatIntakeEntitiesProvider.notifier)
         .remember(text, result.entities);
+    // SPEC-MEM-001 REQ-010 (OD-8, OD-10): the saved facts this answer used ride on its draft as "기억" lines, so
+    // the confirm card, the lookup answer and the run card show each one; a run takes only these.
+    final memoryOn = ref.read(memoryFeatureProvider);
+    final used = memoryOn
+        ? memoryUsedItems(ref.read(memoryProvider), result.memoryUsed)
+        : const <MemoryItem>[];
+    if (used.isNotEmpty) {
+      ref.read(memoryProvider.notifier).markUsed([for (final i in used) i.id]);
+    }
+    final routed = memoryOn && (used.isNotEmpty || result.placeSearchHold)
+        ? result.withDraft(
+            result.draft.withMemory(
+              lines: [for (final i in used) i.text],
+              placeSearchHeld: result.placeSearchHold,
+            ),
+          )
+        : result;
     if (result.hasIntent) {
       await _route(
         text,
-        result,
+        routed,
         auto: auto,
         server: server,
         targetAware: targetAware,
         callTaskId: callTaskId,
         runContext: runContext,
+        runMemory: used,
+      );
+    } else {
+      await _callFlow(
+        text,
+        routed,
+        auto: auto,
+        server: server,
+        targetAware: targetAware,
+      );
+    }
+    if (memoryOn && mounted) _memoryAnswer(result);
+  }
+
+  // @MX:NOTE: [AUTO] SPEC-MEM-001 design.md §5.2 (OD-3 (A)): the server's gate already decided told vs noticed and
+  // refused the sensitive; the app saves a told fact at once (the store re-checks the rules), shows a noticed one as
+  // a one-tap suggestion, and never guesses a fact from the sentence itself (AI-first).
+  // @MX:SPEC: SPEC-MEM-001 REQ-011, REQ-012, REQ-013
+  /// The memory line under whatever the sentence started: read-back, suggestion, refusal, full or off.
+  void _memoryAnswer(IntakeResult result) {
+    final chat = _chat;
+    if (result.memoryRefused) {
+      chat.memoryNote(MemoryNoteKind.refused);
+      return;
+    }
+    final candidate = result.memoryCandidate;
+    final category = MemoryCategory.parse(candidate?.category);
+    if (candidate == null || category == null) return;
+    final state = ref.read(memoryProvider);
+    final told = candidate.kind == 'told';
+    if (!state.enabled) {
+      // OD-5 (A): nothing is suggested while memory is off; a request to remember says it is off.
+      if (told) chat.memoryNote(MemoryNoteKind.off);
+      return;
+    }
+    final text = candidate.text.trim();
+    final same = state.items.where((i) => i.text == text).firstOrNull;
+    if (!told) {
+      if (same == null) {
+        chat.memoryNote(
+          MemoryNoteKind.suggested,
+          text: text,
+          category: category,
+        );
+      }
+      return;
+    }
+    if (same != null) {
+      chat.memoryNote(
+        MemoryNoteKind.saved,
+        text: same.text,
+        memoryId: same.id,
+        category: same.category,
       );
       return;
     }
-    await _callFlow(
-      text,
-      result,
-      auto: auto,
-      server: server,
-      targetAware: targetAware,
+    _memorySaveLine(
+      ref
+          .read(memoryProvider.notifier)
+          .add(category, text, source: MemorySource.told),
+      category,
     );
+  }
+
+  /// The line a save attempt ends with; null when nothing was said (the read-back of a tap replaces its line).
+  void _memorySaveLine(MemoryChange change, MemoryCategory category) {
+    switch (change) {
+      case MemorySaved(:final item):
+        _chat.memoryNote(
+          MemoryNoteKind.saved,
+          text: item.text,
+          memoryId: item.id,
+          category: category,
+        );
+      case MemoryRejected(reason: MemoryRejection.full):
+        _chat.memoryNote(MemoryNoteKind.full);
+      case MemoryRejected(reason: MemoryRejection.sensitive):
+        _chat.memoryNote(MemoryNoteKind.refused);
+      case MemoryRejected():
+        break;
+    }
+  }
+
+  /// [기억하기] on a suggestion: saved now (the store checks again), and the line becomes the read-back.
+  void _saveSuggested(MemoryNote note) {
+    final category = note.category ?? MemoryCategory.about_me;
+    final change = ref
+        .read(memoryProvider.notifier)
+        .add(category, note.text, source: MemorySource.noticed);
+    if (change case MemorySaved(:final item)) {
+      _chat.memoryNoteSaved(note, item.id, item.text);
+    } else {
+      _memorySaveLine(change, category);
+    }
   }
 
   // @MX:ANCHOR: [AUTO] The screen side of the intent table: only CallRoute reaches the call flow.
@@ -1393,6 +1501,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     required bool targetAware,
     String? callTaskId,
     Map<String, Object?>? runContext,
+    List<MemoryItem> runMemory = const [],
   }) async {
     final chat = _chat;
     final info = server ?? currentServerInfo(ref);
@@ -1437,7 +1546,11 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       case CallRoute(:final allowAuto, :final candidateIndex):
         if (candidateIndex != null) {
           if (_answerCandidate(candidateIndex) case final candidate?) {
-            _callCandidate(candidate, goal: result.draft.goal);
+            _callCandidate(
+              candidate,
+              goal: result.draft.goal,
+              memoryLines: result.draft.memoryLines,
+            );
             return;
           }
         }
@@ -1501,6 +1614,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
           // REQ-019: an older server's body never changes, whatever the answer carried.
           request: runContext == null ? null : request,
           context: runContext,
+          // SPEC-MEM-001 design.md §3.4: only the facts this answer used.
+          memory: runMemory,
         );
       case NoAiRoute():
         // REQ-022: a reminder can still be made on the device.
@@ -1640,7 +1755,11 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       case LookupAnswered(result: final answer):
         _dropIntentSlot();
         // REQ-015: the question stays with the block as the goal of a later [전화로 물어보기].
-        _chat.lookupAnswered(answer.copyWith(question: query));
+        // SPEC-MEM-001 OD-10: a "기억" line for each saved fact the query used.
+        _chat.lookupAnswered(
+          answer.copyWith(question: query),
+          memoryLines: result?.draft.memoryLines ?? const [],
+        );
       case LookupNotAnswered():
         _showIntentSlot(
           _IntentSlot(
@@ -1696,10 +1815,14 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
 
   /// REQ-015: a candidate's call goes through the confirm card (with its number) or the place list (by its
   /// name); never a countdown, never an automatic pick.
-  void _callCandidate(LookupCandidate candidate, {required String goal}) {
+  void _callCandidate(
+    LookupCandidate candidate, {
+    required String goal,
+    List<String> memoryLines = const [],
+  }) {
     if (_needsName(
       candidate.name,
-      () => _callCandidate(candidate, goal: goal),
+      () => _callCandidate(candidate, goal: goal, memoryLines: memoryLines),
     )) {
       return;
     }
@@ -1709,6 +1832,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       goal: goal,
       phoneSource: candidate.phone == null ? null : PhoneSource.search,
       targetKind: TargetKind.business,
+      memoryLines: memoryLines,
     );
     if (candidate.phone != null) {
       _chat.openConfirm(draft);
@@ -1811,7 +1935,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       }
       return;
     }
-    if (auto && autoDialReady(result, server)) {
+    // SPEC-MEM-001 OD-8 (A): a draft that used saved facts never starts by itself — the confirm card shows them.
+    final usedMemory = result.draft.memoryLines.isNotEmpty;
+    if (auto && !usedMemory && autoDialReady(result, server)) {
       chat.show(
         (id, at) => CountdownPrompt(
           id: id,
@@ -1833,7 +1959,8 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
           createdAt: at,
           start: start,
           autoPick:
-              ref.read(settingsProvider).callStartMode == CallStartMode.auto,
+              ref.read(settingsProvider).callStartMode == CallStartMode.auto &&
+              !usedMemory,
         ),
       );
     } else {
@@ -2701,6 +2828,11 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       routineCard: registry.routineCard,
       // SPEC-AGENT-001 owner review 1: one card per run, in the conversation only; the newest run that asks
       // something is the focused one a spoken approval answers.
+      memoryNote: (context, entry) => MemoryNoteLine(
+        key: ValueKey('memory-note-${entry.id}'),
+        note: entry,
+        onSave: () => _saveSuggested(entry),
+      ),
       runCard: (context, entry) => ChatRunEntryCard(
         entry: entry,
         say: _chat.say,
@@ -2716,6 +2848,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       lookupAnswer: (context, entry) => LookupAnswerBlock(
         key: ValueKey('lookup-answer-${entry.id}'),
         result: entry.result,
+        memoryLines: entry.memoryLines,
         onAction: (kind, candidate) =>
             _onLookupAction(kind, candidate, entry.result),
         onPhone: (candidate) =>

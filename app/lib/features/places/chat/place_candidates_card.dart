@@ -157,7 +157,9 @@ class _ChatPlacesCardState extends ConsumerState<ChatPlacesCard>
     final auto =
         ref.read(settingsProvider).callStartMode == CallStartMode.auto &&
         !_start.scheduled &&
-        !draft.fromAttachment;
+        !draft.fromAttachment &&
+        // SPEC-MEM-001 OD-8 (A): a draft that used saved facts is confirmed by hand.
+        draft.memoryLines.isEmpty;
     final start = _start;
     widget.callbacks.resolve(
       summary: SummaryKind.chosePlace,

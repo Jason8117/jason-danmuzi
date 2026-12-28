@@ -28,6 +28,12 @@ final conversationContextEnabledProvider = Provider<bool>(
       ref.watch(serverInfoProvider).value?.has('conversation_context') ?? false,
 );
 
+/// SPEC-MEM-001 REQ-019 (design.md §3.1): the server lists `memory` — only then the saved facts go out, the
+/// answer's memory fields are read and the memory screen can change anything.
+final memoryFeatureProvider = Provider<bool>(
+  (ref) => ref.watch(serverInfoProvider).value?.has('memory') ?? false,
+);
+
 /// SPEC-CHAT-003 REQ-004: whether `/v1/config` said practice (`realCalls: false`); false while unknown.
 final practiceServerProvider = Provider<bool>(
   (ref) => ref.watch(serverInfoProvider).value?.realCalls == false,

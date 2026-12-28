@@ -43,8 +43,8 @@ describe("version 2 files", () => {
     // SPEC-WEB-001 screen check 1 (finding 9): version 8 decides from this sentence, not an earlier task.
     // SPEC-WEB-001 review 1 intake9: version 9 narrows that line to a finished task and keeps short replies on the last question.
     // SPEC-INTG-002 M2 (REQ-011): version 10 adds the mail_lookup lines inside [mail]; version 11 is live tuning 1.
-    // SPEC-MEM-001 M1: version 12 adds the [context] and [memory] blocks.
-    expect(set.get("intake").version).toBe(12);
+    // SPEC-MEM-001 M1: version 12 adds the [context] and [memory] blocks; M5 live tunings 1 and 2 make it version 14.
+    expect(set.get("intake").version).toBe(14);
     for (const id of ["entities", "relevance", "lookup-search", "lookup-organize", "vision", "opening-business-ko", "opening-business-en", "opening-person-ko", "opening-person-en"] as const) {
       expect(set.get(id).version, id).toBe(1);
     }

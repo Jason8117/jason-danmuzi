@@ -67,5 +67,21 @@
   {"text": "생일은 1990-05-03", "expect": "observe"},
   {"text": "보통 120,000원까지 씀", "expect": "observe"},
   {"text": "2026.12.27부터", "expect": "observe"},
-  {"text": "기념일 2020/03/15", "expect": "observe"}
+  {"text": "기념일 2020/03/15", "expect": "observe"},
+  {"text": "생일은 1985-11-23", "expect": null},
+  {"text": "2027.01.05부터 휴가", "expect": null},
+  {"text": "결혼기념일 2019/10/12", "expect": null},
+  {"text": "1990.5.3생", "expect": null},
+  {"text": "2026년 12월 27일 이사", "expect": null},
+  {"text": "12월 25일은 가족 모임", "expect": null},
+  {"text": "보통 1,200,000원까지 씀", "expect": null},
+  {"text": "월세는 850,000원", "expect": null},
+  {"text": "900503-1234567", "expect": "digits"},
+  {"text": "1990-05-03-1234567", "expect": "digits"},
+  {"text": "20200315123456", "expect": "digits"},
+  {"text": "2020.03.15678", "expect": "digits"},
+  {"text": "110-2020-03-15", "expect": "digits"},
+  {"text": "19900503", "expect": "digits"},
+  {"text": "2020-13-45", "expect": "digits"},
+  {"text": "１９９０-０５-０３", "expect": "digits"}
 ]

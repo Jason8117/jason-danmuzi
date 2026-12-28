@@ -12,6 +12,7 @@ import 'package:callmate/core/chat/conversation_store.dart';
 import 'package:callmate/core/chat/device_conversation_store.dart';
 import 'package:callmate/core/config/app_settings.dart';
 import 'package:callmate/core/config/build_mode.dart';
+import 'package:callmate/core/memory/memory_store.dart' show memoryProvider;
 import 'package:callmate/core/widgets/common.dart' show describeError;
 import 'package:callmate/features/account/presentation/login_screens.dart';
 import 'package:callmate/features/connections/calendar/calendar_port.dart';
@@ -35,6 +36,7 @@ import 'package:callmate/features/connections/mail/fake_mail.dart';
 import 'package:callmate/shell/chat_cards.dart' show ChatStarted;
 import 'package:callmate/shell/navigation.dart';
 import 'package:callmate/shell/server_info.dart';
+import 'package:callmate/shell/routes.dart' show RouteNames;
 import 'package:callmate/shell/routine_feed.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -608,10 +610,13 @@ void main() {
         await tapAndSettle(tester, find.byKey(const Key('account-logout')));
         // SPEC-MEM-001 design.md §5.4: the carry line goes with the record.
         await h.prefs.setString('chatCarry.acct-a', '{}');
+        // SPEC-MEM-001 design.md §5.4 (AC-018a): the saved facts go too.
+        await h.prefs.setString('memory.acct-a', '{}');
         await tapAndSettle(tester, find.byKey(const Key('logout-wipe')));
         await tapAndSettle(tester, find.byKey(const Key('logout-confirm')));
         expect(h.prefs.containsKey('chatHistory.acct-a'), isFalse);
         expect(h.prefs.containsKey('chatCarry.acct-a'), isFalse);
+        expect(h.prefs.containsKey('memory.acct-a'), isFalse);
       },
     );
 
@@ -690,6 +695,8 @@ void main() {
             'auth.introSeen': true,
             'requesterName': '김민수',
             localProfileIdKey: 'dev',
+            // SPEC-MEM-001 design.md §5.4: the device profile's facts move with it.
+            'memory.dev': '{"version":1}',
             'chatHistory.dev': encodeChatRecord('dev', [
               UserSaid(
                 id: 'd1',
@@ -711,6 +718,8 @@ void main() {
         await settle(tester);
         expect(h.shown(), ['d1']);
         expect(h.prefs.containsKey('chatHistory.dev'), isFalse);
+        expect(h.prefs.getString('memory.acct-a'), '{"version":1}');
+        expect(h.prefs.containsKey('memory.dev'), isFalse);
         await h.controller.logout(wipeRecords: false);
         await h.ready('B');
         expect(h.shown(), isEmpty);
@@ -727,6 +736,7 @@ void main() {
             UserSaid(id: 'a1', createdAt: shellNow, text: 'A', spoken: false),
           ]),
           'chatCarry.acct-a': '{}',
+          'memory.acct-a': '{}',
         },
       );
       await h.start();
@@ -737,6 +747,7 @@ void main() {
       await tapAndSettle(tester, find.byKey(const Key('wipe-kept-confirm')));
       expect(h.prefs.containsKey('chatHistory.acct-a'), isFalse);
       expect(h.prefs.containsKey('chatCarry.acct-a'), isFalse);
+      expect(h.prefs.containsKey('memory.acct-a'), isFalse);
     });
 
     testWidgets(
@@ -828,11 +839,14 @@ void main() {
         h.store.add(
           UserSaid(id: 'a1', createdAt: shellNow, text: 'A', spoken: false),
         );
+        // SPEC-MEM-001 design.md §5.4 (AC-018b): withdrawal takes the saved facts, without asking.
+        await h.prefs.setString('memory.acct-a', '{}');
         h.server.loseAnswer.add('/v1/account/withdraw');
         await h.controller.withdraw();
         await settle(tester);
         expect(h.server.withdrawn, {'acct-a'});
         expect(h.prefs.containsKey('chatHistory.acct-a'), isFalse);
+        expect(h.prefs.containsKey('memory.acct-a'), isFalse);
         expect(h.secrets.values, isEmpty);
         expect(find.text('탈퇴가 끝났어요. 이 휴대폰에 있던 기록도 지웠어요.'), findsOneWidget);
       },
@@ -976,6 +990,119 @@ void main() {
           hasLength(1),
         );
         expect(bFiles.files.keys, ['b1-0.jpg']);
+      },
+    );
+  });
+
+  // SPEC-MEM-001 AC-018 a, b (design.md §5.4): the saved facts follow the conversation record's owner.
+  group('SPEC-MEM-001 AC-018 a, b: memory per account', () {
+    const aFact = 'A의 집은 정자동';
+    const bFact = 'B는 창가 자리를 좋아함';
+    const server = ServerInfo(
+      realCalls: false,
+      brain: 'openai',
+      features: {
+        'intent',
+        'intake_target',
+        'lookup',
+        'agent_runs',
+        'conversation_context',
+        'memory',
+      },
+    );
+
+    Future<(Harness, CountingCallsRepository)> start(
+      WidgetTester tester,
+    ) async {
+      late CountingCallsRepository repo;
+      final h = await pumpAccounts(
+        tester,
+        prefs: const {'auth.installed': true, 'auth.introSeen': true},
+        repository: (r) => (repo = r).serverInfoValue = server,
+      );
+      await h.start();
+      return (h, repo);
+    }
+
+    List<String> facts(Harness h) => [
+      for (final item in h.container.read(memoryProvider).items) item.text,
+    ];
+
+    Future<void> openMemory(WidgetTester tester) async {
+      appRouter(tester).pushNamed(RouteNames.memory);
+      await settle(tester);
+      expect(find.byKey(const Key('memory-screen')), findsOneWidget);
+    }
+
+    Future<void> leaveMemory(WidgetTester tester) async {
+      appRouter(tester).go('/');
+      await settle(tester);
+    }
+
+    /// The `memory` the next intake carries, as the server would read it.
+    Future<String> sentMemory(
+      WidgetTester tester,
+      CountingCallsRepository repo,
+    ) async {
+      await leaveMemory(tester);
+      await tester.enterText(find.byKey(const Key('home-intake-field')), '안녕');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('home-intake-send')));
+      await settle(tester);
+      return jsonEncode(repo.intakeContexts.last['memory']);
+    }
+
+    testWidgets(
+      'a: B logs in after A → neither the memory screen nor the intake body has A\'s fact',
+      (tester) async {
+        final (h, repo) = await start(tester);
+        await h.ready('A');
+        h.container
+            .read(memoryProvider.notifier)
+            .add(MemoryCategory.places, aFact);
+        expect(facts(h), [aFact]);
+        await h.controller.logout(wipeRecords: false);
+        await h.ready('B');
+
+        expect(facts(h), isEmpty);
+        await openMemory(tester);
+        expect(find.text(aFact), findsNothing);
+        expect(find.byKey(const Key('memory-empty')), findsOneWidget);
+        final sent = await sentMemory(tester, repo);
+        expect(sent, '[]', reason: 'memory on, nothing of B saved');
+        expect(sent, isNot(contains(aFact)));
+      },
+    );
+
+    testWidgets(
+      'b: a logout that keeps the record hides A\'s fact; A logging in again sees it, never B\'s',
+      (tester) async {
+        final (h, repo) = await start(tester);
+        await h.ready('A');
+        h.container
+            .read(memoryProvider.notifier)
+            .add(MemoryCategory.places, aFact);
+        await h.controller.logout(wipeRecords: false);
+        expect(
+          h.prefs.containsKey('memory.acct-a'),
+          isTrue,
+          reason: 'kept hidden like the conversation record',
+        );
+
+        await h.ready('B');
+        h.container
+            .read(memoryProvider.notifier)
+            .add(MemoryCategory.preferences, bFact);
+        await h.controller.logout(wipeRecords: false);
+        await h.ready('A');
+
+        expect(facts(h), [aFact]);
+        await openMemory(tester);
+        expect(find.text(aFact), findsOneWidget);
+        expect(find.text(bFact), findsNothing);
+        final sent = await sentMemory(tester, repo);
+        expect(sent, contains(aFact));
+        expect(sent, isNot(contains(bFact)));
       },
     );
   });

@@ -226,6 +226,11 @@ class _PlanCardScreenState extends ConsumerState<PlanCardScreen> {
               ),
               const SizedBox(height: AppSpace.md),
             ],
+            // SPEC-MEM-001 REQ-010: one "기억" line per saved fact the request used.
+            if (draft.memoryLines.isNotEmpty) ...[
+              KolbiMemoryLines(draft.memoryLines),
+              const SizedBox(height: AppSpace.md),
+            ],
             if (_askNumber) ...[
               _phoneField(
                 autofocus: true,

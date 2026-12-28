@@ -13,6 +13,7 @@ import '../core/chat/attachment_read_consent.dart'
 import '../core/chat/chat_carry_store.dart' show chatCarryKeyPrefix;
 import '../core/chat/conversation_store.dart';
 import '../core/chat/device_conversation_store.dart';
+import '../core/memory/memory_store.dart' show memoryKeyPrefix;
 import '../core/clock.dart';
 import '../core/config/app_settings.dart';
 import '../core/config/build_mode.dart';
@@ -735,6 +736,8 @@ class DeviceAccounts {
     await _prefs.remove(_record(account));
     // SPEC-MEM-001 design.md §5.4: the account's carry line goes with its record.
     await _prefs.remove('$chatCarryKeyPrefix$account');
+    // SPEC-MEM-001 design.md §5.4 (REQ-018): the account's saved facts go with its record, without asking.
+    await _prefs.remove('$memoryKeyPrefix$account');
     await _prefs.remove(AuthKeys.phoneLater(account));
     // Owner decision 2026-12-26: the consent to read attachments is the account's own and goes with it.
     await _prefs.remove(AttachmentReadConsentController.keyFor(account));
@@ -748,7 +751,8 @@ class DeviceAccounts {
         await _prefs.remove(key);
         continue;
       }
-      if (key.startsWith(chatCarryKeyPrefix)) {
+      if (key.startsWith(chatCarryKeyPrefix) ||
+          key.startsWith(memoryKeyPrefix)) {
         await _prefs.remove(key);
         continue;
       }
@@ -781,6 +785,14 @@ class DeviceAccounts {
     if (_prefs.getBool(AuthKeys.inherited) == true) return;
     await _prefs.setBool(AuthKeys.inherited, true);
     final device = _prefs.getString(localProfileIdKey);
+    // SPEC-MEM-001 design.md §5.4: the device profile's saved facts move to the first account too, once.
+    final memory = device == null
+        ? null
+        : _prefs.getString('$memoryKeyPrefix$device');
+    if (memory != null && !_prefs.containsKey('$memoryKeyPrefix$account')) {
+      await _prefs.setString('$memoryKeyPrefix$account', memory);
+      await _prefs.remove('$memoryKeyPrefix$device');
+    }
     if (device == null || !_prefs.containsKey(_record(device))) return;
     final from = DeviceConversationStore(_prefs, device);
     DeviceConversationStore(_prefs, account).importAll(

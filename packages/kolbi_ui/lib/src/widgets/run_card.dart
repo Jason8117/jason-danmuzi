@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/tokens.dart';
 import 'chat_card.dart';
+import 'memory_lines.dart';
 import 'risk_chip.dart';
 import 'run_confirm_card.dart';
 import 'run_web.dart';
@@ -50,9 +51,13 @@ class RunCard extends StatelessWidget {
     this.confirm,
     this.handoff,
     this.onOpenLink,
+    this.memoryLines = const [],
   });
 
   final AgentRun run;
+
+  /// SPEC-MEM-001 REQ-010 / OD-10: one "기억" line per saved fact the run took (plan and result alike).
+  final List<String> memoryLines;
 
   /// [시작]: only while the plan waits (the screen sends the card's `planVersion`).
   final VoidCallback? onStart;
@@ -112,6 +117,10 @@ class RunCard extends StatelessWidget {
               ),
             Text(run.request, style: theme.textTheme.bodyMedium),
             const SizedBox(height: AppSpace.sm),
+            if (memoryLines.isNotEmpty) ...[
+              KolbiMemoryLines(memoryLines),
+              const SizedBox(height: AppSpace.xs),
+            ],
             for (final step in run.steps)
               Padding(
                 padding: const EdgeInsets.only(bottom: AppSpace.sm),

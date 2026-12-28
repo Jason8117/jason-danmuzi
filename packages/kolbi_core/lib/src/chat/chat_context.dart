@@ -149,6 +149,10 @@ Map<String, Object?> intakeContextFor({
   /// `conversation` marker and [carry]. False keeps the 6-bubble body of before, byte for byte (REQ-019).
   bool conversation = false,
   ConversationCarry? carry,
+
+  /// SPEC-MEM-001 design.md §3.1-3.2: the saved facts ([memoryForIntake]), only toward a server that lists
+  /// `memory` and while memory is on. Null leaves the key out (REQ-019).
+  List<Map<String, Object?>>? memory,
 }) {
   final bubbles = _historyOf(entries);
   final history = conversation
@@ -172,6 +176,7 @@ Map<String, Object?> intakeContextFor({
     // SPEC-MEM-001 design.md §2.1 / §3.1: only toward a server that lists conversation_context.
     if (conversation) 'conversation': true,
     if (conversation && carry != null) 'carry': carry.text,
+    'memory': ?memory,
     'pending': {
       'card': pendingCard.name,
       'placeNames': [

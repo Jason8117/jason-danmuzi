@@ -122,22 +122,28 @@ AgentRun runFromStored(ChatRun entry) => AgentRun(
 
 const runRefusedText = '이 일은 콜비가 대신하지 않아요';
 
-// @MX:NOTE: [AUTO] SPEC-MEM-001 design.md §5.1-3: the body is built once here; without a stand-alone [request] it is
-// `{text, language}` as before (REQ-019). Lookups never use the request (the query stays lookupQuery ?? sentence).
+// @MX:NOTE: [AUTO] SPEC-MEM-001 design.md §5.1-3: the body is built once here; without a stand-alone [request] and
+// without saved facts it is `{text, language}` as before (REQ-019). Lookups never use the request.
 // @MX:SPEC: SPEC-MEM-001 REQ-002
-/// The run body for [text]: with [request], the run is made from it and [text] goes along as `said` with [context].
+/// The run body for [text]: with [request], the run is made from it and [text] goes along as `said` with [context];
+/// [memory] (design.md §3.4) holds only the saved facts the intake used.
 RunCreateBody runBodyFor(
   String text, {
   String? request,
   Map<String, Object?>? context,
-}) => request == null
-    ? RunCreateBody(text: text, language: CallLanguage.ko)
-    : RunCreateBody(
-        text: request,
-        said: text,
-        context: context == null || context.isEmpty ? null : context,
-        language: CallLanguage.ko,
-      );
+  List<MemoryItem> memory = const [],
+}) {
+  final facts = memory.isEmpty ? null : memoryForRun(memory);
+  return request == null
+      ? RunCreateBody(text: text, memory: facts, language: CallLanguage.ko)
+      : RunCreateBody(
+          text: request,
+          said: text,
+          context: context == null || context.isEmpty ? null : context,
+          memory: facts,
+          language: CallLanguage.ko,
+        );
+}
 
 /// REQ-021: the sentence the server read as `task` goes to `POST /v1/runs`; its card joins the conversation.
 Future<void> startRun(
@@ -146,14 +152,21 @@ Future<void> startRun(
   String text, {
   String? request,
   Map<String, Object?>? context,
+  List<MemoryItem> memory = const [],
 }) async {
-  final body = runBodyFor(text, request: request, context: context);
+  final body = runBodyFor(
+    text,
+    request: request,
+    context: context,
+    memory: memory,
+  );
   chat.working();
   try {
     final run = await ref.read(runsRepositoryProvider).createBody(body);
     chat.doneWorking();
     ref.read(runsControllerProvider.notifier).upsert(run);
-    chat.recordRun(run);
+    // SPEC-MEM-001 REQ-010: the card shows a "기억" line for each fact the run took.
+    chat.recordRun(run, memoryLines: [for (final m in memory) m.text]);
     if (run.status == RunStatus.refused) chat.say(runRefusedText);
   } on ApiException catch (e) {
     chat.doneWorking();
@@ -551,6 +564,7 @@ class _ChatRunEntryCardState extends ConsumerState<ChatRunEntryCard> {
       confirm: confirm,
       handoff: handoff,
       onOpenLink: _openLink,
+      memoryLines: entry.memoryLines,
     );
     // SPEC-AUTH-001 design.md §9.5 (PR④ review S5): a run stopped for an unconfirmed number offers the check.
     if (run.failureCode != 'phone_verification_required') return card;

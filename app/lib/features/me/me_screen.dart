@@ -25,12 +25,13 @@ class MeScreen extends ConsumerWidget {
   const MeScreen({super.key});
 
   static const _groups = [
-    ('비서', [_connections, '연락처', '기억', '맡기는 방식']),
+    ('비서', [_connections, '연락처', _memory, '맡기는 방식']),
     ('권한과 안전', ['권한 설정', '알림', '안전하게 쓰는 법']),
     ('앱', ['화면 · 언어', _server, '문의 · 신고', '계정']),
   ];
   static const _server = '서버 연결(개발용)';
   static const _connections = '연결 앱 · 스킬';
+  static const _memory = '기억';
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -73,6 +74,10 @@ class MeScreen extends ConsumerWidget {
                             ),
                             _connections => () => context.pushNamed(
                               RouteNames.connections,
+                            ),
+                            // SPEC-MEM-001 REQ-014: the memory screen.
+                            _memory => () => context.pushNamed(
+                              RouteNames.memory,
                             ),
                             _ => null,
                           },

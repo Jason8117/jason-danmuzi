@@ -121,6 +121,8 @@ class _HostBodyState extends ConsumerState<_HostBody> {
                     // SPEC-INTG-002: the stored mail card (sealed class grew).
                     MailLookupResult(:final reading) =>
                       'mail:${reading.answer}',
+                    // SPEC-MEM-001: the stored memory line (sealed class grew).
+                    MemoryNote(:final text) => 'memory:$text',
                   }),
               ],
             ),
