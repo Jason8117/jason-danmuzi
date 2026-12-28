@@ -78,6 +78,11 @@ const EnvSchema = z.object({
    * provider is assembled (off on real-call servers, on for simulated ones). An explicit value wins.
    */
   AGENT_RUNS_ENABLED: optional.pipe(z.enum(["true", "false"]).optional()).transform((v) => (v === undefined ? undefined : v === "true")),
+  /**
+   * SPEC-MEM-001 design.md §3.1 (REQ-019): "off" turns conversation_context and memory off (not announced, the new
+   * request fields read as absent); unset or "on" turns them on wherever the AI brain is wired.
+   */
+  CONTEXT_MEMORY: optional.pipe(z.enum(["on", "off"]).optional()).transform((v) => v ?? "on"),
   /** SPEC-AGENT-001 design.md §3.2: an R2/R3 step confirmation expires (= declined) after this many seconds. */
   AGENT_CONFIRM_TIMEOUT_SEC: z.coerce.number().int().positive().default(600),
   /** SPEC-AGENT-001 design.md §2.8: a run's call task still waiting for approval after this long is canceled. */

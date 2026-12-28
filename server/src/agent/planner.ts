@@ -1,4 +1,5 @@
-import type { CategoryId, RiskLevel, RunStep, StepArgs, ToolActionId } from "./types.js";
+import type { MemoryItem } from "../domain/intent.js";
+import type { CategoryId, RiskLevel, RunContext, RunStep, StepArgs, ToolActionId } from "./types.js";
 
 // SPEC-AGENT-001 REQ-003, REQ-007, REQ-016: the port the runner asks for plans and the result summary. M3 implements
 // it with the agent-plan / agent-result prompts on the model router; M2 tests use a fake. Answers are raw JSON that the
@@ -34,6 +35,12 @@ export interface PlanRequest {
    * gate (query gate, robots, blocked read). Never model text or tool output.
    */
   serverNote?: string;
+  /** SPEC-MEM-001 design.md §3.5: what the user typed (masked), when the app sent it. */
+  said?: string;
+  /** SPEC-MEM-001: earlier conversation and carry, untrusted data. */
+  context?: RunContext;
+  /** SPEC-MEM-001: the saved facts the intake used, data. */
+  memory?: MemoryItem[];
 }
 
 export type PlanAnswer = { ok: true; value: unknown; promptTag?: string } | { ok: false };
@@ -42,6 +49,9 @@ export interface ResultRequest {
   request: string;
   language: "ko" | "en";
   steps: { index: number; action: ToolActionId; purpose: string; status: RunStep["status"]; output?: string }[];
+  said?: string;
+  context?: RunContext;
+  memory?: MemoryItem[];
 }
 
 export type ResultAnswer = { ok: true; value: unknown; promptTag?: string } | { ok: false };

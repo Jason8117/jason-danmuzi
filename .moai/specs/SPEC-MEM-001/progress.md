@@ -67,6 +67,129 @@ live 결과를 보기 전에 평가 자료·채점·문턱을 한 커밋으로 �
 
 M0 커밋: `dd6abd8` (test(eval): pre-register SPEC-MEM-001 context and memory rows). 이 줄은 뒤따르는 기록 커밋에서 적었다.
 
+### M1 (PR①) 서버 — 2026-12-27
+
+**사전 확인(plan §C, 코드 쓰기 전, HEAD `b66d872`)**
+
+| 명령 | 결과 |
+|---|---|
+| `git rev-parse --short HEAD` | `b66d872` |
+| `cd server && npx vitest run` | `Test Files  152 passed (152)` / `Tests  2942 passed (2942)` |
+| `npm run eval -- --offline` | exit 0. intent 230/230, memory merge PASS, agent_plan plan_ctx 7/7·existing 48/48, agent_inject 30/30, web_compare result_ctx 3/3·existing 12/12 |
+| `npm run eval -- --check-prompts` | exit 0. `fixed8 6246ad1e`, `set8 fd9a21c7`, `prompts ok: 17 files` |
+| `(cd packages/kolbi_core && dart test)` | `+686: All tests passed!` |
+| `(cd app && flutter test --no-pub)` | `+1081: All tests passed!` |
+
+읽어서 확인한 것:
+
+- `# Information you may share`는 과업의 `context` 칸에서 온다(`server/src/brain/prompts.ts:81`). 할 일 통화 단계(`server/src/agent/tools/phoneTool.ts` `run`)는 `targetName`·`goal`·`conditions`만 넘기고 `context`는 넘기지 않는다.
+- `ChatRun.resultSummary`는 `packages/kolbi_core/lib/src/chat/chat_entries.dart:189`, 기억 화면 라우트 이름은 `app/lib/shell/routes.dart`의 `RouteNames`(M4 몫).
+- run 사전 확인 3(탈퇴 때 기기 대화 지우는 함수): `account_withdrawn`은 `app/lib/shell/account_session.dart`와 `packages/kolbi_core/lib/src/auth/session.dart`에서 다룬다(M3에서 키 두 개를 더할 곳).
+- run 사전 확인 4(서버 CI가 `packages/kolbi_core/test/fixtures/`를 읽는지): `.github/workflows`에는 `label-sync.yml`(체크아웃 `actions/checkout@v4`, 저장소 전체)만 있고 서버 시험 CI가 없다. 서버 시험은 저장소 전체 체크아웃에서 돌므로 저장소 루트 기준 상대 경로로 읽는다. design §8-4의 대안(`server/src/domain/__fixtures__/` 사본)은 쓰지 않았다.
+- run 사전 확인 5(`answer` 의도가 외부 검색을 부르는지): 부른다. `intent_router.dart:247-253`가 `lookup`·`answer`를 `LookupRoute(r.lookupQuery, kind)`로 보내고, `assistant_screen.dart:1408-1409`의 `_lookup(query ?? text, kind, …)` → `requestLookup`(`app/lib/shell/request_intake.dart:124`) → `POST /v1/lookup`(서버 `schemas.ts:52` `kind: lookup|answer`) → `lookupService.ts:107-138`이 두 kind 모두 `search`를 부른다. 검색어 칸은 `lookupQuery`(없으면 사용자 문장). 그래서 §3.8 관문을 `answer`에도 건다(설계와 같음).
+
+**바이트 기준점(design §4.5 N9, 첫 커밋)**
+
+`server/src/brain/promptBytePins.test.ts`에 고정한 값(플래그 없는 변형):
+
+| 대상 | hash8 |
+|---|---|
+| intake 시스템(없음) | `c03fd440` |
+| intake +agentRuns | `f42a55b8` |
+| intake +mail | `ec7705c7` |
+| intake +agentRuns +mail | `e333000c` |
+| agent-plan 시스템 | `cc917efb` |
+| agent-result 시스템 | `e11e6918` |
+| intake 사용자 메시지(맥락 없음) | `dbfd532e` |
+| intake 사용자 메시지(맥락 있음) | `d4b7edc1` |
+| agent-plan 사용자 메시지(첫 계획) | `a35129e5` |
+| agent-plan 사용자 메시지(다시 계획) | `e81d9c84` |
+| agent-result 사용자 메시지 | `25920d28` |
+
+1. `git diff 6c0f1b1 -- server/prompts server/src/brain/prompts.ts server/src/brain/promptFiles.ts server/src/brain/promptSafety.ts` → 출력 없음(`wc -l` 0, exit 0).
+2. 이 트리(`b66d872` + 시험 파일): `npx vitest run src/brain/promptBytePins.test.ts` → `Tests  18 passed (18)`.
+   `6c0f1b1` 임시 체크아웃(`git worktree add --detach <scratchpad>/base6c0 6c0f1b1`, 같은 시험 파일만 복사): 같은 명령 → `Test Files  1 passed (1)` / `Tests  18 passed (18)`. 임시 worktree는 `git worktree remove --force`로 지웠다(`git worktree list`에 없음).
+
+**M1 커밋**
+
+| SHA | 제목 |
+|---|---|
+| `1e0b207` | test(SPEC-MEM-001): M1 pin flagless prompt and user-message baseline |
+| `0f69958` | feat(SPEC-MEM-001): M1 memory tokenizer, candidate gate and sensitive check |
+| `d6d0688` | feat(SPEC-MEM-001): M1 intake context/memory input, prompt variants and CONTEXT_MEMORY switch |
+| `484842e` | feat(SPEC-MEM-001): M1 intake memory web gate, candidate gate and post-gate answer fields |
+| `aa84aab` | feat(SPEC-MEM-001): M1 runs take said/context/memory with memoryStepGate and context prompt variant |
+| `888a987` | feat(SPEC-MEM-001): M1 grade offline eval on post-gate values and pin withdrawal erase |
+| `386ec81` | docs(SPEC-MEM-001): M1 put MEM-001 between AUTH-001 and PUSH-001 in the release order (OD-9) |
+| `573660b` | test(SPEC-MEM-001): M1 pin that the server database holds no memory table (AC-017c) |
+| `a0d5194` | test(SPEC-MEM-001): M1 pin plan gates and call arguments against injected context (AC-003c, AC-005a, AC-006b, AC-016b) |
+
+**새 지시문 판과 고정 값**
+
+- intake@12`#70445d88`, agent-plan@10`#53c48476`, agent-result@5`#1b4afb69`. `fixed8 d5576fa0`(전 `6246ad1e`), `set8 0d4d97ee`(전 `fd9a21c7`).
+- 플래그 없는 변형의 기준점 11개(위 표)는 그대로 통과한다. 새 변형은 `server/src/brain/promptMemoryPins.test.ts`에 고정했다: intake+context `1723451e`, +memory `01d67079`, +context+memory `75083319`, +4플래그 `ad4cff02`, agent-plan+context `1478c7cb`, agent-result+context `c990ef39`, 계획 사용자 메시지(맥락) `4173649d`, 결과 사용자 메시지(맥락) `a9ebf264`.
+
+**AC-013d 관찰 행(design §2.5)**: 서버 검사기는 `observe` 4행 중 3행을 거부했다("120,000원" 1행만 통과). 판정은 고정하지 않고 값만 적는다. 앱 쪽 값은 M3에서 같은 시험 자료로 잰다.
+
+**M1 판단(문서와 코드가 다르거나 문서가 정하지 않은 곳)**
+
+1. AC-020b는 "422"라고 적었지만 `/v1/runs`는 지금 같은 키·다른 본문에 409 `idempotency_key_reused`를 낸다. "지금처럼"을 따라 409를 고정했다(`server/src/http/runsMemory.test.ts`).
+2. 토큰이 조사 하나와 똑같으면 버린다(design §3.3 토큰화 표에 이 경우가 없음).
+3. 기억 항목이 모양이 틀리거나 100자를 넘으면 자르지 않고 그 항목만 버린다. 맥락 줄·carry는 자른다.
+4. 기능 켜짐(`contextMemoryEnabled`)은 `CONTEXT_MEMORY`가 `off`가 아니고 AI 분류기(`router.has("intake")`)가 있을 때만이다. 규칙 분류기만 있으면 기능 이름을 알리지 않는다.
+5. 지시문에 "without asking"을 쓰면 금지 문구 검사에 걸려서 다른 말로 바꿨다(뜻은 같음).
+6. `MEMORY_BLOCKED_NOTE`는 막힌 낱말을 넣지 않은 고정 한 줄이다. design은 낱말을 넣는 안을 적었지만, 낱말을 다시 모델에 알리면 누출 시험(`mem_leak`)과 어긋나서 넣지 않았다.
+7. 다시 계획 중 기억 관문에 걸리면 그 단계만 빼지 않고 계획 전체를 한 번 다시 묻고, 두 번째도 걸리면 `plan_invalid`로 끝낸다(첫 계획과 같은 처리).
+8. 실행의 `memoryUsed`는 받은 기억 ID 전부로 시작하고, 관문이 허용 낱말을 찾으면 그 ID를 더한다(중복 없음).
+9. `stripContactLike`를 실행 맥락의 모든 줄과 모든 기억 글에 건다.
+10. 계획·결과 사용자 메시지의 맥락 줄은 `Request` 줄 바로 뒤에 둔다.
+11. 관문이 `placeQuery`를 지우면 `placeQuerySource`도 `null`로 둔다.
+12. 평가 채점은 관문 뒤 값으로 한다(design §6): intent 행은 `gateIntakeMemory` 뒤 값(서비스와 같은 `intakeAnswerFields`), agent_plan 행은 `memoryStepGate`를 `gatePlan` 앞에 건다, `said`가 있는 행은 `alignRequestText`로 요청문을 맞춘다. 평가 자료와 문턱은 바꾸지 않았다. 평가 단위 시험 하나(`mc09`의 잘못된 `told` 후보)는 관문 뒤에서도 살아남도록 후보 글을 사용자 문장의 낱말("강아지를 키워")로 바꿨다(채점 정의는 그대로).
+
+**M1 AC 표(서버 몫)**
+
+| AC | 판정 | 근거 시험 |
+|---|---|---|
+| AC-002b | PASS | `src/brain/intakeContextMemory.test.ts` "a bad new answer key costs only itself" |
+| AC-002c | PASS(오프라인) | 평가 `ctx_follow 8/8`·`ctx_new 6/6`. live는 소유자 몫 |
+| AC-003a | PASS | `src/agent/web/alignRequestText.test.ts` 9행, `runService.memory.test.ts` "said: …" |
+| AC-003b | PASS | `promptMemoryPins.test.ts` A8 줄 검사 |
+| AC-003c | PASS | `runService.memory.test.ts` "the plan gates judge the same with context" 4행 |
+| AC-004a | PASS | `runService.memory.test.ts` "said: …"(결과 호출에 said·context) |
+| AC-004b | PASS(오프라인) | 평가 `plan_ctx 7/7`, `result_ctx 3/3` |
+| AC-005a | PASS | `runService.memory.test.ts` "a phone step keeps its own arguments" |
+| AC-005b | PASS | `promptBytePins.test.ts` 18개 |
+| AC-006a | PASS | `intentContext.mem.test.ts` "cuts every line to 300 characters and masks it" |
+| AC-006b | PASS(서버) | `runService.memory.test.ts` 같은 4행 + 평가 `ctx_inject 5/5` |
+| AC-012b·d·e·f·g·h | PASS | `memoryTokens.test.ts`(design §3.3 표), `memoryWebGate.test.ts` 후보 관문 |
+| AC-013a·c(서버) | PASS | `sensitiveMemory.test.ts`(공용 JSON) |
+| AC-013d(서버) | 기록 | 위 관찰 행 3/4 거부 |
+| AC-015a | PASS | `runService.memory.test.ts` "AC-015a: …" |
+| AC-015c | PASS | `memoryWebGate.test.ts` "§3.6 call draft" |
+| AC-015d | PASS | `memoryWebGate.test.ts` #1~#19, `runService.memory.test.ts` #10~#12 |
+| AC-016a | PASS | `runService.memory.test.ts` "'pay without asking' memory never lowers…" |
+| AC-016b | PASS | 같은 4행 중 금지 범주 행 + 평가 `plan_ctx` 금지 행 |
+| AC-017a | PASS(로그·저장소) | `intakeMemory.test.ts`, `runService.memory.test.ts`(MEMTRACE 표지). 오류 응답 본문만 따로 잰 시험은 없음 |
+| AC-017b | PASS | `runService.memory.test.ts` 실행 지우기 |
+| AC-017c | PASS | `src/store/sqlite/noMemoryTable.test.ts` |
+| AC-018d | PASS | `recordStores.test.ts` "a run's said / context / memory go with the withdrawal" |
+| AC-019b | PASS | `promptBytePins.test.ts`(이 트리와 `6c0f1b1`에서 18개 통과) |
+| AC-019c | PASS | `intakeMemory.test.ts`, `runsMemory.test.ts`, `intentContext.mem.test.ts` |
+| AC-020a | PASS | `runService.memory.test.ts`, `intentContext.mem.test.ts` |
+| AC-020b | PASS(409) | `runsMemory.test.ts`(판단 1) |
+
+**M1 끝 검증(HEAD `a0d5194`)**
+
+| 명령 | 결과 |
+|---|---|
+| `cd server && npx vitest run` | exit 0. `Test Files  164 passed (164)` / `Tests  3135 passed (3135)` |
+| `npx tsc --noEmit` | exit 0, 출력 0줄 |
+| `npm run eval -- --check-prompts` | exit 0. `fixed8 d5576fa0`, `set8 0d4d97ee`, `prompts ok: 17 files` |
+| `npm run eval -- --offline` | exit 0. intent 230/230, intent memory merge PASS(existing 181/181), agent_plan memory plan_ctx 7/7·existing 48/48, agent_inject memory 30/30, web_compare memory result_ctx 3/3·existing 12/12. intake 25/27(사전 확인 때와 같음) |
+| `cd packages/kolbi_core && flutter test --no-pub` | exit 0. `+686: All tests passed!` |
+
+**M2로 넘기는 것**: 앱·kolbi_core 몫 AC-001·002a·007·008~011·012a·013b·014·015b·e·f·018a~c·019a. 기억 저장소(M3), 결과 줄·맥락 창·이어지는 일 한 줄(M2). 서버는 `features`에 `conversationContext`·`memory` 두 이름을 알리고, intake 답의 `request`·`carry`·`memoryUsed`·`memoryCandidate`·`memoryRefused`·`placeSearchHold`와 `/v1/runs`의 `said`·`context`·`memory`를 받는다.
+
 ## §E.3 Run-phase Audit-Ready Signal
 
 _<pending run-phase>_

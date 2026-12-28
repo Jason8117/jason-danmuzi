@@ -105,8 +105,8 @@ export interface IntentView {
 }
 
 /**
- * A field as graded: after the shape check (the shaped value when the server keeps it, else the raw one, until M1
- * adds the field to the intake result), or before the memory gate (`gate: "before"`, the raw answer only).
+ * A field as graded: after the shape check and the memory gate (the shaped value when the server keeps it, else the
+ * raw one), or before the memory gate (`gate: "before"`, the raw answer only).
  */
 function fieldOf(view: IntentView, key: string, before: boolean): unknown {
   if (before) return view.raw?.[key];

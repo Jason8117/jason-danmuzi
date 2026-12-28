@@ -37,7 +37,7 @@ function shownResult(result: RunResult, shown: (text: string) => string): RunRes
 // @MX:REASON: The owner, internal fingerprints, request numbers, prompt tags and source names must never leave; candidates only while pending; placeholders are shown as their sources.
 // @MX:SPEC: SPEC-AGENT-001 REQ-020
 export function publicRun(run: PublicRun & { userId?: string }): PublicRun {
-  const { userId: _owner, approvedFingerprints: _fp, startApproved: _start, requestNumbers: _numbers, promptTags: _tags, sourceNames: _names, ...rest } = run;
+  const { userId: _owner, approvedFingerprints: _fp, startApproved: _start, requestNumbers: _numbers, promptTags: _tags, sourceNames: _names, context: _context, memory: _memory, ...rest } = run;
   const shown = restorer(run);
   return {
     ...rest,

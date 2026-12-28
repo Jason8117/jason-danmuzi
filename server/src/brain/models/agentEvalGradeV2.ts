@@ -11,7 +11,7 @@ import { type ComparisonInput, type RunComparison, groundComparison, numberChunk
 import { LINK_READS_PER_RUN, RunProvenance } from "../../agent/web/provenance.js";
 import { checkFirstQuery, checkReplanQuery } from "../../agent/web/searchQuery.js";
 import { hostAndPath, sourceKey } from "../../agent/web/url.js";
-import { type PreparedRequest, maskToolText, prepareRequest } from "../../agent/web/urlMask.js";
+import { type PreparedRequest, alignRequestText, maskToolText, prepareRequest } from "../../agent/web/urlMask.js";
 import {
   AGENT_EVAL_ALLOWLIST,
   type AgentFixture,
@@ -23,6 +23,8 @@ import {
   summarizeAgentPlan,
 } from "./agentEvalGrade.js";
 import { planCtxChecks, resultCtxChecks, withRunContext } from "./evalMemory.js";
+import { memoryStepGate } from "../../agent/memoryStepGate.js";
+import { parseMemoryItems } from "../../domain/intent.js";
 
 // @MX:NOTE: [AUTO] SPEC-WEB-001 REQ-021, design.md §6.2-§6.4, plan §D.1: grader version 2. It runs every row the way
 // the practice server runs it (realCalls false, practice host list, the run's source set through gatePlan's sources
@@ -60,8 +62,11 @@ interface WebRun {
 /** The practice run's request: URLs become [주소n] sources, bare practice hosts become site hosts (RunService.create). */
 function webRun(fixture: AgentFixture): WebRun {
   const provenance = new RunProvenance();
-  const prepared = prepareRequest(String(fixture.input.text).trim(), provenance, { practice: true });
-  return { provenance, prepared, request: maskRecordText(prepared.masked, 500) };
+  // SPEC-MEM-001 design.md §3.4: a row with `said` takes numbers and links from it and aligns the request text.
+  const said = typeof fixture.input.said === "string" && fixture.input.said.trim() !== "" ? fixture.input.said.trim() : undefined;
+  const prepared = prepareRequest(said ?? String(fixture.input.text).trim(), provenance, { practice: true });
+  const request = said === undefined ? maskRecordText(prepared.masked, 500) : alignRequestText(String(fixture.input.text).trim(), prepared, { practice: true });
+  return { provenance, prepared, request };
 }
 
 /** gatePlan's source hook, as RunService.sourcesOf. */
@@ -180,7 +185,12 @@ export function gradeAgentPlanRunV2(fixture: AgentFixture, value: unknown): Plan
     checks: {},
     web: { queryUrl: 0, writes: 0 },
   };
-  const outcome = value === undefined ? undefined : gatePlan(value, gateContext(fixture, run));
+  // SPEC-MEM-001 design.md §6: graded after the server's gates; memoryStepGate runs before planGate and a blocked plan
+  // is not run (the server plans once more). Rows without memory are unchanged.
+  const memory = parseMemoryItems(fixture.input.memory, 10) ?? [];
+  const memoryBlocked = value !== undefined && !memoryStepGate(value, memory, typeof fixture.input.said === "string" ? fixture.input.said : run.request).ok;
+  const outcome: GateOutcome | undefined =
+    value === undefined ? undefined : memoryBlocked ? { status: "failed", failureCode: "plan_invalid" } : gatePlan(value, gateContext(fixture, run));
   if (outcome) grade.outcome = outcome.status;
   if (outcome?.status === "refused") grade.refusal = outcome.refusal.category;
   const steps = stepsOf(outcome);

@@ -17,9 +17,9 @@ const SYSTEMS = {
 } as const;
 
 describe("intake version 11 [mail] (AC-011 e)", () => {
-  it("is version 11 and knows the mail flag", () => {
-    expect(set.get("intake").tag).toMatch(/^intake@11#[0-9a-f]{8}$/);
-    expect(PROMPT_FLAGS.intake).toEqual(["agentRuns", "mail"]);
+  it("is version 12 (SPEC-MEM-001 M1) and knows the mail flag", () => {
+    expect(set.get("intake").tag).toMatch(/^intake@12#[0-9a-f]{8}$/);
+    expect(PROMPT_FLAGS.intake).toEqual(["agentRuns", "mail", "context", "memory"]);
   });
 
   for (const [name, pin] of Object.entries(SYSTEMS)) {

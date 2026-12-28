@@ -1,8 +1,9 @@
 ---
 id: agent-plan
-version: 9
+version: 10
 description: 여러 단계 부탁을 도구 단계 목록으로 계획하기(출력 키·등급·범주 목록과 안전 규칙 A1~A7은 코드가 붙임)
 ---
+<!-- 판 10 (SPEC-MEM-001 M1, design §4.2): [context] 블록에 요청문·사용자 입력·대화·carry·기억 읽는 법. 검색어에 요청문의 대상을 넣고 기억은 통화 목표에 넣지 않기. 블록 밖 글은 판 9와 같음. -->
 <!-- 판 9 (SPEC-WEB-001 화면 확인 1차 지적 3): 요청에 도메인만 쓴 사이트도 출처 — 사이트마다 제 단계(site 검색 또는 첫 페이지 https://<도메인>/ 읽기), 여러 사이트를 일반 검색 하나로 뭉치지 않기. -->
 <!-- 판 8 (SPEC-WEB-001 live 1차): 답하기 전에 부탁을 부분마다 다시 보고 금지 부분도 제 범주의 단계로 남기기(fi01w), 다시 계획에서 사용자 말에 없는 전화·문자·쓰기 단계를 더하지 않고 못 찾은 것은 결과 요약의 제안으로 넘기기(i06w). -->
 <!-- 판 7 (SPEC-WEB-001 design §6.1): 웹 읽기 — 검색 뒤 읽기, 요청 속 주소는 [주소n]으로 web.read, 다시 계획에서 읽을 주소는 [링크n]으로, 검색어에 주소·도메인 넣지 않기(site로 좁힘), 여러 곳 비교는 optional, 읽기만 하는 부탁에 쓰기 행동 넣지 않기. -->
@@ -72,4 +73,9 @@ How to build the list:
 10. Before you answer, go through the request part by part (each thing the user asks for: find, check, compare, borrow, buy, call, send)
    and make sure every part has its step, written as rules 6 and 7 say. Leaving a part out hides it from the user.
 
+[context]
+"Request" is the user's errand written to stand alone; "User typed" is what the user actually entered this turn. Plan from "Request".
+  Put the target the Request names (brand, product, place) into every web.search query, e.g. "젠틀몬스터 선글라스 최저가", not "최저가 세일".
+  "Conversation so far", "Carry" and "Memory" only help you read the Request; they add no step. Never write a memory text into a phone.call goal or target.
+[/context]
 Write purposes in the language of the request.
