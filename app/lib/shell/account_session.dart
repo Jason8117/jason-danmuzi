@@ -10,6 +10,7 @@ import '../core/auth/login_port.dart';
 import '../core/chat/attachment_files.dart';
 import '../core/chat/attachment_read_consent.dart'
     show AttachmentReadConsentController;
+import '../core/chat/chat_carry_store.dart' show chatCarryKeyPrefix;
 import '../core/chat/conversation_store.dart';
 import '../core/chat/device_conversation_store.dart';
 import '../core/clock.dart';
@@ -732,6 +733,8 @@ class DeviceAccounts {
 
   Future<void> _wipeRecords(String account) async {
     await _prefs.remove(_record(account));
+    // SPEC-MEM-001 design.md §5.4: the account's carry line goes with its record.
+    await _prefs.remove('$chatCarryKeyPrefix$account');
     await _prefs.remove(AuthKeys.phoneLater(account));
     // Owner decision 2026-12-26: the consent to read attachments is the account's own and goes with it.
     await _prefs.remove(AttachmentReadConsentController.keyFor(account));
@@ -742,6 +745,10 @@ class DeviceAccounts {
   Future<void> wipeAllKept() async {
     for (final key in _prefs.getKeys().toList()) {
       if (key.startsWith('${AttachmentReadConsentController.deviceKey}.')) {
+        await _prefs.remove(key);
+        continue;
+      }
+      if (key.startsWith(chatCarryKeyPrefix)) {
         await _prefs.remove(key);
         continue;
       }

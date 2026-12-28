@@ -70,7 +70,12 @@ export 'src/chat/chat_context.dart'
         attachmentHistoryLine,
         intakeContextFor,
         lookupCandidatesFrom,
-        personNamesFor;
+        personNamesFor,
+        conversationContextFor,
+        conversationHistoryItems,
+        resultHistoryLine;
+export 'src/chat/conversation_carry.dart'
+    show ConversationCarry, carryChars, carryToSend;
 export 'src/models/lookup_models.dart'
     show
         LookupKind,
@@ -252,10 +257,13 @@ export 'src/data/runs_repository.dart'
         RunDeleted,
         RunPlanChanged,
         RunDecision,
+        RunCreateBody,
+        runSaidChars,
         RunsRepository;
 export 'src/models/agent_models.dart'
     show
         RiskLevel,
+        siteNameOf,
         RunStatus,
         RunStepStatus,
         RunPhoneSource,
@@ -376,6 +384,7 @@ export 'src/models/intake_models.dart'
         TargetKind,
         PlanDraft,
         IntakeResult,
+        IntakeMemoryCandidate,
         ChatIntent,
         IntentSource,
         CardActionKind,

@@ -192,6 +192,17 @@ class RunComparisonRow {
   }
 }
 
+/// SPEC-MEM-001 design.md §2.2 (OD-7 (A)): the site name of a host for a result line — the first label after `www.`
+/// or `m.` (`a-shop.example.com` → `a-shop`), so no domain shape leaves the phone.
+String siteNameOf(String host) {
+  var h = host.trim().toLowerCase();
+  for (final prefix in const ['www.', 'm.']) {
+    if (h.startsWith(prefix)) h = h.substring(prefix.length);
+  }
+  final dot = h.indexOf('.');
+  return dot == -1 ? h : h.substring(0, dot);
+}
+
 /// SPEC-WEB-001 design.md §2.3: the model's table with the server's cell checks and the server's cheapest line.
 @immutable
 class RunComparison {

@@ -10,7 +10,8 @@ import '../../core/config/app_settings.dart';
 import '../../core/config/build_mode.dart';
 import '../../core/widgets/trust_notice.dart';
 import '../../shell/account_session.dart' show authControllerProvider;
-import '../../shell/server_info.dart' show practiceServerProvider;
+import '../../shell/server_info.dart'
+    show conversationContextEnabledProvider, practiceServerProvider;
 
 /// SPEC-AUTOPILOT-001 plan.md §A.6: the two call start modes, in display order.
 const _modes = [
@@ -263,7 +264,9 @@ class _ChatHistorySection extends ConsumerWidget {
     final ok = await confirmChatDelete(
       context,
       title: chatClearAllTitle,
-      message: '이 기기에 남은 AI 비서와의 대화가 모두 지워져요. 업무와 설정은 그대로예요.',
+      message: chatClearAllMessage(
+        conversationContext: ref.read(conversationContextEnabledProvider),
+      ),
     );
     if (ok) ref.read(chatHistoryProvider).clearAll();
   }

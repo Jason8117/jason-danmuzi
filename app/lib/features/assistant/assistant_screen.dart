@@ -12,6 +12,7 @@ import 'package:kolbi_ui/kolbi_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/chat/attachment_read_consent.dart';
+import '../../core/chat/chat_carry_store.dart';
 import '../../core/chat/chat_delete_dialog.dart';
 import '../../core/chat/conversation_store.dart';
 import '../../core/clock.dart';
@@ -1231,7 +1232,12 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
                 currentServerInfo(ref)?.has('call_guidance') ?? false,
           )
         : IntakePendingChoice(kind);
+    // SPEC-MEM-001 REQ-001: the 10-item window with result lines and the carry line, only toward a server that
+    // lists conversation_context (otherwise the body of before, REQ-019).
+    final conversation = ref.read(conversationContextEnabledProvider);
     return intakeContextFor(
+      conversation: conversation,
+      carry: conversation ? _carryToSend(entries) : null,
       entries: entries,
       pendingCard: choice.card,
       placeNames: [
@@ -1250,6 +1256,36 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       // SPEC-INTG-002 REQ-011: only to a server that lists mail_read.
       mailConnected: mailConnectedForIntake(ref),
     );
+  }
+
+  /// SPEC-MEM-001 REQ-007: the stored carry line while its source sentence is still in [entries]; once that
+  /// sentence was deleted (one, a day, all, retention) the line is deleted here and never sent.
+  ConversationCarry? _carryToSend(List<ChatEntry> entries) {
+    final store = ref.read(chatCarryStoreProvider);
+    final stored = store.read();
+    final send = carryToSend(stored, entries);
+    if (stored != null && send == null) store.clear();
+    return send;
+  }
+
+  /// SPEC-MEM-001 design.md §2.3: the answer's carry replaces the stored line (null clears it); an answer without
+  /// the key leaves it alone. The line belongs to the newest sentence the user sent.
+  void _keepCarry(IntakeResult result) {
+    if (!result.carryServed) return;
+    final store = ref.read(chatCarryStoreProvider);
+    final source = ref
+        .read(conversationProvider)
+        .entries
+        .whereType<UserSaid>()
+        .lastOrNull;
+    final carry = result.carry == null || source == null
+        ? null
+        : ConversationCarry.of(
+            result.carry!,
+            sourceEntryId: source.id,
+            updatedAt: ref.read(clockProvider)(),
+          );
+    carry == null ? store.clear() : store.write(carry);
   }
 
   /// Intake and the branch (REQ-006).
@@ -1310,6 +1346,16 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
       return;
     }
     _finish(spoken: spoken);
+    // SPEC-MEM-001 design.md §2.3 / §3.4: the carry line, and what a run made from this answer takes along.
+    final conversation = ref.read(conversationContextEnabledProvider);
+    if (conversation) _keepCarry(result);
+    final runContext = conversation
+        ? <String, Object?>{
+            'history': ?context['history'],
+            // The line this answer wrote, or (an answer without the key) the line that went with it.
+            'carry': ?(result.carryServed ? result.carry : context['carry']),
+          }
+        : null;
     // SPEC-SRV-001 REQ-018: the request's spans, for the user's bubble; screen memory only.
     ref
         .read(chatIntakeEntitiesProvider.notifier)
@@ -1322,6 +1368,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         server: server,
         targetAware: targetAware,
         callTaskId: callTaskId,
+        runContext: runContext,
       );
       return;
     }
@@ -1345,6 +1392,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     required ServerInfo? server,
     required bool targetAware,
     String? callTaskId,
+    Map<String, Object?>? runContext,
   }) async {
     final chat = _chat;
     final info = server ?? currentServerInfo(ref);
@@ -1443,9 +1491,17 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
         }
       case ChitchatRoute(:final reply):
         chat.say(reply);
-      case RunRoute():
-        // SPEC-AGENT-001 REQ-021: the same sentence becomes a run; its card shows the plan.
-        await startRun(ref, chat, text);
+      case RunRoute(:final request):
+        // SPEC-AGENT-001 REQ-021: the sentence becomes a run; its card shows the plan. SPEC-MEM-001 REQ-002: made
+        // from the server's stand-alone request when there is one, with the sentence and the context along.
+        await startRun(
+          ref,
+          chat,
+          text,
+          // REQ-019: an older server's body never changes, whatever the answer carried.
+          request: runContext == null ? null : request,
+          context: runContext,
+        );
       case NoAiRoute():
         // REQ-022: a reminder can still be made on the device.
         if (_openReminderByRule(text)) return;
@@ -2056,7 +2112,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen>
     final ok = await confirmChatDelete(
       context,
       title: chatClearAllTitle,
-      message: '이 기기에 남은 AI 비서와의 대화가 모두 지워져요. 업무와 설정은 그대로예요.',
+      message: chatClearAllMessage(
+        conversationContext: ref.read(conversationContextEnabledProvider),
+      ),
     );
     if (ok) ref.read(chatHistoryProvider).clearAll();
   }

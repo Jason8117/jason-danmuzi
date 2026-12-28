@@ -5,6 +5,7 @@ import 'package:kolbi_core/kolbi_core.dart';
 import '../clock.dart';
 import '../config/app_settings.dart';
 import 'attachment_files.dart';
+import 'chat_carry_store.dart';
 import 'device_conversation_store.dart';
 
 /// SPEC-CHAT-001 REQ-001 / SPEC-CHAT-004 REQ-001: the conversation history's store — this device's record for
@@ -93,6 +94,8 @@ class ChatHistory {
     _store.clear();
     // SPEC-CHAT-003 REQ-016: the share notice shows again after "대화 모두 지우기".
     _ref.read(sharedPreferencesProvider).remove(chatShareNoticeSeenKey);
+    // SPEC-MEM-001 REQ-007: the carry line goes with the record (its source sentence is gone anyway).
+    _ref.read(chatCarryStoreProvider).clear();
     clearGeneration++;
     _files.clearAll();
     _changed(cleared: true);

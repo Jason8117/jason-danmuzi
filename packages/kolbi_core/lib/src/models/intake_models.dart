@@ -257,6 +257,13 @@ class IntakeResult {
     this.approvalDecision,
     this.mailQuery,
     this.mailNotConnected = false,
+    this.request,
+    this.carryServed = false,
+    this.carry,
+    this.memoryUsed = const [],
+    this.memoryCandidate,
+    this.memoryRefused = false,
+    this.placeSearchHold = false,
   });
 
   factory IntakeResult.fromJson(Map<String, dynamic> json) {
@@ -314,6 +321,23 @@ class IntakeResult {
       approvalDecision: ApprovalReplyDecision.parse(json['approvalReply']),
       mailQuery: MailQuery.tryParse(json['mailQuery']),
       mailNotConnected: json['mailNotConnected'] == true,
+      request: switch (json['request']) {
+        final String r when r.trim().isNotEmpty => r.trim(),
+        _ => null,
+      },
+      carryServed: json.containsKey('carry'),
+      carry: switch (json['carry']) {
+        final String c when c.trim().isNotEmpty => c.trim(),
+        _ => null,
+      },
+      memoryUsed: json['memoryUsed'] is List
+          ? (json['memoryUsed'] as List).whereType<String>().toList(
+              growable: false,
+            )
+          : const [],
+      memoryCandidate: IntakeMemoryCandidate.tryParse(json['memoryCandidate']),
+      memoryRefused: json['memoryRefused'] == 'sensitive',
+      placeSearchHold: json['placeSearchHold'] == true,
     );
   }
 
@@ -386,8 +410,52 @@ class IntakeResult {
   /// SPEC-INTG-002 REQ-011: the model asked for mail while the app said none is connected ([reply] says so).
   final bool mailNotConnected;
 
+  /// SPEC-MEM-001 design.md §3.3: the stand-alone errand of a task / lookup / call (the conversation-context
+  /// variant only). A run is made from it; null means the sentence as typed.
+  final String? request;
+
+  /// SPEC-MEM-001 design.md §2.3: the answer had a `carry` key — [carry] then replaces (or, null, clears) the
+  /// stored line. False from older servers: the stored line is left alone.
+  final bool carryServed;
+  final String? carry;
+
+  /// SPEC-MEM-001 design.md §3.3: the ids of the saved facts the model used (after the server's gate).
+  final List<String> memoryUsed;
+  final IntakeMemoryCandidate? memoryCandidate;
+
+  /// The server refused a candidate as sensitive (`memoryRefused: "sensitive"`).
+  final bool memoryRefused;
+
+  /// SPEC-MEM-001 design.md §3.8-3: the gate stopped the place search; the confirm card opens without searching.
+  final bool placeSearchHold;
+
   /// The call-time signal: no automatic start of any kind for this request (REQ-012, OD-6 (A)).
   bool get scheduled => callAt != null || callAtRequested;
+}
+
+/// SPEC-MEM-001 design.md §3.3: a fact the model offers to remember (`told` saves at once, `noticed` asks).
+@immutable
+class IntakeMemoryCandidate {
+  const IntakeMemoryCandidate({
+    required this.kind,
+    required this.category,
+    required this.text,
+  });
+
+  static IntakeMemoryCandidate? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final kind = json['kind'];
+    final category = json['category'];
+    final text = json['text'];
+    if (kind is! String || category is! String || text is! String) return null;
+    if (kind != 'told' && kind != 'noticed') return null;
+    return IntakeMemoryCandidate(kind: kind, category: category, text: text);
+  }
+
+  /// `told` or `noticed`.
+  final String kind;
+  final String category;
+  final String text;
 }
 
 /// REQ-021: the goal sent to the server, with the conditions appended as `\n조건: a / b`.

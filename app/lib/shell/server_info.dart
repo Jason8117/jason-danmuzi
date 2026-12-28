@@ -21,6 +21,13 @@ Future<ServerInfo?> serverInfoWithin(WidgetRef ref, Duration timeout) async {
   }
 }
 
+/// SPEC-MEM-001 REQ-019: the server lists `conversation_context` — only then the 10-item window, the result lines,
+/// the carry line and the run body's `said` / `context` go out.
+final conversationContextEnabledProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(serverInfoProvider).value?.has('conversation_context') ?? false,
+);
+
 /// SPEC-CHAT-003 REQ-004: whether `/v1/config` said practice (`realCalls: false`); false while unknown.
 final practiceServerProvider = Provider<bool>(
   (ref) => ref.watch(serverInfoProvider).value?.realCalls == false,

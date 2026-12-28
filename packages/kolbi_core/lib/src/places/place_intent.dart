@@ -221,6 +221,8 @@ String _cap(String keyword) {
 // @MX:NOTE: [AUTO] Person names ("엄마") also become Kakao search terms; the owner accepted this risk (OD-6, plan.md §D).
 // @MX:SPEC: SPEC-PLACE-001
 PlaceSearchStart? placeSearchStartFor(String requestText, IntakeResult result) {
+  // SPEC-MEM-001 design.md §3.8-3: the server's memory gate stopped the place search; the confirm card opens.
+  if (result.placeSearchHold) return null;
   if (!result.missing.contains('phoneNumber') || result.draft.numberBlocked) {
     return null;
   }
