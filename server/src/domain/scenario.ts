@@ -1,5 +1,4 @@
 import type { ApprovalKind, Language } from "../domain/types.js";
-import { maskPhoneNumbers, PHONE_PLACEHOLDER } from "./intake.js";
 
 export type Scenario = "reservation" | "billing" | "cancellation" | "inquiry";
 
@@ -62,8 +61,8 @@ export const SCENARIO_TEMPLATES: Record<Language, Record<Scenario, ScenarioTempl
     },
     inquiry: {
       steps: ["AI 비서임을 밝히고 문의 내용 전달", "필요한 정보를 하나씩 확인", "답변 내용을 복창해 정확히 기록", "감사 인사 후 종료"],
-      // The first question is replaced by one that quotes the request (scenarioTemplate); a call can be to anyone.
-      questions: ["여쭤볼 게 있어서 연락드렸어요. 잠시 여쭤봐도 될까요?", "말씀해 주신 내용을 제가 맞게 이해했는지 한 번 더 확인해도 될까요?"],
+      // Neutral on purpose: a general inquiry can be to anyone, a family member as much as a shop.
+      questions: ["여쭤볼 게 있어서 연락드렸어요. 잠시 통화 괜찮으세요?", "말씀해 주신 내용을 제가 맞게 이해했는지 한 번 더 확인해도 될까요?"],
       approvalPoints: [],
       calleeAnswers: ["오늘은 오전 10시부터 오후 9시까지 합니다.", "따로 준비하실 건 없고 오시면 됩니다.", "건물 지하 주차장 1시간 무료입니다."],
       approvalAsk: "",
@@ -109,28 +108,10 @@ export const SCENARIO_TEMPLATES: Record<Language, Record<Scenario, ScenarioTempl
   },
 };
 
-/** Longest request text quoted in a rule-plan question. */
-const QUOTED_GOAL_CHARS = 120;
-
-const GOAL_QUESTION: Record<Language, (goal: string) => string> = {
-  ko: (goal) => `여쭤볼 게 있어서 연락드렸어요. 요청하신 내용은 "${goal}"입니다.`,
-  en: (goal) => `I'm calling to ask about this request: "${goal}".`,
-};
-
-/** The request as it may be spoken: number-shaped spans removed, whitespace collapsed, length capped. */
-function speakableGoal(goal: string): string {
-  const text = maskPhoneNumbers(goal).split(PHONE_PLACEHOLDER).join(" ").replace(/\s+/g, " ").trim();
-  return text.length > QUOTED_GOAL_CHARS ? `${text.slice(0, QUOTED_GOAL_CHARS).trimEnd()}…` : text;
-}
-
 /**
- * The rule template for a goal. A general inquiry asks about the request itself rather than shop questions, since the
- * callee may be a person; the other scenarios are returned as they are.
+ * The rule template for a goal. A general inquiry asks only neutral questions, never shop questions, since the callee
+ * may be a person; the call model works from the goal itself. The user's own wording is never read to the callee.
  */
 export function scenarioTemplate(language: Language, goal: string): ScenarioTemplate {
-  const template = SCENARIO_TEMPLATES[language][detectScenario(goal)];
-  if (detectScenario(goal) !== "inquiry") return template;
-  const spoken = speakableGoal(goal);
-  if (spoken === "") return template;
-  return { ...template, questions: [GOAL_QUESTION[language](spoken), ...template.questions.slice(1)] };
+  return SCENARIO_TEMPLATES[language][detectScenario(goal)];
 }

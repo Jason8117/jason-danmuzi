@@ -145,21 +145,23 @@ describe("HeuristicBrain.createPlan rule plans", () => {
     requesterName: "김민수",
   });
 
-  it("asks about the request itself, not shop hours, visit prep or parking, for a general inquiry", async () => {
+  it("asks neutral questions, not shop hours, visit prep or parking, for a general inquiry", async () => {
     const goal = "신나는 둘째딸에게 전화해서 언제오는지 확인해줘";
     const plan = await brain.createPlan(input(goal));
     const asked = plan.questionsToAsk.join("\n");
     expect(asked).not.toMatch(/영업시간|주차|방문 전/);
-    expect(plan.questionsToAsk.some((q) => q.includes(goal))).toBe(true);
+    // The user's own wording (how they call the callee) is never read out.
+    expect(asked).not.toMatch(/둘째딸|확인해줘/);
+    expect(plan.questionsToAsk.length).toBeGreaterThan(0);
     expect(plan.approvalPoints).toEqual([]);
   });
 
-  it("asks about the request itself in English too", async () => {
+  it("asks neutral questions in English too", async () => {
     const goal = "Ask my daughter when she is coming home";
     const plan = await brain.createPlan(input(goal, "en"));
     const asked = plan.questionsToAsk.join("\n");
     expect(asked).not.toMatch(/opening hours|parking|before visiting/i);
-    expect(plan.questionsToAsk.some((q) => q.includes(goal))).toBe(true);
+    expect(asked).not.toMatch(/my daughter/i);
   });
 
   it("never speaks a phone number written in the goal", async () => {
