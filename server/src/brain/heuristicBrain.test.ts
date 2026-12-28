@@ -134,3 +134,58 @@ describe("HeuristicBrain appointments (SPEC-FOLLOWUP-001)", () => {
     }
   });
 });
+
+describe("HeuristicBrain.createPlan rule plans", () => {
+  const brain = new HeuristicBrain();
+  const input = (goal: string, language: "ko" | "en" = "ko") => ({
+    targetName: "신나는 둘째딸",
+    phoneNumber: "010-1234-5678",
+    goal,
+    language,
+    requesterName: "김민수",
+  });
+
+  it("asks neutral questions, not shop hours, visit prep or parking, for a general inquiry", async () => {
+    const goal = "신나는 둘째딸에게 전화해서 언제오는지 확인해줘";
+    const plan = await brain.createPlan(input(goal));
+    const asked = plan.questionsToAsk.join("\n");
+    expect(asked).not.toMatch(/영업시간|주차|방문 전/);
+    // The user's own wording (how they call the callee) is never read out.
+    expect(asked).not.toMatch(/둘째딸|확인해줘/);
+    expect(plan.questionsToAsk.length).toBeGreaterThan(0);
+    expect(plan.approvalPoints).toEqual([]);
+  });
+
+  it("asks neutral questions in English too", async () => {
+    const goal = "Ask my daughter when she is coming home";
+    const plan = await brain.createPlan(input(goal, "en"));
+    const asked = plan.questionsToAsk.join("\n");
+    expect(asked).not.toMatch(/opening hours|parking|before visiting/i);
+    expect(asked).not.toMatch(/my daughter/i);
+  });
+
+  it("never speaks a phone number written in the goal", async () => {
+    const plan = await brain.createPlan(input("010-9876-5432 번호로 연락 오는지 확인해줘"));
+    const asked = plan.questionsToAsk.join("\n");
+    expect(asked).not.toMatch(/9876|5432/);
+    expect(asked).not.toContain("[전화번호]");
+  });
+
+  it("keeps the reservation, billing and cancellation plans unchanged", async () => {
+    const reservation = await brain.createPlan(input("금요일 저녁 7시 2명 예약"));
+    expect(reservation.questionsToAsk).toEqual([
+      "요청한 날짜와 시간에 예약이 가능한가요?",
+      "예약금이나 노쇼 위약금이 있나요?",
+      "예약자 이름과 연락처로 확정할 수 있나요?",
+    ]);
+    expect(reservation.approvalPoints).toEqual(["예약금·보증금 결제가 필요한 경우"]);
+    const billing = await brain.createPlan(input("요금 할인 문의"));
+    expect(billing.questionsToAsk).toEqual(["지금 적용 가능한 할인이나 프로모션이 있나요?", "약정이나 위약금 조건이 바뀌나요?", "변경 시 언제부터 적용되나요?"]);
+    expect(billing.approvalPoints).toEqual(["약정 기간이 늘어나거나 위약금 조건이 생기는 경우"]);
+    const cancellation = await brain.createPlan(input("주문 취소하고 환불 받아줘"));
+    expect(cancellation.questionsToAsk).toEqual(["취소나 환불이 가능한가요?", "수수료나 차감 금액이 있나요?", "환불은 언제, 어떤 수단으로 되나요?"]);
+    expect(cancellation.approvalPoints).toEqual(["취소 수수료가 발생하는 경우"]);
+    const en = await brain.createPlan(input("Book a table for two", "en"));
+    expect(en.questionsToAsk).toEqual(["Is the requested date and time available?", "Is there a deposit or no-show fee?", "Can you confirm it under the requester's name?"]);
+  });
+});

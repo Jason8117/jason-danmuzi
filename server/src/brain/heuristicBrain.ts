@@ -3,7 +3,7 @@ import { bundledPromptSet, type PromptSet } from "./promptFiles.js";
 import { openingLine } from "./prompts.js";
 import { PHONE_PLACEHOLDER } from "../domain/intake.js";
 import { heuristicIntent } from "../domain/intent.js";
-import { detectScenario, SCENARIO_TEMPLATES } from "../domain/scenario.js";
+import { scenarioTemplate } from "../domain/scenario.js";
 import type { CallBrain } from "./types.js";
 
 /** design.md §3.4: the leading name before a particle and "전화"/"연락", at most 40 characters. */
@@ -42,7 +42,7 @@ export class HeuristicBrain implements CallBrain {
         doneWhen: [],
       };
     }
-    const template = SCENARIO_TEMPLATES[input.language][detectScenario(input.goal)];
+    const template = scenarioTemplate(input.language, input.goal);
     return {
       openingLine: openingLine(this.prompts, input),
       steps: template.steps,

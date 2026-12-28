@@ -15,7 +15,7 @@ export function detectScenario(goal: string): Scenario {
   return "inquiry";
 }
 
-interface ScenarioTemplate {
+export interface ScenarioTemplate {
   steps: string[];
   questions: string[];
   approvalPoints: string[];
@@ -61,7 +61,8 @@ export const SCENARIO_TEMPLATES: Record<Language, Record<Scenario, ScenarioTempl
     },
     inquiry: {
       steps: ["AI 비서임을 밝히고 문의 내용 전달", "필요한 정보를 하나씩 확인", "답변 내용을 복창해 정확히 기록", "감사 인사 후 종료"],
-      questions: ["오늘 영업시간이 어떻게 되나요?", "방문 전에 미리 준비해야 할 것이 있나요?", "주차가 가능한가요?"],
+      // Neutral on purpose: a general inquiry can be to anyone, a family member as much as a shop.
+      questions: ["여쭤볼 게 있어서 연락드렸어요. 잠시 통화 괜찮으세요?", "말씀해 주신 내용을 제가 맞게 이해했는지 한 번 더 확인해도 될까요?"],
       approvalPoints: [],
       calleeAnswers: ["오늘은 오전 10시부터 오후 9시까지 합니다.", "따로 준비하실 건 없고 오시면 됩니다.", "건물 지하 주차장 1시간 무료입니다."],
       approvalAsk: "",
@@ -99,10 +100,18 @@ export const SCENARIO_TEMPLATES: Record<Language, Record<Scenario, ScenarioTempl
     },
     inquiry: {
       steps: ["Disclose AI assistant and state the question", "Collect the needed information one item at a time", "Read the answers back to confirm", "Thank them and close"],
-      questions: ["What are your opening hours today?", "Is there anything to prepare before visiting?", "Is parking available?"],
+      questions: ["I have a quick question to ask. Do you have a moment?", "May I read your answer back to make sure I have it right?"],
       approvalPoints: [],
       calleeAnswers: ["We're open from 10 a.m. to 9 p.m. today.", "Nothing special, just come by.", "There's free parking for one hour in the basement."],
       approvalAsk: "",
     },
   },
 };
+
+/**
+ * The rule template for a goal. A general inquiry asks only neutral questions, never shop questions, since the callee
+ * may be a person; the call model works from the goal itself. The user's own wording is never read to the callee.
+ */
+export function scenarioTemplate(language: Language, goal: string): ScenarioTemplate {
+  return SCENARIO_TEMPLATES[language][detectScenario(goal)];
+}
