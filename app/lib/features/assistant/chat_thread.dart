@@ -184,6 +184,9 @@ class _ChatThreadState extends State<ChatThread> {
   /// design.md §5: the list is at its end (within 48), or was asked to go there and nobody scrolled away.
   bool _atBottom = true;
 
+  /// The user is dragging the list (or it is still coasting from that drag).
+  bool _dragging = false;
+
   /// Our own scroll to the bottom is running; its updates do not count as the user scrolling away.
   bool _moving = false;
   int _unread = 0;
@@ -388,6 +391,13 @@ class _ChatThreadState extends State<ChatThread> {
   }
 
   bool _onScroll(ScrollNotification n) {
+    if (n.depth == 0) {
+      // A finger on the list: never pull it back to the bottom while the user moves it (owner sim check 2026-12-28).
+      if (n is ScrollStartNotification && n.dragDetails != null) {
+        _dragging = true;
+      }
+      if (n is ScrollEndNotification) _dragging = false;
+    }
     if (n is ScrollEndNotification && widget.unseenTaskIds.isNotEmpty) {
       _checkResults();
     }
@@ -402,7 +412,7 @@ class _ChatThreadState extends State<ChatThread> {
   }
 
   bool _onMetrics(ScrollMetricsNotification n) {
-    if (n.depth != 0 || _moving) return false;
+    if (n.depth != 0 || _moving || _dragging) return false;
     // The content grew (a transcript line, a card): follow only when it was at the bottom. The notification
     // comes after the frame, so the jump can happen right here.
     if (_atBottom && n.metrics.extentAfter > 0 && _scroll.hasClients) {
