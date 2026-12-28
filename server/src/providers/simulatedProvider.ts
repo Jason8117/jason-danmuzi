@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { detectScenario, SCENARIO_TEMPLATES } from "../domain/scenario.js";
+import { scenarioTemplate } from "../domain/scenario.js";
 import type { FailureCode, ProviderId } from "../domain/types.js";
 import type { CallSession, CallProvider } from "./types.js";
 
@@ -64,7 +64,7 @@ export class SimulatedCallProvider implements CallProvider {
     const { signal } = session;
     const task = session.task();
     const lines = LINES[task.language];
-    const template = SCENARIO_TEMPLATES[task.language][detectScenario(task.goal)];
+    const template = scenarioTemplate(task.language, task.goal);
     const plan = task.plan;
     const pause = (ms: number) => sleep(ms / this.speed, undefined, { signal });
 
@@ -93,8 +93,14 @@ export class SimulatedCallProvider implements CallProvider {
     await pause(1500);
     session.appendTranscript("callee", lines.okay);
 
-    const questions = plan?.questionsToAsk.length ? plan.questionsToAsk : template.questions;
-    for (const [index, question] of questions.entries()) {
+    // The AI plan may replace the rule plan after the call started (callService refinePlan), so each question is read
+    // from the latest plan; the index keeps the place, so a question already asked is never asked again.
+    const currentQuestions = () => {
+      const latest = session.task().plan;
+      return latest?.questionsToAsk.length ? latest.questionsToAsk : template.questions;
+    };
+    for (let index = 0; index < currentQuestions().length; index++) {
+      const question = currentQuestions()[index]!;
       await pause(1600);
       session.appendTranscript("agent", question);
       await pause(1800);
